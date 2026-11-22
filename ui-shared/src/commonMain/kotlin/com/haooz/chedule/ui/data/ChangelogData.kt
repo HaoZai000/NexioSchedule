@@ -11,6 +11,26 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
+        version = "v1.7.4-1122",
+        date = "2026-11-22",
+        changes = listOf(
+            L("优化液态玻璃材质下的整体观感","Improve the overall look of the Liquid Glass material"),
+            L("优化外观设置页的调节体验","Improve the tuning experience on the appearance settings page"),
+            L("统一点按高光，各处触感一致","Unify the press highlight across the app for consistent touch feedback"),
+            L("优化备份历史的展开动画","Improve the expand animation in backup history"),
+            L("优化返回手势与引导页的显示效果","Improve back gesture handling and the onboarding page layout"),
+            L("优化 AI 教务导入，平板端对话更顺手","Improve AI academic import, with a smoother chat panel on tablets"),
+            L("优化 AI 网页浏览体验","Improve the AI web browsing experience"),
+            L("优化开发进度的加载体验","Improve loading in the development roadmap"),
+            L("修复时间轴模式不显示特殊课程","Fix special courses not showing in timeline mode"),
+            L("修复添加课程弹窗未跟随深浅色","Fix the add-course dialog not following the light or dark theme"),
+            L("修复平板端弹窗背景显示异常","Fix incorrect dialog backgrounds on tablets"),
+            L("修复更新日志在平板端的排版","Fix the changelog layout on tablets"),
+            L("修复更新页残留的圆角裁切","Fix leftover rounded clipping on the update page"),
+            L("修复液态玻璃底栏的显示异常","Fix display glitches in the Liquid Glass bottom bar"),
+        )
+    ),
+    ChangelogEntry(
         version = "v1.7.3-1120",
         date = "2026-11-20",
         changes = listOf(
