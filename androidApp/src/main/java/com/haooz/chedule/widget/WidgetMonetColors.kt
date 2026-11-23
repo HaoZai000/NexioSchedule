@@ -12,7 +12,6 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
 import com.haooz.chedule.data.storage.AppStorage
-import com.haooz.chedule.data.storage.KEY_CHANGED_ANYWHERE
 import com.haooz.chedule.ui.theme.KEY_MONET_COLOR
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +92,7 @@ object WidgetMonetColors {
             }
         }
         AppStorage.store(THEME_PREFS).registerListener { key ->
-            if (key == KEY_MONET_COLOR || key == KEY_CHANGED_ANYWHERE) refresh()
+            if (key == KEY_MONET_COLOR) refresh()
         }
         runCatching {
             WallpaperManager.getInstance(app).addOnColorsChangedListener(

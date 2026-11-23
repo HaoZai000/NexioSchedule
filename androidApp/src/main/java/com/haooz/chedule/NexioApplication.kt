@@ -11,9 +11,9 @@ import com.haooz.chedule.data.platform.ScheduleEffects
 import com.haooz.chedule.data.platform.initDeviceIdentity
 import com.haooz.chedule.data.platform.initToast
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.storage.AndroidSqlStorage
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.CourseStorage
-import com.haooz.chedule.data.storage.SqliteStorage
 import com.haooz.chedule.platform.AndroidScheduleEffects
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import java.io.File
@@ -32,11 +32,10 @@ class NexioApplication : Application() {
         initDeviceIdentity(this)
         // 必须最先初始化。工厂按名转发命名空间，不在此汇总键名。
         // 没有第二套存储：库不可用时直接抛，不静默降级。
-        AppStorage.init { name ->
-            SqliteStorage.store(context = this, namespace = name)
-        }
+        AndroidSqlStorage.init(this)
+        AppStorage.init { name -> AndroidSqlStorage.store(name) }
         // 课程行表接线。取不到就抛，不再退回 JSON。
-        CourseStorage.install { SqliteStorage.courseRows(this) }
+        CourseStorage.install { AndroidSqlStorage.courseRows() }
         // 小部件/通知在首帧前取词依赖它。
         com.haooz.chedule.i18n.AppLanguage.init(com.haooz.chedule.i18n.LanguageStore.load())
         // :core 只认 showToast(...)，Android 在此接线。用 applicationContext 避免 Toast 挂住 Activity 实例；时长语义与迁移前一致。
@@ -107,16 +106,6 @@ class NexioApplication : Application() {
             com.haooz.chedule.mcp.McpForegroundService.start(this)
         }
         enableWebViewRemoteDebugging()
-        // 调休映射迁移：旧版存「周次+星期」相对课表会错位，换算成绝对日期后按当前课表实时折算。后台线程执行避免拖慢冷启动。
-        Thread {
-            // 日期解析在此注入（:core 不能反向依赖 :app 的 CourseRepository）。仓储构造失败则整段跳过，与原实现一致。
-            runCatching {
-                val repository = CourseRepository()
-                HolidayManager.migrateLegacyFollowDates { week, weekday ->
-                    runCatching { repository.dateForTeachingWeekDay(week, weekday) }.getOrNull()
-                }
-            }
-        }.start()
     }
 
     /** 仅 debuggable 包开启 WebView 远程调试（chrome://inspect），排查资源加载问题时可直接看到每个请求状态码/MIME。 */
@@ -140,20 +129,14 @@ class NexioApplication : Application() {
     }
 
     /**
-     * 存储启动预热（迁移已在 [onCreate] 同步做完）：把热路径命名空间放进 [AppStorage] 缓存，
-     * 免得 Receiver / 小部件第一次取用时在各自线程上走加锁与 meta 查询。全部在 IO 线程。
+     * 存储启动预热：把热路径命名空间放进 [AppStorage] 缓存，
+     * 免得 Receiver / 小部件第一次取用时在各自线程上走加锁与整份加载。全部在 IO 线程。
      */
     private fun warmUpStorage() {
         CoroutineScope(Dispatchers.IO).launch {
-            // 版本升级后先做一次数据体检（清死键 / 已删课表残留 / 孤儿行），再预热：
-            // 体检内部会作废全部缓存，预热必须排在它后面，否则预热的又是清理前的数据。
-            // 同版本第二次启动直接返回 null，不重复扫。
-            runCatching { CourseRepository().runUpgradeHygieneIfNeeded() }
-                .onFailure { NexioLog.w(TAG, "升级体检异常（忽略，下次启动重试）", it) }
-
             HOT_NAMESPACES.forEach { name -> runCatching { AppStorage.store(name) } }
 
-            // 课程读取预热（行表已在迁移里建好，这里只是把首屏要用的数据读进缓存）
+            // 课程读取预热：把首屏要用的数据先读进缓存
             runCatching {
                 val repository = CourseRepository()
                 repository.getScheduleNames().forEach { schedule ->
@@ -161,8 +144,7 @@ class NexioApplication : Application() {
                 }
             }.onFailure { NexioLog.w(TAG, "课程预热失败（首屏会再读一次）", it) }
 
-            // 课表设置：首帧要用的周次 / 开学日 / 重组规则才会第一次碰行表（settingsOf + 同步标记），
-            // 在这里读掉，主线程首次组合就只剩查缓存。
+            // 课表设置：首帧要用的周次 / 开学日 / 重组规则在这里读掉，主线程首次组合只剩查缓存。
             runCatching {
                 val repository = CourseRepository()
                 repository.getTeachingWeekReorganizations()
@@ -185,8 +167,8 @@ class NexioApplication : Application() {
 
         /**
          * 启动路径会命中的命名空间。后几项由 Receiver / Service 首次访问，
-         * 在迁移里已经完成导入，这里只是把实例提前放进 [AppStorage] 缓存。
-         * 新增偏好文件时**不必**加到这里（迁移是全量扫描），只影响「第一次读要不要加个锁」。
+         * 在这里把实例提前放进 [AppStorage] 缓存。新增命名空间不必加，
+         * 只影响「第一次读要不要多走一次加锁」。
          */
         val HOT_NAMESPACES = arrayOf(
             "appearance_settings",     // 壁纸变换 + 卡片参数

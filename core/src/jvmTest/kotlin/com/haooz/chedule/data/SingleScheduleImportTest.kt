@@ -13,11 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 单课表导入：**直接写实体表**，不留 blob。
- *
- * 以前这条路径是「写 `schedule_{名}_courses` + 清导入标记」，靠下一次读取顺带把 JSON 导进表。
- * 那等于把一次业务写伪装成一次迁移：导入完到下次读取之间，库里有一份只存在于 prefs 的课表，
- * 而备份、diff、读路径各自对「谁是真相」判断不同。现在只有一个动作 —— 写行。
+ * 单课表导入：**直接写实体表**，prefs 里不留课程副本。
  */
 class SingleScheduleImportTest {
 
@@ -59,7 +55,7 @@ class SingleScheduleImportTest {
             showNonCurrentWeek = false,
         )
 
-        assertTrue(store.isImported(name), "导入完就该有行，不该等下次读取")
+        assertEquals(1, store.load(name).size, "导入完就该有行，不该等下次读取")
         assertEquals(listOf("高等数学"), store.load(name).map { it.name })
         assertEquals(3, store.settingsOf(name)?.currentWeek, "当前周要落在行上")
         assertEquals(18, store.settingsOf(name)?.totalWeeks)
@@ -67,14 +63,13 @@ class SingleScheduleImportTest {
         assertEquals(true, store.displaySettingsOf(name)?.smartWeekend)
         assertEquals(false, store.displaySettingsOf(name)?.showNonCurrentWeek)
 
-        // 卸掉行表：读路径只剩 prefs。还能读到课，说明导入确实写了两份（blob + 行）；
-        // 读到空才是「只有表」。
+        // 卸掉行表后读不到课，说明 prefs 里没有课程副本
         repository.invalidateAllCaches()
         CourseStorage.install { null }
         assertEquals(
             emptyList(),
             repository.getCoursesForSchedule(name),
-            "prefs 里不该再留课程副本：那是会过期的第二真相",
+            "prefs 里不该留课程副本：那是会过期的第二真相",
         )
     }
 

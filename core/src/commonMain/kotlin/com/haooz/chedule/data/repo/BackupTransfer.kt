@@ -1,7 +1,6 @@
 package com.haooz.chedule.data.repo
 
 import com.haooz.chedule.data.backup.decodeCourses
-import com.haooz.chedule.data.backup.decodeLongList
 import com.haooz.chedule.data.backup.decodeScheduleFolders
 import com.haooz.chedule.data.backup.decodeStringList
 import com.haooz.chedule.data.backup.encodeCourses
@@ -10,6 +9,7 @@ import com.haooz.chedule.data.backup.encodeStringList
 import com.haooz.chedule.data.backup.encodeTimeConfig
 import com.haooz.chedule.data.backup.ensureEmptyScheduleCourseEntries
 import com.haooz.chedule.data.backup.normalizeFullScheduleBackup
+import com.haooz.chedule.data.backup.parseLongIdList
 import com.haooz.chedule.data.backup.parseTimeConfigSnapshotOrNull
 import com.haooz.chedule.data.backup.shouldPreserveRestoredFolderMembership
 import com.haooz.chedule.data.backup.validateSingleScheduleCourseData
@@ -22,23 +22,12 @@ import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.NexioLog
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_CLASS_START_TIME
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_COURSES
 import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_CURRENT_SCHEDULE_ID
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_CURRENT_TIME_CONFIG_ID
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_CURRENT_WEEK
 import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_DEFAULT_FOLDER_MIGRATED
 import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_SCHEDULE_FOLDERS
 import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_SCHEDULE_NAMES
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_SHOW_NON_CURRENT_WEEK
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_SMART_WEEKEND
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_TEACHING_WEEK_REORGANIZATIONS
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_TIME_CONFIG_IDS
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_TOTAL_WEEKS
 import com.haooz.chedule.data.repo.CourseRepository.Companion.MAX_TOTAL_WEEKS
 import com.haooz.chedule.data.repo.CourseRepository.Companion.SCHEDULE_KEY_PREFIX
-import com.haooz.chedule.data.repo.CourseRepository.Companion.SCHEDULE_TIME_CONFIG_PREFIX
-import com.haooz.chedule.data.repo.CourseRepository.Companion.TIME_CONFIG_PREFIX
 import com.haooz.chedule.data.repo.CourseRepository.Companion.normalizeClassStartDate
 import com.haooz.chedule.data.repo.CourseRepository.Companion.parseFlexibleDate
 import com.haooz.chedule.data.storage.CourseRowAnchor
@@ -53,10 +42,9 @@ import com.haooz.chedule.data.util.todayLocalDate
  * 只负责「数据在键值快照与实体表之间搬一个来回」；格式定义与结构校验在 `ScheduleBackup`。
  *
  * 两条硬约定：
- * - **只带走课表内容键**（[isScheduleContentKey]）；提醒 / 小组件 / 个性化 / 外观等设备本地设置
- *   既不导出，恢复时也不覆盖本机。表管的键由 [materializeRowBackedKeys] 物化，表答不出就删键，
- *   不拿键值里的旧副本顶上。
- * - **恢复后立刻重建实体表**。留一个「等下次启动再迁」的窗口，窗口里读表读到的是刚被清空的行。
+ * - **只带走课表内容键**（[isScheduleContentKey]），提醒 / 小组件 / 个性化 / 外观等设备本地设置
+ *   既不导出，恢复时也不覆盖本机。表管的键由 [materializeRowBackedKeys] 物化，表答不出就删键。
+ * - **恢复后立刻重建实体表**，不留「等下次启动再迁」的窗口。
  */
 internal class BackupTransfer(private val host: RepoHost) {
 
@@ -78,7 +66,7 @@ internal class BackupTransfer(private val host: RepoHost) {
                 }
             }
         }
-        // 键不在镜像里也要有：恢复方靠这两个键判断「有哪些课表、当前看的是哪张」
+        // 键不在 prefs 里也要有：恢复方靠这两个键判断「有哪些课表、当前看的是哪张」
         if (KEY_SCHEDULE_NAMES !in result) result[KEY_SCHEDULE_NAMES] = encodeStringList(names)
         if (KEY_CURRENT_SCHEDULE_ID !in result) {
             result[KEY_CURRENT_SCHEDULE_ID] = host.getCurrentScheduleId()
@@ -219,12 +207,9 @@ internal class BackupTransfer(private val host: RepoHost) {
 
         val rows = host.rowStore()
             ?: error("单课表导入失败：课程行表没有接线 schedule=$scheduleName")
-        val anchor = host.courseRowAnchor(scheduleName)
-            ?: error("单课表导入拿不到锚点行：schedule=$scheduleName")
-        // importAll 自带校验与导入标记，写完就是唯一真相，没有 blob 残留
-        rows.importAll(anchor, courses)
+        rows.replaceAll(host.courseRowAnchor(scheduleName), courses)
 
-        // 设置只写行，不写 prefs 镜像：读路径只认行
+        // 设置只写行
         if (normalizedClassStart != null || currentWeek != null || totalWeeks != null) {
             host.writeRowSettings(
                 scheduleId = scheduleName,
@@ -319,20 +304,13 @@ internal class BackupTransfer(private val host: RepoHost) {
         }
 
         // 三个设置字段只取行里的值，**不走 getClassStartTime**：它缺值时会写今天并建行，
-        // 导出过程中建行，下面物化到的就是默认列 —— 等于把用户设置改成默认值。
-        //
-        // 行缺失时回退读 prefs 的旧副本：迁移没跑完（老版本升级中断、库被清过）时行是空的，
-        // 但 prefs 里那份仍是用户真实设置。直接删键等于备份里丢开学日 —— 恢复端算不出周次，
-        // 会落到「第 1 周」。
-        val prefsSnapshot = host.prefs.all()
+        // 导出过程中建行，物化到的就是默认列。
         names.forEach { name ->
             val prefix = host.getScheduleKeyPrefix(name)
             val row = host.rowSettingsOf(name)
-            val currentWeek = row?.currentWeek ?: (prefsSnapshot["${prefix}$KEY_CURRENT_WEEK"] as? Number)?.toInt()
-            val totalWeeks = row?.totalWeeks ?: (prefsSnapshot["${prefix}$KEY_TOTAL_WEEKS"] as? Number)?.toInt()
+            val currentWeek = row?.currentWeek
+            val totalWeeks = row?.totalWeeks
             val classStart = row?.classStart
-                ?: (prefsSnapshot["${prefix}$KEY_CLASS_START_TIME"] as? String)
-                    ?.let { normalizeClassStartDate(it) }
 
             if (currentWeek != null) result["${prefix}$KEY_CURRENT_WEEK"] = currentWeek
             else result.remove("${prefix}$KEY_CURRENT_WEEK")
@@ -342,8 +320,7 @@ internal class BackupTransfer(private val host: RepoHost) {
             else result.remove("${prefix}$KEY_CLASS_START_TIME")
         }
 
-        // 显示开关：行不存在就不写。写默认值等于替用户伪造一次设置，
-        // 而镜像里如果还留着旧值，上面的遍历已经带进来了。
+        // 显示开关：行不存在就不写。写默认值等于替用户伪造一次设置。
         names.forEach { name ->
             val prefix = host.getScheduleKeyPrefix(name)
             val display = runCatching { rows?.displaySettingsOf(name) }.getOrNull()
@@ -356,7 +333,7 @@ internal class BackupTransfer(private val host: RepoHost) {
             result["${prefix}$KEY_SHOW_NON_CURRENT_WEEK"] = display.showNonCurrentWeek
         }
 
-        // 重组规则必须走读路径：迁移会把 prefs 副本删掉，这里自己拼键等于「备份里永远没有这一块」
+        // 重组规则必须走读路径：自己拼键等于「备份里永远没有这一块」
         names.forEach { name ->
             val prefix = host.getScheduleKeyPrefix(name)
             val raw = host.teachingWeekReorganizationsRawOf(name)
@@ -385,13 +362,7 @@ internal class BackupTransfer(private val host: RepoHost) {
     /**
      * 恢复全量备份：**直接把扁平备份写进实体表**。
      *
-     * 以前这条路是「把备份灌回 prefs → 调 migrateLegacyEntitiesOnce 建表」，靠一次性迁移器
-     * 当搬运工。迁移器是有版本门槛的（`isFullyMigrated`），恢复时还得先把它清掉才肯重跑，
-     * 任何一步失败都会留下「prefs 新数据 / 表里旧数据」的半套状态 —— 「恢复后设置没了」
-     * 这一类问题基本都出在这里。
-     *
-     * 现在 prefs 只承担目录（课表名单 / 文件夹 / 当前课表指针）和功能开关，
-     * 课表内容一律直接写表。
+     * prefs 只承担目录（课表名单 / 文件夹 / 当前课表指针）和功能开关，课表内容一律直接写表。
      */
     private fun restoreAllPreferences(
         data: Map<String, Any>,
@@ -415,8 +386,6 @@ internal class BackupTransfer(private val host: RepoHost) {
                 StoredTimeConfig(id, config.name, encodeTimeConfig(TimeConfig.sanitize(id, config)))
             )
         }
-        val legacyPointer = (data[KEY_CURRENT_TIME_CONFIG_ID] as? Number)?.toLong()?.takeIf { it > 0 }
-
         // ③ 文件夹
         val folders = (data[KEY_SCHEDULE_FOLDERS] as? String)
             ?.let { raw -> runCatching { decodeScheduleFolders(raw) }.getOrNull() }
@@ -439,7 +408,7 @@ internal class BackupTransfer(private val host: RepoHost) {
             val boundId = (data["$SCHEDULE_TIME_CONFIG_PREFIX$name"] as? Number)?.toLong() ?: 0L
             var configId = boundId.takeIf { it > 0 && configs.containsKey(it) } ?: 0L
             if (configId == 0L) {
-                val seed = configs[legacyPointer] ?: configs.values.firstOrNull()
+                val seed = configs.values.firstOrNull()
                 configId = if (seed != null) {
                     host.addTimeConfig(seed.copy(id = 0L, name = name))
                 } else {
@@ -467,7 +436,7 @@ internal class BackupTransfer(private val host: RepoHost) {
             )
             // setBinding 会补齐两行外键目标并建出课表行（带三个设置值）
             rows.setBinding(anchor)
-            rows.importAll(anchor, readRestoredCourses(data, name))
+            rows.replaceAll(anchor, readRestoredCourses(data, name))
 
             (data["schedule_${name}_$KEY_SMART_WEEKEND"] as? Boolean)
                 ?.let { rows.writeSmartWeekend(name, it) }
@@ -477,8 +446,7 @@ internal class BackupTransfer(private val host: RepoHost) {
                 ?.let { rows.writeTeachingWeekReorganizations(name, it) }
         }
 
-        // ⑤ prefs 只剩目录层。历史镜像键（time_config_* / schedule_{名}_* / 绑定）一律不留 ——
-        //    它们本来是「表 → prefs」的写穿副本，现在没有读者了
+        // ⑤ prefs 只剩目录层，历史镜像键（time_config_* / schedule_{名}_* / 绑定）一律不留
         host.saveScheduleNames(names)
         val currentScheduleId = (data[KEY_CURRENT_SCHEDULE_ID] as? String)
             ?.takeIf { it in names } ?: names.first()
@@ -502,7 +470,7 @@ internal class BackupTransfer(private val host: RepoHost) {
     /** 备份里的作息：`time_config_ids` 给顺序，`time_config_{id}` 给内容。 */
     private fun readRestoredTimeConfigs(data: Map<String, Any>): Map<Long, TimeConfig> {
         val declared = when (val raw = data[KEY_TIME_CONFIG_IDS]) {
-            is String -> parseIdList(raw)
+            is String -> parseLongIdList(raw)
             is Number -> listOf(raw.toLong())
             else -> emptyList()
         }
@@ -517,17 +485,6 @@ internal class BackupTransfer(private val host: RepoHost) {
         }.toMap()
     }
 
-    /** `time_config_ids` 有逗号分隔 / JSON 数组两种写法。 */
-    private fun parseIdList(raw: String): List<Long> {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        return if (trimmed.startsWith("[")) {
-            runCatching { decodeLongList(trimmed) }.getOrDefault(emptyList())
-        } else {
-            trimmed.split(",").mapNotNull { it.trim().toLongOrNull() }
-        }
-    }
-
     private fun readRestoredCourses(data: Map<String, Any>, name: String): List<Course> {
         val raw = data["schedule_${name}_$KEY_COURSES"] as? String ?: return emptyList()
         return runCatching { decodeCourses(raw) }.getOrDefault(emptyList())
@@ -535,7 +492,7 @@ internal class BackupTransfer(private val host: RepoHost) {
             .map { it.copy(scheduleId = name) }
     }
 
-    /** 表 → prefs 的历史写穿副本。目录键（schedule_names / schedule_folders）不算。 */
+    /** 表 → prefs 的写穿副本。目录键（schedule_names / schedule_folders）不算。 */
     private fun isLegacyMirrorKey(key: String): Boolean = when {
         key == KEY_SCHEDULE_NAMES || key == KEY_SCHEDULE_FOLDERS -> false
         key.startsWith(SCHEDULE_TIME_CONFIG_PREFIX) -> true
@@ -547,12 +504,8 @@ internal class BackupTransfer(private val host: RepoHost) {
     /**
      * 恢复后把「当前周」对齐到今天对应的教学周。
      *
-     * `current_week` 在这个产品里是**派生缓存**：`CourseViewModel.loadEssentialData` 每次都用
-     * 开学日算出的值覆盖它。备份里那一份只是导出瞬间的快照，跨设备恢复时经常对不上：
-     * 老备份没有这个键、迁移空窗期被写成默认 1、或者用户在旧设备上手动选过周。
-     * 留着它就会表现为「恢复后回到第 1 周，要旧设备再备份一次才好」。
-     *
-     * 开学日才是真相：有开学日就按今天重算并写回；没有开学日就保留备份值（那时也无从推算）。
+     * `current_week` 是派生缓存（每次按开学日重算），备份里那份只是导出瞬间的快照，
+     * 跨设备恢复经常对不上。开学日才是真相：有开学日就重算写回，没有就保留备份值。
      */
     private fun realignCurrentWeekToToday() {
         val today = todayLocalDate()
@@ -606,10 +559,21 @@ internal class BackupTransfer(private val host: RepoHost) {
     private fun isScheduleContentKey(key: String): Boolean =
         key.startsWith(SCHEDULE_KEY_PREFIX) ||
             key.startsWith(TIME_CONFIG_PREFIX) ||
-            key == KEY_CURRENT_SCHEDULE_ID ||
-            key == KEY_CURRENT_TIME_CONFIG_ID
+            key == KEY_CURRENT_SCHEDULE_ID
 
     private companion object {
         const val TAG = "BackupTransfer"
+
+        // 备份里的扁平键名。这是备份格式契约，改名等于换格式。
+        const val KEY_COURSES = "courses"
+        const val KEY_CURRENT_WEEK = "current_week"
+        const val KEY_TOTAL_WEEKS = "total_weeks"
+        const val KEY_CLASS_START_TIME = "class_start_time"
+        const val KEY_TEACHING_WEEK_REORGANIZATIONS = "teaching_week_reorganizations"
+        const val KEY_SMART_WEEKEND = "smart_weekend"
+        const val KEY_SHOW_NON_CURRENT_WEEK = "show_non_current_week"
+        const val KEY_TIME_CONFIG_IDS = "time_config_ids"
+        const val TIME_CONFIG_PREFIX = "time_config_"
+        const val SCHEDULE_TIME_CONFIG_PREFIX = "schedule_time_config_"
     }
 }

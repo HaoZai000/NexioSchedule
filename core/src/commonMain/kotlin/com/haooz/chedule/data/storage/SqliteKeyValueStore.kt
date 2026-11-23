@@ -4,17 +4,13 @@ import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.synchronizedOn
 import kotlin.concurrent.Volatile
 
-/**
- * 键值表的一行。[type] 取 `s`/`i`/`l`/`f`/`b`/`ss`，与 [FileKeyValueStore] 的落盘标签一致。
- */
+/** 键值表的一行。[type] 取 `s`/`i`/`l`/`f`/`b`/`ss`。 */
 class KvRow(val key: String, val type: String, val value: Any)
 
 /**
- * 键值表的存储后端。接口只为宿主机单测能跑真事务，不需要真机或 Robolectric。
+ * 键值表的存储后端。抽成接口只为宿主机单测能跑真事务，不需要真机或 Robolectric。
  *
- * 放在 commonMain：三端共用 [SqlDriverBackend]，Android 只多一层 SharedPreferences 导入。
- *
- * ⚠ [SqlTx] 的方法只在 [transaction] 块内有效，块外拿到的事务不代表任何一致性。
+ * ⚠ [SqlTx] 的方法只在 [transaction] 块内有效。
  */
 interface SqlBackend {
 
@@ -23,46 +19,25 @@ interface SqlBackend {
     /** 启动时一次性把整个命名空间读进内存。键值总量是几百行量级，不需要分页。 */
     fun loadNamespace(namespace: String): List<KvRow>
 
-    /** 导入标记等元数据。业务数据一律不进这张表。 */
-    fun readMeta(key: String): String?
-
     interface SqlTx {
         fun upsert(namespace: String, row: KvRow)
         fun delete(namespace: String, key: String)
         fun clearNamespace(namespace: String)
-
-        /** 事务内回读，供导入自校验：写完立刻查一遍，对不上就整体回滚。 */
-        fun load(namespace: String): List<KvRow>
-
-        fun putMeta(key: String, value: String)
     }
 }
 
 /**
  * [KeyValueStore] 的 SQLite 实现：内存快照 + 行级写入 + 单事务提交。
  *
- * 读是纯内存**且无锁**；写只碰受影响的行，`edit{}` 内的多次 put 合并成一次事务。
- * 每个命名空间只能有一个实例（[SqliteStorage] / [SqlNamespaceStorage] 缓存），
- * 两份快照会互相看不见。`edit{}` 在副本上生效，提交失败时内存同步回滚。
- *
- * ## 读为什么不用锁
- *
- * [data] 是**不可变快照**：每次写入都整份换新（copy-on-write），绝不原地改。读只取一次
- * 字段引用再查表，看到的一定是某个完整提交后的状态。`@Volatile` 只保证「换指针」这件事
- * 对别的线程立即可见。
- *
- * 这条路径在 draw 期被反复走（`getScheduleTimeConfigId`、主题、显示开关），原来的
- * `synchronizedOn(lock) { data[key] }` 会让每一帧去抢一把正被写操作持着的 monitor ——
- * 而 Native 侧 [synchronizedOn] 是直通实现，加了锁也只是 JVM/Android 单方面的开销。
- *
- * 写换快照在 [commitLock] 里串行（不必用 [lock]：读根本不进锁）。
+ * 读是纯内存且无锁（[data] 是不可变快照，写入整份换新），写只碰受影响的行，
+ * `edit{}` 内的多次 put 合并成一次事务。每个命名空间只能有一个实例。
  */
 class SqliteKeyValueStore(
     private val backend: SqlBackend,
     private val namespace: String,
 ) : KeyValueStore {
 
-    /** 只守 [listeners]，读路径不再经过它。 */
+    /** 只守 [listeners]，读路径不经过它。 */
     private val lock = Any()
 
     /** 串行化「落盘 + 换内存快照」，让并发写入按提交顺序换指针。 */
@@ -70,18 +45,12 @@ class SqliteKeyValueStore(
 
     /**
      * 全量内存快照，**不可变**：任何写入都换新实例，原地修改会破坏无锁读的可见性假设。
-     *
      * `LinkedHashMap` 保插入顺序（`all()` 的键序即导入顺序）。
      */
     @Volatile
     private var data: Map<String, KvRow> = LinkedHashMap()
 
-    /**
-     * 变更监听。强引用；由注册方持 token 注销。
-     *
-     * 用普通 list + [lock] 而不是 `CopyOnWriteArrayList`：后者是 JVM 专有，
-     * Kotlin/Native 上没有；监听器只有个位数，加锁复制一次的开销可以忽略。
-     */
+    /** 变更监听。用普通 list + [lock]：`CopyOnWriteArrayList` 是 JVM 专有，监听器只有个位数。 */
     private val listeners = mutableListOf<(String) -> Unit>()
 
     init {
@@ -92,7 +61,7 @@ class SqliteKeyValueStore(
 
     // ── 读 ────────────────────────────────────────────────────────────────────
 
-    /** 只取一次 [data]：两次读之间别的线程可能换了快照，取两次会拼出不属于同一状态的值。 */
+    /** 只取一次 [data]：两次读之间别的线程可能换了快照。 */
     private fun row(key: String): KvRow? = data[key]
 
     override fun getString(key: String, defaultValue: String): String =
@@ -301,7 +270,7 @@ class SqliteKeyValueStore(
     companion object {
         const val TAG = "SqliteKeyValueStore"
 
-        // 与 FileKeyValueStore 的标签一字不差；改动会废掉两端备份兼容
+        // 与旧版 JSON 落盘的标签一字不差；改动会废掉两端备份兼容
         const val TYPE_STRING = "s"
         const val TYPE_INT = "i"
         const val TYPE_LONG = "l"

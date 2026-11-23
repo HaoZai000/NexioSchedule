@@ -8,14 +8,11 @@ import java.io.File
 import java.util.Properties
 
 /**
- * 桌面的存储装配：与 Android / iOS 同一个 `nexio.db` schema、同一份 [SqlDriverBackend]。
- *
- * 与 Android 的差别只有 driver（`JdbcSqliteDriver`）和「没有 SharedPreferences 要导入」。
- * 库文件放在调用方给的数据目录下，与旧版 `*.json` 偏好文件同目录、不同名。
+ * 桌面的存储装配：与 Android / iOS 同一个 `nexio.db` schema、同一份 [SqlDriverBackend]，
+ * 差别只有 driver（`JdbcSqliteDriver`）。
  *
  * ⚠ `JdbcSqliteDriver` **不像** `AndroidSqliteDriver` / `NativeSqliteDriver` 那样接 schema
  * 自动建表/迁移，必须自己读 `PRAGMA user_version` 再决定 create 还是 migrate。
- * 漏了这一步，老库会停在旧版本、查询新列直接失败。
  */
 object DesktopSqlStorage {
 
@@ -42,13 +39,8 @@ object DesktopSqlStorage {
     }
 
     /**
-     * 建桌面的 driver。几条连接级 pragma 必须从**连接属性**进来，不能在
-     * [SqlDriverBackend] 里跑：
-     *
-     * 实测（sqlite-jdbc）`driver.execute("PRAGMA foreign_keys = ON")` 是**静默无效**的 ——
-     * 回读仍是 0，而它走 `executeQuery` 又直接抛「Query does not return results」。
-     * 也就是说桌面端的外键其实一直是关着的（级联与 RESTRICT 全是装饰）。
-     * 连接属性是 sqlite-jdbc 唯一可靠的注入点；journal / synchronous 同理。
+     * 建桌面的 driver。三条连接级 pragma 必须从**连接属性**进来，不能在
+     * [SqlDriverBackend] 里跑：sqlite-jdbc 的 `execute` 走事务路径，pragma 静默失效。
      */
     internal fun openDriver(dbFile: File): JdbcSqliteDriver {
         val properties = Properties().apply {

@@ -18,7 +18,7 @@ import kotlin.test.assertEquals
  * 逐字段写反而容易在加字段时忘了补一条，那就和被测的 bug 同型了。
  *
  * 覆盖两条写入路径：
- * - [SqliteCourseRowStore.importAll]（迁移 / 恢复备份，自带自校验）
+ * - [SqliteCourseRowStore.replaceAll]（恢复备份，自带自校验）
  * - [SqliteCourseRowStore.writeDiff]（日常编辑，**没有**自校验，是最容易漏的地方）
  */
 class CourseRoundTripTest {
@@ -40,11 +40,11 @@ class CourseRoundTripTest {
     }
 
     @Test
-    fun `importAll 之后每个字段都能原样读回`() {
+    fun `整表写入之后每个字段都能原样读回`() {
         val anchor = anchor()
         val full = fullCourse()
 
-        store.importAll(anchor, listOf(full))
+        store.replaceAll(anchor, listOf(full))
 
         assertEquals(full, store.load(anchor.scheduleId).single(), "导入路径漏映射了某个字段")
     }
@@ -53,7 +53,7 @@ class CourseRoundTripTest {
     fun `writeDiff 之后每个字段都能原样读回`() {
         val anchor = anchor()
         // 先落一门全是默认值的课，再用 writeDiff 改成全字段非默认 ——
-        // 这条路径没有自校验，漏映射不会被 importAll 的 sameCourseContent 挡住
+        // 这条路径没有自校验，漏映射不会被 replaceAll 的 sameCourseContent 挡住
         val bare = Course(
             id = "c-full",
             name = "空",
@@ -67,10 +67,10 @@ class CourseRoundTripTest {
             weekType = Course.WEEK_TYPE_ALL,
             colorRes = 0L,
             // 必须显式给：写入时归属只认 anchor 的 scheduleId，读回的就是它；
-            // 留空会让 importAll 的自校验判成「写入后读不回来」
+            // 留空会让 replaceAll 的自校验判成「写入后读不回来」
             scheduleId = SCHEDULE,
         )
-        store.importAll(anchor, listOf(bare))
+        store.replaceAll(anchor, listOf(bare))
 
         val full = fullCourse()
         store.writeDiff(anchor, listOf(bare), listOf(full))
@@ -82,7 +82,7 @@ class CourseRoundTripTest {
     fun `清空可选字段后也能正确读回`() {
         val anchor = anchor()
         val full = fullCourse()
-        store.importAll(anchor, listOf(full))
+        store.replaceAll(anchor, listOf(full))
 
         // 反向：把所有可选字段清空，确认旧值不会残留在行里（custom_start_time 等是 NULL）
         val cleared = full.copy(

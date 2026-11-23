@@ -384,44 +384,4 @@ class HolidayManagerStorageTest {
         assertEquals(HolidayManager.SOURCE_APIHUBS, HolidayManager.holidaySource())
         assertTrue(HolidayManager.sourceUrlFor(2026).contains("apihubs.cn"))
     }
-
-    // ── 旧调休映射迁移（回调注入）─────────────────
-
-    private fun legacyWorkSwapRow() =
-        """{"date":"2026-09-20","endDate":"","name":"国庆节调休","type":1,""" +
-            """"followDate":"","followWeek":4,"followWeekday":3,"custom":false}"""
-
-    @Test
-    fun `迁移信任「换算出的日期确实在假期里」的旧映射`() {
-        // 把假期区间扩到包含 09-30，这样换算结果落在假期内 → 走「原样换算」分支
-        val coveringHoliday =
-            """{"date":"2026-09-28","endDate":"2026-10-08","name":"国庆节","type":0,""" +
-                """"followDate":"","followWeek":-1,"followWeekday":-1,"custom":false}"""
-        freshStore(mapOf("entries_2026" to "[${legacyWorkSwapRow()},$coveringHoliday]"))
-        HolidayManager.migrateLegacyFollowDates { week, weekday ->
-            if (week == 4 && weekday == 3) kotlinx.datetime.LocalDate(2026, 9, 30) else null
-        }
-        val migrated = HolidayManager.load(2026).first { it.type == HolidayEntry.TYPE_WORKSWAP }
-        assertEquals("2026-09-30", migrated.followDate)
-        // 标记写上了 → 第二次调用直接返回（不会重复迁移）
-        assertEquals(true, store.getBoolean("follow_date_migrated", false))
-    }
-
-    @Test
-    fun `迁移对失效的旧映射改用建议值`() {
-        // 假期是 10-01~10-08，换算出的 09-30 不在假期里 → 判定失效 → 用建议值（假期最后一个工作日 10-08）
-        freshStore(mapOf("entries_2026" to "[${legacyWorkSwapRow()},$holidayRow2026]"))
-        HolidayManager.migrateLegacyFollowDates { week, weekday ->
-            if (week == 4 && weekday == 3) kotlinx.datetime.LocalDate(2026, 9, 30) else null
-        }
-        val migrated = HolidayManager.load(2026).first { it.type == HolidayEntry.TYPE_WORKSWAP }
-        assertEquals("2026-10-08", migrated.followDate, "失效映射应回退到 suggestWorkSwapFollowTargets 的建议值")
-    }
-
-    @Test
-    fun `没有旧映射时只写迁移标记`() {
-        freshStore(mapOf("entries_2026" to "[$holidayRow2026]"))
-        HolidayManager.migrateLegacyFollowDates { _, _ -> error("不该被调用") }
-        assertEquals(true, store.getBoolean("follow_date_migrated", false))
-    }
 }

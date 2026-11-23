@@ -1,13 +1,9 @@
 package com.haooz.chedule.data
 
-import com.haooz.chedule.data.backup.BackupPayload
 import com.haooz.chedule.data.backup.encodeBackupJson
-import com.haooz.chedule.data.backup.encodeStringList
-import com.haooz.chedule.data.backup.parseBackupPayload
 import com.haooz.chedule.data.holiday.HolidayEntry
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.toJson
-import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.InMemoryKeyValueStore
 import com.haooz.chedule.data.util.jsonToPlainValue
@@ -76,21 +72,6 @@ class HolidaySchedulePartitionTest {
         assertTrue(HolidayManager.loadFor(2026, "表C").isEmpty())
         assertEquals(setOf(2026), HolidayManager.loadAllByYearFor("表A").keys)
         assertEquals(1, HolidayManager.loadAllByYearFor("表B")[2026]?.size)
-    }
-
-    @Test
-    fun `老全局数据迁移到当前课表后从全局命名空间移除`() {
-        val global = AppStorage.store("holiday_settings")
-        global.edit {
-            putString("entries_2026", JsonArray(listOf(holiday("国庆", "2026-10-01").toJson())).toString())
-        }
-        val current = CourseRepository.getInstance().getCurrentScheduleId()
-
-        HolidayManager.migrateToSchedulePartitionsOnce()
-
-        assertEquals(listOf("国庆"), HolidayManager.loadFor(2026, current).map { it.name })
-        assertTrue(!global.contains("entries_2026"))
-        assertTrue(global.getBoolean("schedule_partition_migrated_v1", false))
     }
 
     @Test

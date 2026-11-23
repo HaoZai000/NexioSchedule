@@ -11,7 +11,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.haooz.chedule.data.appearance.ThemeMode
 import com.haooz.chedule.data.storage.AppStorage
-import com.haooz.chedule.data.storage.KEY_CHANGED_ANYWHERE
 import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.nexioui.theme.NexioTheme
@@ -69,9 +68,8 @@ fun rememberAppSettingDark(): Boolean {
     val prefs = remember { AppStorage.store(APP_THEME_PREFS_FILE) }
     var mode by remember { mutableStateOf(prefs.getString(KEY_THEME_MODE, THEME_MODE_SYSTEM)) }
     DisposableEffect(prefs) {
-        // iOS 的通知不带 key（传哨兵），必须接受它
         val token = prefs.registerListener { key ->
-            if (key == KEY_CHANGED_ANYWHERE || key == KEY_THEME_MODE) {
+            if (key == KEY_THEME_MODE) {
                 mode = prefs.getString(KEY_THEME_MODE, THEME_MODE_SYSTEM)
             }
         }
@@ -112,7 +110,7 @@ fun rememberWeatherVisible(): Boolean {
     var enabled by remember { mutableStateOf(prefs.getBoolean(KEY_TODAY_INFO_CARDS, true)) }
     DisposableEffect(prefs) {
         val token = prefs.registerListener { key ->
-            if (key == KEY_CHANGED_ANYWHERE || key == KEY_TODAY_INFO_CARDS) {
+            if (key == KEY_TODAY_INFO_CARDS) {
                 enabled = prefs.getBoolean(KEY_TODAY_INFO_CARDS, true)
             }
         }
@@ -210,24 +208,15 @@ fun saveTodayViewMode(mode: TodayViewMode) {
     }
 }
 
-/**
- * 仅影响今日页/课程表页，与全局 theme_mode 隔离。
- *
- * ⚠ iOS 的 `NSUserDefaultsDidChangeNotification` 只通知「变了」、**不带 key**，
- * 所以回调里是无条件复查，而非按 key 精确过滤（见 `KEY_CHANGED_ANYWHERE`）。
- */
+/** 仅影响今日页/课程表页，与全局 theme_mode 隔离。 */
 @Composable
 fun rememberScheduleThemeMode(): ThemeMode {
     val prefs = remember { AppStorage.store(SCHEDULE_THEME_PREFS_FILE) }
     val themeMode = remember { mutableStateOf(loadScheduleThemeMode()) }
 
     DisposableEffect(prefs) {
-        // ⚠ iOS 传 `KEY_CHANGED_ANYWHERE` 哨兵（系统通知不带 key），
-        //   按 key 精确过滤会让 iOS 永远收不到生效。
         val token = prefs.registerListener { key ->
-            if (key == KEY_CHANGED_ANYWHERE ||
-                key == ThemeMode.SCHEDULE_THEME_MODE_KEY
-            ) {
+            if (key == ThemeMode.SCHEDULE_THEME_MODE_KEY) {
                 themeMode.value = loadScheduleThemeMode()
             }
         }

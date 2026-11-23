@@ -8,33 +8,26 @@ import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NexioLog
 
 /**
- * [CourseRowStore] 的实现。只用 [NexioDatabase] 与 `transactionWithResult`，无平台 API，
- * 所以放在 commonMain：三端一份逻辑，宿主机也能跑真 SQL。
+ * [CourseRowStore] 的 SQLite 实现，只用 [NexioDatabase] 与 `transactionWithResult`，
+ * 无平台 API，三端一份逻辑。
  *
- * 一次 [writeDiff] 一个事务，中途失败整体回滚。
+ * 一次写一个事务，中途失败整体回滚。
  * ⚠ `upsertCourse` 是 `INSERT OR REPLACE`，会级联删掉子表，必须先 upsert 课程再写周次。
  */
 class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore {
 
     private val q get() = database.scheduleQueries
 
-    /**
-     * ⚠ 不许吞异常：读标记失败若被当成「未导入」，调用方会从（已被删掉的）blob 重新导入，
-     * 而 blob 不存在时就是「导入一张空表」—— 直接把这张课表清空。读不了就让它抛。
-     */
-    override fun isImported(scheduleId: String): Boolean =
-        q.readMeta(importKey(scheduleId)).executeAsOneOrNull() != null
-
     override fun load(scheduleId: String): List<Course> = loadInTx(scheduleId)
 
-    override fun importAll(anchor: CourseRowAnchor, courses: List<Course>) {
+    override fun replaceAll(anchor: CourseRowAnchor, courses: List<Course>) {
         database.transactionWithResult {
             ensureAnchors(anchor)
-            // 先清空再灌，避免上次失败留下的半截行
+            // 先清空再灌，避免上次失败留下半截行
             q.deleteCoursesOfSchedule(anchor.scheduleId)
             courses.forEach { writeCourse(anchor.scheduleId, it) }
 
-            // 自校验：对拍不过就抛异常，事务回滚且不写导入标记，读取继续走 JSON
+            // 对拍不过就抛，事务整体回滚
             val readBack = loadInTx(anchor.scheduleId)
             if (!sameCourseContent(courses, readBack)) {
                 val lost = courses.size - readBack.size
@@ -43,14 +36,12 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
                         "读回 ${readBack.size} 门（差 $lost），已整体回滚"
                 )
             }
-            q.writeMeta(importKey(anchor.scheduleId), courses.size.toString())
         }
-        NexioLog.w(TAG, "课程已导入行表：schedule=${anchor.scheduleId}，${courses.size} 门")
+        NexioLog.w(TAG, "课程已整表写入：schedule=${anchor.scheduleId}，${courses.size} 门")
     }
 
     override fun writeDiff(anchor: CourseRowAnchor, previous: List<Course>, next: List<Course>) {
         val diff = diffCourses(previous, next)
-        // 无变化不开事务
         if (diff.deleted.isEmpty() && diff.updated.isEmpty()) return
 
         database.transactionWithResult {
@@ -61,27 +52,19 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
     }
 
     override fun renameSchedule(oldId: String, newId: String) {
-        // 同名等于「REPLACE 自己」：先级联删光课程，再把空行插回来、搬 0 门课、最后连锚点一起删掉，
-        // 而导入标记会被原样写回 —— 课表变空且再也不会从 JSON 重建。UI 挡了同名，存储层也得挡。
+        // 同名等于 REPLACE 自己：课程被级联删光，课表永久变空
         if (oldId == newId) return
         database.transactionWithResult {
-            val flag = q.readMeta(importKey(oldId)).executeAsOneOrNull()
-            // 顺序：先建新锚点（课程的 schedule_id 外键要指向它），再搬课程，最后删旧锚点
+            // 先建新锚点（外键要指向它），再搬课程，最后删旧锚点
             q.copyScheduleRow(newId, newId, oldId)
             q.moveCoursesToSchedule(newId, oldId)
             q.deleteSchedule(oldId)
-            q.deleteMeta(importKey(oldId))
-            // 标记一起搬，否则新名字被判成未导入，会从冻结的 JSON 重建
-            if (flag != null) q.writeMeta(importKey(newId), flag)
         }
     }
 
     override fun deleteSchedule(scheduleId: String) {
-        database.transactionWithResult {
-            // course 由 CASCADE 跟着删；标记一起清
-            q.deleteSchedule(scheduleId)
-            q.deleteMeta(importKey(scheduleId))
-        }
+        // course 由 CASCADE 跟着删
+        q.deleteSchedule(scheduleId)
     }
 
     override fun bindingOf(scheduleId: String): Long? =
@@ -89,7 +72,6 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
 
     override fun setBinding(anchor: CourseRowAnchor) {
         database.transactionWithResult {
-            // 外键目标先就位
             ensureAnchors(anchor)
             q.updateScheduleBinding(anchor.timeConfigId, anchor.scheduleId)
         }
@@ -137,36 +119,6 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
 
     override fun deleteTimeConfigRow(id: Long) {
         q.deleteTimeConfig(id)
-    }
-
-    // ── 升级体检 ──────────────────────────────────────────────────────────────
-
-    override fun allScheduleIds(): List<String> = q.selectAllScheduleIds().executeAsList()
-
-    override fun metaKeys(): List<String> = q.selectMetaKeys().executeAsList()
-
-    override fun deleteMetaKey(key: String) {
-        q.deleteMeta(key)
-    }
-
-    /**
-     * 孤儿行清理。**顺序有讲究**：先删 week / note，再删 course。
-     *
-     * 反过来的话，`deleteOrphanCourses` 删掉的孤儿课表课程要靠级联带走子行 ——
-     * 外键正常时确实会带走，但这几条本来就是给「外键曾经失效」的库补刀的，
-     * 不能依赖级联。
-     */
-    override fun purgeOrphanRows(): Map<String, Int> = database.transactionWithResult {
-        val weeks = q.deleteOrphanCourseWeeks().value.toInt()
-        val notes = q.deleteOrphanCourseWeekNotes().value.toInt()
-        val courses = q.deleteOrphanCourses().value.toInt()
-        val reorgs = q.deleteOrphanReorganizations().value.toInt()
-        mapOf(
-            "course_week" to weeks,
-            "course_week_note" to notes,
-            "course" to courses,
-            "teaching_week_reorganizations" to reorgs,
-        )
     }
 
     // ── 显示开关 ──────────────────────────────────────────────────────────────
@@ -236,11 +188,10 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
         database.transactionWithResult {
             q.deleteAllCourses()
             q.deleteAllSchedules()
-            // 课表删完之后才删文件夹：schedule.folder_id 是 SET NULL，顺序反了会白跑一遍
+            // 课表删完才能删文件夹：folder_id 是 SET NULL，顺序反了会白跑一遍
             q.deleteAllTeachingWeekReorganizations()
             q.deleteAllFolders()
             q.deleteAllTimeConfigs()
-            q.deleteCourseImportFlags()
         }
     }
 
@@ -249,12 +200,11 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
     /**
      * 读一个课表的全部课程（含周次 / 周备注）。
      *
-     * 事务内外都可用：读的是当前连接快照，事务内调用看到的就是该事务已写入的内容 ——
-     * [importAll] 的自校验依赖这一点。周次 / 周备注各一条查询取整表再分组，不按课循环查。
+     * 事务内外都可用：读的是当前连接快照，[replaceAll] 的自校验依赖这一点。
      */
     private fun loadInTx(scheduleId: String): List<Course> {
         val courses = q.selectCoursesOf(scheduleId).executeAsList()
-        // 空表省掉两次查询：大多数课表没有课程时这是首屏路径
+        // 空表省掉两次查询：没有课程时这是首屏路径
         if (courses.isEmpty()) return emptyList()
         val weeks = q.selectWeeksOfSchedule(scheduleId).executeAsList()
             .groupBy({ it.course_id }, { it.week.toInt() })
@@ -290,8 +240,8 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
     private fun writeCourse(scheduleId: String, course: Course) {
         q.upsertCourse(
             id = course.id,
-            // 归属只认调用方给的课表：course 自带的 scheduleId 可能是别的课表（复制 / 迁移残留），
-            // 跟着它写会把行挂到别的课表名下，这边读不到、那边多一门，还会 REPLACE 掉对面同 id 的行
+            // 归属只认调用方给的课表：课程自带的 scheduleId 可能属于别的课表，
+            // 跟着写会 REPLACE 掉对面同 id 的行
             schedule_id = scheduleId,
             name = course.name,
             classroom = course.classroom,
@@ -336,13 +286,7 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
         weekNotes = weekNotes,
     )
 
-    private fun importKey(scheduleId: String) = "$META_IMPORTED_PREFIX$scheduleId"
-
     private companion object {
         const val TAG = "SqliteCourseRowStore"
-        /** 与 SqliteStorage 的 `sp_imported:` 前缀区分：一个是偏好文件、一个是课程行。 */
-        const val META_IMPORTED_PREFIX = "courses_imported:"
-        /** 作息配置是否已从 prefs 同步进表。 */
-        const val META_TIME_CONFIGS_SYNCED = "time_configs_synced"
     }
 }

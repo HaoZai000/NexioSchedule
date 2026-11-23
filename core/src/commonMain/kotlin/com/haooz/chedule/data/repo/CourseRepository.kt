@@ -1,6 +1,5 @@
 package com.haooz.chedule.data.repo
 
-import com.haooz.chedule.data.backup.decodeCourses
 import com.haooz.chedule.data.backup.decodeStringList
 import com.haooz.chedule.data.backup.encodeStringList
 import com.haooz.chedule.data.backup.encodeTimeConfig
@@ -13,8 +12,6 @@ import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.PeriodTimeSource
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.model.TimeConfig
-import com.haooz.chedule.data.model.truncateNote
-import com.haooz.chedule.data.platform.AppInfo
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.currentDeviceInfo
 import com.haooz.chedule.data.platform.randomUuidV4
@@ -26,7 +23,6 @@ import com.haooz.chedule.data.storage.CourseStorage
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.storage.ScheduleFolder
 import com.haooz.chedule.data.storage.ScheduleRowSettings
-import com.haooz.chedule.data.storage.StorageHygiene
 import com.haooz.chedule.data.storage.StoredTimeConfig
 import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.data.util.CourseTimeSpan
@@ -98,7 +94,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
     @Volatile
     private var timeConfigsHydrated = false
 
-
     /**
      * 协作者（[BackupTransfer] 等）看到的仓库。
      *
@@ -150,7 +145,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         override fun setShowNonCurrentWeekFor(scheduleId: String, show: Boolean) =
             this@CourseRepository.setShowNonCurrentWeekFor(scheduleId, show)
 
-        override fun courseRowAnchor(scheduleId: String): CourseRowAnchor? =
+        override fun courseRowAnchor(scheduleId: String): CourseRowAnchor =
             this@CourseRepository.courseRowAnchor(scheduleId)
 
         override fun boundTimeConfigIdOrNull(scheduleId: String): Long? =
@@ -214,7 +209,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         catalog.migrateIntoDefaultFolder()
         pruneOrphanTimeConfigsIfNeeded()
     }
-
 
     // 变更回调：多播列表，避免后构造的 ViewModel 覆盖先注册的监听。
     // @Volatile 不可变列表 + 写时复制：读走快照、写不阻塞读。
@@ -321,7 +315,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
             }
         }
 
-        /** 兼容旧代码的构造方式 */
+        /** 单例入口 */
         operator fun invoke(): CourseRepository = getInstance()
 
         /** 开学日规范格式 yyyy/MM/dd */
@@ -374,14 +368,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         const val MAX_TOTAL_WEEKS = 30
 
         private const val PREFS_NAME = "course_schedule_prefs"
-        internal const val KEY_COURSES = "courses"
-        /** 坏 JSON 的留档键。原键被删掉，字节搬到这里，人工排查/恢复时还在。 */
-        internal const val KEY_CURRENT_WEEK = "current_week"
-        internal const val KEY_TOTAL_WEEKS = "total_weeks"
-        internal const val KEY_CLASS_START_TIME = "class_start_time"
-        internal const val KEY_TEACHING_WEEK_REORGANIZATIONS = "teaching_week_reorganizations"
-        internal const val KEY_SMART_WEEKEND = "smart_weekend"
-        internal const val KEY_SHOW_NON_CURRENT_WEEK = "show_non_current_week"
         internal const val KEY_CURRENT_SCHEDULE_ID = "current_schedule_id"
         internal const val KEY_SCHEDULE_NAMES = "schedule_names"
         internal const val KEY_SCHEDULE_FOLDERS = "schedule_folders"
@@ -403,18 +389,15 @@ class CourseRepository private constructor() : PeriodTimeSource {
         /** 0=勿扰 (FILTER_NONE)，1=静音 (RINGER_SILENT)，2=优先 (FILTER_PRIORITY) */
         internal const val KEY_CLASS_DND_MODE = "class_dnd_mode"
 
-        /** 上次跑升级体检的版本号。不匹配就在启动时清一次历史残留（见 runUpgradeHygieneIfNeeded）。 */
-        internal const val KEY_HYGIENE_VERSION = "storage_hygiene_version"
         internal const val KEY_SHIFT_MODE = "shift_mode_enabled"
         internal const val KEY_SHIFT_SELECTED_SCHEDULES = "shift_selected_schedules"
         internal const val KEY_DEFAULT_HOMEPAGE = "default_homepage"
         internal const val KEY_WIDGET_PADDING_MODE = "widget_padding_mode"
         internal const val SCHEDULE_KEY_PREFIX = "schedule_"
-        internal const val KEY_TIME_CONFIG_IDS = "time_config_ids"
-        internal const val KEY_CURRENT_TIME_CONFIG_ID = "current_time_config_id"
-        internal const val TIME_CONFIG_PREFIX = "time_config_"
-        // 不匹配 schedule_{name}_ 前缀，删/迁课表时需单独处理
-        internal const val SCHEDULE_TIME_CONFIG_PREFIX = "schedule_time_config_"
+
+        /** 新表默认值：第 1 周、20 周。 */
+        private const val DEFAULT_CURRENT_WEEK = 1
+        private const val DEFAULT_TOTAL_WEEKS = 20
 
         /**
          * 小组件 padding 档位的出厂默认档，仅在用户从未手动选过时生效：
@@ -429,18 +412,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         }
     }
 
-    /** 云备份恢复可能把 Int 存成 Float，读失败时按 Float 再存回 Int */
-    private fun safeGetInt(key: String, defValue: Int): Int {
-        try {
-            return prefs.getInt(key, defValue)
-        } catch (_: ClassCastException) {
-            val floatVal = prefs.getFloat(key, defValue.toFloat())
-            val intVal = floatVal.toInt()
-            prefs.edit { putInt(key, intVal) }
-            return intVal
-        }
-    }
-
     fun getCoursesForSchedule(scheduleId: String): List<Course> {
         courseCache[scheduleId]?.let { return it }
         val courses = loadCourses(scheduleId)
@@ -451,16 +422,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return courses
     }
 
-    /**
-     * 读一个课表的课程。行表是唯一真相。
-     *
-     * 旧版本这里还有一条「未导入就从 `schedule_{名}_courses` blob 懒导入」的路径 ——
-     * blob 早已不再写，留着只会变成一份会过期的第二真相（读失败兜底读到它、diff 基准
-     * 用它、备份导它）。恢复备份也已改成直写行表，这条路径彻底没有入口了。
-     */
+    /** 读一个课表的课程。行表是唯一真相，读失败按空表处理（界面宁可空也不能崩）。 */
     private fun loadCourses(scheduleId: String): List<Course> {
         val rows = CourseStorage.rows ?: run {
-            // 三端都装了行表，走到这里说明接线漏了。不做降级：读空表比读一份过期快照安全
             NexioLog.e(TAG, "课程行表没有接线，本次按空表处理：schedule=$scheduleId")
             return emptyList()
         }
@@ -472,74 +436,28 @@ class CourseRepository private constructor() : PeriodTimeSource {
         }
     }
 
-    /**
-     * 版本升级后的数据体检：只留标准数据，清掉历史残留。
-     *
-     * 「越升级越卡」的根子：历次改版留下的死键、已删课表的残留键、孤儿作息 / 孤儿课程行、
-     * meta 里的导入标记，没人清就一直躺着。而 `prefs.all()` 是**全量复制**，
-     * 备份导出、节假日加载、迁移都要走一遍 —— 键多一倍，这些路径就慢一倍。
-     *
-     * 只在版本号变化时跑（同版本第二次启动直接返回 null）；幂等，判据不足时整轮跳过。
-     * 必须放后台线程：会扫一遍 prefs 全表 + 若干 DELETE。
-     *
-     * @return 清理摘要；null 表示这次不用清（版本没变 / 版本号未知 / 清理失败）
-     */
-    fun runUpgradeHygieneIfNeeded(): String? {
-        val version = AppInfo.version
-        if (version.isBlank() || version == "unknown") return null
-        if (prefs.getString(KEY_HYGIENE_VERSION, "") == version) return null
-
-        val report = runCatching {
-            StorageHygiene(
-                prefs = prefs,
-                rows = CourseStorage.rows,
-                scheduleNames = { getScheduleNames() },
-                scheduleKeyPrefix = { getScheduleKeyPrefix(it) },
-            ).run()
-        }.getOrElse { e ->
-            // 清不掉不算故障：不写版本号，下次启动重试
-            NexioLog.w(TAG, "升级体检失败（不影响使用，下次启动重试）", e)
-            return null
-        }
-
-        prefs.edit { putString(KEY_HYGIENE_VERSION, version) }
-        if (!report.isEmpty) {
-            NexioLog.w(TAG, "升级体检 $version 清理结果：$report")
-            invalidateAllCaches()
-        }
-        return report.toString()
-    }
-
-
-    /**
-     * 行表的外键锚点。`schedule.time_config_id` 是 NOT NULL 外键，必须有一份真实存在的作息配置。
-     *
-     * 一个配置都没有时返回 null，调用方退回 JSON；不凭空造配置。
-     */
-    private fun courseRowAnchor(scheduleId: String): CourseRowAnchor? =
+    /** 行表的外键锚点：`schedule.time_config_id` 是 NOT NULL 外键，必须指向一份真实存在的作息。 */
+    private fun courseRowAnchor(scheduleId: String): CourseRowAnchor =
         // 只读不补绑。未绑定时用它实际会用到的那套（与 getScheduleTimeConfigId 同一回退）
         rowAnchorFor(scheduleId, boundTimeConfigIdOrNull(scheduleId) ?: firstTimeConfigIdOrZero())
 
     /**
      * 按指定绑定构造锚点。
      *
-     * 一个作息配置都没有时**不再放弃**：`getTimeConfig` 会现场播种一份默认配置，
-     * 让 `schedule.time_config_id` 有合法外键目标。否则这张课表永远迁不进实体表，
-     * 升级就卡在这里 —— 而升级只发生一次，卡住就是永久卡住。
+     * 锚点里的三个设置值只在「行还不存在」时落库（`INSERT OR IGNORE`），
+     * 所以取新表默认值即可；行已存在时设置由 [writeRowSettings] 单独写。
      */
-    private fun rowAnchorFor(scheduleId: String, timeConfigId: Long): CourseRowAnchor? {
+    private fun rowAnchorFor(scheduleId: String, timeConfigId: Long): CourseRowAnchor {
         val config = getTimeConfig(timeConfigId)
-        val prefix = getScheduleKeyPrefix(scheduleId)
         return CourseRowAnchor(
             scheduleId = scheduleId,
             timeConfigId = timeConfigId,
             timeConfigName = config.name,
             timeConfigPayload = encodeTimeConfigCached(config),
             sortOrder = getScheduleNames().indexOf(scheduleId).coerceAtLeast(0),
-            currentWeek = safeGetInt("${prefix}$KEY_CURRENT_WEEK", 1),
-            totalWeeks = safeGetInt("${prefix}$KEY_TOTAL_WEEKS", 20),
-            classStart = prefs.getStringOrNull("${prefix}$KEY_CLASS_START_TIME")
-                ?.let { normalizeClassStartDate(it) },
+            currentWeek = DEFAULT_CURRENT_WEEK,
+            totalWeeks = DEFAULT_TOTAL_WEEKS,
+            classStart = null,
         )
     }
 
@@ -560,13 +478,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return json
     }
 
-    /**
-     * 课表行上的设置值。**行是唯一真相**，不存在就返回 null，不回看 prefs。
-     *
-     * 以前这里还有一次「首次访问 prefs → 行」的同步：迁移把 prefs 副本删掉之后，
-     * 它只会把行里的正确值覆盖成默认值 —— 恢复备份后设置被重置就是这么来的。
-     * 现在搬数据只发生在 [migrateLegacyEntitiesOnce] 里。
-     */
+    /** 课表行上的设置值。**行是唯一真相**，不存在就返回 null。 */
     private fun rowSettingsOf(scheduleId: String): ScheduleRowSettings? {
         scheduleSettingsCache[scheduleId]?.let { return it }
         val rows = CourseStorage.rows ?: return null
@@ -577,31 +489,15 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return settings
     }
 
-    /** 行不存在时补建锚点行，返回是否真的新建了。 */
-    private fun createScheduleRowIfAbsent(rows: CourseRowStore, scheduleId: String): Boolean {
+    /** 行不存在时补建锚点行（新表 / 从没写过课程），返回是否真的建了。 */
+    private fun ensureScheduleRow(rows: CourseRowStore, scheduleId: String): Boolean {
         if (runCatching { rows.settingsOf(scheduleId) }.getOrNull() != null) return false
-        val anchor = courseRowAnchor(scheduleId) ?: return false
-        return runCatching { rows.setBinding(anchor) }
+        return runCatching { rows.setBinding(courseRowAnchor(scheduleId)) }
             .onFailure { NexioLog.w(TAG, "补建课表行失败：$scheduleId", it) }
             .isSuccess
     }
 
-    /**
-     * 行不存在（新表 / 从没写过课程）时补建锚点行，让「只写开关」这类操作也有行可落。
-     *
-     * 只建行，不从 prefs 补值：prefs 里那几块在迁移成功后就删了，能从 prefs 补到值
-     * 说明迁移没跑完 —— 那是「下次启动重跑迁移」的事，不是每次写都去猜。
-     */
-    private fun ensureScheduleRow(rows: CourseRowStore, scheduleId: String) {
-        createScheduleRowIfAbsent(rows, scheduleId)
-    }
-
-    /**
-     * 写行上的三个设置值，返回是否写成功。
-     *
-     * 只写行。prefs 里的同名字段是迁移源，迁移成功后就删了 —— 再写一份只会变成
-     * 会过期的第二真相，还要额外维护「谁是真相」的标记。
-     */
+    /** 写行上的三个设置值，返回是否写成功。只写行。 */
     private fun writeRowSettings(
         scheduleId: String,
         currentWeek: Int? = null,
@@ -636,10 +532,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return "共${weekCount}周，${courseCount}节课"
     }
 
-    private fun getScheduleKeyPrefix(): String {
-        return getScheduleKeyPrefix(getCurrentScheduleId())
-    }
-
     /** 指定课表前缀；导入到目标课表时用它把设置写到目标而非当前 */
     private fun getScheduleKeyPrefix(scheduleId: String): String {
         return "$SCHEDULE_KEY_PREFIX${scheduleId}_"
@@ -648,13 +540,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     fun getAllCourses(): List<Course> = getCoursesForSchedule(getCurrentScheduleId())
 
     /**
-     * 保存整个课表的课程列表。调用点都是「读全量 → 改内存 → 存全量」，签名保持不变；
-     * 差分在存储层做，改一门课只写一行。
-     *
-     * **写失败就抛**，不落 JSON 副本、不更新内存缓存：以前这里有「行写失败 → 把整表 encode 成
-     * `schedule_{名}_courses` → 清导入标记」的抢救路径，等于给同一次写入造第二真相，
-     * 而且它和真正的迁移源长得一模一样（读路径无法分辨「待迁移」和「抢救副本」）。
-     * 现在库写不进去就说明库坏了，让调用方看见异常，比「界面显示已保存、重启全丢」诚实。
+     * 保存整个课表的课程列表。调用点都是「读全量 → 改内存 → 存全量」，
+     * 差分在存储层做，改一门课只写一行。**写失败就抛**，不落第二份副本。
      */
     fun saveCourses(courses: List<Course>, notify: Boolean = true) {
         val scheduleId = getCurrentScheduleId()
@@ -662,21 +549,13 @@ class CourseRepository private constructor() : PeriodTimeSource {
         val rows = CourseStorage.rows
             ?: error("课程保存失败：课程行表没有接线 schedule=$scheduleId")
         val anchor = courseRowAnchor(scheduleId)
-            ?: error("课程保存失败：拿不到课表锚点行（没有可用作息配置）schedule=$scheduleId")
 
-        if (rows.isImported(scheduleId)) {
-            // 缓存可能未热（刚切表就保存）：必须拿到真实上一版，否则删掉的课不会被删
-            val previous = courseCache[scheduleId] ?: loadCourses(scheduleId)
-            runCatching { rows.writeDiff(anchor, previous, normalized) }
-                .onFailure { NexioLog.e(TAG, "课程行写入失败：schedule=$scheduleId", it) }
-                .getOrThrow()
-        } else {
-            // 这张表还没落过库（新建 / 刚恢复 / 之前的导入失败）：整表导入并写下导入标记。
-            // 不能只写 diff —— 没有标记的话下次读取会当成「未导入」再导一次空表，把课程抹掉。
-            runCatching { rows.importAll(anchor, normalized) }
-                .onFailure { NexioLog.e(TAG, "课程整表写入失败：schedule=$scheduleId", it) }
-                .getOrThrow()
-        }
+        // 缓存可能未热（刚切表就保存）：必须拿到真实上一版，否则删掉的课不会被删。
+        // 空表也走 diff —— 上一版是空，差集就是全插入。
+        val previous = courseCache[scheduleId] ?: loadCourses(scheduleId)
+        runCatching { rows.writeDiff(anchor, previous, normalized) }
+            .onFailure { NexioLog.e(TAG, "课程行写入失败：schedule=$scheduleId", it) }
+            .getOrThrow()
 
         synchronizedOn(cacheLock) {
             courseCache = courseCache + (scheduleId to normalized)
@@ -685,7 +564,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         if (notify) dispatchCourseChanged("bulk", "")
     }
 
-    /** 统一 scheduleId：blob 里可能残留别的课表 id。 */
+    /** 统一 scheduleId：调用方传进来的课程可能带着别的课表 id。 */
     private fun List<Course>.normalizeScheduleId(scheduleId: String): List<Course> =
         if (all { it.scheduleId == scheduleId }) this
         else map { if (it.scheduleId == scheduleId) it else it.copy(scheduleId = scheduleId) }
@@ -1059,7 +938,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun setCurrentWeek(week: Int) {
         val scheduleId = getCurrentScheduleId()
-        // 只写真相（行）；没有行表的平台由 writeRowSettings 自己写 prefs
         if (!writeRowSettings(scheduleId, currentWeek = week)) return
         notifyCourseChanged("settings")
     }
@@ -1084,12 +962,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         markScheduleSettingsChanged(scheduleId)
     }
 
-    /**
-     * 重组规则的原始 JSON，只从表读。
-     *
-     * 读和**备份导出**共用这一个口子 —— 导出曾经自己拼 prefs 键，迁移把键删掉之后
-     * 备份里就悄悄少了这一块，恢复时整份规则消失。
-     */
+    /** 重组规则的原始 JSON。读和备份导出共用这一个口子。 */
     private fun teachingWeekReorganizationsRawOf(scheduleId: String): String? =
         CourseStorage.rows?.let { rows ->
             runCatching { rows.teachingWeekReorganizationsOf(scheduleId) }.getOrNull()
@@ -1259,8 +1132,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     fun getSmartWeekend(scheduleId: String): Boolean {
-        // 只认表。行不存在就是「这张课表没设过」，取默认值 —— 不回看 prefs：
-        // 迁移成功后 prefs 副本已删，回落只会读到半套旧数据。
+        // 行不存在就是「这张课表没设过」，取默认值
         val row = CourseStorage.rows?.let { rows ->
             runCatching { rows.displaySettingsOf(scheduleId) }.getOrNull()
         }
@@ -1355,7 +1227,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     fun getShowNonCurrentWeek(scheduleId: String): Boolean {
-        // 只认表；行不存在取默认 true，不回看 prefs
+        // 行不存在取默认 true
         val row = CourseStorage.rows?.let { rows ->
             runCatching { rows.displaySettingsOf(scheduleId) }.getOrNull()
         }
@@ -1516,7 +1388,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     fun getPreClassReminderMinutes(): Int {
-        return safeGetInt(KEY_PRE_CLASS_REMINDER_MINUTES, 20)
+        return prefs.getInt(KEY_PRE_CLASS_REMINDER_MINUTES, 20)
     }
 
     fun setPreClassReminderMinutes(minutes: Int) {
@@ -1527,7 +1399,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     fun getPreClassReminderStartSection(): Int {
         // 节数被调小后旧值可能落在总节数之外（此时按时间窗筛选会一场空），读出时就夹一次；
         // 只夹返回值，不覆盖存储：节数调回去时用户原来的设置还在
-        return safeGetInt(KEY_PRE_CLASS_REMINDER_START_SECTION, 1)
+        return prefs.getInt(KEY_PRE_CLASS_REMINDER_START_SECTION, 1)
             .coerceIn(1, reminderSectionCount())
     }
 
@@ -1537,10 +1409,10 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 上课提醒结束节；0 = 不限（一直到最后节） */
     fun getPreClassReminderEndSection(): Int {
-        val raw = safeGetInt(KEY_PRE_CLASS_REMINDER_END_SECTION, 0).coerceAtLeast(0)
+        val raw = prefs.getInt(KEY_PRE_CLASS_REMINDER_END_SECTION, 0).coerceAtLeast(0)
         if (raw <= 0) return 0
         val total = reminderSectionCount()
-        val start = safeGetInt(KEY_PRE_CLASS_REMINDER_START_SECTION, 1).coerceIn(1, total)
+        val start = prefs.getInt(KEY_PRE_CLASS_REMINDER_START_SECTION, 1).coerceIn(1, total)
         return raw.coerceIn(start, total)
     }
 
@@ -1561,7 +1433,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     fun getNextDayReminderHour(): Int {
-        return safeGetInt(KEY_NEXT_DAY_REMINDER_HOUR, 21)
+        return prefs.getInt(KEY_NEXT_DAY_REMINDER_HOUR, 21)
     }
 
     fun setNextDayReminderHour(hour: Int) {
@@ -1569,7 +1441,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     fun getNextDayReminderMinute(): Int {
-        return safeGetInt(KEY_NEXT_DAY_REMINDER_MINUTE, 0)
+        return prefs.getInt(KEY_NEXT_DAY_REMINDER_MINUTE, 0)
     }
 
     fun setNextDayReminderMinute(minute: Int) {
@@ -1578,7 +1450,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 获取今日课程/课程提醒标准版小组件的 padding 档位（0=标准, 1=4×6, 2=4×7, 3=4×6无字, 4=4×7无字） */
     fun getWidgetPaddingMode(): Int {
-        return safeGetInt(KEY_WIDGET_PADDING_MODE, defaultWidgetPaddingMode)
+        return prefs.getInt(KEY_WIDGET_PADDING_MODE, defaultWidgetPaddingMode)
     }
 
     /** 设置今日课程/课程提醒标准版小组件的 padding 档位（0=标准, 1=4×6, 2=4×7, 3=4×6无字, 4=4×7无字） */
@@ -1605,7 +1477,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 0=勿扰 1=静音 2=优先；默认 1，通知仍可查看 */
     fun getClassDndMode(): Int {
-        return safeGetInt(KEY_CLASS_DND_MODE, 1)
+        return prefs.getInt(KEY_CLASS_DND_MODE, 1)
     }
 
     fun setClassDndMode(mode: Int) {
@@ -1793,12 +1665,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return firstTimeConfigIdOrZero()
     }
 
-    /**
-     * 这张课表绑定的配置。未绑定返回 null。
-     *
-     * 只读 `schedule.time_config_id`。prefs 的 `schedule_time_config_{名}` 是迁移源，
-     * 迁移成功后就删了 —— 再回看它就是读一份会过期的旧值。
-     */
+    /** 这张课表绑定的配置。未绑定返回 null。只读 `schedule.time_config_id`。 */
     private fun boundTimeConfigIdOrNull(scheduleId: String): Long? {
         val snapshot = bindingSnapshot
         // 按 id 集合校验：删配置后旧缓存自动判成未绑定，无需手动失效
@@ -1870,13 +1737,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return id
     }
 
-    /**
-     * 改绑作息。`schedule.time_config_id` 是唯一真相。
-     *
-     * prefs 的 `schedule_time_config_{名}` 只在没有行表的平台写（那里 prefs 就是真相）。
-     * 有行表时不再写穿：备份从表物化绑定（见 [materializeRowBackedKeys]），迁移完成后
-     * 这个键会被 [purgeMigratedPrefsKeys] 清掉。
-     */
+    /** 改绑作息。`schedule.time_config_id` 是唯一真相。 */
     fun setScheduleTimeConfigId(scheduleId: String, timeConfigId: Long) {
         // 0 是「一个配置都没有」的兜底值，不写进绑定
         if (timeConfigId == 0L) return
@@ -1887,18 +1748,12 @@ class CourseRepository private constructor() : PeriodTimeSource {
             return
         }
 
-        val anchor = rowAnchorFor(scheduleId, timeConfigId)
-        if (anchor == null) {
-            // 锚点建不出来说明库或作息表有问题：不能假装绑成功，否则界面显示新绑定、重启又变回去
-            NexioLog.e(TAG, "作息绑定拿不到锚点，本次改绑未生效：schedule=$scheduleId id=$timeConfigId")
-            return
-        }
-        val written = runCatching { rows.setBinding(anchor) }
+        val written = runCatching { rows.setBinding(rowAnchorFor(scheduleId, timeConfigId)) }
             .onFailure { NexioLog.w(TAG, "作息绑定写行表失败：schedule=$scheduleId id=$timeConfigId", it) }
             .isSuccess
         if (!written) return
 
-        // 写穿：换代次并只放这一条 —— 其他条目可能是在这次写入之前查的，一起作废
+        // 换代次并只放这一条：其他条目可能是在这次写入之前查的，一起作废
         synchronizedOn(cacheLock) {
             bindingSnapshot = BindingSnapshot(
                 generation = bindingSnapshot.generation + 1,
@@ -1962,12 +1817,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return ids
     }
 
-    /**
-     * 表 → 内存缓存，进程内一次。
-     *
-     * 不再做「首次访问把 prefs 同步进表」：那一步在迁移里做完了，
-     * 留着它只会在恢复备份后拿空 prefs 覆盖正确的行。
-     */
+    /** `time_config` 表 → 内存缓存，进程内一次。 */
     private fun hydrateTimeConfigs() {
         if (timeConfigsHydrated) return
         val rows = CourseStorage.rows ?: return
@@ -1999,18 +1849,13 @@ class CourseRepository private constructor() : PeriodTimeSource {
     fun getCurrentTimeConfigId(): Long {
         val scheduleId = getCurrentScheduleId()
         boundTimeConfigIdOrNull(scheduleId)?.let { return it }
-        // 未绑定：回退旧全局指针并补绑，避免节数被重置为默认
+        // 未绑定：回退到第一个配置并补绑，避免节数被重置为默认
         val resolved = firstTimeConfigIdOrZero()
         setScheduleTimeConfigId(scheduleId, resolved)
         return resolved
     }
 
-    /**
-     * 未绑定课表的兜底种子：第一个作息配置。
-     *
-     * 以前这里读旧版全局指针 `current_time_config_id`（多课表共用一个 id 的年代），
-     * 现在每张表都有自己的绑定，指针既没人维护也不该再有读者。
-     */
+    /** 未绑定课表的兜底种子：第一个作息配置。 */
     private fun firstTimeConfigIdOrZero(): Long = getTimeConfigIds().firstOrNull() ?: 0L
 
     fun getTimeConfig(id: Long): TimeConfig {
@@ -2018,17 +1863,16 @@ class CourseRepository private constructor() : PeriodTimeSource {
         // 表是唯一真相：hydrate 一次，之后全走内存缓存
         hydrateTimeConfigs()
         timeConfigCache[id]?.let { return it }
-        // 兜底配置必须经 sanitize 播种（内部 ensureRoutine 补默认作息）：裸默认配置 routines
-        // 为空，而 saveRoutine 按存储态校验「目标作息是否存在」，两头对不上会静默丢弃保存。
+        // 兜底配置必须经 sanitize 播种（内部补默认作息）：裸默认配置 routines 为空，
+        // 而 saveRoutine 校验「目标作息是否存在」，两头对不上会静默丢弃保存。
         val fallback = TimeConfig.sanitize(id, TimeConfig(id = id, name = "默认配置"))
-        // id=0 没数据是全新安装的正常状态；别的 id 读不到 = 配置真丢了，会静默回落 4/4/4
         if (id != 0L) NexioLog.e(TAG, "time_config $id 不存在，回落默认配置")
-        // 缺行必须落盘自愈：不写回去，routines 就一直是空的，保存链路永远起不来
+        // 缺行必须落盘自愈，否则 routines 一直是空的
         saveTimeConfig(fallback)
         return fallback
     }
 
-    /** 节数与节次时间都来自这里，保存时同步失效占用/全局节次缓存 */
+    /** 节数与节次时间都来自这里，保存时同步失效占用 / 全局节次缓存 */
     fun saveTimeConfig(config: TimeConfig) {
         val json = encodeTimeConfig(config)
         val rows = CourseStorage.rows
@@ -2109,8 +1953,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         if (ids.size <= 1) return
         val unbound = getScheduleNames().filter { boundTimeConfigIdOrNull(it) == null }
         if (unbound.isNotEmpty()) {
-            // 未绑定的课表回退到旧全局指针，指针值在下面的判据里
-            NexioLog.w(TAG, "课表 $unbound 未绑定时间配置，按旧指针计入在用水位（ids=$ids）")
+            NexioLog.w(TAG, "课表 $unbound 未绑定时间配置，按回退配置计入在用水位（ids=$ids）")
         }
         val bound = collectBoundTimeConfigIds() ?: run {
             NexioLog.w(TAG, "在用水位读不到（行表查询失败），跳过清理（ids=$ids）")
@@ -2124,7 +1967,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         }
         val kept = ids.filter { it in bound }
         saveTimeConfigIds(kept)
-        prefs.edit { orphans.forEach { remove("$TIME_CONFIG_PREFIX$it") } }
         CourseStorage.rows?.let { rows ->
             orphans.forEach { orphan -> runCatching { rows.deleteTimeConfigRow(orphan) } }
         }
@@ -2135,13 +1977,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
         NexioLog.w(TAG, "pruneOrphanTimeConfigs: 保留=$kept 删除=$orphans")
     }
 
-    /**
-     * 「正在被使用」的判据：全部课表绑定（行表 ∪ prefs 镜像，含已删课表的残留）
-     * + 旧全局指针及其解析值（未绑定的课表会回退到它）。
-     */
+    /** 「正在被使用」的判据：全部课表绑定 + 未绑定课表会回退到的第一个配置。 */
     private fun collectBoundTimeConfigIds(): Set<Long>? {
         val bound = boundTimeConfigIdsInUse()?.toMutableSet() ?: return null
-        bound.add(prefs.getLong(KEY_CURRENT_TIME_CONFIG_ID, 0L))
         bound.add(firstTimeConfigIdOrZero())
         return bound
     }
@@ -2177,8 +2015,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
         val prefKey = "${SCHEDULE_KEY_PREFIX}${scheduleId}_active_routine"
         val last = prefs.getStringOrNull(prefKey)
 
-        // 顺带把顶层镜像刷成当天生效的那套：跨日期切换本身没有写操作，不刷新会停在
-        // 上一个作息上，只读顶层的旧版本 App 与导出 prefs 原始 JSON 的备份会拿到过期时间。
+        // 顺带把整行刷成当天生效的那套：跨日期切换本身没有写操作，不刷新的话
+        // 备份导出的还是上一个作息的时间。
         val effective = config.effective()
         if (effective != config) saveTimeConfig(effective)
 

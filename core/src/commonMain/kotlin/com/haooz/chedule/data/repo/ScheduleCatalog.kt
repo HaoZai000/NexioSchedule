@@ -1,26 +1,15 @@
 package com.haooz.chedule.data.repo
 
-import com.haooz.chedule.data.backup.decodeCourses
-import com.haooz.chedule.data.holiday.HolidayManager
-import com.haooz.chedule.data.backup.decodeScheduleFolders
 import com.haooz.chedule.data.backup.decodeStringList
-import com.haooz.chedule.data.backup.encodeCourses
 import com.haooz.chedule.data.backup.encodeStringList
-import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.repo.CourseRepository.Companion.DEFAULT_FOLDER_ID
 import com.haooz.chedule.data.repo.CourseRepository.Companion.DEFAULT_FOLDER_NAME
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_CLASS_START_TIME
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_COURSES
 import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_CURRENT_SCHEDULE_ID
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_CURRENT_WEEK
 import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_DEFAULT_FOLDER_MIGRATED
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_SCHEDULE_FOLDERS
 import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_SCHEDULE_NAMES
-import com.haooz.chedule.data.repo.CourseRepository.Companion.KEY_TEACHING_WEEK_REORGANIZATIONS
-import com.haooz.chedule.data.repo.CourseRepository.Companion.SCHEDULE_KEY_PREFIX
-import com.haooz.chedule.data.repo.CourseRepository.Companion.SCHEDULE_TIME_CONFIG_PREFIX
 import com.haooz.chedule.data.storage.CourseRowStore
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.storage.ScheduleFolder
@@ -34,13 +23,10 @@ import kotlin.time.Clock
 /**
  * 课表目录：有哪些课表、当前看哪张、文件夹怎么分组。
  *
- * 只碰「目录」这一层：课表的存在与名字（`schedule_names` + `schedule.id`）、当前选中项、
- * 文件夹。课程内容、作息内容都不在这里 —— 新建课表只是建一行、配一套作息，
- * 不写任何课程。
+ * 只碰「目录」这一层：课表名与存在性（`schedule_names` + `schedule.id`）、当前选中项、文件夹。
  *
- * 改名与删除是这里唯一危险的操作，顺序固定为**先动行表、再动键值**：
- * 行表那步失败时键值还停在旧状态，重试仍然是完整的一次操作；反过来会留下
- * 「新名字下既没有行也没有课程」的空壳。
+ * 改名与删除的顺序固定为**先动行表、再动键值**：行表那步失败时键值还停在旧状态，
+ * 重试仍然是完整的一次操作。
  */
 internal class ScheduleCatalog(private val host: Host) {
 
@@ -219,8 +205,7 @@ internal class ScheduleCatalog(private val host: Host) {
     }
 
     fun renameSchedule(oldName: String, newName: String): List<String> {
-        // 同名短路：下面搬键的循环是「put 新键 → remove 旧键」，同名时等于写完自己删掉，
-        // 一次同名改名就能清空这张课表在 prefs 里的全部键。
+        // 同名短路：以课表名为主键，同名改名等于 REPLACE 自己，课程会被级联删光
         if (oldName == newName) return getScheduleNames()
         val names = getScheduleNames().toMutableList()
         val index = names.indexOf(oldName)
@@ -277,7 +262,6 @@ internal class ScheduleCatalog(private val host: Host) {
     fun getScheduleFolders(): List<ScheduleFolder> {
         foldersCache?.let { return it }
         val allNames = getScheduleNames()
-        // 只认表：迁移会把 prefs 里那份 JSON 删掉
         val stored = host.rowStore()?.let { rows -> runCatching { rows.folders() }.getOrNull() }
             .orEmpty()
         val seen = mutableSetOf<String>()

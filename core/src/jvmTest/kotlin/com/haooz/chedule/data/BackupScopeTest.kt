@@ -3,7 +3,6 @@ package com.haooz.chedule.data
 import com.haooz.chedule.data.backup.encodeStringList
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
-import com.haooz.chedule.data.storage.CourseStorage
 import com.haooz.chedule.data.storage.InMemoryKeyValueStore
 import kotlin.test.BeforeTest
 import kotlin.test.Test

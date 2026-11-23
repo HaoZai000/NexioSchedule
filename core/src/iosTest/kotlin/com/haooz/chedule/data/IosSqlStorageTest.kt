@@ -108,9 +108,8 @@ class IosSqlStorageTest {
             weekNotes = mapOf(2 to "小测"),
         )
 
-        rows.importAll(anchor, listOf(course))
+        rows.replaceAll(anchor, listOf(course))
 
-        assertTrue(rows.isImported("s1"), "导入必须留下标记")
         val loaded = rows.load("s1").single()
         assertEquals("高等数学", loaded.name)
         assertEquals(listOf(1, 2, 3), loaded.selectedWeeks)

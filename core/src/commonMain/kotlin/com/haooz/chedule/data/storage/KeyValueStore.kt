@@ -2,26 +2,12 @@ package com.haooz.chedule.data.storage
 
 /**
  * 跨平台键值存储。三端都是 SQLite（同一个 `nexio.db`、同一份 [SqlDriverBackend]），
- * 差别只在 driver：Android `AndroidSqliteDriver`、iOS `NativeSqliteDriver`、桌面 `JdbcSqliteDriver`。
+ * 差别只在 driver：Android `AndroidSqliteDriver`、iOS / 鸿蒙 `NativeSqliteDriver`、桌面 `JdbcSqliteDriver`。
  *
  * 1. 写入走 [edit]，一次 edit 是一个事务；
  * 2. 类型不匹配返回默认值，不抛异常；
  * 3. [all] 返回拷贝。
- *
- * 历史实现 [FileKeyValueStore]（JSON 文件）与 [UserDefaultsStore] 已退出运行时，
- * 只作备份格式的类型标签参照保留。
  */
-
-/**
- * 「不确定是哪个键」的哨兵常量。
- *
- * `registerListener` 的回调参数在 Android 上是准确的 key，在 iOS 上不是 ——
- * `NSUserDefaultsDidChangeNotification` 只说「有东西变了」，拿不到具体键，iOS 统一传本哨兵。
- * 所以凡是按 key 过滤的监听都必须同时接受它，否则 iOS 上会「收到通知但被过滤掉」，
- * 表现为设置项改了 UI 不刷新。
- */
-const val KEY_CHANGED_ANYWHERE: String = "__key_changed_anywhere__"
-
 interface KeyValueStore {
     fun getString(key: String, defaultValue: String): String
     fun getInt(key: String, defaultValue: Int): Int
@@ -45,16 +31,13 @@ interface KeyValueStore {
 
     fun clear()
 
-    /**
-     * 变更监听。iOS 侧只有「不带 key」的通知（传 [KEY_CHANGED_ANYWHERE]），
-     * 见 [UserDefaultsStore.registerListener]；确实没有等价能力的平台才返回 null。
-     */
+    /** 变更监听，回调参数是被改的键。 */
     fun registerListener(listener: (String) -> Unit): Any?
 
     fun unregisterListener(token: Any?)
 }
 
-/** 对应 `SharedPreferences.getString(key, null)`：键不存在返回 null；值不是字符串时返回空串。 */
+/** 键不存在返回 null；值不是字符串时返回空串。 */
 fun KeyValueStore.getStringOrNull(key: String): String? =
     if (contains(key)) getString(key, "") else null
 

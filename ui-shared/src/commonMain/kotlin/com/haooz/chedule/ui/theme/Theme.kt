@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import com.haooz.chedule.data.platform.currentDeviceInfo
 import com.haooz.chedule.data.storage.AppStorage
-import com.haooz.chedule.data.storage.KEY_CHANGED_ANYWHERE
 import com.haooz.chedule.ui.utils.APP_THEME_PREFS_FILE
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.KEY_THEME_MODE
@@ -132,14 +131,11 @@ fun CourseScheduleTheme(
     }
 
     DisposableEffect(prefs) {
-        // ⚠ iOS 回调不带 key（传 `KEY_CHANGED_ANYWHERE` 哨兵），Android 才给准确 key。
-        // 不能用 `key == KEY_THEME_MODE` 精确过滤：那样 iOS 收到通知也会被丢掉、主题不刷新。
-        // key 未知时无条件复查，已知时才精确过滤。
         val token = prefs.registerListener { key ->
-            if (key == KEY_CHANGED_ANYWHERE || key == KEY_THEME_MODE) {
+            if (key == KEY_THEME_MODE) {
                 themeMode.value = prefs.getString(KEY_THEME_MODE, THEME_MODE_SYSTEM)
             }
-            if (key == KEY_CHANGED_ANYWHERE || key == KEY_MONET_COLOR) {
+            if (key == KEY_MONET_COLOR) {
                 monetEnabled = prefs.getBoolean(KEY_MONET_COLOR, false)
             }
         }
@@ -149,9 +145,8 @@ fun CourseScheduleTheme(
     }
 
     DisposableEffect(hapticPrefs) {
-        // 同上：iOS 传哨兵 → 无条件复查，不能按 key 精确过滤。
         val token = hapticPrefs.registerListener { key ->
-            if (key == KEY_CHANGED_ANYWHERE || key == KEY_HAPTIC_FEEDBACK) {
+            if (key == KEY_HAPTIC_FEEDBACK) {
                 hapticFeedbackEnabled = hapticPrefs.getBoolean(KEY_HAPTIC_FEEDBACK, true)
             }
         }

@@ -6,8 +6,7 @@ import kotlin.concurrent.Volatile
 /**
  * 写行表前必须先就位的两行外键目标：`time_config(id)` 与 `schedule(id)`。
  *
- * 三个设置字段（当前周 / 总周数 / 开课日）跟着锚点一起落进行 —— 行建出来之后，
- * 读路径只认这几列，prefs 里已经没有副本了。
+ * 三个设置字段跟着锚点一起落进行。
  */
 data class CourseRowAnchor(
     val scheduleId: String,
@@ -21,26 +20,20 @@ data class CourseRowAnchor(
 )
 
 /**
- * 课程行表访问口。实现缺失时（[CourseStorage.rows] 为 null）调用方退回 JSON。
+ * 课程行表访问口。实现缺失时（[CourseStorage.rows] 为 null）读路径按空表处理。
  */
 interface CourseRowStore {
-
-    /** 该课表是否已从 JSON 导入。true 时行表是真相。 */
-    fun isImported(scheduleId: String): Boolean
 
     /** 读一个课表的全部课程（含周次 / 周备注）。 */
     fun load(scheduleId: String): List<Course>
 
-    /** 首次导入：整表写入 + 同一事务内回读对拍 + 写导入标记。对拍不一致抛异常并整体回滚。 */
-    fun importAll(anchor: CourseRowAnchor, courses: List<Course>)
+    /** 整表替换：清空该课表后写入，同一事务内回读对拍，对不上抛异常并整体回滚。 */
+    fun replaceAll(anchor: CourseRowAnchor, courses: List<Course>)
 
     /** 行级差量写：只写 [previous] 与 [next] 之间变了的课。 */
     fun writeDiff(anchor: CourseRowAnchor, previous: List<Course>, next: List<Course>)
 
-    /**
-     * 课表改名：把行数据搬到新名字下。不能删了等重新导入 ——
-     * 导入之后 JSON blob 不再更新，重建只会读到导入那一刻的课表。
-     */
+    /** 课表改名：把行数据搬到新名字下。删了等重新导入会丢掉改名后的全部改动。 */
     fun renameSchedule(oldId: String, newId: String)
 
     /** 删整张课表的数据（含锚点行，课程由外键级联删除）。 */
@@ -48,7 +41,6 @@ interface CourseRowStore {
 
     // ── 作息绑定 ──────────────────────────────────────────────────────────────
     // 绑定是 `schedule.time_config_id`（NOT NULL 外键）这一列，不另存键。
-    // 键名里带课表身份的话，改名要搬键、删表要删键、孤儿只能靠键名猜；作为列它跟着行走。
 
     /** 这张课表绑的作息配置 id。没有对应的行（未写过 / 库不可用）返回 null。 */
     fun bindingOf(scheduleId: String): Long?
@@ -60,19 +52,16 @@ interface CourseRowStore {
     fun bindings(): Map<String, Long>
 
     // ── 课表设置 ──────────────────────────────────────────────────────────────
-    // current_week / total_weeks / class_start 是 `schedule` 行上的列，prefs 键是写穿镜像
-    // （备份导出遍历 prefs，没有行表的平台也靠它）。
 
-    /** 三个设置值。行不存在返回 null。 */
+    /** 当前周 / 总周数 / 开课日。行不存在返回 null。 */
     fun settingsOf(scheduleId: String): ScheduleRowSettings?
 
     /** 写三个设置值；传 null 的字段保持库里的值。行不存在时静默无效，调用方需先补建行。 */
     fun writeSettings(scheduleId: String, currentWeek: Int?, totalWeeks: Int?, classStart: String?)
 
     // ── 显示开关 ──────────────────────────────────────────────────────────────
-    // 跟着课表走，以前是 prefs 的 schedule_{名}_smart_weekend / _show_non_current_week。
 
-    /** 两个显示开关。行不存在返回 null，调用方回落 prefs 的默认值。 */
+    /** 两个显示开关。行不存在返回 null。 */
     fun displaySettingsOf(scheduleId: String): ScheduleDisplaySettings?
 
     fun writeSmartWeekend(scheduleId: String, smart: Boolean)
@@ -80,7 +69,7 @@ interface CourseRowStore {
     fun writeShowNonCurrentWeek(scheduleId: String, show: Boolean)
 
     // ── 教学周重组规则 ────────────────────────────────────────────────────────
-    // payload 是整份规则列表的 JSON（TeachingWeekReorganization.encode 的产物）。
+    // payload 是整份规则列表的 JSON。
 
     /** 整份规则 JSON。没有行返回 null。 */
     fun teachingWeekReorganizationsOf(scheduleId: String): String?
@@ -97,39 +86,23 @@ interface CourseRowStore {
     fun deleteFolder(id: String)
 
     // ── 作息配置 ──────────────────────────────────────────────────────────────
-    // payload 是完整 TimeConfig JSON，一行一份；prefs 的 time_config_{id} 是写穿镜像。
+    // payload 是完整 TimeConfig JSON，一行一份。
 
     fun timeConfigs(): List<StoredTimeConfig>
 
-    /** 写一整行：先 UPDATE，不存在再 INSERT OR IGNORE（父表不能用 REPLACE，见 .sq 注释）。 */
+    /** 写一整行：先 UPDATE，不存在再 INSERT OR IGNORE。 */
     fun upsertTimeConfig(row: StoredTimeConfig)
 
     fun deleteTimeConfigRow(id: Long)
 
-    /** 全部作废（整库恢复备份后）。下次读取从恢复出的 JSON 重新导入。 */
+    /** 全部作废（整库恢复备份后）。 */
     fun invalidateAll()
-
-    // ── 升级体检 ──────────────────────────────────────────────────────────────
-    // 只服务 [StorageHygiene]：清掉「没有归属」的行。外键是 ON 的，健康库上这些都是空操作，
-    // 用来兜住历史上外键失效 / 手工改库留下的残渣。
-
-    /** 行表里全部课表 id。与 `schedule_names` 求差集即「已删课表但行还在」。 */
-    fun allScheduleIds(): List<String>
-
-    /** meta 表全部键。`courses_imported:{课表}` 这类标记要按现存课表清理。 */
-    fun metaKeys(): List<String>
-
-    fun deleteMetaKey(key: String)
-
-    /** 清孤儿行，返回各表删除数量（键是表名，值为删除行数）。 */
-    fun purgeOrphanRows(): Map<String, Int>
 }
 
 /**
  * [CourseRowStore] 的注册点，启动时装一次。
  *
- * 只有「这个平台根本没有行表」（桌面 / iOS / 测试）才返回 null；注册过但拿不到就抛，
- * 不做静默降级。
+ * 只有「这个平台根本没有行表」（测试）才返回 null；注册过但拿不到就抛，不做静默降级。
  */
 object CourseStorage {
 

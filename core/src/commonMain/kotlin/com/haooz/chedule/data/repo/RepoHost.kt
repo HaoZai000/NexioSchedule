@@ -1,6 +1,5 @@
 package com.haooz.chedule.data.repo
 
-import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.storage.CourseRowAnchor
 import com.haooz.chedule.data.storage.CourseRowStore
@@ -59,8 +58,8 @@ internal interface RepoHost {
 
     // ── 课程 ──────────────────────────────────────────────────────────────────
 
-    /** 写课程行前必须先就位的外键目标；拿不到说明课表不存在。 */
-    fun courseRowAnchor(scheduleId: String): CourseRowAnchor?
+    /** 写课程行前必须先就位的外键目标。 */
+    fun courseRowAnchor(scheduleId: String): CourseRowAnchor
 
     // ── 作息 ──────────────────────────────────────────────────────────────────
 

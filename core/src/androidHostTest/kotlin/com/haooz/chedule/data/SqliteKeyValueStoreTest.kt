@@ -209,7 +209,6 @@ class SqliteKeyValueStoreTest {
     private class FakeBackend : SqlBackend {
 
         private val store = LinkedHashMap<String, LinkedHashMap<String, KvRow>>()
-        private val meta = LinkedHashMap<String, String>()
 
         /** 模拟磁盘满 / 库损坏：块执行完、提交前炸。 */
         var failOnCommit = false
@@ -218,7 +217,6 @@ class SqliteKeyValueStoreTest {
 
         override fun <T> transaction(block: SqlBackend.SqlTx.() -> T): T {
             val rowsBackup = store.mapValues { LinkedHashMap(it.value) }
-            val metaBackup = LinkedHashMap(meta)
             try {
                 val result = Tx().block()
                 if (failOnCommit) error("模拟提交失败")
@@ -226,16 +224,12 @@ class SqliteKeyValueStoreTest {
             } catch (t: Throwable) {
                 store.clear()
                 store.putAll(rowsBackup.mapValues { LinkedHashMap(it.value) })
-                meta.clear()
-                meta.putAll(metaBackup)
                 throw t
             }
         }
 
         override fun loadNamespace(namespace: String): List<KvRow> =
             store[namespace].orEmpty().values.toList()
-
-        override fun readMeta(key: String): String? = meta[key]
 
         private inner class Tx : SqlBackend.SqlTx {
             override fun upsert(namespace: String, row: KvRow) {
@@ -248,13 +242,6 @@ class SqliteKeyValueStoreTest {
 
             override fun clearNamespace(namespace: String) {
                 store.remove(namespace)
-            }
-
-            override fun load(namespace: String): List<KvRow> =
-                store[namespace].orEmpty().values.toList()
-
-            override fun putMeta(key: String, value: String) {
-                meta[key] = value
             }
         }
     }

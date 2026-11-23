@@ -408,3 +408,14 @@ fun decodeLongList(json: String): List<Long> {
         ?: throw IllegalArgumentException("Not a long array")
     return array.mapNotNull { (jsonToPlainValue(it) as? Number)?.toLong() }
 }
+
+/** `time_config_ids` 的两种历史写法：逗号分隔或 JSON 数组。解析不出返回空表。 */
+fun parseLongIdList(raw: String): List<Long> {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    return if (trimmed.startsWith("[")) {
+        runCatching { decodeLongList(trimmed) }.getOrDefault(emptyList())
+    } else {
+        trimmed.split(",").mapNotNull { it.trim().toLongOrNull() }
+    }
+}
