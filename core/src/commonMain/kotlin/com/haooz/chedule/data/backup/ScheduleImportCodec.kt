@@ -48,6 +48,69 @@ fun parseFullScheduleJson(text: String): Triple<Boolean, String, Map<String, Any
     }
 }
 
+/** 拾光 timeSlots 的一节（时间已解析成分钟，便于判断时段边界） */
+private data class ShiguangSlot(
+    val number: Int,
+    val startTime: String,
+    val endTime: String,
+    val startMinutes: Int,
+    val endMinutes: Int
+)
+
+/**
+ * 相邻两节间隔超过这个分钟数即认为跨了时段（午休 / 晚休）。
+ * 普通课间 5~20 分钟，午休一般 60 分钟以上，取 30 分钟两边都留余量。
+ */
+private const val SHIGUANG_PERIOD_GAP_MINUTES = 30
+
+/** "HH:mm" → 当日分钟数；非法返回 null */
+private fun parseShiguangClock(value: String): Int? {
+    val parts = value.split(":")
+    if (parts.size != 2) return null
+    val hour = parts[0].toIntOrNull() ?: return null
+    val minute = parts[1].toIntOrNull() ?: return null
+    if (hour !in 0..23 || minute !in 0..59) return null
+    return hour * 60 + minute
+}
+
+private fun parseShiguangSlots(raw: List<Map<String, Any>>?): List<ShiguangSlot> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    return raw.mapNotNull { slot ->
+        val number = (slot["number"] as? Number)?.toInt() ?: return@mapNotNull null
+        val startTime = (slot["startTime"] as? String)?.trim() ?: return@mapNotNull null
+        val endTime = (slot["endTime"] as? String)?.trim() ?: return@mapNotNull null
+        val startMinutes = parseShiguangClock(startTime) ?: return@mapNotNull null
+        val endMinutes = parseShiguangClock(endTime) ?: return@mapNotNull null
+        if (number <= 0) return@mapNotNull null
+        ShiguangSlot(number, startTime, endTime, startMinutes, endMinutes)
+    }.sortedBy { it.number }
+}
+
+/**
+ * 把扁平的节次表切成「上午 / 下午 / 晚上」三段，返回每段的节次列表（1~3 段）
+ */
+private fun splitShiguangPeriods(slots: List<ShiguangSlot>): List<List<ShiguangSlot>>? {
+    if (slots.isEmpty()) return null
+    // 全局节次按「第一段第一格 = 第 1 节」拼，源编号必须恰好是 1..N，否则整表错位
+    if (slots.withIndex().any { (index, slot) -> slot.number != index + 1 }) return null
+
+    val groups = mutableListOf<MutableList<ShiguangSlot>>()
+    groups.add(mutableListOf(slots.first()))
+    for (slot in slots.drop(1)) {
+        val gap = slot.startMinutes - groups.last().last().endMinutes
+        if (gap > SHIGUANG_PERIOD_GAP_MINUTES) {
+            // 三段之后还有大间隔：一天其实是四段（如再加晚自习），骨架装不下
+            if (groups.size >= 3) return null
+            groups.add(mutableListOf(slot))
+        } else {
+            groups.last().add(slot)
+        }
+    }
+    // TimeConfig 骨架单段上限 6 节（sanitize 会 coerceIn(0,6)），超了必然错位
+    if (groups.any { it.size > 6 }) return null
+    return groups
+}
+
 // 拾光格式 { courses, timeSlots, config } → 内部通用课表 map（纯逻辑，与 JSON 库无关）
 private fun parseShiguangScheduleJson(data: Map<String, Any>): Triple<Boolean, String, Map<String, Any>?> {
     try {
@@ -56,6 +119,11 @@ private fun parseShiguangScheduleJson(data: Map<String, Any>): Triple<Boolean, S
         if (shiguangCourses.isNullOrEmpty()) {
             return Triple(false, "未找到课程数据", null)
         }
+
+        @Suppress("UNCHECKED_CAST")
+        val slots = parseShiguangSlots(data["timeSlots"] as? List<Map<String, Any>>)
+        val slotByNumber = slots.associateBy { it.number }
+        val periods = splitShiguangPeriods(slots)
 
         val courses = mutableListOf<Map<String, Any>>()
         for (sg in shiguangCourses) {
@@ -71,7 +139,7 @@ private fun parseShiguangScheduleJson(data: Map<String, Any>): Triple<Boolean, S
 
             if (weeks.isEmpty()) continue
 
-            courses.add(mapOf(
+            val courseMap = mutableMapOf<String, Any>(
                 "name" to name,
                 "teacher" to teacher,
                 "classroom" to position,
@@ -80,7 +148,17 @@ private fun parseShiguangScheduleJson(data: Map<String, Any>): Triple<Boolean, S
                 "endSection" to endSection,
                 "selectedWeeks" to weeks,
                 "shiguangColor" to (color ?: -1)
-            ))
+            )
+            if (periods == null) {
+                val startSlot = slotByNumber[startSection]
+                val endSlot = slotByNumber[endSection]
+                if (startSlot != null && endSlot != null) {
+                    courseMap["isCustomTime"] = true
+                    courseMap["customStartTime"] = startSlot.startTime
+                    courseMap["customEndTime"] = endSlot.endTime
+                }
+            }
+            courses.add(courseMap)
         }
 
         @Suppress("UNCHECKED_CAST")
@@ -94,38 +172,32 @@ private fun parseShiguangScheduleJson(data: Map<String, Any>): Triple<Boolean, S
             (config["defaultBreakDuration"] as? Number)?.toInt()?.let { settings["break_duration"] = it }
         }
 
-        @Suppress("UNCHECKED_CAST")
-        val timeSlots = data["timeSlots"] as? List<Map<String, Any>>
         val times = mutableMapOf<String, Any>()
-        if (!timeSlots.isNullOrEmpty()) {
-            val morningTimes = mutableMapOf<String, String>()
-            val afternoonTimes = mutableMapOf<String, String>()
-            val eveningTimes = mutableMapOf<String, String>()
-
-            for (slot in timeSlots) {
-                val number = (slot["number"] as? Number)?.toInt() ?: continue
-                val startTime = slot["startTime"] as? String ?: continue
-                val endTime = slot["endTime"] as? String ?: continue
-                val timeStr = "$startTime-$endTime"
-
-                when {
-                    number <= 6 -> morningTimes[number.toString()] = timeStr
-                    number <= 12 -> afternoonTimes[(number - 6).toString()] = timeStr
-                    else -> eveningTimes[(number - 12).toString()] = timeStr
+        if (periods != null) {
+            val periodKeys = listOf("morning", "afternoon", "evening")
+            val periodSections = mutableMapOf<String, Any>()
+            periods.forEachIndexed { groupIndex, group ->
+                val period = periodKeys[groupIndex]
+                val periodTimes = mutableMapOf<String, String>()
+                group.forEachIndexed { relIndex, slot ->
+                    periodTimes[(relIndex + 1).toString()] = "${slot.startTime}-${slot.endTime}"
                 }
+                times[period] = periodTimes
+                // 三段都要显式声明（缺的段记 0）：apply 侧按「上午 + 下午 + 晚上」累加拼全局节次
+                periodSections[period] = group.size
             }
-
-            if (morningTimes.isNotEmpty()) times["morning"] = morningTimes
-            if (afternoonTimes.isNotEmpty()) times["afternoon"] = afternoonTimes
-            if (eveningTimes.isNotEmpty()) times["evening"] = eveningTimes
+            for (period in periodKeys) {
+                if (!periodSections.containsKey(period)) periodSections[period] = 0
+            }
+            times["period_sections"] = periodSections
         }
 
-        val result = mapOf<String, Any>(
+        val result = mutableMapOf<String, Any>(
             "schedule_name" to "拾光课程表导入",
             "courses" to courses,
-            "settings" to settings,
-            "times" to times
+            "settings" to settings
         )
+        if (times.isNotEmpty()) result["times"] = times
 
         return Triple(true, "解析成功", result)
     } catch (e: Exception) {

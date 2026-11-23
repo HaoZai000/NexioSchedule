@@ -31,6 +31,19 @@ import kotlinx.datetime.isoDayNumber
 //  导入结果**落库**：把解析好的课表 Map / 第三方 payload 写进新建课表
 // ════════════════════════════════════════════════════════════════════════
 
+/**
+ * 读拾光格式导入自带的「上午/下午/晚上」节数（`times.period_sections`）。
+ *
+ * 拾光只给扁平节次表，解析层按真实时间间隔切开后把每段节数放在这里；
+ * 老分享包没有这个键 → 返回 null，调用方回退到 settings 的旧字段。
+ */
+private fun parseImportedPeriodSections(times: Map<String, Any>?): List<Int>? {
+    val raw = times?.get("period_sections") as? Map<*, *> ?: return null
+    val sections = listOf("morning", "afternoon", "evening")
+        .map { key -> (raw[key] as? Number)?.toInt() ?: 0 }
+    return sections.takeIf { values -> values.any { it > 0 } }
+}
+
 fun applyScheduleData(
     viewModel: CourseViewModel,
     scheduleViewModel: ScheduleViewModel,
@@ -301,9 +314,16 @@ fun applyScheduleData(
             // 没有任何外部引用指向这些 id，重排是安全的。
             ?.mapIndexed { index, routine -> routine.copy(id = (index + 1).toLong()) }
             ?: emptyList()
-        val importedMorningSections = (settings?.get("morning_sections") as? Number)?.toInt()
-        val importedAfternoonSections = (settings?.get("afternoon_sections") as? Number)?.toInt()
-        val importedEveningSections = (settings?.get("evening_sections") as? Number)?.toInt()
+        // 拾光格式按真实作息切出的「上午/下午/晚上」节数（times.period_sections）。
+        // 它必须优先于 settings 里的同名键：source 端的骨架只能由时间表推出来，
+        // 而 settings 里那几个键是本地分享包的字段，两者语义不同。
+        val importedPeriodSections = parseImportedPeriodSections(times)
+        val importedMorningSections =
+            importedPeriodSections?.getOrNull(0) ?: (settings?.get("morning_sections") as? Number)?.toInt()
+        val importedAfternoonSections =
+            importedPeriodSections?.getOrNull(1) ?: (settings?.get("afternoon_sections") as? Number)?.toInt()
+        val importedEveningSections =
+            importedPeriodSections?.getOrNull(2) ?: (settings?.get("evening_sections") as? Number)?.toInt()
         val importedClassDuration = (settings?.get("class_duration") as? Number)?.toInt()?.takeIf { it > 0 }
         val importedBreakDuration = (settings?.get("break_duration") as? Number)?.toInt()?.takeIf { it > 0 }
 
