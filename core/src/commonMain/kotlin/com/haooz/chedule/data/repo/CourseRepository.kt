@@ -156,8 +156,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
         override fun boundTimeConfigIdOrNull(scheduleId: String): Long? =
             this@CourseRepository.boundTimeConfigIdOrNull(scheduleId)
 
-        override fun resolveLegacyCurrentTimeConfigId(): Long =
-            this@CourseRepository.resolveLegacyCurrentTimeConfigId()
+        override fun firstTimeConfigIdOrZero(): Long =
+            this@CourseRepository.firstTimeConfigIdOrZero()
 
         override fun getTimeConfig(id: Long): TimeConfig = this@CourseRepository.getTimeConfig(id)
 
@@ -518,7 +518,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
      */
     private fun courseRowAnchor(scheduleId: String): CourseRowAnchor? =
         // 只读不补绑。未绑定时用它实际会用到的那套（与 getScheduleTimeConfigId 同一回退）
-        rowAnchorFor(scheduleId, boundTimeConfigIdOrNull(scheduleId) ?: resolveLegacyCurrentTimeConfigId())
+        rowAnchorFor(scheduleId, boundTimeConfigIdOrNull(scheduleId) ?: firstTimeConfigIdOrZero())
 
     /**
      * 按指定绑定构造锚点。
@@ -1790,7 +1790,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     /** 绑定失效时必须回退到旧全局指针的解析值，不能 `firstOrNull()` —— 见 [pruneOrphanTimeConfigsIfNeeded] */
     fun getScheduleTimeConfigId(scheduleId: String): Long {
         boundTimeConfigIdOrNull(scheduleId)?.let { return it }
-        return resolveLegacyCurrentTimeConfigId()
+        return firstTimeConfigIdOrZero()
     }
 
     /**
@@ -1852,7 +1852,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
      */
     private fun ensureScheduleTimeConfigId(scheduleId: String): Long {
         boundTimeConfigIdOrNull(scheduleId)?.let { return it }
-        val fallbackId = resolveLegacyCurrentTimeConfigId()
+        val fallbackId = firstTimeConfigIdOrZero()
         // 判据读不到时按「已被占用」处理：复制独立配置，不过户别人的作息
         val boundElsewhere = boundTimeConfigIdsInUse()?.let { fallbackId in it } ?: true
         val id = if (boundElsewhere) {
@@ -1913,9 +1913,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         // 补绑必须走 ensure：[getScheduleTimeConfigId] 对未绑定会回退成非 0，不能用它判是否已绑
         val timeConfigId = ensureScheduleTimeConfigId(scheduleId)
         if (timeConfigId != 0L) {
-            val config = getTimeConfig(timeConfigId)
-            setCurrentTimeConfigId(timeConfigId)
-            applyTimeConfigToSchedule(config)
+            applyTimeConfigToSchedule(getTimeConfig(timeConfigId))
         }
         notifyCourseChanged("settings")
     }
@@ -2002,20 +2000,18 @@ class CourseRepository private constructor() : PeriodTimeSource {
         val scheduleId = getCurrentScheduleId()
         boundTimeConfigIdOrNull(scheduleId)?.let { return it }
         // 未绑定：回退旧全局指针并补绑，避免节数被重置为默认
-        val resolved = resolveLegacyCurrentTimeConfigId()
+        val resolved = firstTimeConfigIdOrZero()
         setScheduleTimeConfigId(scheduleId, resolved)
         return resolved
     }
 
-    private fun resolveLegacyCurrentTimeConfigId(): Long {
-        val legacy = prefs.getLong(KEY_CURRENT_TIME_CONFIG_ID, 0L)
-        if (legacy in getTimeConfigIds()) return legacy
-        return getTimeConfigIds().firstOrNull() ?: 0L
-    }
-
-    fun setCurrentTimeConfigId(id: Long) {
-        prefs.edit { putLong(KEY_CURRENT_TIME_CONFIG_ID, id) }
-    }
+    /**
+     * 未绑定课表的兜底种子：第一个作息配置。
+     *
+     * 以前这里读旧版全局指针 `current_time_config_id`（多课表共用一个 id 的年代），
+     * 现在每张表都有自己的绑定，指针既没人维护也不该再有读者。
+     */
+    private fun firstTimeConfigIdOrZero(): Long = getTimeConfigIds().firstOrNull() ?: 0L
 
     fun getTimeConfig(id: Long): TimeConfig {
         timeConfigCache[id]?.let { return it }
@@ -2146,7 +2142,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     private fun collectBoundTimeConfigIds(): Set<Long>? {
         val bound = boundTimeConfigIdsInUse()?.toMutableSet() ?: return null
         bound.add(prefs.getLong(KEY_CURRENT_TIME_CONFIG_ID, 0L))
-        bound.add(resolveLegacyCurrentTimeConfigId())
+        bound.add(firstTimeConfigIdOrZero())
         return bound
     }
 

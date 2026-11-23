@@ -67,8 +67,8 @@ internal interface RepoHost {
     /** 该课表绑定的配置；未绑定返回 null（不要用 `getScheduleTimeConfigId` 判断，它会回退）。 */
     fun boundTimeConfigIdOrNull(scheduleId: String): Long?
 
-    /** 旧版全局指针 `current_time_config_id`。 */
-    fun resolveLegacyCurrentTimeConfigId(): Long
+    /** 未绑定课表的兜底种子：第一个作息配置。 */
+    fun firstTimeConfigIdOrZero(): Long
 
     fun getTimeConfig(id: Long): TimeConfig
 

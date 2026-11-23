@@ -122,7 +122,6 @@ class TimeConfigRowTest {
         val bound = repository.addTimeConfig(config(name, morning = 4))
         repository.setScheduleTimeConfigId(name, bound)
         val orphan = repository.addTimeConfig(config("$name-未绑定", morning = 3))
-        repository.setCurrentTimeConfigId(bound)
 
         repository.pruneOrphanTimeConfigsIfNeeded()
 

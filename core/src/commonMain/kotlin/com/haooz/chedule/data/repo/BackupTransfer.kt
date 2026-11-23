@@ -212,7 +212,7 @@ internal class BackupTransfer(private val host: RepoHost) {
             // 备份带了作息就用它建一份新配置；没带就复制当前生效的那套
             // （解析不出来的退化路径：课表不至于没有时间配置）
             val newConfig = importedConfig
-                ?: host.getTimeConfig(host.resolveLegacyCurrentTimeConfigId())
+                ?: host.getTimeConfig(host.firstTimeConfigIdOrZero())
                     .copy(name = scheduleName, id = 0L)
             host.setScheduleTimeConfigId(scheduleName, host.addTimeConfig(newConfig))
         }
