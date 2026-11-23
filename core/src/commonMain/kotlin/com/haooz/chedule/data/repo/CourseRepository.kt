@@ -1174,12 +1174,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         swap: HolidayEntry,
         scheduleId: String = getCurrentScheduleId(),
     ): WorkSwapFollow? {
-        val date = swap.followLocalDate()
-            // 老数据/老备份没有 followDate：按当前课表把 (周次, 星期) 还原成日期再走同一条路
-            ?: runCatching { dateForTeachingWeekDay(swap.followWeek, swap.followWeekday, scheduleId) }
-                .getOrNull()
-                ?.takeIf { swap.followWeek > 0 && swap.followWeekday in 1..7 }
-            ?: return null
+        val date = swap.followLocalDate() ?: return null
         val position = teachingWeekPositionForDate(date, scheduleId)
         // 教学周重组把这天标成休课日时拿不到 weekday，退回日历星期
         val weekday = position.weekday ?: date.dayOfWeek.isoDayNumber

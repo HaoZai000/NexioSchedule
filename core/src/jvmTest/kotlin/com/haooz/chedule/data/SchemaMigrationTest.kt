@@ -8,11 +8,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 真实升级路径：拿 v1 基线库插上数据，跑 `Schema.migrate(1, 2)`，验证
- * 「旧数据还在 + 新列拿到正确默认值」。
+ * 真实升级路径：拿 v1 基线库插上数据，跑 `Schema.migrate(1, version)`，验证
+ * 「旧数据还在 + 新列拿到正确默认值 + 死键被清掉」。
  *
  * `verifyMigrations` 只保证「迁移脚本执行完的 schema 与 .sq 声明一致」，
- * 它不证明旧行能读出来 —— 而 Android 1.6.7 用户的库就是 v1。
+ * 它不证明旧行能读出来 —— 而 1.6.8 用户的库就是 v2。
  *
  * 基线库由 `:core:generateCommonMainNexioDatabaseSchema` 生成，改 schema 前要先落一份。
  */
@@ -62,6 +62,58 @@ class SchemaMigrationTest {
             val display = q.selectScheduleDisplaySettings("s1").executeAsOne()
             assertEquals(0L, display.smart_weekend)
             assertEquals(1L, display.show_non_current_week)
+        } finally {
+            driver.close()
+        }
+    }
+
+    @Test
+    fun `升级时清掉课表镜像死键，保留目录与提醒数据`() {
+        val baseline = File("src/commonMain/sqldelight/databases/1.db")
+        val temp = File.createTempFile("nexio-v1-clean-", ".db").apply { deleteOnExit() }
+        baseline.copyTo(temp, overwrite = true)
+
+        val driver = JdbcSqliteDriver("jdbc:sqlite:${temp.absolutePath}")
+        try {
+            val deadKeys = listOf(
+                "schedule_s1_courses",
+                "schedule_s1_current_week",
+                "schedule_s1_settings_last_modified",
+                "schedule_s1_teaching_week_reorganizations",
+                "schedule_time_config_s1",
+                "schedule_folder_map",
+                "time_config_ids",
+                "time_config_2",
+                "current_time_config_id",
+            )
+            for (key in deadKeys) {
+                driver.execute(
+                    identifier = null,
+                    sql = "INSERT INTO pref(ns, k, type, s) VALUES ('course_schedule_prefs', '$key', 's', '[]')",
+                    parameters = 0,
+                )
+            }
+            driver.execute(
+                identifier = null,
+                sql = "INSERT INTO pref(ns, k, type, s) VALUES " +
+                    "('course_schedule_prefs', 'schedule_names', 's', '[\"s1\"]')",
+                parameters = 0,
+            )
+            driver.execute(
+                identifier = null,
+                sql = "INSERT INTO pref(ns, k, type, s) VALUES " +
+                    "('course_schedule_prefs', 'schedule_s1_active_routine', 's', '{}')",
+                parameters = 0,
+            )
+
+            NexioDatabase.Schema.migrate(driver, 1L, NexioDatabase.Schema.version)
+
+            val keys = NexioDatabase(driver).scheduleQueries
+                .selectPrefNamespace("course_schedule_prefs")
+                .executeAsList()
+                .map { it.k }
+                .toSet()
+            assertEquals(setOf("schedule_names", "schedule_s1_active_routine"), keys)
         } finally {
             driver.close()
         }

@@ -452,7 +452,6 @@ internal class BackupTransfer(private val host: RepoHost) {
             ?.takeIf { it in names } ?: names.first()
         host.prefs.edit {
             putString(KEY_CURRENT_SCHEDULE_ID, currentScheduleId)
-            putString(KEY_SCHEDULE_FOLDERS, encodeScheduleFolders(folders))
             // 文件夹已经写在表里，不再需要旧版的一次性归档
             putBoolean(KEY_DEFAULT_FOLDER_MIGRATED, true)
             host.prefs.all().keys.filter { isLegacyMirrorKey(it) }.forEach { remove(it) }
@@ -523,12 +522,15 @@ internal class BackupTransfer(private val host: RepoHost) {
                 ).week.toInt()
             }.getOrNull() ?: return@forEach
             // 开学前的 0 / 负数不落库：那不是「当前周」，写进去会让周次条显示异常
-            if (week < 1 || week == row.currentWeek) return@forEach
+            if (week < 1) return@forEach
+            // 学期结束后不越过总周数
+            val target = week.coerceAtMost(row.totalWeeks.coerceAtLeast(1))
+            if (target == row.currentWeek) return@forEach
             NexioLog.d(
                 TAG,
-                "恢复后按开学日校正当前周：$name ${row.currentWeek} -> $week（开学日 ${row.classStart}）",
+                "恢复后按开学日校正当前周：$name ${row.currentWeek} -> $target（开学日 ${row.classStart}）",
             )
-            host.writeRowSettings(name, currentWeek = week)
+            host.writeRowSettings(name, currentWeek = target)
         }
     }
 

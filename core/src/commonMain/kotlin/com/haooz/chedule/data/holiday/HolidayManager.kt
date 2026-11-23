@@ -48,6 +48,14 @@ object HolidayManager {
     private const val KEY_VERSION = "version"
     private const val PARTITION_NAMESPACE_PREFIX = "holiday_settings_"
     private const val HEX_DIGITS = "0123456789abcdef"
+    private const val KEY_PARTITION_MIGRATED = "schedule_partition_migrated_v1"
+    private const val KEY_FOLLOW_DATE_MIGRATED = "follow_date_migrated"
+
+    private val EXCLUSION_KEYS = setOf(
+        KEY_EXCLUSION_ENABLED, KEY_EXCLUSION_START_SECTION, KEY_EXCLUSION_END_SECTION,
+        KEY_BEFORE_EXCLUSION_ENABLED, KEY_BEFORE_EXCLUSION_START_SECTION,
+        KEY_BEFORE_EXCLUSION_END_SECTION,
+    )
 
     // 这 4 个键必须 public：`:app` 的 CourseRepository 要跨模块过滤全量备份里的节假日键
     const val BACKUP_KEY = "holiday_entries"
@@ -106,17 +114,56 @@ object HolidayManager {
         }
     }
 
-    private fun storeFor(scheduleId: String): KeyValueStore {
+    private fun storeFor(scheduleId: String): KeyValueStore = partitionStore(scheduleId)
+
+    private fun store(): KeyValueStore = storeFor(currentScheduleId())
+
+    /** 课表分区。首次访问时把 1.6.8 的全局数据归给当前课表。 */
+    private fun partitionStore(scheduleId: String): KeyValueStore {
+        migrateGlobalPartitionOnce()
         return AppStorage.store(namespaceFor(scheduleId))
     }
 
-    private fun store(): KeyValueStore = storeFor(currentScheduleId())
+    /**
+     * 1.6.8 只有一份全局节假日数据；1.7.0 起按课表分区。
+     * 在这里做一次性搬运，升级到本版本的用户不会丢配置。
+     */
+    private fun migrateGlobalPartitionOnce() {
+        val global = globalStore()
+        if (global.getBoolean(KEY_PARTITION_MIGRATED, false)) return
+        synchronizedOn(lock) {
+            if (global.getBoolean(KEY_PARTITION_MIGRATED, false)) return@synchronizedOn
+            val legacy = global.all()
+            val dataKeys = legacy.keys.filter { it.startsWith(KEY_PREFIX) || it in EXCLUSION_KEYS }
+            val target = AppStorage.store(namespaceFor(currentScheduleId()))
+            // 单一 store 实现（测试/极简后端）下两边是同一份数据，不需要搬运
+            if (target !== global && dataKeys.isNotEmpty()) {
+                target.edit {
+                    for (key in dataKeys) {
+                        when (val value = legacy[key]) {
+                            is String -> putString(key, value)
+                            is Int -> putInt(key, value)
+                            is Boolean -> putBoolean(key, value)
+                            is Long -> putLong(key, value)
+                            is Float -> putFloat(key, value)
+                        }
+                    }
+                }
+            }
+            global.edit {
+                if (target !== global) dataKeys.forEach(::remove)
+                remove(KEY_FOLLOW_DATE_MIGRATED)
+                putBoolean(KEY_PARTITION_MIGRATED, true)
+            }
+            allByYearSnapshot = null
+        }
+    }
 
     /** 课表改名：整份分区跟着搬。 */
     fun onScheduleRenamed(oldId: String, newId: String) = synchronizedOn(lock) {
         if (oldId == newId) return@synchronizedOn
-        val from = AppStorage.store(namespaceFor(oldId))
-        val to = AppStorage.store(namespaceFor(newId))
+        val from = partitionStore(oldId)
+        val to = partitionStore(newId)
         if (from === to) return@synchronizedOn
         val snapshot = from.all()
         if (snapshot.isEmpty()) return@synchronizedOn
@@ -137,7 +184,7 @@ object HolidayManager {
 
     /** 课表删除：分区一起清掉。 */
     fun onScheduleDeleted(id: String) = synchronizedOn(lock) {
-        val target = AppStorage.store(namespaceFor(id))
+        val target = partitionStore(id)
         if (target === globalStore()) return@synchronizedOn
         val keys = target.all().keys
         if (keys.isNotEmpty()) target.edit { keys.forEach(::remove) }
@@ -147,8 +194,8 @@ object HolidayManager {
     /** 开启新学期：复制当前课表的节假日配置作为新表初值。 */
     fun onScheduleCopied(fromId: String, toId: String) = synchronizedOn(lock) {
         if (fromId == toId) return@synchronizedOn
-        val from = AppStorage.store(namespaceFor(fromId))
-        val to = AppStorage.store(namespaceFor(toId))
+        val from = partitionStore(fromId)
+        val to = partitionStore(toId)
         if (from === to) return@synchronizedOn
         val snapshot = from.all()
         if (snapshot.isEmpty()) return@synchronizedOn
@@ -168,7 +215,7 @@ object HolidayManager {
 
     /** 切换当前课表：让按 getVersion 记忆的 UI 重新取数。 */
     fun notifyScheduleSwitched() {
-        val target = AppStorage.store(namespaceFor(currentScheduleId()))
+        val target = partitionStore(currentScheduleId())
         val prev = runCatching { target.getLong(KEY_VERSION, 0L) }.getOrDefault(0L)
         val next = maxOf(Clock.System.now().toEpochMilliseconds(), prev + 1L)
         target.edit { putLong(KEY_VERSION, next) }
@@ -237,7 +284,7 @@ object HolidayManager {
     /** 指定课表的全年条目；手环按目标课表推送时用。 */
     fun loadAllByYearFor(scheduleId: String): Map<Int, List<HolidayEntry>> {
         return synchronizedOn(lock) {
-            val target = AppStorage.store(namespaceFor(scheduleId))
+            val target = partitionStore(scheduleId)
             storedEntryYears(target.all().keys).associateWith { loadLocked(target, it) }
         }
     }
@@ -245,7 +292,7 @@ object HolidayManager {
     /** 指定课表某一年的条目。 */
     fun loadFor(year: Int, scheduleId: String): List<HolidayEntry> {
         return synchronizedOn(lock) {
-            loadLocked(AppStorage.store(namespaceFor(scheduleId)), year)
+            loadLocked(partitionStore(scheduleId), year)
         }
     }
 
@@ -444,14 +491,14 @@ object HolidayManager {
     /** 单课表导出：只取该课表的节假日配置。 */
     fun exportBackupDataFor(scheduleId: String): Map<String, Any> {
         return synchronizedOn(lock) {
-            exportBackupData(AppStorage.store(namespaceFor(scheduleId)))
+            exportBackupData(partitionStore(scheduleId))
         }
     }
 
     /** 单课表导入：写回目标课表分区。 */
     fun restoreBackupDataFor(scheduleId: String, data: BackupData) {
         synchronizedOn(lock) {
-            restoreBackupData(AppStorage.store(namespaceFor(scheduleId)), data)
+            restoreBackupData(partitionStore(scheduleId), data)
             allByYearSnapshot = null
         }
     }
@@ -460,7 +507,7 @@ object HolidayManager {
     fun exportAllSchedulesBackupData(scheduleIds: List<String>): Map<String, Any> {
         return synchronizedOn(lock) {
             mapOf(BACKUP_BY_SCHEDULE_KEY to scheduleIds.associateWith { id ->
-                exportBackupData(AppStorage.store(namespaceFor(id)))
+                exportBackupData(partitionStore(id))
             })
         }
     }
@@ -488,12 +535,12 @@ object HolidayManager {
     ) {
         synchronizedOn(lock) {
             for (id in scheduleIds.distinct()) {
-                val target = AppStorage.store(namespaceFor(id))
+                val target = partitionStore(id)
                 val keys = target.all().keys
                 if (keys.isNotEmpty()) target.edit { keys.forEach(::remove) }
             }
             for ((id, backupData) in data) {
-                restoreBackupData(AppStorage.store(namespaceFor(id)), backupData)
+                restoreBackupData(partitionStore(id), backupData)
             }
             allByYearSnapshot = null
         }
@@ -703,7 +750,7 @@ object HolidayManager {
         val custom = if (item.containsKey("custom")) {
             backupJsonBoolean(item["custom"]) ?: return null
         } else false
-        // 老备份没有 followDate：留空，由 followWeek/followWeekday 在迁移时补
+        // followDate 为唯一生效字段；1.6.8 及之后的备份都已由启动迁移补齐
         val followDate = if (item.containsKey("followDate")) {
             backupString(item["followDate"]) ?: return null
         } else ""

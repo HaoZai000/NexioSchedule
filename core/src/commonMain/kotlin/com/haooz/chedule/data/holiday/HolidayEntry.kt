@@ -23,9 +23,9 @@ data class HolidayEntry(
      * ⚠ 唯一可信来源。周次是相对课表学期开始时间算出的，同一 (周次,星期) 在不同课表下指向不同日期。
      */
     val followDate: String = "",
-    /** 旧数据兼容：仅用于迁移/老备份还原，读取一律走 [followDate] */
+    /** 旧格式字段：1.6.8 的启动迁移已把映射换算成 [followDate]，本版本不再读取。 */
     val followWeek: Int = -1,
-    /** 旧数据兼容：仅用于迁移/老备份还原，读取一律走 [followDate] */
+    /** 旧格式字段：同上。 */
     val followWeekday: Int = -1,
     val custom: Boolean = false,
 ) {
@@ -53,9 +53,8 @@ data class HolidayEntry(
         followDate.takeIf { it.isNotBlank() }
             ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
-    /** 是否已配好跟随日期（老数据用 followWeek/followWeekday 也暂时算已配，等迁移） */
-    fun hasFollowMapping(): Boolean =
-        followLocalDate() != null || (followWeek > 0 && followWeekday in 1..7)
+    /** 是否已配好跟随日期 */
+    fun hasFollowMapping(): Boolean = followLocalDate() != null
 }
 
 /**

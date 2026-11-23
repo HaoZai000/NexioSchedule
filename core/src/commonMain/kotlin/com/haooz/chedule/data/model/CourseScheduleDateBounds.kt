@@ -95,27 +95,19 @@ object CourseScheduleDateBounds {
                 // rather than stretching the regular schedule scan over an arbitrary date gap.
                 if (lastDate != firstDate) return@mapNotNull null
                 val datePosition = TeachingWeekReorganization.mapDate(semesterStartDate, firstDate, rules)
-                // 跟随的是绝对日期，周次按当前课表现算；老数据没有 followDate 才回退到存的周次
+                // 跟随的是绝对日期，周次按当前课表现算
                 val followDate = entry.followLocalDate()
                 val followPosition = followDate?.let {
                     TeachingWeekReorganization.mapDate(semesterStartDate, it, rules)
                 }
-                val explicitPauseMapping = followDate != null ||
-                    (entry.followWeek > 0 && entry.followWeekday in 1..7)
-                if (datePosition.isReorganizationPause && !explicitPauseMapping) return@mapNotNull null
-                val displayWeek = when {
-                    followPosition != null -> followPosition.week
-                    entry.followWeek > 0 -> entry.followWeek.toLong()
-                    else -> currentWeek.toLong() + datePosition.week - todayPosition.week
-                }
+                if (datePosition.isReorganizationPause && followDate == null) return@mapNotNull null
+                val displayWeek = followPosition?.week
+                    ?: (currentWeek.toLong() + datePosition.week - todayPosition.week)
                 if (displayWeek !in 1L..lastAllowedWeek.toLong()) return@mapNotNull null
-                val legacyDay = entry.followWeekday.takeIf { it in 1..7 }
-                val displayDay = when {
-                    followPosition?.weekday != null -> followPosition.weekday
-                    legacyDay != null -> legacyDay
-                    followDate != null -> followDate.dayOfWeek.isoDayNumber
-                    else -> datePosition.weekday ?: firstDate.dayOfWeek.isoDayNumber
-                }
+                val displayDay = followPosition?.weekday
+                    ?: followDate?.dayOfWeek?.isoDayNumber
+                    ?: datePosition.weekday
+                    ?: firstDate.dayOfWeek.isoDayNumber
                 if (courses.any {
                         it.dayOfWeek == displayDay && it.isActiveInWeek(displayWeek.toInt())
                     }

@@ -24,7 +24,7 @@ object DayScheduleResolver {
      * 某日课表解析结果。
      *
      * 小组件 / ContentProvider / 今日页 / 次日提醒共用。
-     * 节假日默认空课，末日例外只返回命中课程；调休按 `followWeekday` / `followWeek` 映射。
+     * 节假日默认空课，末日例外只返回命中课程；调休按 `followDate` 映射。
      */
     data class DayScheduleResolution(
         val courses: List<Course>,
@@ -46,7 +46,7 @@ object DayScheduleResolver {
 
     /**
      * 与主课表「当前周」对齐的目标日周次。学期起始日带手动周调整，而存下的 current_week
-     * 在应用跨周未打开时不会推进；调休 `followWeek` 仍由调用方优先覆盖。
+     * 在应用跨周未打开时不会推进；调休映射由调用方优先覆盖。
      */
     fun alignedStoredWeekForDate(repository: CourseRepository, date: LocalDate): Int =
         repository.getLiveTeachingWeek(date)

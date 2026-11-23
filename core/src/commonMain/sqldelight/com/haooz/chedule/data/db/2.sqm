@@ -1,2 +1,15 @@
 -- 2 → 3：导入标记随「整表导入」一起下线，meta 表没有别的使用者。
 DROP TABLE meta;
+
+-- 课表内容已全部落在实体表，清掉 1.6.8～1.7.3 遗留的镜像键：
+-- 只保留课表目录，以及仍在读取的课前提醒数据。
+DELETE FROM pref
+WHERE ns = 'course_schedule_prefs'
+  AND k GLOB 'schedule_*'
+  AND k <> 'schedule_names'
+  AND k NOT GLOB '*_active_routine';
+
+-- 作息列表与绑定已落在 time_config / schedule 表，旧全局指针也不再读取。
+DELETE FROM pref
+WHERE ns = 'course_schedule_prefs'
+  AND (k GLOB 'time_config_*' OR k = 'current_time_config_id');

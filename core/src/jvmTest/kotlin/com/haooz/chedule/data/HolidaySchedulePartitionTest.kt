@@ -4,8 +4,10 @@ import com.haooz.chedule.data.backup.encodeBackupJson
 import com.haooz.chedule.data.holiday.HolidayEntry
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.toJson
+import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.InMemoryKeyValueStore
+import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.data.util.jsonToPlainValue
 import com.haooz.chedule.data.util.parseJsonObject
 import kotlin.test.BeforeTest
@@ -136,13 +138,15 @@ class HolidaySchedulePartitionTest {
     }
 
     @Test
-    fun `单课表导出只带该课表配置且能写回另一张表`() {
-        seed("表A", 2026, listOf(holiday("国庆", "2026-10-01")))
+    fun `1_6_8 的全局节假日首次访问时归给当前课表`() {
+        val current = CourseRepository.getInstance().getCurrentScheduleId()
+        val raw = JsonArray(listOf(holiday("国庆", "2026-10-01").toJson())).toString()
+        val global = AppStorage.store("holiday_settings")
+        global.edit { putString("entries_2026", raw) }
 
-        val exported = HolidayManager.exportBackupDataFor("表A")
-        val decoded = HolidayManager.decodeBackupData(exported)
-        HolidayManager.restoreBackupDataFor("表B", decoded)
-
-        assertEquals(listOf("国庆"), HolidayManager.loadFor(2026, "表B").map { it.name })
+        assertEquals(listOf("国庆"), HolidayManager.loadFor(2026, current).map { it.name })
+        // 搬完即清，避免下次又归给别的课表
+        assertTrue(global.getStringOrNull("entries_2026") == null)
+        assertTrue(global.getBoolean("schedule_partition_migrated_v1", false))
     }
 }
