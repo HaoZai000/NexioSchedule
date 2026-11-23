@@ -24,8 +24,6 @@ import com.haooz.chedule.data.storage.CourseRowAnchor
 import com.haooz.chedule.data.storage.CourseRowStore
 import com.haooz.chedule.data.storage.CourseStorage
 import com.haooz.chedule.data.storage.KeyValueStore
-import com.haooz.chedule.data.storage.LegacyEntityMigration
-import com.haooz.chedule.data.storage.MigrationOutcome
 import com.haooz.chedule.data.storage.ScheduleFolder
 import com.haooz.chedule.data.storage.ScheduleRowSettings
 import com.haooz.chedule.data.storage.StorageHygiene
@@ -100,55 +98,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
     @Volatile
     private var timeConfigsHydrated = false
 
-    /**
-     * 本进程内「从 blob 导入行表」失败过的课表。坏库上不设它，每次读都会重试一遍导入
-     * （抛一次异常 + 解析一次 JSON），首屏滚动时就是每帧一次。
-     */
-    @Volatile
-    private var blobImportFailed: Set<String> = emptySet()
-
-    /**
-     * 迁移器的仓库侧能力。
-     *
-     * 只递出去搬运需要的动作：键名规则、锚点、缓存都留在仓库里。
-     * 迁移是「绕过业务入口的直写」，所以写完必须显式作废对应缓存。
-     */
-    private val migrationHost = object : LegacyEntityMigration.Host {
-        override fun scheduleNames() = getScheduleNames()
-
-        override fun scheduleKeyPrefix(scheduleId: String) = getScheduleKeyPrefix(scheduleId)
-
-        override fun loadCourses(scheduleId: String) = getCoursesForSchedule(scheduleId)
-
-        override fun timeConfig(id: Long) = getTimeConfig(id)
-
-        override fun addTimeConfig(config: TimeConfig) = this@CourseRepository.addTimeConfig(config)
-
-        override fun legacyGlobalTimeConfigId() = resolveLegacyCurrentTimeConfigId()
-
-        override fun anchorFor(scheduleId: String, timeConfigId: Long) =
-            rowAnchorFor(scheduleId, timeConfigId)
-
-        override fun createScheduleRowIfAbsent(scheduleId: String) {
-            CourseStorage.rows?.let { this@CourseRepository.createScheduleRowIfAbsent(it, scheduleId) }
-        }
-
-        override fun onTimeConfigsWritten() {
-            synchronizedOn(cacheLock) {
-                timeConfigsHydrated = false
-                timeConfigIdsCache = null
-                timeConfigCache = emptyMap()
-            }
-        }
-
-        override fun onBindingsWritten() {
-            invalidateBindingCache()
-        }
-
-        override fun folders() = getScheduleFolders()
-
-        override fun saveFolders(folders: List<ScheduleFolder>) = saveScheduleFolders(folders)
-    }
 
     /**
      * 协作者（[BackupTransfer] 等）看到的仓库。
@@ -201,9 +150,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         override fun setShowNonCurrentWeekFor(scheduleId: String, show: Boolean) =
             this@CourseRepository.setShowNonCurrentWeekFor(scheduleId, show)
 
-        override fun readCoursesFromBlob(scheduleId: String): List<Course>? =
-            this@CourseRepository.readCoursesFromBlob(scheduleId)
-
         override fun courseRowAnchor(scheduleId: String): CourseRowAnchor? =
             this@CourseRepository.courseRowAnchor(scheduleId)
 
@@ -226,10 +172,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         override fun dispatchCourseChanged(action: String, courseId: String) =
             this@CourseRepository.dispatchCourseChanged(action, courseId)
 
-        override fun migrateIntoDefaultFolder() = newMigration().migrateIntoDefaultFolder()
-
-        override fun migrateLegacyEntitiesOnce(): MigrationOutcome =
-            this@CourseRepository.migrateLegacyEntitiesOnce()
+        override fun migrateIntoDefaultFolder() = catalog.migrateIntoDefaultFolder()
     }
 
     /**
@@ -263,17 +206,12 @@ class CourseRepository private constructor() : PeriodTimeSource {
         override fun getScheduleTimeConfigId(scheduleId: String): Long =
             this@CourseRepository.getScheduleTimeConfigId(scheduleId)
 
-        override fun coursesJsonLooksValid(json: String): Boolean =
-            this@CourseRepository.coursesJsonLooksValid(json)
-
-        override fun sanitizeCourses(courses: List<Course>): List<Course> =
-            this@CourseRepository.sanitizeCourses(courses)
     }
 
     init {
         // 启动清理，均幂等：课表收进默认文件夹；清理闲置 time_config（判据不足时跳过）。
         // 不在这里补绑 —— 补绑会让只在旧指针里的配置被误判成孤儿。
-        newMigration().migrateIntoDefaultFolder()
+        catalog.migrateIntoDefaultFolder()
         pruneOrphanTimeConfigsIfNeeded()
     }
 
@@ -319,7 +257,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         invalidateBindingCache()
         scheduleSettingsCache = emptyMap()
         timeConfigsHydrated = false
-        blobImportFailed = emptySet()
     }
 
     /** 节数/节次时间变化会同时影响全局节次映射与分钟级占用判断 */
@@ -348,17 +285,15 @@ class CourseRepository private constructor() : PeriodTimeSource {
         dispatchCourseChanged("bulk", "")
     }
 
-    /** 更新时间戳（本地修改不被远程覆盖）、失效时间缓存、通知 UI */
+    /** 失效时间缓存并通知 UI */
     private fun commitSettingsChanged(changeId: String = "") {
-        val prefix = getScheduleKeyPrefix()
-        prefs.edit { putLong("${prefix}_settings_last_modified", Clock.System.now().toEpochMilliseconds()) }
         invalidateTimeCaches()
         dispatchCourseChanged("settings", changeId)
     }
 
     /**
-     * 某课表设置变更落库后的时间戳/UI 通知：始终更新该课表的 `settings_last_modified`；
-     * 仅当写入的是当前课表时才失效缓存并通知 UI / 触发重排。
+     * 某课表设置变更落库后的缓存失效与 UI 通知。
+     * 仅当写入的是当前课表时才失效时间缓存并通知 UI / 触发重排。
      */
     private fun markScheduleSettingsChanged(scheduleId: String, changeId: String = "") {
         // 该行的设置值已经变了，两个按课表缓存的读取结果必须一起作废
@@ -366,8 +301,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
             scheduleSettingsCache = scheduleSettingsCache - scheduleId
             classStartCache = classStartCache - scheduleId
         }
-        val prefix = getScheduleKeyPrefix(scheduleId)
-        prefs.edit { putLong("${prefix}_settings_last_modified", Clock.System.now().toEpochMilliseconds()) }
         if (scheduleId != getCurrentScheduleId()) return
         if (batchingSettings) return
         invalidateTimeCaches()
@@ -443,7 +376,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         private const val PREFS_NAME = "course_schedule_prefs"
         internal const val KEY_COURSES = "courses"
         /** 坏 JSON 的留档键。原键被删掉，字节搬到这里，人工排查/恢复时还在。 */
-        private const val KEY_CORRUPT_COURSES = "courses_corrupt"
         internal const val KEY_CURRENT_WEEK = "current_week"
         internal const val KEY_TOTAL_WEEKS = "total_weeks"
         internal const val KEY_CLASS_START_TIME = "class_start_time"
@@ -520,119 +452,25 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 读一个课表的课程。行表是真相，JSON blob 只作「待导入源」。
+     * 读一个课表的课程。行表是唯一真相。
      *
-     * 1. 已导入 → 读行；
-     * 2. 未导入 → 从 blob 导入一次（导入与标记同一事务，自校验不过整体回滚），成功后**删掉 blob**；
-     * 3. 没有行表（桌面 / 测试 / 库打不开）或导入失败 → 读 blob。
+     * 旧版本这里还有一条「未导入就从 `schedule_{名}_courses` blob 懒导入」的路径 ——
+     * blob 早已不再写，留着只会变成一份会过期的第二真相（读失败兜底读到它、diff 基准
+     * 用它、备份导它）。恢复备份也已改成直写行表，这条路径彻底没有入口了。
      */
     private fun loadCourses(scheduleId: String): List<Course> {
-        val rows = CourseStorage.rows ?: return readCoursesFromBlob(scheduleId) ?: emptyList()
-
-        if (rows.isImported(scheduleId)) {
-            return try {
-                rows.load(scheduleId)
-            } catch (e: Exception) {
-                // 不返回旧 blob 冒充当前课表：冻结快照与行表可能差很多，拿去当 diff 基准会删掉真实行
-                NexioLog.e(TAG, "读取课程行表失败，本次按空表处理：schedule=$scheduleId", e)
-                emptyList()
-            }
+        val rows = CourseStorage.rows ?: run {
+            // 三端都装了行表，走到这里说明接线漏了。不做降级：读空表比读一份过期快照安全
+            NexioLog.e(TAG, "课程行表没有接线，本次按空表处理：schedule=$scheduleId")
+            return emptyList()
         }
-        // 本进程已经试过并失败：不再每次读都撞一次库（坏库上会变成每帧一次异常 + 一次 JSON 解析）
-        if (scheduleId in blobImportFailed) return readCoursesFromBlob(scheduleId) ?: emptyList()
-
-        val imported = try {
-            importCoursesFromBlob(scheduleId, rows)
-        } catch (e: Exception) {
-            NexioLog.w(TAG, "课程导入行表失败，继续用 JSON：schedule=$scheduleId", e)
-            synchronizedOn(cacheLock) {
-                blobImportFailed = blobImportFailed + scheduleId
-            }
-            null
-        }
-        return imported ?: readCoursesFromBlob(scheduleId) ?: emptyList()
-    }
-
-    /** 旧路径：解析 `schedule_{id}_courses`。坏 JSON 返回 null（调用方当空课表，但绝不写回）。 */
-    private fun readCoursesFromBlob(scheduleId: String): List<Course>? {
-        val json = prefs.getStringOrNull("${getScheduleKeyPrefix(scheduleId)}$KEY_COURSES") ?: return null
-        // 坏 JSON 按真名读会得到空壳课，不当成有效课表，保留原数据供备份恢复
-        if (!coursesJsonLooksValid(json)) return null
         return try {
-            sanitizeCourses(decodeCourses(json)).normalizeScheduleId(scheduleId)
+            rows.load(scheduleId)
         } catch (e: Exception) {
-            NexioLog.e(TAG, "课程 JSON 解析失败：schedule=$scheduleId", e)
-            null
+            NexioLog.e(TAG, "读取课程行表失败，本次按空表处理：schedule=$scheduleId", e)
+            emptyList()
         }
     }
-
-    /**
-     * 从 JSON 导入行表。**每个 blob 都有确定归宿**：
-     *
-     * - 正常 JSON → 导入 + 删 blob；
-     * - 坏 JSON（认不出 / 解析抛异常）→ 原始字节留档到 `courses_corrupt`，然后按空表迁移。
-     *   一份坏数据不能卡住整次升级（1.6.7 → 1.6.9 要求一次迁完），也不能把坏数据硬塞进表，
-     *   所以「留档 + 空表」是唯一既保证进度又不丢原始字节的做法；
-     * - 没有 courses 键（新建 / 新学期）→ 直接记成空表。
-     *
-     * 导入成功后**立刻删掉 blob**：行表已是唯一真相，留着的旧 JSON 只会变成一份会过期的第二真相
-     * （备份、diff 基准、读失败兜底都会读到它）。
-     *
-     * 返回 null 只表示「连空表都写不进去」（锚点或库异常），调用方继续用 blob 兜住界面。
-     */
-    private fun importCoursesFromBlob(scheduleId: String, rows: CourseRowStore): List<Course>? {
-        val key = "${getScheduleKeyPrefix(scheduleId)}$KEY_COURSES"
-        val json = prefs.getStringOrNull(key)
-        if (json == null) {
-            // 没有课程键的课表（新建 / 新学期）直接记成空表
-            val anchor = courseRowAnchor(scheduleId) ?: return null
-            rows.importAll(anchor, emptyList())
-            return emptyList()
-        }
-
-        val courses = runCatching {
-            if (!coursesJsonLooksValid(json)) null
-            else sanitizeCourses(decodeCourses(json)).normalizeScheduleId(scheduleId)
-        }.onFailure {
-            NexioLog.e(TAG, "课程 JSON 解析异常：schedule=$scheduleId", it)
-        }.getOrNull()
-
-        if (courses == null) {
-            // 坏数据：留档后按空表迁移，不能让它永远卡住升级
-            quarantineCorruptCourses(scheduleId, key, json)
-            val anchor = courseRowAnchor(scheduleId) ?: return null
-            rows.importAll(anchor, emptyList())
-            return emptyList()
-        }
-
-        val anchor = courseRowAnchor(scheduleId) ?: return null
-        rows.importAll(anchor, courses)
-        // 顺序：先落行表（含自校验与标记）再删源。反过来的话，中途被杀会两头都没有
-        prefs.remove(key)
-        return courses
-    }
-
-    /**
-     * 坏 JSON 留档：原键删掉、字节原样搬到 `courses_corrupt`。
-     *
-     * 用户看不见它，但人工排查/恢复时还在，备份也会带上。不这么做的话，要么整次升级卡死，
-     * 要么原始数据被空表覆盖 —— 两种都不可接受。
-     */
-    private fun quarantineCorruptCourses(scheduleId: String, key: String, json: String) {
-        NexioLog.e(TAG, "课程 JSON 无法解析，留档后按空表迁移：schedule=$scheduleId")
-        prefs.edit {
-            putString("${getScheduleKeyPrefix(scheduleId)}$KEY_CORRUPT_COURSES", json)
-            remove(key)
-        }
-    }
-
-    /**
-     * 一次性把旧版本（1.6.7 及更早）的本地数据搬进实体表。启动时与恢复备份后各调一次。
-     *
-     * 搬迁细节全在 [LegacyEntityMigration]，这里只提供它需要的写入能力。
-     * 跑完之后 [loadCourses] 的 blob 导入只会是空操作 —— 那时删掉那条路径才是安全的。
-     */
-    fun migrateLegacyEntitiesOnce(): MigrationOutcome = newMigration().run()
 
     /**
      * 版本升级后的数据体检：只留标准数据，清掉历史残留。
@@ -671,9 +509,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         }
         return report.toString()
     }
-
-    private fun newMigration() =
-        LegacyEntityMigration(prefs, CourseStorage.rows, migrationHost)
 
 
     /**
@@ -808,61 +643,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
     /** 指定课表前缀；导入到目标课表时用它把设置写到目标而非当前 */
     private fun getScheduleKeyPrefix(scheduleId: String): String {
         return "$SCHEDULE_KEY_PREFIX${scheduleId}_"
-    }
-
-    // USELESS_ELVIS：Gson 反序列化后非空字段仍可能是 null
-    @Suppress(
-        "SENSELESS_COMPARISON",
-        "ELVIS_ALWAYS_NULL",
-        "USELESS_ELVIS",
-        "NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"
-    )
-    /** 任一稳定字段名出现即可；坏 JSON 判为无课，避免被当成空课表静默覆盖 */
-    private fun coursesJsonLooksValid(json: String): Boolean {
-        // 空数组是合法数据（新建 / 清空课表）。判成坏 JSON 会让空课表永不导入行表，
-        // 也就永远没有锚点行，绑定写不进 schedule。
-        val trimmed = json.trim()
-        if (trimmed.isEmpty()) return false
-        if (trimmed == "[]") return true
-        return json.contains("\"name\"") ||
-            json.contains("\"dayOfWeek\"") ||
-            json.contains("\"startSection\"") ||
-            json.contains("\"id\"")
-    }
-
-    /** UnsafeAllocator 使旧 JSON 缺失字段为 null，无条件重建以拿到默认值 */
-    // USELESS_ELVIS / ELVIS_ALWAYS_NULL：字段声明为非空 String，但 UnsafeAllocator 真的会给 null，
-    // 这里的 ?: 是自愈数据的关键，不能删。与 TimeConfig.sanitize / TimeRoutine.fromRaw 同一处理。
-    @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS", "ELVIS_ALWAYS_NULL")
-    private fun sanitizeCourses(courses: List<Course>): List<Course> {
-        return courses.map { course ->
-            Course(
-                id = course.id ?: "",
-                name = course.name ?: "",
-                classroom = course.classroom ?: "",
-                teacher = course.teacher ?: "",
-                dayOfWeek = course.dayOfWeek,
-                startSection = course.startSection,
-                endSection = course.endSection,
-                startWeek = course.startWeek,
-                endWeek = course.endWeek,
-                weekType = course.weekType,
-                colorRes = course.colorRes,
-                selectedWeeks = course.selectedWeeks ?: emptyList(),
-                scheduleId = course.scheduleId ?: "",
-                lastModified = course.lastModified,
-                isCustomTime = course.isCustomTime,
-                customStartTime = course.customStartTime,
-                customEndTime = course.customEndTime,
-                // ⚠ 这里用显式构造（UnsafeAllocator 会给出 null 字段），新增字段必须一起补 ——
-                //   漏了就等于每次读盘都把该字段抹掉，表现为「重启后备注/新字段全丢」。
-                note = (course.note ?: "").trim().truncateNote(),
-                // 备注长度/空值在这里再收一次口：盘上的数据可能来自旧版本或手工改过的备份
-                weekNotes = (course.weekNotes ?: emptyMap())
-                    .mapValues { it.value.trim().truncateNote() }
-                    .filterValues { it.isNotEmpty() },
-            )
-        }
     }
 
     fun getAllCourses(): List<Course> = getCoursesForSchedule(getCurrentScheduleId())

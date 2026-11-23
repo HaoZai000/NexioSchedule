@@ -18,7 +18,7 @@ class BackupScopeTest {
     @BeforeTest
     fun setUp() {
         AppStorage.init { InMemoryKeyValueStore() }
-        CourseStorage.install { null }
+        installInMemoryCourseRows()
         repository = CourseRepository.getInstance()
         repository.invalidateAllCaches()
         freshState("备份范围")

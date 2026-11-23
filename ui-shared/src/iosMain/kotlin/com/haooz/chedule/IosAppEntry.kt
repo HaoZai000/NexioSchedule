@@ -117,9 +117,6 @@ fun bootstrapNexioIos() {
     AppStorage.init { name -> IosSqlStorage.store(name) }
     // 课程行表接线。取不到就抛，不退回 JSON。
     CourseStorage.install { IosSqlStorage.courseRows() }
-    // iOS 从第一天就是 nexio.db：没有 blob / UserDefaults 存量可搬，直接记为已迁移。
-    // Android 那边由 LegacyStorageMigration 调 migrateLegacyEntitiesOnce 真正搬数据。
-    runCatching { IosSqlStorage.courseRows().markFullyMigrated() }
 
     // 语言镜像尽早就位：core 数据类的显示变体（DisplayLang）依赖它；与 CourseScheduleApp 里的恢复同值
     com.haooz.chedule.i18n.AppLanguage.init(com.haooz.chedule.i18n.LanguageStore.load())

@@ -1,6 +1,9 @@
 package com.haooz.chedule.data
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.haooz.chedule.data.db.NexioDatabase
+import com.haooz.chedule.data.storage.CourseStorage
+import com.haooz.chedule.data.storage.SqliteCourseRowStore
 import java.util.Properties
 
 /**
@@ -18,3 +21,17 @@ internal fun openInMemoryDriver(): JdbcSqliteDriver =
         JdbcSqliteDriver.IN_MEMORY,
         Properties().apply { put("foreign_keys", "true") },
     )
+
+/**
+ * 装一套内存行表并返回。
+ *
+ * 恢复备份、读写课程现在都**必须**有行表（不再有「没有行表就退回 JSON」的降级），
+ * 所以凡是走 importAllPreferences / 课程读写的测试都要先调它。
+ */
+internal fun installInMemoryCourseRows(): SqliteCourseRowStore {
+    val driver = openInMemoryDriver()
+    NexioDatabase.Schema.create(driver)
+    return SqliteCourseRowStore(NexioDatabase(driver)).also { store ->
+        CourseStorage.install { store }
+    }
+}

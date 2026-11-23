@@ -71,8 +71,6 @@ fun main() {
     DesktopSqlStorage.init(dataDir)
     AppStorage.init { name -> DesktopSqlStorage.store(name) }
     CourseStorage.install { DesktopSqlStorage.courseRows() }
-    // 桌面从第一天就是 nexio.db：没有 blob 存量可搬，直接记为已迁移
-    runCatching { DesktopSqlStorage.courseRows().markFullyMigrated() }
     // 语言镜像尽早就位：core 数据类的显示变体（DisplayLang）依赖它；与 CourseScheduleApp 里的恢复同值
     com.haooz.chedule.i18n.AppLanguage.init(com.haooz.chedule.i18n.LanguageStore.load())
 

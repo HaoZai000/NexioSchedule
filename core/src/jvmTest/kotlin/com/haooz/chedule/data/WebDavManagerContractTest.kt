@@ -102,6 +102,9 @@ class WebDavManagerContractTest {
     fun setUp() {
         store = InMemoryKeyValueStore()
         AppStorage.init { store }
+        // 恢复直接写实体表，测试必须装一套内存行表
+        installInMemoryCourseRows()
+        com.haooz.chedule.data.repo.CourseRepository.getInstance().invalidateAllCaches()
         http = FakeHttp()
         holidayCallbackCount = 0
         manager = WebDavManager(onHolidayDataChanged = { holidayCallbackCount++ })
@@ -495,12 +498,14 @@ class WebDavManagerContractTest {
         assertEquals(listOf("大二上"), repository.getScheduleNames())
         assertEquals("大二上", repository.getCurrentScheduleId())
         assertEquals(1, holidayCallbackCount)
-        // 孤儿绑定作为正常残留原样落库（修复注释：残留写回去与现状一致，无害）
+        // 归属已删课表的「默认课表」不再被恢复（关键是不能因此拒绝整份备份），
+        // 现存课表的绑定则照常写进表、照常出现在备份里
         val exported = repository.exportAllPreferences()
-        assertTrue(
+        assertFalse(
             "schedule_time_config_默认课表" in exported.keys,
-            "云端恢复后孤儿绑定应原样保留，实际键：${exported.keys.filter { it.startsWith("schedule_time_config_") }}",
+            "已删课表的孤儿绑定不该被恢复，实际：${exported.keys.filter { it.startsWith("schedule_time_config_") }}",
         )
+        assertTrue(repository.getScheduleTimeConfigId("大二上") > 0L, "课表必须拿到一份可用作息")
     }
 
     @Test

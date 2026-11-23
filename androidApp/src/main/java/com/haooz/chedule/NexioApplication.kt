@@ -13,7 +13,6 @@ import com.haooz.chedule.data.platform.initToast
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.CourseStorage
-import com.haooz.chedule.data.storage.LegacyStorageMigration
 import com.haooz.chedule.data.storage.SqliteStorage
 import com.haooz.chedule.platform.AndroidScheduleEffects
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
@@ -23,8 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 存储与平台能力接线。运行时只有 `nexio.db` 一份数据：SharedPreferences 只在
- * [com.haooz.chedule.data.storage.LegacyStorageMigration] 里作为迁移源出现一次，迁完即删。
+ * 存储与平台能力接线。运行时只有 `nexio.db` 一份数据（键值表 + 课程行表同库同事务）。
  */
 class NexioApplication : Application() {
 
@@ -39,8 +37,6 @@ class NexioApplication : Application() {
         }
         // 课程行表接线。取不到就抛，不再退回 JSON。
         CourseStorage.install { SqliteStorage.courseRows(this) }
-        // 旧数据全部搬进 nexio.db，然后删光旧存储。同步做完：这里返回时 shared_prefs 已不存在。
-        com.haooz.chedule.data.storage.LegacyStorageMigration.run(this)
         // 小部件/通知在首帧前取词依赖它。
         com.haooz.chedule.i18n.AppLanguage.init(com.haooz.chedule.i18n.LanguageStore.load())
         // :core 只认 showToast(...)，Android 在此接线。用 applicationContext 避免 Toast 挂住 Activity 实例；时长语义与迁移前一致。

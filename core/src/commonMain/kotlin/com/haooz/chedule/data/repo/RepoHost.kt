@@ -5,7 +5,6 @@ import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.storage.CourseRowAnchor
 import com.haooz.chedule.data.storage.CourseRowStore
 import com.haooz.chedule.data.storage.KeyValueStore
-import com.haooz.chedule.data.storage.MigrationOutcome
 import com.haooz.chedule.data.storage.ScheduleFolder
 import com.haooz.chedule.data.storage.ScheduleRowSettings
 
@@ -60,9 +59,6 @@ internal interface RepoHost {
 
     // ── 课程 ──────────────────────────────────────────────────────────────────
 
-    /** 只读 blob（未导入行表时用）。返回 null 表示没有这份数据。 */
-    fun readCoursesFromBlob(scheduleId: String): List<Course>?
-
     /** 写课程行前必须先就位的外键目标；拿不到说明课表不存在。 */
     fun courseRowAnchor(scheduleId: String): CourseRowAnchor?
 
@@ -80,13 +76,11 @@ internal interface RepoHost {
 
     fun setScheduleTimeConfigId(scheduleId: String, timeConfigId: Long)
 
-    // ── 缓存、通知与迁移 ─────────────────────────────────────────────────────
+    // ── 缓存与通知 ────────────────────────────────────────────────────────────
 
     fun invalidateAllCaches()
 
     fun dispatchCourseChanged(action: String, courseId: String)
 
     fun migrateIntoDefaultFolder()
-
-    fun migrateLegacyEntitiesOnce(): MigrationOutcome
 }

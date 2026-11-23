@@ -33,6 +33,7 @@ class ScheduleSettingsRowTest {
         driver = openInMemoryDriver()
         NexioDatabase.Schema.create(driver)
         store = SqliteCourseRowStore(NexioDatabase(driver))
+        CourseStorage.install { store }
     }
 
     @AfterTest

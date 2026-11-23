@@ -109,7 +109,6 @@ class BackupRestoreWeekResetTest {
             repo.saveCourses(emptyList())
             repo.setCurrentWeek(1)
             repo.setTotalWeeks(18)
-            repo.migrateLegacyEntitiesOnce()
         }
         repository.importAllPreferences(backup)
 
@@ -132,12 +131,12 @@ class BackupRestoreWeekResetTest {
         block(repository)
     }
 
-    /** 全新设备：启动时的一次性迁移已经跑过，之后才去恢复备份。 */
+    /** 全新设备：装好启动过，之后才去恢复备份。 */
     private fun restoreOnFreshDevice(
         repository: com.haooz.chedule.data.repo.CourseRepository,
         backup: Map<String, Any>,
     ) {
-        installDevice(repository) { repo -> repo.migrateLegacyEntitiesOnce() }
+        installDevice(repository) { }
         repository.importAllPreferences(backup)
     }
 

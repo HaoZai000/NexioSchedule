@@ -1,5 +1,9 @@
 package com.haooz.chedule.data.repo
 
+import com.haooz.chedule.data.backup.decodeCourses
+import com.haooz.chedule.data.backup.decodeLongList
+import com.haooz.chedule.data.backup.decodeScheduleFolders
+import com.haooz.chedule.data.backup.decodeStringList
 import com.haooz.chedule.data.backup.encodeCourses
 import com.haooz.chedule.data.backup.encodeScheduleFolders
 import com.haooz.chedule.data.backup.encodeStringList
@@ -37,7 +41,9 @@ import com.haooz.chedule.data.repo.CourseRepository.Companion.SCHEDULE_TIME_CONF
 import com.haooz.chedule.data.repo.CourseRepository.Companion.TIME_CONFIG_PREFIX
 import com.haooz.chedule.data.repo.CourseRepository.Companion.normalizeClassStartDate
 import com.haooz.chedule.data.repo.CourseRepository.Companion.parseFlexibleDate
-import com.haooz.chedule.data.storage.MigrationOutcome
+import com.haooz.chedule.data.storage.CourseRowAnchor
+import com.haooz.chedule.data.storage.StoredFolder
+import com.haooz.chedule.data.storage.StoredTimeConfig
 import com.haooz.chedule.data.util.toJsonElement
 import com.haooz.chedule.data.util.todayLocalDate
 
@@ -364,13 +370,11 @@ internal class BackupTransfer(private val host: RepoHost) {
      *
      * 与 `loadCourses` 的差别：后者把读失败当空表（界面宁可空也不能崩），备份不能 ——
      * 那会把一张有课的课表导成 `[]`，恢复时直接清空，所以读失败在这里抛。
-     * 未导入的课表返回空表而**不顺手导入**：导出过程中建行，会把刚建出来的默认列
-     * 当成用户设置写进备份。没有行表的宿主退回 blob。
      */
     private fun readCoursesForBackup(scheduleId: String): List<Course>? {
-        val rows = host.rowStore() ?: return host.readCoursesFromBlob(scheduleId)
+        val rows = host.rowStore() ?: return null
         return runCatching {
-            if (rows.isImported(scheduleId)) rows.load(scheduleId) else emptyList()
+            rows.load(scheduleId)
         }.getOrElse { e ->
             throw IllegalStateException("备份导出：$scheduleId 的课程读不出来", e)
         }
@@ -378,87 +382,166 @@ internal class BackupTransfer(private val host: RepoHost) {
 
     // ── 恢复 ──────────────────────────────────────────────────────────────────
 
+    /**
+     * 恢复全量备份：**直接把扁平备份写进实体表**。
+     *
+     * 以前这条路是「把备份灌回 prefs → 调 migrateLegacyEntitiesOnce 建表」，靠一次性迁移器
+     * 当搬运工。迁移器是有版本门槛的（`isFullyMigrated`），恢复时还得先把它清掉才肯重跑，
+     * 任何一步失败都会留下「prefs 新数据 / 表里旧数据」的半套状态 —— 「恢复后设置没了」
+     * 这一类问题基本都出在这里。
+     *
+     * 现在 prefs 只承担目录（课表名单 / 文件夹 / 当前课表指针）和功能开关，
+     * 课表内容一律直接写表。
+     */
     private fun restoreAllPreferences(
         data: Map<String, Any>,
         holidayBackup: Map<String, HolidayManager.BackupData>,
         preserveFolderMembership: Boolean,
     ) {
+        val rows = host.rowStore()
+            ?: error("恢复备份失败：课程行表没有接线")
+        val names = decodeStringList((data[KEY_SCHEDULE_NAMES] as? String).orEmpty())
+        if (names.isEmpty()) error("恢复备份失败：课表名单为空")
+
+        // ① 表整体作废。外键 ON，课程 / 周次 / 重组规则跟着级联
+        rows.invalidateAll()
+
+        // ② 作息：**id 原样保留**。schedule.time_config_id 是外键，重排会让绑定指错配置。
+        // 必须先落表再绑课表 —— 表刚被清空时 AUTOINCREMENT 序列也重置了，后来补建的配置
+        // 会从 1 重新分配，和备份里引用的 id 撞车（撞上就是两张表共用一套作息）。
+        val configs = readRestoredTimeConfigs(data).toMutableMap()
+        configs.forEach { (id, config) ->
+            rows.upsertTimeConfig(
+                StoredTimeConfig(id, config.name, encodeTimeConfig(TimeConfig.sanitize(id, config)))
+            )
+        }
+        val legacyPointer = (data[KEY_CURRENT_TIME_CONFIG_ID] as? Number)?.toLong()?.takeIf { it > 0 }
+
+        // ③ 文件夹
+        val folders = (data[KEY_SCHEDULE_FOLDERS] as? String)
+            ?.let { raw -> runCatching { decodeScheduleFolders(raw) }.getOrNull() }
+            .orEmpty()
+        folders.forEachIndexed { index, folder ->
+            rows.upsertFolder(
+                StoredFolder(
+                    id = folder.id,
+                    name = folder.name,
+                    schedules = folder.schedules,
+                    sortOrder = index,
+                )
+            )
+        }
+
+        // ④ 课表：绑定 → 设置 → 课程 → 显示开关 → 重组规则
+        names.forEachIndexed { index, name ->
+            // 绑定缺失或指向已删配置时**必须给这张表复制一份独立配置**，不能共用别人的 id：
+            // 共用之后在任一张表里改作息，另一张跟着变（「只同步了作息」那种投诉）
+            val boundId = (data["$SCHEDULE_TIME_CONFIG_PREFIX$name"] as? Number)?.toLong() ?: 0L
+            var configId = boundId.takeIf { it > 0 && configs.containsKey(it) } ?: 0L
+            if (configId == 0L) {
+                val seed = configs[legacyPointer] ?: configs.values.firstOrNull()
+                configId = if (seed != null) {
+                    host.addTimeConfig(seed.copy(id = 0L, name = name))
+                } else {
+                    // 备份里一个作息都没有：现造一份默认，保证外键有目标
+                    host.addTimeConfig(TimeConfig(name = name))
+                }
+                configs[configId] = host.getTimeConfig(configId)
+            }
+            val config = configs[configId] ?: host.getTimeConfig(configId)
+            val totalWeeks = (data["schedule_${name}_$KEY_TOTAL_WEEKS"] as? Number)?.toInt()
+                ?.coerceIn(1, MAX_TOTAL_WEEKS) ?: 20
+            val currentWeek = (data["schedule_${name}_$KEY_CURRENT_WEEK"] as? Number)?.toInt() ?: 1
+            val classStart = (data["schedule_${name}_$KEY_CLASS_START_TIME"] as? String)
+                ?.let { normalizeClassStartDate(it) }
+
+            val anchor = CourseRowAnchor(
+                scheduleId = name,
+                timeConfigId = configId,
+                timeConfigName = config.name,
+                timeConfigPayload = encodeTimeConfig(TimeConfig.sanitize(configId, config)),
+                sortOrder = index,
+                currentWeek = currentWeek,
+                totalWeeks = totalWeeks,
+                classStart = classStart,
+            )
+            // setBinding 会补齐两行外键目标并建出课表行（带三个设置值）
+            rows.setBinding(anchor)
+            rows.importAll(anchor, readRestoredCourses(data, name))
+
+            (data["schedule_${name}_$KEY_SMART_WEEKEND"] as? Boolean)
+                ?.let { rows.writeSmartWeekend(name, it) }
+            (data["schedule_${name}_$KEY_SHOW_NON_CURRENT_WEEK"] as? Boolean)
+                ?.let { rows.writeShowNonCurrentWeek(name, it) }
+            (data["schedule_${name}_$KEY_TEACHING_WEEK_REORGANIZATIONS"] as? String)
+                ?.let { rows.writeTeachingWeekReorganizations(name, it) }
+        }
+
+        // ⑤ prefs 只剩目录层。历史镜像键（time_config_* / schedule_{名}_* / 绑定）一律不留 ——
+        //    它们本来是「表 → prefs」的写穿副本，现在没有读者了
+        host.saveScheduleNames(names)
+        val currentScheduleId = (data[KEY_CURRENT_SCHEDULE_ID] as? String)
+            ?.takeIf { it in names } ?: names.first()
         host.prefs.edit {
-            // 先把「一套课表」会占用的键整体清掉再写回：留着旧值就是新旧混住
-            for ((key) in host.prefs.all()) {
-                if (key.startsWith(SCHEDULE_KEY_PREFIX) || key.startsWith(TIME_CONFIG_PREFIX) ||
-                    key.startsWith(SCHEDULE_TIME_CONFIG_PREFIX)
-                ) {
-                    remove(key)
-                }
-            }
-            remove(KEY_SCHEDULE_NAMES)
-            remove(KEY_SCHEDULE_FOLDERS)
-            // 新备份自带文件夹归属；只有旧备份才需要再跑一次归档迁移
-            if (preserveFolderMembership) putBoolean(KEY_DEFAULT_FOLDER_MIGRATED, true)
-            else remove(KEY_DEFAULT_FOLDER_MIGRATED)
-            remove(KEY_CURRENT_SCHEDULE_ID)
-            remove(KEY_TIME_CONFIG_IDS)
-            remove(KEY_CURRENT_TIME_CONFIG_ID)
-
-            for ((key, value) in data) {
-                if (key == HolidayManager.BACKUP_KEY ||
-                    key == HolidayManager.BACKUP_EXCLUSION_KEY ||
-                    key == HolidayManager.BACKUP_BEFORE_EXCLUSION_KEY ||
-                    key == HolidayManager.BACKUP_BY_SCHEDULE_KEY
-                ) {
-                    continue
-                }
-                if (!isScheduleContentKey(key)) continue
-                when (value) {
-                    is String -> putString(key, value)
-                    is Boolean -> putBoolean(key, value)
-                    is Number -> {
-                        val numVal = value.toDouble()
-                        val longVal = numVal.toLong()
-                        val intVal = numVal.toInt()
-                        // 配置 id、绑定 id 与时间戳必须按 Long 恢复，按 Int 存会丢精度
-                        if (key == KEY_CURRENT_TIME_CONFIG_ID ||
-                            key.startsWith(SCHEDULE_TIME_CONFIG_PREFIX) ||
-                            key.endsWith("_last_modified")
-                        ) {
-                            putLong(key, longVal)
-                        } else if (numVal == intVal.toDouble()) {
-                            putInt(key, intVal)
-                        } else {
-                            putFloat(key, numVal.toFloat())
-                        }
-                    }
-
-                    is List<*> -> {
-                        // Set<String> 导出为 List，这里还原成 StringSet（不能写成 JSON 字符串）
-                        putStringSet(key, value.filterIsInstance<String>().toSet())
-                    }
-                }
-            }
+            putString(KEY_CURRENT_SCHEDULE_ID, currentScheduleId)
+            putString(KEY_SCHEDULE_FOLDERS, encodeScheduleFolders(folders))
+            // 文件夹已经写在表里，不再需要旧版的一次性归档
+            putBoolean(KEY_DEFAULT_FOLDER_MIGRATED, true)
+            host.prefs.all().keys.filter { isLegacyMirrorKey(it) }.forEach { remove(it) }
         }
-        // 行表是真相，会整体作废：不删的话恢复完读到的还是恢复前的课表
-        host.rowStore()?.let { rows ->
-            runCatching { rows.invalidateAll() }
-                .onFailure { NexioLog.e(TAG, "恢复备份后作废课程行表失败，可能读到恢复前的课表", it) }
-        }
+
         host.invalidateAllCaches()
-        HolidayManager.restoreAllSchedulesBackupData(holidayBackup, host.getScheduleNames())
+        HolidayManager.restoreAllSchedulesBackupData(holidayBackup, names)
         if (!preserveFolderMembership) host.migrateIntoDefaultFolder()
-        // 恢复出的是另一套数据：当场重建成实体表，不留「等下次启动」的窗口
-        if (host.rowStore() != null) {
-            when (val outcome = host.migrateLegacyEntitiesOnce()) {
-                is MigrationOutcome.Incomplete ->
-                    NexioLog.e(TAG, "恢复备份后重建实体表未完成，下次启动重试：${outcome.failed}")
-                MigrationOutcome.NoRowStore ->
-                    NexioLog.e(TAG, "恢复备份后重建实体表失败：课程行表没有接线")
-                else -> Unit
-            }
-        }
-        // 必须在实体表重建之后：它读的是行里的开学日
+        // realign 读的是行里的开学日，必须排在写表之后
         realignCurrentWeekToToday()
         host.invalidateAllCaches()
         host.dispatchCourseChanged("restore", "")
+    }
+
+    /** 备份里的作息：`time_config_ids` 给顺序，`time_config_{id}` 给内容。 */
+    private fun readRestoredTimeConfigs(data: Map<String, Any>): Map<Long, TimeConfig> {
+        val declared = when (val raw = data[KEY_TIME_CONFIG_IDS]) {
+            is String -> parseIdList(raw)
+            is Number -> listOf(raw.toLong())
+            else -> emptyList()
+        }
+        // 没有 ids 时退回扫键：老备份可能只带了 time_config_{id}
+        val scanned = data.keys
+            .filter { it.startsWith(TIME_CONFIG_PREFIX) && it != KEY_TIME_CONFIG_IDS }
+            .mapNotNull { it.removePrefix(TIME_CONFIG_PREFIX).toLongOrNull() }
+        return (declared + scanned).distinct().mapNotNull { id ->
+            val parsed = (data["$TIME_CONFIG_PREFIX$id"] as? String)
+                ?.let { parseTimeConfigSnapshotOrNull(it) } ?: return@mapNotNull null
+            id to TimeConfig.sanitize(id, parsed).copy(id = id)
+        }.toMap()
+    }
+
+    /** `time_config_ids` 有逗号分隔 / JSON 数组两种写法。 */
+    private fun parseIdList(raw: String): List<Long> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        return if (trimmed.startsWith("[")) {
+            runCatching { decodeLongList(trimmed) }.getOrDefault(emptyList())
+        } else {
+            trimmed.split(",").mapNotNull { it.trim().toLongOrNull() }
+        }
+    }
+
+    private fun readRestoredCourses(data: Map<String, Any>, name: String): List<Course> {
+        val raw = data["schedule_${name}_$KEY_COURSES"] as? String ?: return emptyList()
+        return runCatching { decodeCourses(raw) }.getOrDefault(emptyList())
+            // 归属只认备份里的课表名：payload 里的 scheduleId 可能是导出方的旧值
+            .map { it.copy(scheduleId = name) }
+    }
+
+    /** 表 → prefs 的历史写穿副本。目录键（schedule_names / schedule_folders）不算。 */
+    private fun isLegacyMirrorKey(key: String): Boolean = when {
+        key == KEY_SCHEDULE_NAMES || key == KEY_SCHEDULE_FOLDERS -> false
+        key.startsWith(SCHEDULE_TIME_CONFIG_PREFIX) -> true
+        key.startsWith(TIME_CONFIG_PREFIX) -> true
+        key.startsWith(SCHEDULE_KEY_PREFIX) -> true
+        else -> false
     }
 
     /**

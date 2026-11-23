@@ -139,20 +139,6 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
         q.deleteTimeConfig(id)
     }
 
-    /**
-     * 标记里存的是**块版本号**，不是布尔。读到旧值（或读不到）就重跑一遍迁移 ——
-     * 迁移本身是幂等的，重跑只多一次遍历，漏跑却是永久丢数据。
-     */
-    override fun isFullyMigrated(): Boolean =
-        runCatching {
-            q.readMeta(META_ENTITY_VERSION).executeAsOneOrNull()?.toIntOrNull()
-        }.getOrNull()
-            ?.let { it >= ENTITY_MIGRATION_VERSION } ?: false
-
-    override fun markFullyMigrated() {
-        q.writeMeta(META_ENTITY_VERSION, ENTITY_MIGRATION_VERSION.toString())
-    }
-
     // ── 升级体检 ──────────────────────────────────────────────────────────────
 
     override fun allScheduleIds(): List<String> = q.selectAllScheduleIds().executeAsList()
@@ -255,8 +241,6 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
             q.deleteAllFolders()
             q.deleteAllTimeConfigs()
             q.deleteCourseImportFlags()
-            // 恢复出的是另一套数据：整体迁移标记也要清，否则新数据会被当成「已经迁完」
-            q.deleteMeta(META_ENTITY_VERSION)
         }
     }
 
@@ -360,15 +344,5 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
         const val META_IMPORTED_PREFIX = "courses_imported:"
         /** 作息配置是否已从 prefs 同步进表。 */
         const val META_TIME_CONFIGS_SYNCED = "time_configs_synced"
-        /**
-         * 「全部历史数据已搬进实体表」的标记。值是 [ENTITY_MIGRATION_VERSION]。
-         *
-         * 1.6.7 用的是 `entity_tables_v1 = "1"`，不带版本语义，1.6.8 新增三块数据后
-         * 老用户会被判成「已迁完」而跳过 —— 所以这里换了键名，旧标记自然作废。
-         * 以后再加块：只把 [ENTITY_MIGRATION_VERSION] +1，不要改键名。
-         */
-        const val META_ENTITY_VERSION = "entity_tables_version"
-        /** 迁移块版本。新增一块要搬的数据就 +1。 */
-        const val ENTITY_MIGRATION_VERSION = 3
     }
 }
