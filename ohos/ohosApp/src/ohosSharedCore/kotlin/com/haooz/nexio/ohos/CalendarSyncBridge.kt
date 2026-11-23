@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -145,8 +146,8 @@ private suspend fun syncToCalendar(scheduleName: String): CalendarSyncResult {
 /** `{"y":2026,"mo":11,"d":13,"h":8,"mi":0}`：拆成字段而不是 ISO 串，ArkTS 侧直接 `new Date(...)`。 */
 private fun LocalDateTime.toJson() = buildJsonObject {
     put("y", year)
-    put("mo", monthNumber)
-    put("d", dayOfMonth)
+    put("mo", month.number)
+    put("d", day)
     put("h", hour)
     put("mi", minute)
 }

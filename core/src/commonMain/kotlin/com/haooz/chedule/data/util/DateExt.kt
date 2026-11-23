@@ -1,8 +1,9 @@
 package com.haooz.chedule.data.util
 
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
+import kotlinx.datetime.number
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -59,8 +60,8 @@ fun localDateFromEpochDays(epochDays: Long): LocalDate? =
 
 /** 用「下个月 1 号 - 本月 1 号」算。 */
 fun LocalDate.lengthOfMonth(): Int {
-    val first = LocalDate(year, monthNumber, 1)
-    val next = if (monthNumber == 12) LocalDate(year + 1, 1, 1) else LocalDate(year, monthNumber + 1, 1)
+    val first = LocalDate(year, month.number, 1)
+    val next = if (month.number == 12) LocalDate(year + 1, 1, 1) else LocalDate(year, month.number + 1, 1)
     return first.daysUntil(next)
 }
 
@@ -192,37 +193,37 @@ fun coursePeriodCompleted(start: LocalTime, end: LocalTime, now: LocalTime): Boo
 private fun pad2(value: Int): String = value.toString().padStart(2, '0')
 
 /** `MM/dd`。 */
-fun LocalDate.formatMonthDay(): String = "${pad2(monthNumber)}/${pad2(dayOfMonth)}"
+fun LocalDate.formatMonthDay(): String = "${pad2(month.number)}/${pad2(day)}"
 
 /** `M/d`（不补零）。 */
-fun LocalDate.formatMonthDayShort(): String = "$monthNumber/$dayOfMonth"
+fun LocalDate.formatMonthDayShort(): String = "${month.number}/$day"
 
 /** `yyyy年M月d日`。年补零到 4 位。 */
 fun LocalDate.formatChineseDate(): String =
-    "${year.toString().padStart(4, '0')}年${monthNumber}月${dayOfMonth}日"
+    "${year.toString().padStart(4, '0')}年${month.number}月${day}日"
 
 /** `yyyy/MM/dd`。 */
 fun LocalDate.formatSlashDate(): String =
-    "${year.toString().padStart(4, '0')}/${pad2(monthNumber)}/${pad2(dayOfMonth)}"
+    "${year.toString().padStart(4, '0')}/${pad2(month.number)}/${pad2(day)}"
 
 /** `yyyyMMdd_HHmmss`。 */
 fun LocalDateTime.formatCompactStamp(): String =
-    "${year.toString().padStart(4, '0')}${pad2(monthNumber)}${pad2(dayOfMonth)}" +
+    "${year.toString().padStart(4, '0')}${pad2(month.number)}${pad2(day)}" +
         "_${pad2(hour)}${pad2(minute)}${pad2(second)}"
 
 /** `yyyy-MM-dd HH:mm:ss`。 */
 fun LocalDateTime.formatDisplayDateTime(): String =
-    "${year.toString().padStart(4, '0')}-${pad2(monthNumber)}-${pad2(dayOfMonth)} " +
+    "${year.toString().padStart(4, '0')}-${pad2(month.number)}-${pad2(day)} " +
         "${pad2(hour)}:${pad2(minute)}:${pad2(second)}"
 
 /** `yyyy-MM-dd HH:mm`（不带秒）。设置页「上次操作」文案用这个。 */
 fun LocalDateTime.formatDateTimeMinute(): String =
-    "${year.toString().padStart(4, '0')}-${pad2(monthNumber)}-${pad2(dayOfMonth)} " +
+    "${year.toString().padStart(4, '0')}-${pad2(month.number)}-${pad2(day)} " +
         "${pad2(hour)}:${pad2(minute)}"
 
 /** ICS 的 `DTSTART` / `DTEND` 值：`yyyyMMdd'T'HHmmss`，分隔符是字面量 T。 */
 fun LocalDateTime.formatIcsTimestamp(): String =
-    "${year.toString().padStart(4, '0')}${pad2(monthNumber)}${pad2(dayOfMonth)}" +
+    "${year.toString().padStart(4, '0')}${pad2(month.number)}${pad2(day)}" +
         "T${pad2(hour)}${pad2(minute)}${pad2(second)}"
 
 /** 解析 `yyyyMMdd_HHmmss`；长度或数字不合法时返回 null。 */

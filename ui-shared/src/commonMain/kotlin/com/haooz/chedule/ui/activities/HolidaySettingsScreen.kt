@@ -67,62 +67,62 @@ import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.HolidayStr
 import com.haooz.chedule.i18n.orDefaultName
-import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.chedule.ui.basic.OverlayDropdownMenu
-import com.haooz.nexioui.cardexpand.CardExpand
-import com.haooz.nexioui.daterangecalendar.CalendarStrings
-import com.haooz.nexioui.daterangecalendar.DateRangeCalendar
-import com.haooz.nexioui.daterangecalendar.DualDateCalendar
 import com.haooz.chedule.ui.components.pageTopExtra
-import com.haooz.chedule.ui.components.text.miuix.Text as Text
-import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.shape.ContinuousCapsule
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import kotlin.math.floor
-import kotlinx.coroutines.launch
-import kotlinx.datetime.Clock
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.isoDayNumber
-import kotlinx.datetime.todayIn
-import com.haooz.nexioui.button.Button
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.card.CardDefaults
-import com.haooz.nexioui.dropdown.DropdownDefaults
-import com.haooz.nexioui.dropdown.DropdownEntry
-import com.haooz.nexioui.dropdown.DropdownItem
-import com.haooz.nexioui.textfield.TextField
-import com.haooz.nexioui.numberpicker.NumberPicker
-import com.haooz.nexioui.scaffold.Scaffold
-import com.haooz.nexioui.smalltitle.SmallTitle
-import com.haooz.nexioui.button.FlatTextButton
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.extended.Close
-import com.haooz.nexioui.icon.extended.Delete
-import com.haooz.nexioui.icon.extended.Info
-import com.haooz.nexioui.icon.extended.Ok
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.topappbar.collapsibleTopInset
-import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.chedule.ui.components.sheetContentBottomInset
+import com.haooz.chedule.ui.components.text.miuix.Text
+import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.blurbottomsheet.BackdropHolder
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
 import com.haooz.nexioui.blurbottomsheet.LocalBlurBottomSheetContentExpanded
 import com.haooz.nexioui.blurbottomsheet.LocalSheetContentBackdrop
 import com.haooz.nexioui.blurbottomsheet.LocalSheetTopBarMaterial
+import com.haooz.nexioui.button.Button
+import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
+import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.card.CardDefaults
+import com.haooz.nexioui.cardexpand.CardExpand
+import com.haooz.nexioui.daterangecalendar.CalendarStrings
+import com.haooz.nexioui.daterangecalendar.DateRangeCalendar
+import com.haooz.nexioui.daterangecalendar.DualDateCalendar
+import com.haooz.nexioui.dropdown.DropdownDefaults
+import com.haooz.nexioui.dropdown.DropdownEntry
+import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Close
+import com.haooz.nexioui.icon.extended.Delete
+import com.haooz.nexioui.icon.extended.Info
+import com.haooz.nexioui.icon.extended.Ok
+import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.numberpicker.NumberPicker
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.overlaypopup.OverlayPopup
 import com.haooz.nexioui.overlaypopup.PopupAlignment
 import com.haooz.nexioui.overlaypopup.PopupColumn
-import com.haooz.nexioui.arrowpreference.ArrowPreference
-import com.haooz.nexioui.switchpreference.SwitchPreference
-import com.haooz.softglass.shape.continuousClip
-import com.haooz.chedule.ui.components.sheetContentBottomInset
-import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.smalltitle.SmallTitle
+import com.haooz.nexioui.switchpreference.SwitchPreference
+import com.haooz.nexioui.textfield.TextField
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.topappbar.collapsibleTopInset
+import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.shape.ContinuousCapsule
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.continuousClip
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
+import kotlinx.datetime.todayIn
+import kotlin.math.floor
+import kotlin.time.Clock
 
 // commonMain 没有 JVM 的 String.format（原来是 "%04d-%02d-%02d".format(...)），改用 padStart 手写零填充日期
 private fun isoDate(year: Int, month: Int, day: Int): String =
@@ -316,17 +316,17 @@ fun HolidaySettingsScreen(
         val defaultDate = if (today.year == year) {
             today
         } else {
-            val day = today.dayOfMonth.coerceAtMost(
-                LocalDate(year, today.monthNumber, 1).lengthOfMonth()
+            val day = today.day.coerceAtMost(
+                LocalDate(year, today.month.number, 1).lengthOfMonth()
             )
-            LocalDate(year, today.monthNumber, day)
+            LocalDate(year, today.month.number, day)
         }
         startYear = defaultDate.year
-        startMonth = defaultDate.monthNumber
-        startDay = defaultDate.dayOfMonth
+        startMonth = defaultDate.month.number
+        startDay = defaultDate.day
         endYear = defaultDate.year
-        endMonth = defaultDate.monthNumber
-        endDay = defaultDate.dayOfMonth
+        endMonth = defaultDate.month.number
+        endDay = defaultDate.day
         followDateValue = null
         showDialog = true
     }
@@ -344,11 +344,11 @@ fun HolidaySettingsScreen(
             else HolidayStr.defaultHolidayName
         )
         startYear = start.year
-        startMonth = start.monthNumber
-        startDay = start.dayOfMonth
+        startMonth = start.month.number
+        startDay = start.day
         endYear = end.year
-        endMonth = end.monthNumber
-        endDay = end.dayOfMonth
+        endMonth = end.month.number
+        endDay = end.day
         // 调休日还没配映射时，按「补班日倒序、从假期最后一个工作日往前拿」预填一个建议值。
         // 只填进弹窗不落库：用户点保存才生效，没配过的条目库里保持 -1（不会擅自改课表）。
         val suggestion = if (entry.type == HolidayManager.TYPE_WORKSWAP) {
@@ -645,11 +645,10 @@ fun HolidaySettingsScreen(
                                     showToast(HolidayStr.noSectionsConfigured())
                                 } else {
                                     editingBeforeCourseExclusion = true
-                                    val maxSection = configuredSectionCount
                                     pendingStartSection = beforeCourseExclusion.startSection
-                                        .coerceIn(1, maxSection)
+                                        .coerceIn(1, configuredSectionCount)
                                     pendingEndSection = beforeCourseExclusion.endSection
-                                        .coerceIn(pendingStartSection, maxSection)
+                                        .coerceIn(pendingStartSection, configuredSectionCount)
                                     showSectionRangeDialog = true
                                 }
                             },
@@ -679,10 +678,11 @@ fun HolidaySettingsScreen(
                                     showToast(HolidayStr.noSectionsConfigured())
                                 } else {
                                     editingBeforeCourseExclusion = false
-                                    val maxSection = configuredSectionCount
-                                    pendingStartSection = endCourseExclusion.startSection.coerceIn(1, maxSection)
+                                    pendingStartSection = endCourseExclusion.startSection.coerceIn(1,
+                                        configuredSectionCount
+                                    )
                                     pendingEndSection = endCourseExclusion.endSection
-                                        .coerceIn(pendingStartSection, maxSection)
+                                        .coerceIn(pendingStartSection, configuredSectionCount)
                                     showSectionRangeDialog = true
                                 }
                             },
@@ -869,7 +869,7 @@ fun HolidaySettingsScreen(
 }
 
 private fun formatTeachingDate(date: LocalDate): String =
-    "${date.year}/${date.monthNumber.toString().padStart(2, '0')}/${date.dayOfMonth.toString().padStart(2, '0')}"
+    "${date.year}/${date.month.number.toString().padStart(2, '0')}/${date.day.toString().padStart(2, '0')}"
 
 internal data class TeachingWeekRulePreview(
     val firstPartDateRange: String?,
@@ -902,7 +902,7 @@ internal fun buildTeachingWeekRulePreview(
 private fun formatTeachingDateRange(startDate: LocalDate?, endDate: LocalDate?): String? {
     if (startDate == null || endDate == null || endDate < startDate) return null
     val endLabel = if (startDate.year == endDate.year) {
-        "${endDate.monthNumber.toString().padStart(2, '0')}/${endDate.dayOfMonth.toString().padStart(2, '0')}"
+        "${endDate.month.number.toString().padStart(2, '0')}/${endDate.day.toString().padStart(2, '0')}"
     } else {
         formatTeachingDate(endDate)
     }
@@ -1103,7 +1103,7 @@ private fun TeachingWeekRuleEditDialog(
                     )
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .sheetContentBottomInset(isTablet),
+                    .sheetContentBottomInset(true),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Spacer(modifier = Modifier.height(56.dp))
@@ -1129,7 +1129,7 @@ private fun TeachingWeekRuleEditDialog(
                     )
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .sheetContentBottomInset(isTablet),
+                    .sheetContentBottomInset(false),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Spacer(modifier = Modifier.height(58.dp))
@@ -1860,7 +1860,7 @@ private fun entrySummary(entry: HolidayEntry): String {
         val mapping = when {
             entry.followLocalDate() != null -> {
                 val date = entry.followLocalDate()!!
-                HolidayStr.classOnN(date.monthNumber, date.dayOfMonth)
+                HolidayStr.classOnN(date.month.number, date.day)
             }
             entry.followWeek > 0 && entry.followWeekday in 1..7 ->
                 HolidayStr.weekWeekdayN(entry.followWeek, HolidayStr.weekdays[entry.followWeekday - 1]())
@@ -1889,6 +1889,18 @@ private fun AnnualAddCard(
         )
     }
 }
+
+/** 日历文案：调休/假期日历共用，连接符与日期格式跟随本地化。 */
+@Composable
+private fun calendarStrings(): CalendarStrings = CalendarStrings(
+    weekdayLabels = HolidayStr.weekdayChars.map { it() },
+    monthTitle = { y, m -> HolidayStr.yearMonthN(y, m) },
+    dateSeparator = HolidayStr.makeupConnector(),
+    formatDate = { date -> HolidayStr.monthDayN(date.month.number, date.day) },
+    pickDateLabel = HolidayStr.pickDateShort(),
+    previousMonthContentDescription = HolidayStr.prevMonth(),
+    nextMonthContentDescription = HolidayStr.nextMonth(),
+)
 
 // ---------- 编辑弹窗 ----------
 
@@ -2010,14 +2022,11 @@ private fun EntryEditDialog(
                             secondaryDate = followDate,
                             onPrimaryChange = { date ->
                                 onStartYearChange(date.year)
-                                onStartMonthChange(date.monthNumber)
-                                onStartDayChange(date.dayOfMonth)
+                                onStartMonthChange(date.month.number)
+                                onStartDayChange(date.day)
                             },
                             onSecondaryChange = { date -> onFollowDateChange(date) },
-                            strings = CalendarStrings(
-                                weekdayLabels = HolidayStr.weekdayChars.map { it() },
-                                monthTitle = { y, m -> HolidayStr.yearMonthN(y, m) },
-                            ),
+                            strings = calendarStrings(),
                             resetKey = show,
                             yearRange = yearRange,
                             startWithSecondary = dualStartsOnSecondary,
@@ -2044,21 +2053,18 @@ private fun EntryEditDialog(
                         DateRangeCalendar(
                             selectedStart = LocalDate(startYear, startMonth, startDay),
                             selectedEnd = LocalDate(endYear, endMonth, endDay),
-                            strings = CalendarStrings(
-                                weekdayLabels = HolidayStr.weekdayChars.map { it() },
-                                monthTitle = { y, m -> HolidayStr.yearMonthN(y, m) },
-                            ),
+                            strings = calendarStrings(),
                             resetKey = show,
                             yearRange = yearRange,
                             modifier = Modifier.fillMaxWidth(),
                             onRangeSelected = { start, end ->
                                 onStartYearChange(start.year)
-                                onStartMonthChange(start.monthNumber)
-                                onStartDayChange(start.dayOfMonth)
+                                onStartMonthChange(start.month.number)
+                                onStartDayChange(start.day)
                                 if (end != null) {
                                     onEndYearChange(end.year)
-                                    onEndMonthChange(end.monthNumber)
-                                    onEndDayChange(end.dayOfMonth)
+                                    onEndMonthChange(end.month.number)
+                                    onEndDayChange(end.day)
                                 }
                             },
                         )
@@ -2116,7 +2122,7 @@ private fun EntryEditDialog(
                     )
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .sheetContentBottomInset(isTablet),
+                    .sheetContentBottomInset(true),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Spacer(modifier = Modifier.height(56.dp))
@@ -2141,7 +2147,7 @@ private fun EntryEditDialog(
                     )
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .sheetContentBottomInset(isTablet),
+                    .sheetContentBottomInset(false),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Spacer(modifier = Modifier.height(58.dp))

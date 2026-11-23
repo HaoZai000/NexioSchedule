@@ -192,11 +192,11 @@ subprojects {
     }
 }
 
-// kotlinx-datetime 全应用只允许一个版本：iOS 侧 material3 会把它顶到 0.7.1，
-// 两版 LocalDate 是不同类，链接期必炸。升级时全项目一起升，然后删掉这条 force。
+// kotlinx-datetime 全应用只锁定一个版本：依赖树里 material3 / SQLDelight 会带进别的版本，
+// 两版 LocalDate 是不同类，链接期必炸。ohos 独立构建用自己的 0.7.1-1.1.0-02 定制版，不走这里。
 subprojects {
     configurations.configureEach {
-        resolutionStrategy.force("org.jetbrains.kotlinx:kotlinx-datetime:0.6.2")
+        resolutionStrategy.force("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1")
     }
 }
 

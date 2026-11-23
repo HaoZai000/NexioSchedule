@@ -114,8 +114,6 @@ fun BackupAndMigrationScreen(
     topExtra: Dp = 0.dp,
     /** 课表文件的选文件 / 另存为能力（Android 注入 `AndroidScheduleFileController`；桌面/iOS 用 [NoopScheduleFileController]）。 */
     scheduleFileController: ScheduleFileController = NoopScheduleFileController,
-    /** 节假日/调休数据变更后的平台副作用（重排提醒），Android 宿主注入。 */
-    onHolidayDataChanged: () -> Unit = {},
     /** 分享口令取回（Android 专有，宿主注入）；不注入时按「取回失败」处理。 */
     onFetchShareCode: suspend (code: String) -> Result<ShareCodeFetchResult> =
         { Result.failure(IllegalStateException(BackupStr.platformNotSupportedShareCodeImport())) },
@@ -1044,25 +1042,25 @@ private fun buildExportIcs(scheduleName: String): String? {
         appendLine("CALSCALE:GREGORIAN")
         appendLine("METHOD:PUBLISH")
 
-        for (e in events) {
+        for ((uid, title, location, description, start, end, classroom, teacher, customStartTime, customEndTime) in events) {
             appendLine("BEGIN:VEVENT")
-            appendLine("UID:${e.uid}")
-            appendLine("DTSTART:${e.start.formatIcsTimestamp()}")
-            appendLine("DTEND:${e.end.formatIcsTimestamp()}")
+            appendLine("UID:$uid")
+            appendLine("DTSTART:${start.formatIcsTimestamp()}")
+            appendLine("DTEND:${end.formatIcsTimestamp()}")
             appendLine("RRULE:FREQ=WEEKLY;COUNT=1")
-            appendLine("SUMMARY:${e.title}")
-            if (e.location.isNotBlank()) appendLine("LOCATION:${e.location}")
+            appendLine("SUMMARY:$title")
+            if (location.isNotBlank()) appendLine("LOCATION:$location")
             // 扩展属性：LOCATION 一个字段表达不了「教室本身含空格」，这里带上原值，
             // 导入侧优先用它们。别的日历 App 会忽略 X- 前缀属性。
-            if (e.classroom.isNotBlank()) appendLine("X-NEXIO-CLASSROOM:${e.classroom}")
-            if (e.teacher.isNotBlank()) appendLine("X-NEXIO-TEACHER:${e.teacher}")
+            if (classroom.isNotBlank()) appendLine("X-NEXIO-CLASSROOM:$classroom")
+            if (teacher.isNotBlank()) appendLine("X-NEXIO-TEACHER:$teacher")
             // 自定义时间的课：节次信息在 ICS 里不存在，不单独带出去的话再导入会退化成
             // 「按钟点映射节次」，跨午夜课（DTEND 在次日）更是直接对不上。
-            if (!e.customStartTime.isNullOrBlank() && !e.customEndTime.isNullOrBlank()) {
-                appendLine("X-NEXIO-CUSTOM-START:${e.customStartTime}")
-                appendLine("X-NEXIO-CUSTOM-END:${e.customEndTime}")
+            if (!customStartTime.isNullOrBlank() && !customEndTime.isNullOrBlank()) {
+                appendLine("X-NEXIO-CUSTOM-START:$customStartTime")
+                appendLine("X-NEXIO-CUSTOM-END:$customEndTime")
             }
-            appendLine("DESCRIPTION:${e.description}")
+            appendLine("DESCRIPTION:$description")
             appendLine("END:VEVENT")
         }
 

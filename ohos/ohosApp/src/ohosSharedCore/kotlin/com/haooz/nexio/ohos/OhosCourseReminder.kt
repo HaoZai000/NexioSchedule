@@ -18,7 +18,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
+import kotlinx.datetime.number
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -139,8 +140,8 @@ internal object OhosCourseReminder {
                         put("title", item.title.take(120))
                         put("content", item.content.take(240))
                         put("year", item.fireDate.year)
-                        put("month", item.fireDate.monthNumber)
-                        put("day", item.fireDate.dayOfMonth)
+                        put("month", item.fireDate.month.number)
+                        put("day", item.fireDate.day)
                         put("hour", item.fireTime.hour)
                         put("minute", item.fireTime.minute)
                     }

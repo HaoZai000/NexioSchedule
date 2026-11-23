@@ -90,6 +90,7 @@ import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.ShiftViewModel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -127,7 +128,7 @@ internal fun parseDate(dateStr: String): Triple<Int, Int, Int> {
     } catch (_: Exception) {
         // kotlinx-datetime 替代 JVM 的 java.util.Calendar
         val d = todayLocalDate()
-        Triple(d.year, d.monthNumber, d.dayOfMonth)
+        Triple(d.year, d.month.number, d.day)
     }
 }
 

@@ -20,6 +20,7 @@ import com.haooz.chedule.ui.activities.buildScheduleCalendarEvents
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDateTime
 import java.time.ZoneId
 
@@ -209,7 +210,7 @@ object CalendarScheduleSync {
 
 /** kotlinx-datetime 的 [LocalDateTime] → 本地时区的 epoch 毫秒（CalendarContract 只吃这个）。 */
 private fun LocalDateTime.toEpochMillis(): Long =
-    java.time.LocalDateTime.of(year, monthNumber, dayOfMonth, hour, minute, second)
+    java.time.LocalDateTime.of(year, month.number, day, hour, minute, second)
         .atZone(ZoneId.systemDefault())
         .toInstant()
         .toEpochMilli()

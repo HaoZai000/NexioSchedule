@@ -1,6 +1,8 @@
 /** 应用更新页面 - Screen（更新能力经 UpdateController 注入） */
 package com.haooz.chedule.ui.activities
 
+import kotlinx.datetime.number
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -234,8 +236,8 @@ private const val HeroPillGlassKey = "NexioSoftGlassLiveHeroPill"
 private fun todayIsoDate(): String {
     val date = todayLocalDate()
     return date.year.toString().padStart(4, '0') +
-        "-${date.monthNumber.toString().padStart(2, '0')}" +
-        "-${date.dayOfMonth.toString().padStart(2, '0')}"
+        "-${date.month.number.toString().padStart(2, '0')}" +
+        "-${date.day.toString().padStart(2, '0')}"
 }
 
 /**

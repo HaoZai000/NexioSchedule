@@ -192,6 +192,7 @@ private data class SemesterPreviewTarget(
     val sections: Triple<Int, Int, Int>,
 )
 
+@Suppress("MutableCollectionMutableState")
 @Composable
 fun SwitchScheduleScreen(
     onBack: (TransitionLayerSnapshot?, androidx.compose.ui.geometry.Rect?) -> Unit = { _, _ -> },
@@ -300,11 +301,11 @@ fun SwitchScheduleScreen(
     }
     var scheduleSummaries by remember {
         mutableStateOf(
-            initialScheduleSummaries?.toMutableMap() ?: mutableMapOf<String, String>()
+            initialScheduleSummaries?.toMutableMap() ?: mutableMapOf()
         )
     }
     LaunchedEffect(initialScheduleSummaries) {
-        scheduleSummaries = initialScheduleSummaries?.toMutableMap() ?: mutableMapOf<String, String>()
+        scheduleSummaries = initialScheduleSummaries?.toMutableMap() ?: mutableMapOf()
     }
     // 文件夹：只存「课表名引用」，课表全局顺序仍由 scheduleNames 决定
     var folders by remember { mutableStateOf(repository.getScheduleFolders()) }
@@ -716,11 +717,7 @@ fun SwitchScheduleScreen(
                 // （与下方 capsule 的 padding(horizontal = ...) 同一个值，改这里两处一起变）
                 val bottomBarHPadding = 7.dp
                 LaunchedEffect(isEditMode) {
-                    if (isEditMode) {
-                        navBarVisible = true
-                    } else {
-                        navBarVisible = false
-                    }
+                    navBarVisible = isEditMode
                 }
                 
                 AnimatedVisibility(

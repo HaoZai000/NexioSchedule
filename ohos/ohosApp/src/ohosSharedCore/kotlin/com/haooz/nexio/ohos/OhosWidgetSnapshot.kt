@@ -17,7 +17,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
+import kotlinx.datetime.number
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -136,8 +137,8 @@ internal object OhosWidgetSnapshot {
             week = resolution.displayWeek,
             weekday = weekdayText(date.dayOfWeek.isoDayNumber),
             status = status,
-            month = date.monthNumber,
-            day = date.dayOfMonth,
+            month = date.month.number,
+            day = date.day,
             courses = courses,
         )
     }

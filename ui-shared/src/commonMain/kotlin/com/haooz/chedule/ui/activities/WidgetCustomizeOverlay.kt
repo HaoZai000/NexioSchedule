@@ -1,31 +1,14 @@
 /** 桌面小部件自定义浮层 - 小部件从原位连贯移到屏幕中心，其余区域压成深灰 */
 package com.haooz.chedule.ui.activities
 
-import com.haooz.nexioui.interaction.InteractiveHighlight
-import com.haooz.softglass.GlassEnvironment
-import com.haooz.softglass.glass.BrightTone
-import com.haooz.softglass.glass.CustomizeFill
-import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
-import com.haooz.softglass.glass.applySoftGlass
-import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
-import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.GlassEffectScope
-import com.haooz.softglass.backdrop.drawBackdrop
-import com.haooz.softglass.backdrop.effects.blur
-import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
-import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,28 +65,41 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.components.sheetContentBottomInset
 import com.haooz.chedule.ui.components.text.material.Text
-import com.haooz.nexioui.motion.CustomizePageEasing
+import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.chedule.ui.screens.SheetCard
 import com.haooz.chedule.ui.screens.SheetCloseButton
 import com.haooz.chedule.ui.screens.SliderItem
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
-import com.haooz.softglass.shape.ContinuousCapsule
-import kotlin.math.roundToInt
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.GridView
 import com.haooz.nexioui.icon.extended.Image
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.motion.CustomizePageEasing
+import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
-import com.haooz.nexioui.window.isTabletWidth
-
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
+import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.softglass.GlassEnvironment
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.GlassEffectScope
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.effects.blur
+import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.glass.BrightTone
+import com.haooz.softglass.glass.CustomizeFill
+import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
+import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.shape.ContinuousCapsule
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * 进入自定义浮层需要的现场信息。
@@ -595,7 +593,7 @@ private fun WidgetChromeCapsule(
             if (glassEffectsOn) {
                 blur(glassBlur.dp.toPx())
                 runtimeShaderEffect(
-                    key = "WidgetChromeCapsule_" + text,
+                    key = "WidgetChromeCapsule_$text",
                     shaderString = SOFT_GLASS_LIVE_SHADER,
                     uniformShaderName = "content",
                 ) {

@@ -16,7 +16,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.i18n.L
 import kotlin.concurrent.Volatile
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime

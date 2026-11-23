@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.datetime.number
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -117,8 +118,8 @@ class DateMigrationEquivalenceTest {
         for (jd in allJavaDates()) {
             val kx = jd.toKx()
             assertEquals(jd.year, kx.year, "year @ $jd")
-            assertEquals(jd.monthValue, kx.monthNumber, "month @ $jd")
-            assertEquals(jd.dayOfMonth, kx.dayOfMonth, "day @ $jd")
+            assertEquals(jd.monthValue, kx.month.number, "month @ $jd")
+            assertEquals(jd.dayOfMonth, kx.day, "day @ $jd")
             assertEquals(jd.dayOfYear, kx.dayOfYear, "dayOfYear @ $jd")
         }
     }
@@ -141,7 +142,7 @@ class DateMigrationEquivalenceTest {
             val kx = LocalDate(year, 2, 1)
             // 二月最后一天 = 3 月 1 日往前一天
             val expected = jd.plusMonths(1).minusDays(1).dayOfMonth
-            val actual = kx.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).dayOfMonth
+            val actual = kx.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).day
             assertEquals(febDays, expected, "java.time 的 $year 年二月天数异常")
             assertEquals(expected, actual, "$year 年二月天数不一致")
         }

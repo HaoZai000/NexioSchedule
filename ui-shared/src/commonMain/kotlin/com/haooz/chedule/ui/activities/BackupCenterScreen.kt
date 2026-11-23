@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.backup.BackupFileController
 import com.haooz.chedule.data.backup.BackupFileInfo
@@ -68,7 +68,7 @@ import com.haooz.chedule.viewmodel.settingsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.todayIn
@@ -137,25 +137,14 @@ object BackupCenterPrefs {
         set(value) = prefs.edit { putLong(KEY_LAST_BACKUP, value) }
 
     /** 最近一次备份时间；组合期读它，备份完成后设置页入口摘要即时刷新。 */
-    private val lastBackupTick = mutableStateOf(0L)
+    private val lastBackupTick = mutableLongStateOf(0L)
 
     fun noteBackupNow() {
         val now = Clock.System.now().toEpochMilliseconds()
         lastBackupAt = now
-        lastBackupTick.value = now
+        lastBackupTick.longValue = now
     }
 
-    /** 设置页入口右侧摘要；从未备份时留空，调用方据此不显示。 */
-    fun lastBackupLabel(): String {
-        val at = lastBackupTick.value.takeIf { it > 0L } ?: lastBackupAt
-        if (at <= 0L) return ""
-        val days = (Clock.System.now().toEpochMilliseconds() - at) / 86_400_000L
-        return when {
-            days <= 0L -> BackupStr.backedUpToday()
-            days == 1L -> BackupStr.backedUpYesterday()
-            else -> BackupStr.backedUpDaysN(days)
-        }
-    }
 }
 
 // ── 记录模型 ────────────────────────────────────────────────
@@ -359,13 +348,13 @@ private class BackupCenterState(
 ) {
     var records by mutableStateOf<List<BackupRecord>>(emptyList())
         private set
-    var localCount by mutableStateOf(0)
+    var localCount by androidx.compose.runtime.mutableIntStateOf(0)
         private set
-    var cloudCount by mutableStateOf(0)
+    var cloudCount by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     var scanning by mutableStateOf(true)
         private set
-    var lastSyncAt by mutableStateOf(webDav.lastSyncTime)
+    var lastSyncAt by mutableLongStateOf(webDav.lastSyncTime)
         private set
 
     /** 本机备份目录展示文本，以及是否已获得 SAF 长期授权。 */
@@ -406,7 +395,7 @@ private class BackupCenterState(
             val cloudResult = if (cloudReady) {
                 webDav.listBackupsResult()
             } else {
-                Result.success(emptyList<BackupInfo>())
+                Result.success(emptyList())
             }
             val cloud = cloudResult.getOrDefault(emptyList()).map { it.toRecord() }
             backupDirLabel = dir.first
@@ -609,7 +598,6 @@ fun BackupCenterScreen(
     onHolidayDataChanged: () -> Unit = {},
     bottomAction: BackupBottomActionState = remember { BackupBottomActionState() },
 ) {
-    val haptic = LocalHapticFeedback.current
     val appRouter = LocalAppRouter.current
     val scope = rememberCoroutineScope()
     val holidayCallback by rememberUpdatedState(onHolidayDataChanged)

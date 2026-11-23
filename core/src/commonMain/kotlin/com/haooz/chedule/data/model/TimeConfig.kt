@@ -2,7 +2,8 @@ package com.haooz.chedule.data.model
 
 import kotlin.collections.get
 import kotlin.collections.iterator
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
@@ -280,7 +281,7 @@ data class TimeConfig(
     fun routineFor(date: LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())): TimeRoutine? {
         val list = safeRoutines
         if (list.isEmpty()) return null
-        val today = date.monthNumber * 100 + date.dayOfMonth
+        val today = date.month.number * 100 + date.day
         val sorted = list.sortedBy { it.effectiveOrdinal }
         // 今天早于全部生效日期时回绕到日期最大的方案（跨年循环）
         var chosen = sorted.last()

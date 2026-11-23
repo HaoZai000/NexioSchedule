@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
@@ -54,7 +54,7 @@ class IosCourseNotifierTest {
             IosCourseNotifier.requestAuthorizationFromSwift(true)
             assertTrue(writes.size >= IosCourseNotifier.WINDOW_DAYS - 1)
             writes.forEach { notice ->
-                val fire = kotlinx.datetime.Instant.fromEpochMilliseconds(notice.fireEpochMillis)
+                val fire = kotlin.time.Instant.fromEpochMilliseconds(notice.fireEpochMillis)
                     .toLocalDateTime(zone)
                 assertEquals(21, fire.hour)
                 assertEquals(0, fire.minute)

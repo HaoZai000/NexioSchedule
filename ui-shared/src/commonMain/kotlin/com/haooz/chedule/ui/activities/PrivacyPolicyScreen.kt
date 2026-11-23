@@ -660,7 +660,7 @@ internal fun PolicyBlockView(block: PolicyBlock) {
         }
 
         is PolicyBlock.Table -> {
-            PolicyTable(block.headers, block.rows)
+            PolicyTable(block.rows)
         }
 
         is PolicyBlock.Code -> {
@@ -694,7 +694,7 @@ internal fun PolicyBlockView(block: PolicyBlock) {
 }
 
 @Composable
-private fun PolicyTable(headers: List<L10n>, rows: List<List<L10n>>) {
+private fun PolicyTable(rows: List<List<L10n>>) {
     Column(modifier = Modifier.fillMaxWidth()) {
         rows.forEachIndexed { index, row ->
             if (index > 0) {
@@ -723,7 +723,7 @@ private fun PolicyTable(headers: List<L10n>, rows: List<List<L10n>>) {
                 if (third === TAG_REQUIRED || third === TAG_OPTIONAL) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = third?.invoke() ?: "",
+                        text = third.invoke(),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (third === TAG_REQUIRED) NexioTheme.colorScheme.primary

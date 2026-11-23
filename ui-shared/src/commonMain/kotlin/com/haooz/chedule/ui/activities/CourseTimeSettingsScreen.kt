@@ -1,6 +1,8 @@
 /** 课程时间设置页面 - 一级：管理本课表的节次骨架与作息方案 */
 package com.haooz.chedule.ui.activities
 
+import kotlinx.datetime.number
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -144,8 +146,8 @@ fun CourseTimeSettingsScreen(
     // ---- 作息相关弹窗状态 ----
     var showAddRoutine by remember { mutableStateOf(false) }
     var newRoutineName by remember { mutableStateOf("") }
-    var newRoutineMonth by remember { mutableIntStateOf(todayLocalDate().monthNumber) }
-    var newRoutineDay by remember { mutableIntStateOf(todayLocalDate().dayOfMonth) }
+    var newRoutineMonth by remember { mutableIntStateOf(todayLocalDate().month.number) }
+    var newRoutineDay by remember { mutableIntStateOf(todayLocalDate().day) }
     var showCopyDialog by remember { mutableStateOf(false) }
     var copyCandidate by remember { mutableStateOf<String?>(null) }
 
@@ -290,8 +292,8 @@ fun CourseTimeSettingsScreen(
                                         )
                                         // 名称留空由用户填，输入框 label「作息名称」做占位
                                         newRoutineName = ""
-                                        newRoutineMonth = todayLocalDate().monthNumber
-                                        newRoutineDay = todayLocalDate().dayOfMonth
+                                        newRoutineMonth = todayLocalDate().month.number
+                                        newRoutineDay = todayLocalDate().day
                                         showAddRoutine = true
                                     },
                                     holdDownState = showAddRoutine

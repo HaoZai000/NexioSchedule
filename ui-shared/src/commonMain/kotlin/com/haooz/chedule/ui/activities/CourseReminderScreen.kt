@@ -407,7 +407,7 @@ fun CourseReminderScreen(
     // rememberUpdatedState：回调在从系统设置返回时才触发，保证拿到最新组合的 masterEnabled
     // （对齐原 rememberLauncherForActivityResult 的 rememberUpdatedState 回调语义；
     //  调用点必须传 { onDndPermissionResult() }，让读取发生在结果返回时）
-    val onDndPermissionResult by rememberUpdatedState<() -> Unit> {
+    val onDndPermissionResult by rememberUpdatedState {
         dndPermissionGranted = reminderController.isDndPermissionGranted()
         rlog("permission_dnd_result", "granted=$dndPermissionGranted")
         permissionRefreshKey++
@@ -421,7 +421,7 @@ fun CourseReminderScreen(
         canPostPromoted = reminderController.canPostPromotedNotifications()
     }
     // 精确闹钟授权页返回：重读精确闹钟权限 → 已授权且总开关开着则重启提醒服务（同上 rememberUpdatedState）
-    val onExactAlarmResult by rememberUpdatedState<() -> Unit> {
+    val onExactAlarmResult by rememberUpdatedState {
         canScheduleExactAlarms = reminderController.canScheduleExactAlarms()
         rlog("permission_exact_alarm_result", "granted=$canScheduleExactAlarms")
         if (canScheduleExactAlarms && masterEnabled) {
@@ -497,7 +497,6 @@ fun CourseReminderScreen(
         }
     }
 
-    val backgroundColor = NexioTheme.colorScheme.surface
     val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
         containerColor = Color.Transparent,
         selectedContainerColor = Color.Transparent,
@@ -618,10 +617,10 @@ fun CourseReminderScreen(
                                 )
                                 // 提醒节次范围：只提醒指定节次，晚休之后的课可以不再打扰
                                 val reminderAllSections = preClassReminderStartSection <= 1 &&
-                                    (preClassReminderEndSection <= 0 || preClassReminderEndSection >= totalSections)
+                                    (preClassReminderEndSection !in 1..<totalSections)
                                 val reminderSectionLabel = when {
                                     reminderAllSections -> ReminderStr.allSections()
-                                    preClassReminderEndSection <= 0 || preClassReminderEndSection >= totalSections ->
+                                    preClassReminderEndSection !in 1..<totalSections ->
                                         ReminderStr.sectionRangeFromN(preClassReminderStartSection)
                                     preClassReminderStartSection <= 1 ->
                                         ReminderStr.sectionRangeUntilN(preClassReminderEndSection)

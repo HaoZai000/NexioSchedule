@@ -31,7 +31,7 @@ kotlin {
     }
 }
 
-// kotlinx-datetime 由根脚本 force 到 0.6.2：桌面依赖树会把它提升到 0.7.1，运行时才炸。
+// kotlinx-datetime 由根脚本 force 到 0.7.1：依赖树可能带进别的版本，运行时才炸。
 
 compose.desktop {
     application {

@@ -17,6 +17,7 @@ import com.haooz.chedule.i18n.AppLanguage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 
@@ -38,7 +39,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val block = HolidayCountdown.holidayBlockAt(entriesByYear, startDate) ?: return AndroidNotifStr.noClassTomorrow()
         val resume = block.endDate.plusDays(1)
         val days = startDate.daysUntil(block.endDate) + 1L
-        return AndroidNotifStr.holidayResumeN(days, resume.monthNumber, resume.dayOfMonth)
+        return AndroidNotifStr.holidayResumeN(days, resume.month.number, resume.day)
     }
 
     /** 把 1..23 的整数转成中文数字（如 8 -> "八"，23 -> "二十三"），用于"早八"式文案 */

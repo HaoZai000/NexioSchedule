@@ -314,7 +314,7 @@ fun LicenseScreen(
     } else 16.dp
 
     // 协议全文从 assets 读取，避免在 Kotlin 里硬编码 3 万多字符
-    val sections by produceState(initialValue = emptyList<PolicySection>()) {
+    val sections by produceState(initialValue = emptyList()) {
         value = loadLicenseSections()
     }
 

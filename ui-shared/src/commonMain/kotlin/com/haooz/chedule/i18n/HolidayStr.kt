@@ -29,6 +29,7 @@ object HolidayStr {
 
     // ---- 通用 ----
     val monthN = L("%d月", "%d")
+    val monthDayN = L("%d月%d日", "%d/%d")
     val prevMonth = L("上个月", "Previous month")
     val nextMonth = L("下个月", "Next month")
     val makeupConnector = L("补", "→")

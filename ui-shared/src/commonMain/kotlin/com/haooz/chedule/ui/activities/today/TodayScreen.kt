@@ -113,6 +113,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.daysUntil
@@ -477,8 +478,8 @@ fun TodayScreen(
     var detailSheetWeek by remember { mutableIntStateOf(0) }
     var showDetailSheet by remember { mutableStateOf(false) }
     var datePickerYear by remember { mutableIntStateOf(todayLocalDate().year) }
-    var datePickerMonth by remember { mutableIntStateOf(todayLocalDate().monthNumber - 1) }
-    var datePickerDay by remember { mutableIntStateOf(todayLocalDate().dayOfMonth) }
+    var datePickerMonth by remember { mutableIntStateOf(todayLocalDate().month.number - 1) }
+    var datePickerDay by remember { mutableIntStateOf(todayLocalDate().day) }
 
     LaunchedEffect(scrollToTodayTrigger) {
         if (scrollToTodayTrigger > 0 && pageState.currentPage != MAX_DATE_OFFSET) {
@@ -497,8 +498,8 @@ fun TodayScreen(
         if (jumpToDateTrigger > 0) {
             val now = todayLocalDate()
             datePickerYear = now.year
-            datePickerMonth = now.monthNumber - 1
-            datePickerDay = now.dayOfMonth
+            datePickerMonth = now.month.number - 1
+            datePickerDay = now.day
             showDatePicker = true
             onJumpToDateProcessed()
         }

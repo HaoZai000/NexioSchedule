@@ -1658,7 +1658,6 @@ fun BackupAndMigrationRoute(
                 mode = pageMode,
                 topExtra = topExtra,
                 scheduleFileController = scheduleFileController,
-                onHolidayDataChanged = onHolidayDataChanged,
                 onFetchShareCode = onFetchShareCode,
                 onImportThirdParty = onImportThirdParty,
                 onShareSchedule = onShareSchedule,

@@ -30,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.daysUntil
@@ -62,8 +63,8 @@ class DateExtEquivalenceTest {
         sampleDates.forEach { d ->
             val java = java.time.LocalDate.parse(d.toString())
             assertEquals(java.year, d.year, "year of $d")
-            assertEquals(java.monthValue, d.monthNumber, "month of $d")
-            assertEquals(java.dayOfMonth, d.dayOfMonth, "day of $d")
+            assertEquals(java.monthValue, d.month.number, "month of $d")
+            assertEquals(java.dayOfMonth, d.day, "day of $d")
             assertEquals(java.toString(), d.toString(), "toString of $d")
             assertEquals(java.toEpochDay(), d.toEpochDays().toLong(), "epochDay of $d")
         }
