@@ -36,8 +36,10 @@ import com.haooz.chedule.data.repo.CourseRepository.Companion.SCHEDULE_KEY_PREFI
 import com.haooz.chedule.data.repo.CourseRepository.Companion.SCHEDULE_TIME_CONFIG_PREFIX
 import com.haooz.chedule.data.repo.CourseRepository.Companion.TIME_CONFIG_PREFIX
 import com.haooz.chedule.data.repo.CourseRepository.Companion.normalizeClassStartDate
+import com.haooz.chedule.data.repo.CourseRepository.Companion.parseFlexibleDate
 import com.haooz.chedule.data.storage.MigrationOutcome
 import com.haooz.chedule.data.util.toJsonElement
+import com.haooz.chedule.data.util.todayLocalDate
 
 /**
  * 全量备份的导出与恢复、单课表导入。
@@ -312,23 +314,26 @@ internal class BackupTransfer(private val host: RepoHost) {
 
         // 三个设置字段只取行里的值，**不走 getClassStartTime**：它缺值时会写今天并建行，
         // 导出过程中建行，下面物化到的就是默认列 —— 等于把用户设置改成默认值。
+        //
+        // 行缺失时回退读 prefs 的旧副本：迁移没跑完（老版本升级中断、库被清过）时行是空的，
+        // 但 prefs 里那份仍是用户真实设置。直接删键等于备份里丢开学日 —— 恢复端算不出周次，
+        // 会落到「第 1 周」。
+        val prefsSnapshot = host.prefs.all()
         names.forEach { name ->
             val prefix = host.getScheduleKeyPrefix(name)
             val row = host.rowSettingsOf(name)
-            if (row == null) {
-                // 没有行 = 这张课表没有任何设置，键值里那份是别处留下的旧值
-                result.remove("${prefix}$KEY_CURRENT_WEEK")
-                result.remove("${prefix}$KEY_TOTAL_WEEKS")
-                result.remove("${prefix}$KEY_CLASS_START_TIME")
-                return@forEach
-            }
-            result["${prefix}$KEY_CURRENT_WEEK"] = row.currentWeek
-            result["${prefix}$KEY_TOTAL_WEEKS"] = row.totalWeeks
-            if (row.classStart != null) {
-                result["${prefix}$KEY_CLASS_START_TIME"] = row.classStart
-            } else {
-                result.remove("${prefix}$KEY_CLASS_START_TIME")
-            }
+            val currentWeek = row?.currentWeek ?: (prefsSnapshot["${prefix}$KEY_CURRENT_WEEK"] as? Number)?.toInt()
+            val totalWeeks = row?.totalWeeks ?: (prefsSnapshot["${prefix}$KEY_TOTAL_WEEKS"] as? Number)?.toInt()
+            val classStart = row?.classStart
+                ?: (prefsSnapshot["${prefix}$KEY_CLASS_START_TIME"] as? String)
+                    ?.let { normalizeClassStartDate(it) }
+
+            if (currentWeek != null) result["${prefix}$KEY_CURRENT_WEEK"] = currentWeek
+            else result.remove("${prefix}$KEY_CURRENT_WEEK")
+            if (totalWeeks != null) result["${prefix}$KEY_TOTAL_WEEKS"] = totalWeeks
+            else result.remove("${prefix}$KEY_TOTAL_WEEKS")
+            if (classStart != null) result["${prefix}$KEY_CLASS_START_TIME"] = classStart
+            else result.remove("${prefix}$KEY_CLASS_START_TIME")
         }
 
         // 显示开关：行不存在就不写。写默认值等于替用户伪造一次设置，
@@ -450,7 +455,45 @@ internal class BackupTransfer(private val host: RepoHost) {
                 else -> Unit
             }
         }
+        // 必须在实体表重建之后：它读的是行里的开学日
+        realignCurrentWeekToToday()
+        host.invalidateAllCaches()
         host.dispatchCourseChanged("restore", "")
+    }
+
+    /**
+     * 恢复后把「当前周」对齐到今天对应的教学周。
+     *
+     * `current_week` 在这个产品里是**派生缓存**：`CourseViewModel.loadEssentialData` 每次都用
+     * 开学日算出的值覆盖它。备份里那一份只是导出瞬间的快照，跨设备恢复时经常对不上：
+     * 老备份没有这个键、迁移空窗期被写成默认 1、或者用户在旧设备上手动选过周。
+     * 留着它就会表现为「恢复后回到第 1 周，要旧设备再备份一次才好」。
+     *
+     * 开学日才是真相：有开学日就按今天重算并写回；没有开学日就保留备份值（那时也无从推算）。
+     */
+    private fun realignCurrentWeekToToday() {
+        val today = todayLocalDate()
+        host.getScheduleNames().forEach { name ->
+            val row = host.rowSettingsOf(name) ?: return@forEach
+            val startDate = parseFlexibleDate(row.classStart) ?: return@forEach
+            val rules = host.teachingWeekReorganizationsRawOf(name)
+                ?.let { raw -> runCatching { TeachingWeekReorganization.decode(raw, Int.MAX_VALUE) }.getOrNull() }
+                .orEmpty()
+            val week = runCatching {
+                TeachingWeekReorganization.mapDate(
+                    semesterStartDate = startDate,
+                    date = today,
+                    rules = rules,
+                ).week.toInt()
+            }.getOrNull() ?: return@forEach
+            // 开学前的 0 / 负数不落库：那不是「当前周」，写进去会让周次条显示异常
+            if (week < 1 || week == row.currentWeek) return@forEach
+            NexioLog.d(
+                TAG,
+                "恢复后按开学日校正当前周：$name ${row.currentWeek} -> $week（开学日 ${row.classStart}）",
+            )
+            host.writeRowSettings(name, currentWeek = week)
+        }
     }
 
     // ── 单课表备份里的作息 ────────────────────────────────────────────────────

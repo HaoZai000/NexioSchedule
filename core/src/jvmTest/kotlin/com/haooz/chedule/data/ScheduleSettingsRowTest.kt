@@ -97,7 +97,9 @@ class ScheduleSettingsRowTest {
     fun `改名把设置一起搬走`() {
         val old = schedule("改名前")
         CourseStorage.install { store }
-        freshState(old, currentWeek = 6, totalWeeks = 20, classStart = "2026/09/01")
+        // 不给开学日：恢复流程会按开学日把当前周校正到今天的教学周，
+        // 那会把这里要验证的「prefs 里的 6 搬进行」冲掉。本条只关心搬迁。
+        freshState(old, currentWeek = 6, totalWeeks = 20)
         assertEquals(6, store.settingsOf(old)?.currentWeek, "前置条件：迁移已经把设置落进行")
 
         val new = "$old-新"
