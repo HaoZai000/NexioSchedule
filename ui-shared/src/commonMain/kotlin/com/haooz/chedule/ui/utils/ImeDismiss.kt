@@ -4,13 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 
-/**
- * 取一个「立刻收起软键盘」的动作。
- *
- * 只靠 Compose 的 `LocalSoftwareKeyboardController` 不够：输入框是 `AndroidView` 里的原生
- * `EditText` 时，Compose 没有文本输入会话 —— controller 为 null、`FocusManager.clearFocus()`
- * 也清不掉原生焦点，于是「点保存」时键盘照旧挂着。所以再叠一层平台实现去清原生焦点。
- */
+/** 取「立刻收起软键盘」的动作：Compose controller 之外再叠平台实现，以清除 AndroidView 原生输入框的焦点。 */
 @Composable
 fun rememberImeDismiss(): () -> Unit {
     val keyboard = LocalSoftwareKeyboardController.current

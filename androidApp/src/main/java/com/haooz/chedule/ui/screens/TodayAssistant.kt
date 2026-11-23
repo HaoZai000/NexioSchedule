@@ -3,15 +3,9 @@ package com.haooz.chedule.ui.screens
 // ════════════════════════════════════════════════════════════════════════
 //  今日助手卡 · Android 侧数据来源
 //
-//  卡片本体与纯逻辑在 `:ui-shared` 的 `TodayAssistantCard.kt`；天气抓取与融合在
-//  `:ui-shared` 的 `weather/`（走 :core 的 HttpService，全平台一份）。
-//  本文件只剩**Android 专有的一件事**：拿坐标（LocationManager + 权限）。
-//
-//  宿主（MainActivity）用法：
-//      todayAssistantCard = { d ->
-//          val (weather, hasPerm, request) = rememberWeather()
-//          TodayAssistantCard(weather, hasPerm, request, d.courses, …)
-//      }
+//  卡片本体与纯逻辑在 `:ui-shared` 的 `TodayAssistantCard.kt`，天气抓取与融合在其 `weather/`（全平台一份）。
+//  本文件只做 Android 专有的一件事：拿坐标（LocationManager + 权限）。
+//  宿主用法：`todayAssistantCard = { d -> val (weather, hasPerm, request) = rememberWeather(); TodayAssistantCard(weather, hasPerm, request, d.courses, …) }`
 // ════════════════════════════════════════════════════════════════════════
 
 import android.Manifest

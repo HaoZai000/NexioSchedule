@@ -8,18 +8,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * ICS 导入编解码的回归测试。
- *
- * 覆盖三类曾经会在「导出 → 导入」往返中丢信息或直接炸掉的场景：
- *
- * 1. **跨午夜课**（`23:00 - 00:30`）。导出时 `DTEND` 落在次日，导入侧必须把
- *    `endTotalMinutes` 补 `+1440`；否则下游 `require(endMinutes > startMinutes)`
- *    会抛错，整份 ICS（不只这一门）导入失败。
- * 2. **自定义时间的课**。ICS 本身没有「第几节」概念，靠 `X-NEXIO-CUSTOM-*`
- *    扩展属性带回 `isCustomTime`；没有这条信息，导回来会退化成按钟点映射节次，
- *    跨午夜课更是直接对不上。
- * 3. **LOCATION 的教室/教师约定**。`LOCATION` 一个字段表达不了「教室本身含空格」，
- *    导出侧另写 `X-NEXIO-CLASSROOM/TEACHER`，导入侧要优先读它们。
+ * ICS 导入编解码的回归测试，覆盖三类会丢信息或失败的场景：
+ * 跨午夜课（23:00-00:30）DTEND 落次日，导入侧须给 `endTotalMinutes` 补 +1440，否则 `require(endMinutes > startMinutes)` 抛错、整份 ICS 导入失败；
+ * 自定义时间课靠 `X-NEXIO-CUSTOM-*` 扩展属性带回 `isCustomTime`；
+ * `LOCATION` 无法表达教室含空格，导出侧另写 `X-NEXIO-CLASSROOM/TEACHER`，导入侧优先读取。
  */
 class IcsCodecRoundTripTest {
 

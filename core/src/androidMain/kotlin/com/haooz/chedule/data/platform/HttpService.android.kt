@@ -62,7 +62,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
     /**
      * 真流式：逐行把 SSE 交出去。
      *
-     * ⚠ 必须在 IO 线程上跑，且**不能**用 `response.body.string()` —— 那会等连接关闭，
+     * 在 IO 线程上跑，不能用 `response.body.string()` —— 那会等连接关闭，
      * 回到「想完才显示」。这里用 `source.readUtf8Line()` 阻塞读，一行到一行回调。
      */
     override suspend fun streamPost(
@@ -79,7 +79,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         headers.forEach { (k, v) -> builder.header(k, v) }
 
         val call = clientFor(timeouts).newCall(builder.build())
-        // ⚠ 协程取消必须能断开连接：这是阻塞读，不挂这个钩子的话「停止」之后
+        // 协程取消必须能断开连接：这是阻塞读，不挂这个钩子的话「停止」之后
         // 这一轮 SSE 还会一直读到模型自己想完，delta 继续回灌给上层。
         val cancelHook = coroutineContext[Job]?.invokeOnCompletion { call.cancel() }
         val response = try {

@@ -23,10 +23,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class WebViewRequestInterceptor {
 
     companion object {
-        /**
-         * ⚠ 转发响应不进 WebView 的 HTTP 缓存，必须靠这层补，否则二次打开全量重下。
-         * 响应头原样复制（含 Cache-Control/ETag），缓存语义与浏览器一致。
-         */
+        /** 转发响应不进 WebView 缓存，靠这层补；响应头原样复制，缓存语义同浏览器。 */
         private var httpCache: Cache? = null
 
         /** 在首次 `intercept()` 之前调用一次即可（client 是 lazy 的）。 */
@@ -88,10 +85,8 @@ class WebViewRequestInterceptor {
     /**
      * 拦截 WebView 请求。
      *
-     * 无条件消费 JS 补丁注册的 POST Body：补丁对「非 GET + 字符串 body」的请求一律加
-     * X-WebView-Post-Id 头并注册请求体，该头只有这里能消费并剔除 —— 不转发的话
-     * WebView 会把它原样发往服务器，被目标 WAF 拒掉（如福信教务登录 POST）。
-     * 普通 GET / 未注册 POST 一律放行，交回 WebView 原生处理，保住 Referer/Origin 等属性。
+     * 无条件消费 JS 补丁注册的 POST Body：对「非 GET + 字符串 body」请求加 X-WebView-Post-Id 头，该头只有这里能消费剔除，
+     * 否则 WebView 会原样发往服务器被 WAF 拒掉（如福信教务登录 POST）；普通 GET / 未注册 POST 放行以保住 Referer / Origin 等属性。
      *
      * @param userAgent WebView 当前 UA，转发时原样带上，避免 okhttp 默认 UA 被判自动化拦截
      */
@@ -122,11 +117,8 @@ class WebViewRequestInterceptor {
 
         val registeredData = requestId?.let { postBodyRegistry.remove(it) }
 
-        // 转发条件：捕获到 POST body 必须转发（X-WebView-Post-Id 只有这里能剔除）；
-        // 其余只对 WebForwardHosts 开过的 host 转发 —— ⚠ 不能无条件转发，
-        // 另一类站点的 WAF 会拦（见 WebForwardHosts）。
-        // 覆盖口径用黑名单：只排掉 XHR/fetch（教务接口原生就是 200，动它徒增 CORS 变数）
-        // 与音视频（流式 + Range 续传）。⚠ 写白名单会漏掉字体和图片。
+        // 捕获到 POST body 必须转发；其余只对 WebForwardHosts 开过的 host 转发，否则站点 WAF 会拦。
+        // 覆盖口径用黑名单（排掉 XHR 与音视频）：写白名单会漏掉字体和图片。
         val fetchDest = request.requestHeaders["Sec-Fetch-Dest"]?.lowercase()
         val isXhr = fetchDest == "empty"
         val isMedia = fetchDest == "video" || fetchDest == "audio"
@@ -157,12 +149,8 @@ class WebViewRequestInterceptor {
                 builder.method(request.method, null)
             }
 
-            // 复制头部，剔除四项：
-            // ⚠ Accept-Encoding —— 原样带时 OkHttp 不再透明解压，而下面又摘掉
-            //   Content-Encoding，交给 WebView 的是 gzip 原文（页面全乱码）。
-            // ⚠ Content-Length —— 请求体在这里重建，旧长度不符会让服务器挂起或截断。
-            // X-Requested-With / X-WebView-Post-Id —— 前者是 WebView 指纹（本模块的存在意义），
-            //   后者是内部协议头，不能出网。
+            // 复制头部时剔除四项：Accept-Encoding（避免 gzip 原文乱码）、Content-Length（请求体已重建）、
+            // X-Requested-With（WebView 指纹）与 X-WebView-Post-Id（内部协议头，不出网）。
             request.requestHeaders.forEach { (key, value) ->
                 if (!key.equals("X-Requested-With", ignoreCase = true) &&
                     !key.equals("X-WebView-Post-Id", ignoreCase = true) &&

@@ -10,20 +10,9 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /**
- * **真实平台实现**的 `maxBytes` 行为验证（不是假实现）。
- *
- * `HttpServiceContractTest` 与 `ScriptRepositoryTest` 用的都是假实现，只验证了**调用方**
- * 怎么处理 `truncated`，没碰到 `HttpService.jvm.kt` / `HttpService.android.kt` 里那段
- * 「边读边停」的真实代码 —— 而它守着「异常大响应不要 OOM」的闸门，是本次迁移里最容易
- * 悄悄失效的地方。
- *
- * 这里起本地 socket 服务器，用 JDK 原生实现（JVM 目标走 `HttpURLConnection`）跑端到端：
- * - **声明长度已知**（带 Content-Length）→ 预检即拒绝，不读 body
- * - **声明长度未知**（Transfer-Encoding: chunked）→ 流式读取并在超限处停手
- * - 正好等于上限 → **不算截断**（off-by-one 的经典坑）
- *
- * Android 侧本机跑不了宿主测试（缺 Robolectric / 真机），仍需真机回归；但两端走同一份
- * [com.haooz.chedule.data.platform.readAtMost] 语义，这里的边界结论可直接参考。
+ * 真实平台实现的 `maxBytes` 行为验证：起本地 socket 服务器，用 JDK 原生实现（JVM 走 `HttpURLConnection`）跑端到端。
+ * 分支：声明长度已知（Content-Length）→ 预检即拒绝、不读 body；声明长度未知（chunked）→ 流式读取、超限停手；正好等于上限不算截断。
+ * Android 侧需真机回归，但两端共用 [com.haooz.chedule.data.platform.readAtMost] 语义，边界结论可直接参考。
  */
 class HttpServiceRealImplTest {
 
@@ -62,7 +51,7 @@ class HttpServiceRealImplTest {
                         out.write(sb.toString().toByteArray())
                         if (chunked) {
                             // 分块传输：不带 Content-Length，客户端只能流式读。
-                            // ⚠ 块长度是**十六进制**，写成十进制会让客户端解析出错。
+                            // 块长度是十六进制，写成十进制会让客户端解析出错。
                             var pos = 0
                             while (pos < body.size) {
                                 val n = minOf(4096, body.size - pos)
@@ -99,7 +88,7 @@ class HttpServiceRealImplTest {
     ): TinyHttpServer = TinyHttpServer(
         status = status,
         headers = if (chunked) {
-            // ⚠ 必须显式声明 chunked，否则客户端会把分块帧当成正文
+            // 显式声明 chunked，否则客户端会把分块帧当成正文。
             mapOf(
                 "Content-Type" to "application/octet-stream",
                 "Transfer-Encoding" to "chunked",

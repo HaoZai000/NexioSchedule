@@ -28,12 +28,10 @@ import java.io.FileOutputStream
 /** 卡片内容对齐方式 / 文字配色 / 透镜折射强度：已下沉 :core（同包名 CardTextColor.kt） */
 
 /**
- * 1.5.2 老外观快照的解析结构（**仅迁移用**）。
+ * 1.5.2 老外观快照的解析结构（仅迁移用）。
  *
- * 字段名 = 旧 JSON 键名，逐字不能改；解析出来只做一件事：用 Gson 重新序列化进新文件
- * （[ScheduleAppearance.migrateLegacyAppearanceIfNeeded]）。参数语义与默认值都在共享层
- * `AppearanceStyle` / `AppearanceConfig`，这里不参与取值，所以不提供 safe getter。
- *
+ * 字段名等于旧 JSON 键名，逐字不能改；解析后仅用 Gson 重新序列化进新文件（[ScheduleAppearance.migrateLegacyAppearanceIfNeeded]）。
+ * 参数语义与默认值在共享层 `AppearanceStyle` / `AppearanceConfig`，此处不取值，故不提供 safe getter。
  * 枚举字段声明为可空：Gson UnsafeAllocator 使 Kotlin 默认值不生效。
  */
 data class CombinationStyle(
@@ -88,12 +86,8 @@ data class CombinationStyle(
 /**
  * 外观存储（Android 宿主侧）。
  *
- * 参数读写已全部下沉到共享层 `AppearanceStore`（`:core`），页面直接调它 —— 这里只剩
- * Android 独有的三件事：**启动初始化 + 1.5.2 老数据迁移**、**壁纸文件 I/O（降采样/LruCache/像素缓存）**、
- * 给 `WallpaperStore` 用的路径与屏幕指标。
- * 迁移用 [CombinationStyle] 解析旧 JSON，所以那个类留着；别再加转发 getter/setter，加了也没人调。
- *
- * 只有一个键：[FILE_STYLE_KEY]（参数 JSON 快照）+ 一个壁纸文件。没有 id 维度。
+ * 参数读写已下沉到共享层 `AppearanceStore`（`:core`）；本层只处理 Android 独有部分：启动初始化与 1.5.2 老数据迁移（用 [CombinationStyle] 解析旧 JSON）、壁纸文件 I/O（降采样 / LruCache / 像素缓存）、给 `WallpaperStore` 的路径与屏幕指标。
+ * 只有一个键 [FILE_STYLE_KEY]（参数 JSON 快照）和一个壁纸文件，没有 id 维度。
  */
 object ScheduleAppearance {
 
@@ -115,7 +109,7 @@ object ScheduleAppearance {
 
     /**
      * 供 [WallpaperStore] 复用同一落盘目录。
-     * ⚠ 必须与此处 loadWallpaper/saveWallpaper 内部 `File(appContext.filesDir, …)` 逐字一致，否则存量壁纸静默丢失。
+     * 须与 loadWallpaper/saveWallpaper 内部的 `File(appContext.filesDir, …)` 一致，否则存量壁纸丢失。
      */
     fun appFilesDir(): java.io.File = appContext.filesDir
 
@@ -202,9 +196,7 @@ object ScheduleAppearance {
 
     // ── 壁纸位图 ────────────────────────────────────────────
 
-    /** 壁纸目标存储/解码分辨率：当前屏幕 (宽, 高)，方向感知。
-     * ⚠ 曾用长短边规避横竖屏漂移，代价是横图在竖屏被按短边砍高（4000×3000→1674×1256）cover 放大 2.2 倍 = 「选完壁纸很糊」根因。
-     * 方向感知后 inSampleSize 对两方向只按 cover 计算（只缩不扩），不反向降质。 */
+    /** 壁纸目标存储/解码分辨率：当前屏幕 (宽, 高)，方向感知；inSampleSize 两方向只按 cover 计算（只缩不扩）。 */
     private fun wallpaperTargetBounds(): Pair<Int, Int> {
         val metrics = appContext.resources.displayMetrics
         return metrics.widthPixels to metrics.heightPixels
@@ -212,8 +204,7 @@ object ScheduleAppearance {
 
     /**
      * 保存前缩放策略：cover 到屏幕，只缩不扩，长边封顶 2×屏幕长边。
-     * ⚠ 必须与 [WallpaperBackend.saveTargetSize] 逐条一致：共享层 save 先缩一次、encode 再判一次，
-     * 策略须幂等（已处理图返回原尺寸）才不二次丢像素。
+     * 须与 [WallpaperBackend.saveTargetSize] 一致：策略须幂等，避免二次缩放丢像素。
      */
     private fun scaleWallpaperForSave(bitmap: Bitmap, targetW: Int, targetH: Int): Bitmap {
         if (bitmap.width <= 0 || bitmap.height <= 0) return bitmap

@@ -3,25 +3,11 @@ package com.haooz.chedule.data.backup
 import com.haooz.chedule.data.util.jsonToPlainValue
 import com.haooz.chedule.data.util.parseJsonObject
 
-/**
- * 「导入课表」JSON 解析 —— 跨平台（kotlinx-serialization）实现。
- *
- * ## 兼容性红线
- * **落盘/输入 JSON 格式一个字节都不改**，只把「Gson 库调用」换成 `JsonSupport` 的
- * `parseJsonObject` + `jsonToPlainValue`。后者的 plain 值类型（String/Double/Boolean/
- * LinkedHashMap/List/null）与 Gson `Map<String,Any>` 的 plain 值**逐类一致**，
- * 故下游 `applyScheduleData` 消费 Map 值的逻辑（`as? Number`/`as? String`/`as? List`）不受影响。
- * round-trip 回归见 `core/src/jvmTest/.../ScheduleImportCodecTest.kt`（真实备份夹具）。
- */
+/** 导入课表 JSON 解析：只换 Gson 调用为 JsonSupport，plain 值类型逐类一致，输入格式不变。 */
 
 /**
- * 解析「导入课表」粘贴的 JSON 文本。
- *
- * 返回 `Triple(是否成功, 提示消息, 课表数据 Map)`；数据供后续 `applyScheduleData` 写入。
- * 三类输入的判别逻辑与迁移前逐字一致：
- *  - 含 `semester_settings` / `teaching_week_reorganizations` → 本地单课表备份（走错入口，拒绝）
- *  - 含 `settings` / `courses` → 课表数据（其中「拾光格式」再经 [parseShiguangScheduleJson] 归一化）
- *  - 其他 → 无效格式
+ * 解析粘贴的课表 JSON，返回 (是否成功, 提示, 数据 Map)。
+ * 本地备份（含 semester_settings 等）判为走错入口；课表数据交 [parseShiguangScheduleJson] 归一化。
  */
 fun parseFullScheduleJson(text: String): Triple<Boolean, String, Map<String, Any>?> {
     try {

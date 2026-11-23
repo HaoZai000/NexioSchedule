@@ -13,11 +13,7 @@ import com.haooz.chedule.data.model.TeachingWeekReorganization
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 
-/**
- * 某日课表解析（节假日 / 调休映射 / 末日或假期前节次排除）—— 平台中立的纯计算。
- *
- * ⚠ 提醒排课算法，行为一位都不能改：算错会让用户上课收不到通知，且极难复现。
- */
+/** 某日课表解析（节假日/调休/节次排除）的纯计算；行为会影响提醒排课，改动需谨慎。 */
 object DayScheduleResolver {
 
     /**

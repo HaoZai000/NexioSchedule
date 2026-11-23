@@ -9,13 +9,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * 中国天气网（d1.weather.com.cn）免密钥通道 —— 中国气象局公共气象服务中心的网页自用数据。
+ * 中国天气网（d1.weather.com.cn）免密钥通道，中国气象局公共气象服务中心的网页自用数据。
  *
- * 它补的正是另外两家缺的那几块：**能见度、官方 AQI、预警、约 30 项生活指数**。
- * 但接口是 JS 变量不是 JSON（`var dataSK={...};`），所以要先做花括号配对扫描再解析。
- *
- * 只在拿到区县码（[WeatherPlace] 解析出的 `weathercn:101010100`）时工作，
- * 拿不到就整条跳过 —— 它不提供按经纬度查询，硬凑一个码只会拿到别的城市的数据。
+ * 补能见度、官方 AQI、预警与约 30 项生活指数；接口返回 JS 变量而非 JSON，需花括号配对扫描后解析。
+ * 仅在拿到区县码（[WeatherPlace] 解析出的 `weathercn:101010100`）时工作，该源不支持经纬度查询。
  */
 internal object WeatherCnWeather {
 

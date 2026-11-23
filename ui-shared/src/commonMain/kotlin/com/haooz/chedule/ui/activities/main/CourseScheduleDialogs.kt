@@ -299,7 +299,7 @@ internal fun RescheduleConflictConfirmDialog(
                             val sectionSpan = source.endSection - source.startSection
                             val targetEnd = dropTarget.second + sectionSpan
                             // 源课在 draggedWeek，目标位在 dropTargetWeek（调课日两者可能不同 → 跨周移动）
-                            // 注意 targetWeek 是最后一个参数，别插到中间（全是 Int，错位不报错）
+                            // targetWeek 是最后一个参数，须按序传（全是 Int，错位不报错）
                             viewModel.overwriteCourseForWeek(
                                 source.id, draggedWeek,
                                 dropTarget.first, dropTarget.second, targetEnd,

@@ -18,10 +18,7 @@ import com.haooz.nexioui.theme.NexioTheme
 // 壁纸强制主题：非 null 时 isAppDarkTheme 直接用该值，今日页/课程表页按壁纸亮暗锁定。
 val LocalForcedDarkTheme = staticCompositionLocalOf<Boolean?> { null }
 
-/**
- * 课程表 / 排班页底色（无壁纸时铺满页面的那一层）。
- * 需要与页面底色对齐的元素统一取这里，不要各处抄 #F7F7F7 / #000000 字面量。
- */
+/** 课程表 / 排班页底色（无壁纸时铺满页面的那一层），需对齐页面底色的元素统一取此处。 */
 @Composable
 fun schedulePageBackgroundColor(isDark: Boolean): Color =
     if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.background
@@ -39,10 +36,7 @@ fun courseCardSolidBacking(isDark: Boolean, hasWallpaper: Boolean): Color? =
     if (hasWallpaper) null
     else schedulePageBackgroundColor(isDark).copy(alpha = COURSE_CARD_BACKING_ALPHA)
 
-/**
- * 无材质档的卡片垫底色：这一档没有玻璃替它挡住壁纸，卡片必须自带一层近不透明的底。
- * 与 [courseCardSolidBacking] 同值，两种情况下卡片浓淡才一致（「一层底色 + 一层课程色」）。
- */
+/** 无材质档的卡片垫底色，与 [courseCardSolidBacking] 同值以保证浓淡一致。 */
 @Composable
 fun courseCardNoneTierBacking(isDark: Boolean): Color =
     schedulePageBackgroundColor(isDark).copy(alpha = COURSE_CARD_BACKING_ALPHA)
@@ -82,12 +76,7 @@ fun rememberAppSettingDark(): Boolean {
     }
 }
 
-/**
- * 全局主题偏好（`app_theme_prefs.theme_mode`）的落盘契约。
- *
- * 键名与三档取值只在 [readThemeModePref] 一处读，其它地方别再造字面量：
- * 改了这里就等于换了持久化格式，用户选择会丢。
- */
+/** 全局主题偏好（`app_theme_prefs.theme_mode`）的落盘契约：键名与三档取值只在 [readThemeModePref] 读取。 */
 internal const val APP_THEME_PREFS_FILE = "app_theme_prefs"
 internal const val KEY_THEME_MODE = "theme_mode"
 internal const val THEME_MODE_SYSTEM = "system"
@@ -100,7 +89,7 @@ internal fun readThemeModePref(): String =
 
 // ── 今日页天气显隐 ───────────────────────────────────────────────────────
 // 与触感反馈共用 app_preferences；键名是落盘契约，改了即丢用户选择。
-// 键名沿用旧值：历史上它同时控制信息卡，现在语义收窄为「只控制天气」。
+// 键名沿用旧值，现仅控制天气显隐。
 const val KEY_TODAY_INFO_CARDS = "today_info_cards_enabled"
 
 /** 关闭后今日页助手卡、课表顶栏都不再显示天气；日期、信息卡与课程不受影响。 */
@@ -173,7 +162,7 @@ private const val TODAY_VIEW_MODE_KEY = "today_view_mode"
 private const val TODAY_VIEW_WEEK = 0
 private const val TODAY_VIEW_TIMELINE = 1
 
-/** 今日页呈现方式：周网格 / 时间轴（不再提供「跟随课表页」档位）。 */
+/** 今日页呈现方式：周网格 / 时间轴。 */
 enum class TodayViewMode(val prefsValue: Int) {
     WEEK(TODAY_VIEW_WEEK),
     TIMELINE(TODAY_VIEW_TIMELINE);
@@ -187,8 +176,7 @@ enum class TodayViewMode(val prefsValue: Int) {
 /**
  * 读今日页视图模式。
  *
- * 没有存过值时按课表页当前视图初始化（旧版存的是「跟随」-1，也走这条）：
- * 老用户升级后首屏观感不变，之后再改今日页视图就与课表页解耦。
+ * 无存值时回落到课表页当前视图；-1 等无效值同样按回落处理。
  */
 fun loadTodayViewMode(): TodayViewMode =
     TodayViewMode.fromPrefs(

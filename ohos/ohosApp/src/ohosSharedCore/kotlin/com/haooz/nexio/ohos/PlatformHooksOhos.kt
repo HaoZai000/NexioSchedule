@@ -27,16 +27,9 @@ import org.jetbrains.skia.Image
  * 壁纸选图的双向桥。
  *
  * ```
- * UI（:ui-shared）-> PlatformWallpaperPicker -> requestPick()
- *   -> C++ HostRequestWallpaperPick -> ArkTS 系统选图器
- *   -> setWallpaperBytes -> NexioSetWallpaperBytes -> 这里解码 -> 回调 UI
+ * UI(:ui-shared) -> PlatformWallpaperPicker.requestPick() -> C++ HostRequestWallpaperPick -> ArkTS 选图器 -> setWallpaperBytes -> NexioSetWallpaperBytes -> 这里解码 -> 回调 UI
  * ```
- *
- * ### 为什么是「C++ 把函数指针交给 Kotlin」而不是 Kotlin 调 C 符号
- *
- * `libentry.so` 依赖 `libnexioohos.so`，反方向没有 DT_NEEDED，所以 Kotlin 侧
- * `external fun NexioRequestWallpaperPick()` 运行时解析不到那个符号（@SymbolName
- * 又是内部弃用注解，不给用）。函数指针不经过动态符号表，纯地址调用。
+ * 采用「C++ 交函数指针」而非 Kotlin 调 C 符号：`libentry.so` 依赖 `libnexioohos.so`，反方向无 DT_NEEDED，Kotlin 侧解析不到 `external fun NexioRequestWallpaperPick()`（`@SymbolName` 为内部弃用注解）；函数指针走纯地址调用。
  */
 @OptIn(ExperimentalForeignApi::class)
 private object WallpaperPickBridge {
@@ -130,7 +123,7 @@ fun NexioSetWallpaperBytes(data: CPointer<ByteVar>?, length: Int) {
 /**
  * 存储装配：与 Android / iOS 同构（同一个 `nexio.db`、同一份 schema）。
  *
- * ⚠ 必须在 `OhosRoot` 之前跑：`AppStorage.store()` 一旦被调用就会缓存实例，
+ * 必须在 `OhosRoot` 之前跑：`AppStorage.store()` 一旦被调用就会缓存实例，
  * 之后再 init 等于换了一套存储，旧缓存还在用。
  */
 actual fun installPlatformStorage() {

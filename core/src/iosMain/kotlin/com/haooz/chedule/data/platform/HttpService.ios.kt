@@ -28,17 +28,12 @@ import platform.Foundation.setValue
 import platform.darwin.NSObject
 
 /**
- * iOS 实现：`NSURLSession`（**零第三方依赖**，不引入 Ktor）。
- *
- * 走 `NSURLSessionDataDelegate` 流式读而非 completionHandler：契约要求 `maxBytes` **在读取过程中
- * 生效**（读到超限立即停，读完再检查时 OOM 已发生）。语义对齐 commonMain 的 `readAtMost`：
- * **只在 total > maxBytes 时才算截断**。每次请求独立建 session、完成后 `finishTasksAndInvalidate()`，
- * 换来 delegate 状态零共享零锁（回调在 session 私有串行队列上执行）。
- *
- * ⚠ Kotlin/Native 的 Foundation 绑定不完全（签名取自本机 `klib dump-metadata`）：协议接口名带后缀
- * `NSURLSessionDataDelegateProtocol`；`NSURLSessionResponseDisposition` 是 `Long`（Allow = 1L / Cancel = 0L）；
- * `setValue` / `setHTTPMethod` / `setHTTPBody` 是 `NSMutableURLRequest` 的**扩展函数**，调用处必须显式 import；
- * `statusCode` / `expectedContentLength` 为 `Long`（`NSInteger`）。
+ * iOS 实现：`NSURLSession`（零第三方依赖，不引入 Ktor）。走 `NSURLSessionDataDelegate` 流式读：
+ * `maxBytes` 在读取中生效（超限即停），仅 `total > maxBytes` 算截断（对齐 commonMain `readAtMost`）；
+ * 每请求独立 session、`finishTasksAndInvalidate()`，delegate 零共享零锁（回调在 session 私有串行队列）。
+ * Foundation 绑定不完全：协议名带后缀 `NSURLSessionDataDelegateProtocol`；`NSURLSessionResponseDisposition`
+ * 为 `Long`（Allow=1L/Cancel=0L）；`setValue`/`setHTTPMethod`/`setHTTPBody` 为 `NSMutableURLRequest`
+ * 扩展函数须显式 import；`statusCode`/`expectedContentLength` 为 `Long`（NSInteger）。
  */
 actual fun createPlatformHttpService(timeouts: HttpTimeouts): HttpService =
     NsUrlSessionHttpService(timeouts)
@@ -130,10 +125,8 @@ private class NsUrlSessionHttpService(private val timeouts: HttpTimeouts) : Http
 }
 
 /**
- * 单请求 delegate：状态只被 session 私有串行队列读写（[continuation] 除外，
- * 它在 `task.resume()` 前由调用线程写入）。
- * ⚠ [continuation] 必须用限定名 `kotlin.concurrent.Volatile`（见顶部 import）：不限定的
- * `@Volatile` 依赖 JVM 专有默认导入，在 Kotlin/Native 上 Unresolved 编译不过。
+ * 单请求 delegate：状态只被 session 私有串行队列读写（[continuation] 在 `task.resume()` 前由调用线程写入）。
+ * [continuation] 必须用限定名 `kotlin.concurrent.Volatile`：不限定名依赖 JVM 专有默认导入，Kotlin/Native 编译不过。
  */
 private class DataTaskDelegate(
     private val maxBytes: Long,

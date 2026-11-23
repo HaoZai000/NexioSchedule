@@ -23,7 +23,7 @@ fun tabletNavSamplingSignal() {
 /**
  * 顶栏糊层的采样轨道，返回一个可比大小的单调量。
  *
- * 语义与 [tabletNavSamplingSignal] 同源；勿在组合期调用。
+ * 语义与 [tabletNavSamplingSignal] 同源，仅可在非组合期调用。
  */
 val tabletNavExpandSampleTrack: () -> Float = {
     TabletNavSideState.expandProgress.floatValue + TabletNavSideState.morphProgress.floatValue

@@ -34,17 +34,9 @@ import platform.Foundation.NSError
 import platform.darwin.NSObject
 
 /**
- * iOS 的今日助手天气 + 定位（对应 Android `TodayAssistant.kt` 里的 `rememberWeather`）。
- *
- * ## 与 Android 的分工
- *
- * 卡片本体在 `:ui-shared` 的 `TodayAssistantCard.kt`；抓取与多源融合也在共享层的
- * `weather/`（走 :core 的 `HttpService` → NSURLSession）。**本文件只剩 CoreLocation**。
- *
- * ## 合规
- *
- * 与 Android 同一条铁律：**用户同意隐私政策前不定位、不请求**；`PrivacyConsent.consented`
- * 是 StateFlow，同意后自动重跑（在 `LaunchedEffect` 的 key 里）。
+ * iOS 今日助手天气 + 定位（对应 Android `rememberWeather`）。卡片本体、抓取与多源融合都在共享层（走 :core `HttpService` → NSURLSession），
+ * 本文件只剩 CoreLocation。合规：与 Android 同律 —— 用户同意隐私政策前不定位、不请求；`PrivacyConsent.consented` 为 StateFlow，
+ * 同意后在 `LaunchedEffect` key 中自动重跑。
  */
 
 /** 卡片自己的三种"没有数据"状态，有快照时全被覆盖。 */
@@ -131,9 +123,9 @@ fun rememberWeatherIos(): Triple<WeatherData, Boolean, () -> Unit> {
             phase = IosWeatherPhase.NEEDS_LOCATION
             return@LaunchedEffect
         }
-        // pairOf 给的是 (latitude, longitude)，别跟 Android 的 (lng, lat) 混了
+        // pairOf 给的是 (latitude, longitude)，与 Android 的 (lng, lat) 顺序不同
         val place = WeatherPlace(latitude = coords.first, longitude = coords.second)
-        // 现读数据源，别用组合期捕获的那份（改源后可能还没重组）
+        // 现读数据源：改源后组合期捕获的那份可能还没重组
         val key = weatherPrefs.getString("weather_source", "fusion")
         val loaded = withContext(ioDispatcher) {
             WeatherStore.ensureLoaded(place, WeatherRepository.Source.from(key))
@@ -149,7 +141,7 @@ fun rememberWeatherIos(): Triple<WeatherData, Boolean, () -> Unit> {
         }
     }
 
-    // 记一次：每次重组都新建 lambda，会让下级卡片拿不到稳定引用、白白跟着重组
+    // 每次重组都新建 lambda 会让下级卡片拿不到稳定引用而白白重组，故记住它
     val onRequestWeather: () -> Unit = remember(privacyConsented, hasLocationPermission) {
         {
             if (privacyConsented) {
@@ -166,12 +158,7 @@ fun rememberWeatherIos(): Triple<WeatherData, Boolean, () -> Unit> {
     return Triple(weather, hasLocationPermission, onRequestWeather)
 }
 
-/**
- * CoreLocation 封装。
- *
- * ⚠ `CLLocationManager.delegate` 是**弱引用**，delegate 必须由本类强引用持有，
- * 否则授权/定位回调永远不会来（表现为「点了授权没反应」）。
- */
+/** CoreLocation 封装。`CLLocationManager.delegate` 是弱引用，delegate 由本类强引用持有，否则授权/定位回调不会到达。 */
 private class IosLocationClient {
 
     private val manager = CLLocationManager()

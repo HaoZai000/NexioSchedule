@@ -1,6 +1,6 @@
 package com.haooz.chedule.ui.activities.setting
 
-// ⚠ 本文件不得出现 android.* / androidx.activity / androidx.core；平台能力做成注入参数。
+// 本文件不引入 android.* / androidx.activity / androidx.core；平台能力做成注入参数。
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -436,7 +436,7 @@ fun SettingsScreen(
     showWidgetEntry: Boolean = true,
     /**
      * 是否显示「排班模式」入口。
-     * ⚠ 传 false 时 `isShiftMode` 必为 false，只需挡「进入」两处，「退出」也一并挡掉以防状态被外部置起。
+     * 传 false 时 isShiftMode 必为 false；进入与退出两处都挡，防止状态被外部置起。
      */
     /** 非 null 时入口交给平板右栏局部栈；手机端走全局路由。 */
     onOpenRoute: ((AppRoute) -> Unit)? = null,

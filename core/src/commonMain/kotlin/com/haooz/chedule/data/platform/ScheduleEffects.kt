@@ -3,18 +3,9 @@ package com.haooz.chedule.data.platform
 import kotlin.concurrent.Volatile
 
 /**
- * 课程 / 课表数据变更后的**平台副作用**：重排提醒、同步手表、刷新小组件。
- *
- * ⚠ 设计红线：只暴露「发生了什么」，**不暴露「用什么机制做」** ——
- * iOS 没有 `AlarmManager` / `AppWidgetManager`，手表也不是小米穿戴；一旦把
- * `startReminderService(context, repository)` 这类签名搬进接口，iOS 就得为一个
- * 假抽象从零实现一遍。
- *
- * 抽这层的原因：这三个动作就是 `CourseViewModel` / `ScheduleViewModel` 需要的**全部**
- * 平台能力。原先为了拿 `Context` 被迫继承 `AndroidViewModel`，把引用它们的 19 个页面
- * 全卡在了 `:androidApp`。
- *
- * 未注入时静默丢弃、不崩（同 `PlatformToast` / `FeatureLog`）。
+ * 课程/课表变更后的平台副作用：重排提醒、同步手表、刷新小组件。
+ * 接口只描述「发生了什么」不暴露实现机制，便于 iOS 等非 Android 平台实现。
+ * 未注入时静默丢弃。
  */
 interface ScheduleChangeSink {
     /** 课程或课表数据已变更，需要重新调度提醒。 */

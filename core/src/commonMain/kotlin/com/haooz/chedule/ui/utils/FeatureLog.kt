@@ -1,11 +1,6 @@
 package com.haooz.chedule.ui.utils
 
-/**
- * 各功能统一埋点入口：稳定短名，便于崩溃轨迹对账。真正的轨迹记录由宿主经 [init] 注入，
- * 未注入时静默丢弃（埋点丢失不该反过来搞崩业务）。
- *
- * ⚠ 包名必须保持 `com.haooz.chedule.ui.utils` —— 21 处调用方的 import 依赖它。
- */
+/** 统一埋点入口：稳定短名，宿主注入实现，未注入时静默丢弃；包名被 21 处 import 依赖。 */
 object FeatureLog {
 
     private var traceBackend: ((feature: String, event: String, detail: String) -> Unit)? = null
@@ -65,14 +60,7 @@ object FeatureLog {
         recordingBackend?.invoke("课程提醒", event, detail)
     }
 
-    /**
-     * lambda 版：未录制时 detail 不求值。
-     *
-     * ⚠ 刻意不用 `inline`：本模块 android 变体的 JVM target 是 21、`:androidApp` 是 17，
-     * 跨模块 inline 会直接编译失败（"Cannot inline bytecode built with JVM target 21 …"），
-     * 而 KMP 的 android 目标在当前 AGP 下不暴露 `compileOptions`，无法对齐 target。
-     * 代价仅是 lambda 对象构造一次，lambda 体仍不执行。
-     */
+    /** lambda 版：未录制时 detail 不求值；不用 inline 因跨模块 JVM target 不一致会编译失败。 */
     fun reminderFlow(event: String, detail: () -> String) {
         if (recordingActive?.invoke() != true) return
         recordingBackend?.invoke("课程提醒", event, detail())

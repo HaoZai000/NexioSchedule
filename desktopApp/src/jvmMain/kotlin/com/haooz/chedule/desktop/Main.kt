@@ -105,7 +105,7 @@ fun main() {
 
 /**
  * 页面栈（极简：首页 + 若干详情页，够当前验证阶段用）。
- * ⚠ 与 `:ui-shared` 的 `AppRoute` 是两份路由知识：本壳未包 AppRoute，因 SchoolSelection（桌面无 WebView 导入，直接暴露选校页）与 AddCourse（弹窗演示）本就无对应路由，且路由→内容映射带着 Android 触点搬不动。代价：Android 侧增改路由时这里不告警，每迁一批页面记得补入口，正式路由替换后本注释删除。
+ * 桌面壳与 `:ui-shared` 的 `AppRoute` 各持一份路由知识：SchoolSelection / AddCourse 无对应路由，映射又带 Android 触点。新增路由时需同步补入口，正式路由接入后删除本注释。
  */
 private enum class DesktopPage {
     Home,

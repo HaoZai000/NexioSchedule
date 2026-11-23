@@ -12,7 +12,7 @@ enum class ThirdPartyShareSource {
     WakeUp,
     StarLink;
 
-    /** 展示名（导入入口 / 确认弹窗标题）；枚举常量只初始化一次，改为按调用时刻语言取值 */
+    /** 展示名（导入入口 / 确认弹窗标题），按调用时刻语言取值。 */
     val displayName: String
         get() = when (this) {
             WakeUp -> MiscStr.wakeUpImportTitle()
@@ -87,15 +87,10 @@ data class ShareCodeFetchResult(
 )
 
 /**
- * 与适配脚本一致：合并连续节次与同节次周次。
+ * 与适配脚本一致：合并连续节次与同节次周次（纯函数，两端共用）。
  *
- * 原先是 androidApp `ThirdPartyShareImporter` 的成员方法，2026-10-13 上提到这里 ——
- * iOS 的星链导入要用同一套合并规则，两边各写一份必然漂移。纯函数，搬过来逐字未改。
- *
- * 两步合并：
- * 1. 同课程（名称/教师/地点/星期/周次全同）且节次连续 → 合成一节（1-2 + 3-4 → 1-4）；
- *    完全相同的一对去重。
- * 2. 同课程同节次 → 周次取并集（星链会把 1-8 周拆成多条下发）。
+ * ①同课程（名称/教师/地点/星期/周次全同）且节次连续 → 合成一节，完全相同的去重；
+ * ②同课程同节次 → 周次取并集。
  */
 fun mergeAndDistinctCourses(courses: List<ThirdPartyCourse>): List<ThirdPartyCourse> {
     if (courses.size <= 1) return courses

@@ -1,18 +1,8 @@
 package com.haooz.chedule.data.util
 
-/**
- * RGB ↔ HSV 转换 —— `android.graphics.Color.RGBToHSV` / `HSVToColor` 的逐行纯数学移植
- * （零依赖，core 不引 compose；返回/接收与 AOSP 相同的 Int/FloatArray 形态）。
- *
- * ⚠ 舍入路径必须与 AOSP 一致：浮点写法差一点（int 截断 vs 四舍五入、先乘后截 vs 先截后乘）
- * 颜色就差 1/255，表现为桌面端课程卡颜色与 Android 不一致。分支与 `* 255f` 后的 `.toInt()`
- * 均对齐 AOSP 源码，并用 golden vectors（见 commonTest）锁定。
- */
+/** RGB ↔ HSV 的 AOSP 纯数学移植；舍入路径须与 AOSP 一致，否则颜色差 1/255。 */
 
-/**
- * @param result 长度 ≥ 3 的输出数组：[0]=色相(0..360) [1]=饱和度(0..1) [2]=明度(0..1)
- * 对应 AOSP `Color.RGBToHSV(red, green, blue, hsv)`。
- */
+/** @param result 长度≥3：[0]色相 [1]饱和度 [2]明度，对应 AOSP RGBToHSV。 */
 fun rgbToHsv(red: Int, green: Int, blue: Int, result: FloatArray) {
     val max = maxOf(red, green, blue)
     val min = minOf(red, green, blue)

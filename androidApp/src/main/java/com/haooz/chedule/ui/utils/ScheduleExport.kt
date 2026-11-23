@@ -40,19 +40,10 @@ import org.json.JSONObject
 // ════════════════════════════════════════════════════════════════════════
 //  课表导出 —— 单文件全包（分享给其他 App / 分享口令）
 //
-//  一条完整的「把课表发出去」链路，全在此文件：
-//  1. [buildShareScheduleMap] 等    从 [CourseRepository] 组装分享 JSON
-//  2. [ShareCodeApi]                口令的创建与按口令取回（网络）
-//  3. [ShareImageGenerator]         口令卡片图片生成
-//  4. [performScheduleShare]        串起全流程：生成口令 → 复制剪贴板 → 出图 → 唤起分享
-//
-//  **导入侧不在这里** —— 分享数据的解析器（`parseShare*` 全套）归
-//  `ScheduleImport.kt`，两边成对改动时需同时看这两个文件。
-//
-//  共享的数据契约（分享 JSON 的字段名）也定义在导入文件，两边必须同步。
-//
-//  注意：备份/恢复（本地文件、WebDAV）**不属本文件**，见 `ScheduleBackup.kt`——
-//  那是另一套格式与生命周期。
+//  完整链路：1. [buildShareScheduleMap] 等从 [CourseRepository] 组装分享 JSON；2. [ShareCodeApi] 创建 / 按口令取回（网络）；
+//  3. [ShareImageGenerator] 生成口令卡片图；4. [performScheduleShare] 串起全流程（生成口令 → 复制 → 出图 → 分享）。
+//  导入侧的 `parseShare*` 全套与分享 JSON 字段契约定义在 `ScheduleImport.kt`，改字段名时两文件都要改。
+//  备份 / 恢复属另一套格式与生命周期，见 `ScheduleBackup.kt`。
 // ════════════════════════════════════════════════════════════════════════
 
 // ── 1. 分享数据组装（读取课表 → JSON）─────────────────────────
@@ -68,10 +59,8 @@ import org.json.JSONObject
 /**
  * 课表分享口令接口。
  *
- * 创建（[createShare]）属**导出**链路，取回（[fetchShare]）属**导入**链路，
- * 但二者共用同一服务端地址与 OkHttp 客户端，拆开反而要多写一份连接池配置，
- * 故这个 object 整体留在本文件，导入侧（`ScheduleImport.kt`）直接调用
- * [fetchShare]，不重复定义。
+ * 创建（[createShare]）属导出、取回（[fetchShare]）属导入，但共用同一服务端地址与 OkHttp 客户端，
+ * 故 object 整体留在本文件；导入侧（`ScheduleImport.kt`）直接调用 [fetchShare]，不重复定义。
  */
 object ShareCodeApi {
     // 统一走域名 HTTPS；明文 3000 只保留给老版本兼容

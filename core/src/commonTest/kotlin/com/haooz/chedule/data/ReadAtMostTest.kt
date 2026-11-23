@@ -8,13 +8,8 @@ import kotlin.test.assertTrue
 
 /**
  * [readAtMost] 的边界验证。
- *
- * 这是迁移时**新写**的公共逻辑（原来只存在于 `ScriptRepository` 内部，用
- * `byteStream()` + `ByteArrayOutputStream` 手写），守着「异常大响应不要 OOM」这道闸，
- * 所以 off-by-one 不能靠读代码确认。
- *
- * 契约：只在读取过程中停手；超限时返回已读到字节（最多 maxBytes）并置 truncated，
- * **不抛异常**；`maxBytes <= 0` 视为不限制（返回空 + 未截断，调用方本就不该这么用）。
+ * 契约：只在读取过程中停手；超限时返回已读字节（最多 maxBytes）并置 truncated，不抛异常；
+ * `maxBytes <= 0` 视为不限制（返回空且未截断）。覆盖 off-by-one 边界。
  */
 class ReadAtMostTest {
 

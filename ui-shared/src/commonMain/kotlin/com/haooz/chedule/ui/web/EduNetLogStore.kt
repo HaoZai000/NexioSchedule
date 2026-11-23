@@ -39,13 +39,8 @@ internal data class EduNetEntry(
 )
 
 /**
- * 进程内的网络记录环形缓冲。
- *
- * 用 [MutableStateFlow] 承载不可变列表：`@JavascriptInterface` 在后台线程写入，
- * `update` 的 CAS 足以保证并发安全，不需要额外加锁。
- *
- * 只保留最近 [MAX_ENTRIES] 条且总量不超过 [MAX_TOTAL_CHARS]：请求体与响应体各自
- * 最多 32KB，长时间停留可能累积几 MB，超出后从最旧的开始丢。
+ * 进程内网络记录环形缓冲，用 [MutableStateFlow] 承载不可变列表：`@JavascriptInterface` 后台写入，`update` 的 CAS 保证并发安全，无需额外加锁。
+ * 只保留最近 [MAX_ENTRIES] 条且总量不超过 [MAX_TOTAL_CHARS]（请求/响应体各最多 32KB），超出后从最旧开始丢。
  */
 internal object EduNetLogStore {
 

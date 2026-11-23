@@ -264,7 +264,7 @@ fun AddCourseDialog(
         remember(allWeeks, currentOccupiedWeeks) { allWeeks.filter { it !in currentOccupiedWeeks } }
     val selectableOddWeeks = remember(selectableWeeks) { selectableWeeks.filter { it % 2 == 1 } }
     val selectableEvenWeeks = remember(selectableWeeks) { selectableWeeks.filter { it % 2 == 0 } }
-    // 注意：不要再在父级作用域读 form.selectedWeeks，否则点周次格子会整弹窗重组
+    // 在父级作用域读 form.selectedWeeks 会让点周次格子触发整弹窗重组。
     val hasOccupiedOddWeeks =
         remember(selectableOddWeeks, oddWeeks) { selectableOddWeeks.size != oddWeeks.size }
     val hasOccupiedEvenWeeks =

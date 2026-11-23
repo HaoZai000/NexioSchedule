@@ -19,15 +19,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
- * 两条**纯网络**课表导入：本站分享口令 + 星链课表分享码。
- *
- * 对应 Android `ShareCodeApi.fetchShare` 与 `ThirdPartyShareImporter.importStarLink`；
- * Android 那两份还在用 OkHttp + Gson + JSONObject，为零回归不去动它们，
- * 这里复用共享 [HttpService] 与 JSON 层重抄逻辑。
- *
- * WakeUp 那条要跑**无头 WebView**（云端适配脚本），各平台实现不同，由 [wakeUpRunner] 注入。
- *
- * ⚠ **接口地址与字段名与服务端是契约**，逐字不能改（改了 Android 也一起坏）。
+ * 两条纯网络课表导入：本站分享口令 + 星链分享码，复用共享 [HttpService] 与 JSON 层。
+ * WakeUp 走无头 WebView，由 [wakeUpRunner] 按平台注入。
+ * 接口地址与字段名是与服务端的契约，不可改。
  */
 object ShareCodeImport {
 
@@ -92,10 +86,9 @@ object ShareCodeImport {
     // ── 2. 第三方（WakeUp / 星链）口令导入 ───────────────────────────
 
     /**
-     * 按来源分发。WakeUp 走无头 WKWebView 跑适配脚本，星链是纯 HTTP。
+     * 按来源分发：WakeUp 走无头 WKWebView 跑适配脚本，星链走纯 HTTP。
      *
-     * 总超时 45s 与 Android `importWakeUp` 的 `withTimeout(45_000L)` 对齐 ——
-     * 星链本来就有自己的连接/读超时，这里只是兜底，别再往上加。
+     * 总超时 45s 与 Android `importWakeUp` 对齐；星链另有自身超时，此处仅兜底。
      */
     suspend fun importThirdParty(
         source: ThirdPartyShareSource,
@@ -168,8 +161,7 @@ object ShareCodeImport {
         }
 
     private fun minutesToTime(minutes: Int): String {
-        // ⚠ Kotlin/Native 没有 `String.format`（`"%02d".format` 直接 Unresolved），
-        // 手写补零 —— 别改成 String.format，编译不过。
+        // Kotlin/Native 没有 String.format，手写补零
         return "${(minutes / 60).pad2()}:${(minutes % 60).pad2()}"
     }
 
@@ -191,10 +183,9 @@ object ShareCodeImport {
     // ── 口令清洗（与 Android 的正则逐字一致）──────────────────────────
 
     /**
-     * 从用户粘贴的一整段分享文案里抠出口令。
+     * 从用户粘贴的分享文案中抠出口令（文案常含「你的分享口令为：」等前缀）。
      *
-     * 用户粘的通常不是裸口令，而是「你的分享口令为：XXXX」这种整段话（星链甚至带
-     * 「输入：」前缀），所以两个来源各有一套兜底正则 —— 与 Android 逐字一致，别改。
+     * 两个来源各用一套兜底正则，需与 Android 保持一致。
      */
     fun extractShareKey(source: ThirdPartyShareSource, raw: String): String {
         val text = raw.trim()
@@ -233,13 +224,7 @@ object ShareCodeImport {
     /** 路径段转义（口令理论上不含 `/`，但仍按最严的来） */
     private fun encodePath(value: String): String = percentEncode(value)
 
-    /**
-     * RFC 3986 百分号编码。
-     *
-     * ⚠ 没用 `NSString.stringByAddingPercentEncodingWithAllowedCharacters`：Kotlin/Native
-     * 里 String 不直接暴露 NSString 的方法（要 `as NSString` 桥一层，多一处易错点），
-     * 这里十几个字符的活手写更稳；只保留 unreserved 集，其余按 UTF-8 字节逐个转义。
-     */
+    /** RFC 3986 百分号编码，手写实现（Kotlin/Native 用 NSString 需桥接），只保留 unreserved 集。 */
     private fun percentEncode(value: String): String {
         val hex = "0123456789ABCDEF"
         val out = StringBuilder(value.length)

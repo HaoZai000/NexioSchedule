@@ -12,8 +12,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 /**
  * 跨平台互斥。
  *
- * Android / JVM 是真监视器锁（与迁移前逐字等价）；Native 用 `NSRecursiveLock`
- * 按对象身份分发。别删成直通 —— `HolidayManager` 的「读 → 算 → 写」靠它。
+ * Android / JVM 是真监视器锁；Native 用 `NSRecursiveLock` 按对象身份分发，支撑 `HolidayManager` 的「读 → 算 → 写」。
  */
 expect fun <T> synchronizedOn(lock: Any, block: () -> T): T
 
@@ -25,11 +24,7 @@ expect fun <T> synchronizedOn(lock: Any, block: () -> T): T
  */
 expect val ioDispatcher: CoroutineDispatcher
 
-/**
- * 按中文（拼音）比较，语义同 `Comparator.compare`。
- *
- * ⚠ Native 退化为码点比较：**有意的降级**，不是等价实现。
- */
+/** 按中文（拼音）比较；Native 退化为码点比较，是有意的降级。 */
 expect fun compareByChineseCollator(a: String, b: String): Int
 
 /**
@@ -60,13 +55,7 @@ data class DeviceInfo(
 expect fun currentDeviceInfo(): DeviceInfo
 
 /**
- * 平台提供的稳定设备标识（卸载重装后保持不变）。
- *
- * - Android：`Settings.Secure.ANDROID_ID` 经应用内盐值 SHA-256 派生
- * - iOS：Keychain 中保存的随机 UUID
- * - 桌面：系统机器码派生
- * - 鸿蒙：平台可用的设备标识；取不到时退化为应用私有文件
- *
- * 返回空串表示当前平台拿不到稳定标识 —— 调用方不得再生成随机 ID 兜底。
+ * 平台稳定设备标识（卸载重装后不变）：Android 派生 ANDROID_ID、iOS Keychain UUID、桌面机器码、鸿蒙退化私有文件。
+ * 返回空串表示拿不到，调用方不得再生成随机 ID 兜底。
  */
 expect fun stableDeviceId(): String

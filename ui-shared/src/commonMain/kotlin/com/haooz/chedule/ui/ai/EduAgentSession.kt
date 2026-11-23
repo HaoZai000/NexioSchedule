@@ -91,13 +91,9 @@ internal data class EduAgentUiState(
 }
 
 /**
- * AI 教务导入的编排器：模型 → 工具 → 模型 → …，直到拿到课程或模型自己说完。
- *
- * 状态全部收敛在 [EduAgentUiState]，用普通类 + 页面 remember 持有：WebView 才是工具的所有者，
- * 页面销毁后继续跑没有意义。
- *
- * 运行中发来的话进入 [EduAgentUiState.queued]，在下一轮请求前插入，避免破坏
- * `tool_calls` 与结果的配对。
+ * AI 教务导入编排器：模型 → 工具 → 模型 → …，直到拿到课程或模型说完。
+ * 状态收敛在 [EduAgentUiState]，由普通类 + 页面 remember 持有；WebView 是工具所有者，页面销毁后无需继续。
+ * 运行中的发言进入 [EduAgentUiState.queued]，在下一轮请求前插入，保持 `tool_calls` 与结果配对。
  */
 internal class EduAgentSession {
 
@@ -353,8 +349,7 @@ internal class EduAgentSession {
                 // 模型说完了：有草稿就是收工，没草稿就是它在要信息（或干脆拒绝）
                 if (said.isNotBlank()) {
                     if (!askedTimeSlots && said.asksTimeSlots()) askedTimeSlots = true
-                    // ⚠ 这句必须留在历史里 —— 用户点「发送」补充信息时是一段连续对话，
-                    // 少了这条 assistant，模型会忘掉自己刚刚问了什么。
+                    // 这条 assistant 须入历史：用户补充信息时是连续对话，缺了它模型会忘记刚问过什么。
                     conversation += AiEduAgentClient.assistantMessage(
                         content = said,
                         reasoningContent = reply.reasoningContent,

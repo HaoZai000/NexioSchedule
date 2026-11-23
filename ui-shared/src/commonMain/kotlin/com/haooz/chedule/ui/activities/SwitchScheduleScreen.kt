@@ -232,8 +232,7 @@ fun SwitchScheduleScreen(
     val scope = rememberCoroutineScope()
     // 录制层是否已过期（页面又画过但没重录）。列表**停稳**后补录一次（见下面的
     // drawWithContent）：退出形变要裁这一层，提前录好 → captureCardLayer() 一帧都不用等。
-    // ⚠ 不能用「非滚动就录」：滚动停下后顶栏材质的 Animatable 还要跑 0.4~0.6s，
-    //    那段时间每帧都画 → 会变成每帧一次整屏离屏渲染。必须等真正停稳。
+    // 列表停稳后才补录：滚动停止后顶栏 Animatable 还会跑 0.4~0.6s，提前录会变成每帧整屏离屏渲染。
     val layerStale = remember { booleanArrayOf(true) }
     // 上提到这里：预热要读 isScrollInProgress，draw 修饰符也要读，都在 Box 之前。
     val listState = rememberLazyListState()
@@ -477,8 +476,7 @@ fun SwitchScheduleScreen(
 
     val focusRequester = remember { FocusRequester() }
     val editFocusRequester = remember { FocusRequester() }
-    // 注意：这里不要再挂一个未被消费的 layerBackdrop —— 它会把整页内容每帧额外离屏录制一遍，
-    // 而录制结果没有任何 drawBackdrop 使用，等于白烧一整条渲染管线。
+    // 不挂未被消费的 layerBackdrop：其录制结果无 drawBackdrop 使用，只会每帧额外离屏录制整页。
     val liquidGlassBackdrop = com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop()
     // 弹窗采样层统一由 overlayDialogBackdrop 判：平板左栏宿主提供了整页层就用整页的，手机回退本页。
     val dialogBackdrop = overlayDialogBackdrop(liquidGlassBackdrop)
@@ -1027,8 +1025,7 @@ fun SwitchScheduleScreen(
                         // 静止时常录（退出形变要用这一层，提前录好 = 退出零等待）；
                         // 滚动中只处理显式强制请求，其余帧标脏不录。
                         val forced = lastRecordedRequest[0] != recordRequest
-                        // ⚠ embedded（平板左栏）没有卡片形变、不会调 captureCardLayer，别白白常录。
-                        // 只用「停稳」信号（防抖过），不用 isScrollInProgress —— 见上面的说明。
+                        // embedded（平板左栏）无卡片形变、不调 captureCardLayer，只按停稳信号录制、不常录。
                         if (forced || (!embedded && listSettled)) {
                             screenGraphicsLayer.record {
                                 this@drawWithContent.drawContent()
@@ -1047,8 +1044,7 @@ fun SwitchScheduleScreen(
                         else Modifier.liquidGlassLayerBackdrop(liquidGlassBackdrop)
                     )
             ) {
-                // 注意：这里不要再 collect firstVisibleItemScrollOffset 写 state ——
-                // 那会让整页在滚动时每像素重组一次（listScrollY 之前根本没被读取，纯属白烧）。
+                // 不 collect firstVisibleItemScrollOffset 写 state：会让滚动时整页每像素重组，而 listScrollY 未被读取。
                 if (embedded) {
                     val currentOnScrollYChanged by rememberUpdatedState(onScrollYChanged)
                     LaunchedEffect(listState) {

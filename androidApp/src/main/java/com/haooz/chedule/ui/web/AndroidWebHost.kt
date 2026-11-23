@@ -399,8 +399,7 @@ fun rememberAndroidWebHost(
 
                 @SuppressLint("WebViewClientOnReceivedSslError")
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-                    // ⚠ 子资源证书错误 Chromium 不回调这里（只回调主框架）、直接静默丢弃，
-                    // 只能靠 onReceivedHttpError 与 onConsoleMessage 兜。
+                    // 子资源证书错误 Chromium 不回调此法（只回调主框架），靠 onReceivedHttpError 与 onConsoleMessage 兜。
                     NexioLog.w("EduImport", AndroidMiscStr.logSslProceedN(error.url, error.primaryError))
                     handler.proceed()
                 }
@@ -420,8 +419,7 @@ fun rememberAndroidWebHost(
                             }
                         }
                     } else {
-                        // ⚠ 子资源失败必须留痕：此前完全静默，页面"没样式/图白/按钮无反应"
-                        // 而日志一个字都没有。
+                        // 子资源失败留痕：否则页面异常（无样式/图白/按钮无反应）而日志全无。
                         NexioLog.w(
                             "EduImport",
                             AndroidMiscStr.logSubresourceFailedN(error.errorCode, request.url, error.description)
@@ -559,8 +557,7 @@ fun rememberAndroidWebHost(
 /**
  * 从任意 Context 向外层找到宿主 Activity（`PixelCopy.request(window, …)` 需要 window）。
  *
- * ⚠ `ContextWrapper` 一支不能省：`LocalContext.current` 在 Dialog / ComposeView 里
- * 拿到的是包装 Context，少这支会一路返回 null → 顶栏采样静默失效（不崩、无日志）。
+ * `ContextWrapper` 一支不能省：Dialog / ComposeView 里 `LocalContext.current` 是包装 Context，缺它顶栏采样会静默失效。
  */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

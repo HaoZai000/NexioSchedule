@@ -1836,7 +1836,6 @@ private fun displayDate(value: String): String {
 }
 
 // 根据指定周次和星期，计算其对应的真实日期（以开学所在周的周一作为第 1 周起点）
-// 注意：原来的 `context: Context` 形参从未被使用（函数体只用 CourseRepository），迁 :ui-shared 时删掉
 private fun followDate(
     followWeek: String,
     followWeekday: String,
@@ -1931,8 +1930,7 @@ private fun EntryEditDialog(
     else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF)
     val canSave = name.isNotBlank()
 
-    // 顶栏按钮：左 × 取消，右 ✓ 保存。⚠ backdrop 必须取 LocalSheetContentBackdrop ——
-    // sheet 顶栏是浮在内容之上的，不喂 backdrop 就是一块实心色块。
+    // 顶栏按钮：左 × 取消，右 ✓ 保存。backdrop 取 LocalSheetContentBackdrop，否则顶栏是实心色块。
     val startAction: @Composable () -> Unit = {
         val material = LocalSheetTopBarMaterial.current
         IconButton(
@@ -1973,11 +1971,9 @@ private fun EntryEditDialog(
     val sheetContent: @Composable () -> Unit = {
         // 一字段一块：控件放 Card，标题走 SmallTitle。
         //
-        // ⚠ 两层 Column 是刻意的：外层管「块与块」之间的 12dp；内层只管「标题 + 它自己的
-        //    卡片」，间距 0 —— 标题浮在卡片上方会显得空一大截。SmallTitle 自带的
-        //    bottomPadding 也在 [SHEET_TITLE_PADDING] 里归零。
+        // 两层 Column：外层管块间 12dp，内层管标题与卡片（间距 0，避免标题浮空）。
         //
-        // ⚠ 左对齐：外层 16dp + 标题左 12dp = 28dp；卡片内文字同样 padding 12dp = 28dp。
+        // 左对齐：外层 16dp + 标题 12dp = 28dp，与卡片内文字 padding 一致。
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(
                 modifier = Modifier.fillMaxWidth(),

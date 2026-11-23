@@ -108,8 +108,7 @@ private fun rlog(event: String, detail: String = "") {
 /**
  * lambda 版：未录制时 detail 不求值，用于带补零格式化参数的埋点。
  *
- * ⚠ 不能是 `inline`：FeatureLog.reminderFlow 已改为非 inline（本模块 android 变体 target 与
- * :androidApp 不一致，跨模块 inline 编不过），inline 参数无法继续往下传。
+ * 非 inline：FeatureLog.reminderFlow 已是非 inline（跨模块 target 不一致，inline 编不过），inline 参数无法下传。
  */
 private fun rlog(event: String, detail: () -> String) {
     com.haooz.chedule.ui.utils.FeatureLog.reminderFlow(event, detail)
@@ -131,14 +130,10 @@ private val ClassroomPreviewShape = ContinuousRoundedRectangle(16.dp)
 private data class PreviewItem(val raw: String, val shown: String, val auto: String)
 
 /**
- * 精简预览里的一行：左边课表原文，右边通知里会显示的文本，两边等宽。
+ * 精简预览的一行：左边课表原文，右边通知文本，等宽显示，右侧有变化时染主题色。
  *
- * 不管有没有被改写，左右都有内容 —— 少一边就看不出「这条被改成什么了」。
- * 有变化的右侧染主题色，扫一眼就知道哪几条动了。
- *
- * 右侧那串**点一下就能改**（[editing] 为 true 时换成输入框）：自动规则再细也有认不出的
- * 楼名，让本人直接改比堆提示词划算。改完的值按原文整串存进 [ClassroomLabel.KEY_OVERRIDES]，
- * 优先级压过正则与 AI。
+ * 右侧可点击编辑（[editing] 为 true 时切输入框），改后的整串原文存入
+ * [ClassroomLabel.KEY_OVERRIDES]，优先级高于正则与 AI。
  */
 @Composable
 private fun ClassroomPreviewRow(

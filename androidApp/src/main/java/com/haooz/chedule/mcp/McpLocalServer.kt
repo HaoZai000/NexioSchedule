@@ -30,12 +30,9 @@ import kotlinx.datetime.toLocalDateTime
 /**
  * 本地 MCP 服务。
  *
- * 只监听回环地址，供手机上的 AI 助手（超级小爱）直接读写课表，数据不出本机。
- * 实现 MCP Streamable HTTP 的最小闭环：`initialize` / `tools/list` / `tools/call` / `ping`，
- * 不维护会话（服务端无状态，响应一律 `application/json`）。
- *
- * 写操作统一走「预览 → 确认」：首次调用只登记待办并返回摘要，带 `pending_id` 与
- * `confirm=true` 再调一次才落库；每次成功修改都会保留一份快照供 `undo_last_change` 回滚。
+ * 只监听回环地址，供手机 AI 助手读写课表，数据不出本机。
+ * 实现 MCP Streamable HTTP 的最小闭环：`initialize` / `tools/list` / `tools/call` / `ping`，无状态、响应一律 `application/json`。
+ * 写操作走「预览 → 确认」：首次调用返回摘要并登记待办，带 `pending_id` 与 `confirm=true` 再调一次才落库；每次成功修改保留快照供 `undo_last_change` 回滚。
  */
 object McpLocalServer {
 

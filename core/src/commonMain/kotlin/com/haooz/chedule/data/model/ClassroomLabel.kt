@@ -4,21 +4,9 @@ import com.haooz.chedule.data.storage.KeyValueStore
 import kotlin.text.iterator
 
 /**
- * 缩略态（超级岛 / 灵动岛 / 实况通知右侧 / 息屏标题）的地点与课程名显示规则。
- *
- * 公共部分是格式清理：摘括号注解、剥「××校区 / ××校园 / ××学区」前缀、丢空白、
- * 全角字母数字转半角。[METHOD_REGEX] 再套内置楼名缩写表，[METHOD_AI] 只套
- * AI 生成的缩写表（内置表兜底）。压缩靠缩写表而非按宽度切字；缩写表覆盖不到的
- * 楼名原样保留，宁可由系统截尾，也不由 App 决定删哪个字。
- *
- * **地点在缩略态与展开态都生效**（超级岛大岛地点行、通知展开正文）；课程名仍只作用于
- * 缩略态槽位，展开态里的课名保持原文。课程名走
- * [applyCourse] 同一套入口，但只删修饰词、不压成简称（课名没有「五教」式公认缩写）。
- *
- * ⚠ 两条真实语料红线（2026-10 复跑）：括号里可能是楼栋/房号而非注解（如 `(一)101`、
- * `西校区(西)2#教学楼2301`），规则见 [keepBracket]；课程名不能套地点的格式清理
- * （丢空白会拼成 `VisualBasic`，「××校园」前缀会吃掉课名里的「校园」），故走
- * [cleanUpCourse]，只摘括号，不动前缀、空格、全角标点。
+ * 缩略态地点/课程名显示规则：先格式清理，再按 [METHOD_REGEX] 内置表或 [METHOD_AI] AI 表压缩。
+ * 地点在缩略态与展开态都生效，课程名只作用于缩略态、只删修饰不压简称。
+ * 括号可能是楼栋/房号而非注解（见 [keepBracket]）；课程名走 [cleanUpCourse]，只摘括号、不动前缀空格。
  */
 object ClassroomLabel {
 
@@ -46,23 +34,10 @@ object ClassroomLabel {
      */
     const val KEY_ABBREVIATIONS = "classroom_label_abbreviations"
 
-    /**
-     * 手动改写：每行一条「课表原文=想显示的文本」。
-     *
-     * 与 [KEY_ABBREVIATIONS] 不是一回事：对照表是**规则**，按片段替换；这里是
-     * **这一条就要显示成这个**，原文整串相等才命中，优先级高于一切自动结果。
-     * 关闭精简（[SCOPE_OFF]）时整块不生效。
-     */
+    /** 手动改写「课表原文=想显示的文本」：整串相等才命中、优先级最高，[SCOPE_OFF] 时不生效。 */
     const val KEY_OVERRIDES = "classroom_label_overrides"
 
-    /**
-     * 内置的楼名缩写表（长的在前）。
-     *
-     * 顺序敏感：「第五教学楼」必须排在「教学楼」前面，否则会被先吃掉变成「第五教」。
-     * 每条只在前一字**不是汉字**时才替换（见 [abbreviatize]）：真实课表里
-     * 「教研综合楼A座302」这类「专名前缀 + 通用后缀」楼名很多，无边界替换会压出
-     * 「教研综」这种不成词的半截楼名。
-     */
+    /** 内置楼名缩写表（长的在前，否则「第五教学楼」先被压成「第五教」）；只在前一字非汉字时替换。 */
     val BUILDING_ABBREVIATIONS = listOf(
         "第一教学楼" to "一教", "第二教学楼" to "二教", "第三教学楼" to "三教",
         "第四教学楼" to "四教", "第五教学楼" to "五教", "第六教学楼" to "六教",
@@ -150,12 +125,7 @@ object ClassroomLabel {
     /** 课程名不够短时，末尾的这层装饰（书名号等）先留着；这里只处理对称引号。 */
     private val QUOTE_CHARS = charArrayOf('"', '“', '”', '「', '」', '『', '』')
 
-    /**
-     * 显示宽度上限：缩略态大约能放 6 个汉字。
-     *
-     * ⚠ 不能按 `String.length` 算 —— 真实课名有 `Python语言程序设计基础` 这类
-     * ASCII 混排，按字符数会低估一半宽度（ASCII 只占半个汉字）。
-     */
+    /** 显示宽度上限（约 6 个汉字）；按像素宽而非 String.length 算，ASCII 只占半个汉字。 */
     private const val COURSE_TARGET_WIDTH = 12
 
     /** 校区前缀最多剥几层。合并办学时会叠（「新校区·南校区」），限制层数防死循环。 */
@@ -190,13 +160,7 @@ object ClassroomLabel {
     /** 单字括号里属于「修饰」的几个 ；其余单字（一/二/三/人/J/A）是楼栋代号，要留。 */
     private const val SINGLE_NOTE_CHARS = "新旧东西南北主老分本"
 
-    /**
-     * 缩写「原名」的长度上限。
-     *
-     * 挡一类误操作：用户把提示词当结果粘回来时，提示词里带 `=` 的说明句会被当成
-     * 规则解析。取 40 而非更小：真实课名有 18 字的，卡在 16 会把 AI 合法产出的
-     * 长条目静默丢掉，表现为「AI 说精简了 N 条，界面上没变」。
-     */
+    /** 缩写「原名」长度上限：挡住误粘的提示词说明句，取 40 以免丢掉合法长课名。 */
     const val MAX_ABBREV_ORIGIN = 40
 
     /** 从偏好文件读规则。所有键都不存在时得到「关闭」，与升级前的显示完全一致。 */
@@ -214,16 +178,8 @@ object ClassroomLabel {
     }
 
     /**
-     * 按 [rule] 生成缩略态地点文案。关闭时结果与课表原文逐字相同。
-     *
-     * 两种方式互斥：[METHOD_REGEX] 走格式清理 + 内置缩写表；[METHOD_AI] 先套
-     * AI 对照表**再摘一遍括号注解**。AI 方式不剥校区前缀、不缩楼名 —— AI 是看着
-     * 原文归纳的，键也是原文片段，先被正则改写就对不上（表现为「填了却没反应」）。
-     *
-     * ⚠ 摘括号必须放在替换之后：实测（2026-10，真实教务导出）模型会把
-     * 「中药药剂学(江西中医药大学)(网络公选)」这类「课名 + 两个注解括号」整条跳过
-     * （60 条漏 18 条）。替换先跑保证 AI 的键仍对原文生效，再摘括号兜住漏网的；
-     * 顺序反过来会让 AI 的键全部失效。
+     * 按 [rule] 生成缩略态地点文案，关闭时与原文逐字相同。
+     * [METHOD_AI] 先套 AI 表再摘括号：替换先跑，AI 的键才匹配原文，摘括号仅兜底。
      */
     fun apply(raw: String, rule: ClassroomLabelRule): String {
         if (raw.isBlank() || !rule.enabled) return raw
@@ -347,13 +303,7 @@ object ClassroomLabel {
         return dropUsageSuffix(label)
     }
 
-    /**
-     * 课程名的格式清理。刻意比 [cleanUp] 轻，只做两件事：摘括号注解、去对称引号。
-     *
-     * ⚠ 不剥「××校区」前缀（会把「校园英语」的「校园」当校区吃掉）、不丢空格
-     * （「Visual Basic」会拼成「VisualBasic」）、不转全角标点（「看美剧，学口语」
-     * 被改成半角逗号就和课表原文对不上）。
-     */
+    /** 课程名格式清理，比 [cleanUp] 轻：只摘括号注解、去对称引号。 */
     private fun cleanUpCourse(raw: String): String {
         var label = raw.trim()
         label = dropBracketNotes(label, forCourse = true)
@@ -539,12 +489,7 @@ object ClassroomLabel {
         }
     }
 
-    /**
-     * 全角转半角**只认字母与数字**。
-     *
-     * ⚠ 早先按 `0xFF01..0xFF5E` 整段转，顺手把全角逗号、冒号也改成半角，
-     * 「看美剧，学口语」显示成「看美剧,学口语」，和课表原文对不上。
-     */
+    /** 全角转半角只认字母与数字，不碰全角标点（否则与课表原文对不上）。 */
     private fun toHalfWidth(c: Char): Char = when {
         c.code == 0x3000 -> ' '
         c.code in 0xFF10..0xFF19 || c.code in 0xFF21..0xFF3A || c.code in 0xFF41..0xFF5A ->

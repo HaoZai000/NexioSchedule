@@ -14,7 +14,7 @@ import kotlinx.coroutines.Dispatchers
 /**
  * 跨平台互斥。
  *
- * ⚠ 这里是**直通**，不是真锁（iOS 用 NSRecursiveLock）。鸿蒙端 Native 侧暂时没有可用的
+ * 这里是直通锁，不是真锁（iOS 用 NSRecursiveLock）。鸿蒙端 Native 侧暂时没有可用的
  * 递归锁原语，只要当前没有并发读写同一份课表就等价。接存储层并发写入前必须补上，
  * 否则 `HolidayManager` 的「读 → 算 → 写」会被交错。
  */
@@ -48,7 +48,7 @@ actual fun currentDeviceInfo(): DeviceInfo = DeviceInfo(
 /**
  * 鸿蒙端没有免权限的公开稳定设备标识，退回应用私有目录中的持久值。
  *
- * ⚠ 与 Android / iOS 不同，这个值会在卸载时被系统删除；这是平台限制。
+ * 与 Android / iOS 不同，这个值会在卸载时被系统删除；这是平台限制。
  * 同一次安装内保持稳定，足以支撑统计去重与每日额度。
  */
 actual fun stableDeviceId(): String {

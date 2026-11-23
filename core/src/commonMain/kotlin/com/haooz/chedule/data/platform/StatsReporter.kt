@@ -8,12 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * 匿名统计上报。
- *
- * ⚠ 上报负载的字段名（`device_id` / `event_type` / `device_model` / `android_version`
- * / `sdk_level` …）是服务端既有统计口径，一个字都不能改。
- */
+/** 匿名统计上报；负载字段名是服务端既有口径，须保持不变。 */
 object StatsReporter {
     private const val TAG = "StatsReporter"
     // 统一走域名 HTTPS，不再直连
@@ -119,10 +114,7 @@ object StatsReporter {
     }
 
     /**
-     * 上报安装事件的实际逻辑（可挂起、可测）。
-     *
-     * ⚠ 只有上报成功才落盘标记，否则下次启动会重试 —— 反过来（先标记后上报）会永久丢失安装量。
-     *
+     * 上报安装事件（可挂起、可测）；只有成功才落盘标记以便失败重试。
      * @return 是否成功上报
      */
     internal suspend fun reportInstallOnceSuspending(): Boolean {

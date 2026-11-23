@@ -137,14 +137,11 @@ internal fun OobeAppIcon(modifier: Modifier = Modifier) {
 
 /**
  * 欢迎页内容（应用图标 + 字标 + 箭头），背景由宿主提供。
- *
- * 入场时间轴：图标与字标同步「0.5 → 0.95（440ms, sinOut）→ 1（700ms, cubicOut）」缩放，
- * 透明度 60ms 后 440ms sinOut 淡入；箭头按钮 1340ms 才出现，450ms cubicOut 从 0.9
- * 放大到 1 并淡入，播完才允许点击。
- *
+ * 入场：图标与字标 0.5→0.95（440ms, sinOut）→1（700ms, cubicOut）缩放、延迟 60ms 淡入；
+ * 箭头 1340ms 出现，450ms cubicOut 从 0.9 放大到 1 并淡入，播完才允许点击。
  * @param interactive morph 进行中关掉点击，避免重复触发
- * @param showArrow 形变期间箭头由宿主单独绘制（会移动放大），这里关掉避免重影
- * @param shimmer 字标流光是否运行；离开欢迎页后关掉，省掉一份常驻无限动画
+ * @param showArrow 形变期间箭头由宿主单独绘制，这里关掉避免重影
+ * @param shimmer 字标流光是否运行；离开欢迎页后关掉
  */
 @Composable
 fun OnboardingWelcomeContent(
@@ -324,11 +321,7 @@ private val IntroCubicOut = Easing { fraction ->
 }
 
 /**
- * 玻璃箭头按钮（APK 原图）。
- *
- * 原图 320×283 里按钮只占中间约 1/3，其余是辉光，所以按布局里的 276×236dp 摆放，
- * 可见按钮直径才和 [WelcomeLayout.buttonSize] 一致。
- *
+ * 玻璃箭头按钮（APK 原图）：原图 320×283 中按钮仅占中间约 1/3，按 276×236dp 摆放才使可见直径与 [WelcomeLayout.buttonSize] 一致。
  * @param alpha 额外透明度，供形变时淡出源图快照
  * @param onClick 为 null 时不接点击（形变进行中 / 入场未播完）
  */

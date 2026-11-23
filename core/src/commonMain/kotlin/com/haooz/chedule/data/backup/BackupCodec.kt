@@ -12,16 +12,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
 /**
- * 本地备份「恢复门禁」—— 跨平台（kotlinx-serialization）实现。
- *
- * 解析走 `JsonSupport.parseJsonObject` + `jsonToPlainValue`（plain 值类型与 Gson 的
- * `Map<String,Any>` 逐类一致），故下游 `as? Number/String` 判断不受影响。
- *
- * ## 为什么这是「门禁」
- * 全量恢复走 `CourseRepository.importAllPreferences`，它会**先清空现有全部课表数据再写入**。
- * [parseBackupPayload] 是强制校验：必须能明确识别「这是本应用导出的备份」，否则抛异常，
- * 防止用户随便选一个无关 JSON 就把课表全清掉。**数据兼容不可谈判** —— 见 round-trip 回归测试
- * `core/src/jvmTest/.../BackupCodecTest.kt`（真实备份夹具）。
+ * 本地备份恢复门禁：强校验必须是本应用导出的备份，否则抛异常，防止误选 JSON 清空课表。
+ * 解析值类型与 Gson 逐类一致，下游判断不受影响。
  */
 
 /** 备份体：要么是单课表备份，要么是覆盖式全量备份 */

@@ -7,11 +7,7 @@ import kotlin.concurrent.Volatile
 /** 键值表的一行。[type] 取 `s`/`i`/`l`/`f`/`b`/`ss`。 */
 class KvRow(val key: String, val type: String, val value: Any)
 
-/**
- * 键值表的存储后端。抽成接口只为宿主机单测能跑真事务，不需要真机或 Robolectric。
- *
- * ⚠ [SqlTx] 的方法只在 [transaction] 块内有效。
- */
+/** 键值表存储后端，抽接口便于宿主机单测；[SqlTx] 方法只在 [transaction] 块内有效。 */
 interface SqlBackend {
 
     fun <T> transaction(block: SqlTx.() -> T): T

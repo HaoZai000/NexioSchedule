@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
         // 跨 Activity 重建复用，避免每次启动重新解码壁纸。
         // 壁纸与变换已下沉到 :ui-shared 的 WallpaperStore（桌面/iOS 的 CourseScheduleApp
         // 读同一份），这里只是**只读转发** —— 写一律走 WallpaperStore.setCached/saveTransform。
-        // ⚠ 行为与迁移前一致：进程内跨 Activity 重建复用。
+        // 进程内跨 Activity 重建复用，与迁移前一致。
         val cachedWallpaperBitmap: android.graphics.Bitmap?
             get() = com.haooz.chedule.data.WallpaperStore.currentImageBitmap()?.asAndroidBitmap()
 
@@ -423,9 +423,7 @@ private fun computeWallpaperIsLight(bitmap: android.graphics.Bitmap?): Boolean? 
  * 相册原图可达 50MP+，全尺寸 ARGB_8888 解码是选壁纸路径 OOM 的主因。
  * 部分机型/云相册 URI 一次 open 不稳，先落到缓存文件再解码。
  *
- * ⚠ target 是**方向感知**的 (宽, 高)：曾经在这里转成屏幕长短边，横图高度被砍到
- * 屏宽，竖屏 cover 显示时放大发虚。与保存侧 [com.haooz.chedule.data.WallpaperStore]
- * 的 cover 策略同口径。
+ * target 是方向感知的 (宽, 高)，与保存侧 [com.haooz.chedule.data.WallpaperStore] 的 cover 策略同口径。
  */
 internal fun decodeWallpaperSampled(
     context: Context,

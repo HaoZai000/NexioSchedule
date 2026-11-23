@@ -19,15 +19,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * edu-ai-dock：AI 教务导入脚本仓库。
- *
- * 仓库与拾光同构：`index/root_index.yaml` + `resources/{schoolId}/adapters.yaml` + 同级脚本，
- * CI 把它们编成 `index/school_index.json`。客户端只读这份编好的索引，不再逐校请求：
- *   索引: {base}/index/school_index.json
- *   脚本: {base}/resources/{schoolId}/{file}.js（索引里的 asset_js_path 已带全路径）
- *
- * GitHub 是主仓，Gitee 是同构镜像；优先走哪个跟随「教务数据仓库源」设置（与拾光仓库同平台），
- * 另一个只作兜底。第一个成功的远端会记住，后续脚本下载优先复用（Gitee raw 同样有防盗链签名页）。
+ * AI 教务导入脚本仓库：只读 CI 编好的 index/school_index.json，脚本按 asset_js_path 取。
+ * GitHub 主仓、Gitee 镜像，源选择跟随教务仓库设置，首个成功的远端会被记住复用。
  */
 class AiDockRepository(
     /** null = 跟随「教务数据仓库源」设置；测试可显式传一组远端 */

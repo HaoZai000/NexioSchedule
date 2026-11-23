@@ -6,22 +6,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * 用**真实索引文件**做的回归测试。
- *
- * 夹具 `school_index.pb`（78,911 字节）是 2026-10-08 从 `shiguang_warehouse` 的
- * `index-pb-release` 分支下载的生产数据，含 248 所学校、273 个适配器，覆盖真实的
- * 中文字段、多字节 varint 长度、各级嵌套消息 —— 这些是手写字节用例难以完全模拟的。
- *
- * [SchoolIndexParser] 是**手写 protobuf 解析器**，且近期从 `java.io.InputStream`
- * 流式改写为下标游标。解析出错不会崩溃，只会静默产出错误的学校/适配器列表，
- * 用户看到的是「教务导入里学校不见了」。改写前后已用「旧实现 vs 新实现」在
- * **这个真实文件**上逐字段深比较，结果完全一致（protocolVersion=2 / 248 校 /
- * 273 适配器）—— 本测试把那一结论固化为可复跑的断言。
- *
- * 夹具是冻结快照，断言里的数字**永远不该变**；一旦变了说明解析器行为回归。
- * 若将来换夹具，必须重新做新旧对比并同步更新期望值。
- *
- * 放在 `jvmTest` 而非 `commonTest`：需要读文件资源，commonTest 没有文件 IO。
+ * 用真实索引文件做的回归测试：夹具 `school_index.pb`（78,911 字节）为生产数据，含 248 所学校、273 个适配器及真实中文字段、多字节 varint 长度、各级嵌套消息。
+ * [SchoolIndexParser] 是手写 protobuf 解析器（已从 `java.io.InputStream` 流式改为下标游标），解析错会静默产出错误列表；新旧实现在该文件上逐字段深比较一致（protocolVersion=2 / 248 校 / 273 适配器）。
+ * 断言数字固定，换夹具须重新做新旧对比并同步期望值。放 `jvmTest`（commonTest 无文件 IO）。
  */
 class SchoolIndexRealFileTest {
 

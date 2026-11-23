@@ -60,8 +60,7 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 
 /**
- * 适配器选择底部弹窗
- *
+ * 适配器选择底部弹窗。
  * @param show 是否显示
  * @param school 当前选中的学校
  * @param liquidGlassBackdrop 模糊背景

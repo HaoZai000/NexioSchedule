@@ -34,17 +34,10 @@ import okhttp3.Request
 // ════════════════════════════════════════════════════════════════════════
 //  课表导入 —— 单文件全包
 //
-//  两条导入入口，都归于此：
-//  1. 分享口令导入   `parseShare*` 全套：把分享 JSON 解析成课表结构，
-//                   再写回 [CourseRepository]
-//  2. 第三方 App 导入 [ThirdPartyShareImporter]等：WakeUp / 星链等
-//                   App 的课表，通过无头 WebView 执行其脚本抓取数据
-//
-//  与 [ScheduleExport.kt] 成对：那边负责**产出**分享 JSON，这边负责**消费**。
-//  改分享格式字段名时**两个文件都要改**。
-//
-//  教务导入（正方/ajax 课表抓取）**不属本文件**，它是独立的数据源
-// （`EducationalImportActivity` + `data/school/`），实现方式完全不同。
+//  两条入口：1. 分享口令导入（`parseShare*` 全套）把分享 JSON 解析成课表并写回 [CourseRepository]；
+//  2. 第三方 App 导入（[ThirdPartyShareImporter] 等）用无头 WebView 执行其脚本抓取 WakeUp / 星链等课表。
+//  与 [ScheduleExport.kt] 成对：那边产出、这边消费，改分享格式字段名时两文件都要改。
+//  教务导入（正方 / ajax 抓取）是独立数据源，见 `EducationalImportActivity` + `data/school/`。
 // ════════════════════════════════════════════════════════════════════════
 
 // ── 1. 分享数据解析（分享 JSON → 课表结构）────────────────────

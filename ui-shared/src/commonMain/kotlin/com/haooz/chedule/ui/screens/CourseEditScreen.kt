@@ -841,8 +841,7 @@ fun CourseEditScreen(
                                         isCustomTime = updatedCourse.isCustomTime,
                                         customStartTime = updatedCourse.customStartTime,
                                         customEndTime = updatedCourse.customEndTime,
-                                        // ⚠ 逐字段 copy：新加的可编辑字段都要在这里补一行，
-                                        //   漏了就是「表单里能填、点确定后没保存」
+                                        // 逐字段 copy：新增可编辑字段须在此补一行，否则表单可填但不保存。
                                         note = updatedCourse.note,
                                         // 备注文本变了 = 重设「全部周」备注，这条记录自己的
                                         // 单周覆盖跟着清掉；没改就原样保留

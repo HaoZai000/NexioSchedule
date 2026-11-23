@@ -34,7 +34,7 @@ internal fun shouldAdvanceForReorganizedWeekend(
 }
 
 /**
- * ⚠ 原是 `AndroidViewModel(application)`，仅为拿 `Context` 调 `CourseReminderHelper.resolveDaySchedule(context, …)`，而那个 `context` 参数函数体根本没用（见 `DayScheduleResolver`）。提醒算法抠进 `:core` 后不再需要 `Application` → 退回普通 [ViewModel]，本文件得以进 `:ui-shared`。
+ * 提醒算法已下沉到 `:core`，不再需要 `Application`，故退回无参的普通 [ViewModel] 以进入 `:ui-shared`。
  */
 class SettingsViewModel : ViewModel() {
 

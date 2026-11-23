@@ -18,7 +18,7 @@ import kotlin.test.assertNull
 
 /**
  * current_week / total_weeks / class_start：行是真相，prefs 键是写穿镜像。
- * ⚠ 单例 prefs 在测试类之间共用，课表名一律带纳秒后缀。
+ * 单例 prefs 跨测试类共用，课表名带纳秒后缀避免撞名。
  */
 class ScheduleSettingsRowTest {
 

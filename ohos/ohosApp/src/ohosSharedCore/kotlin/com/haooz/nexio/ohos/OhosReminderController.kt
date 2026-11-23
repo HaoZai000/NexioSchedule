@@ -6,18 +6,12 @@ import com.haooz.chedule.data.util.optBoolean
 import com.haooz.chedule.data.util.parseJsonObject
 
 /**
- * [ReminderController] 的鸿蒙实现。
+ * [ReminderController] 的鸿蒙实现。能力对照（安卓 → 鸿蒙）：
+ * 课前 / 次日提醒 AlarmManager 精确闹钟 → ArkTS 进程内普通通知；通知权限运行时申请 → `notificationManager.requestEnableNotification()`；
+ * 课中实况窗未接（等 AGC 权益）；精确闹钟 / 电池优化 / 免打扰 / Shizuku 无对应概念，页面不展示。
  *
- * | 能力 | 安卓 | 鸿蒙 |
- * |---|---|---|
- * | 课前 / 次日提醒 | AlarmManager 精确闹钟 | 普通通知（ArkTS 进程内定时） |
- * | 通知权限 | 运行时权限 | `notificationManager.requestEnableNotification()` |
- * | 课中实况 | 常驻通知 + 超级岛 | 实况窗未接（等 AGC 权益） |
- * | 精确闹钟 / 电池优化 / 免打扰 / Shizuku | 有系统 API | 无对应概念，页面不展示这些行 |
- *
- * 探测类方法的口径与 iOS 一致：**没有对应能力的返回「已满足」或「不支持」**。
- * 代理提醒由系统托管、普通通知在进程内定时 → [canScheduleExactAlarms] 恒 true；
- * 鸿蒙没有电池优化白名单概念 → [isIgnoringBatteryOptimizations] 恒 true。
+ * 探测类方法与 iOS 同口径：无对应能力返回「已满足」或「不支持」——
+ * [canScheduleExactAlarms] 恒 true（代理提醒由系统托管），[isIgnoringBatteryOptimizations] 恒 true（无电池优化白名单概念）。
  */
 class OhosReminderController : ReminderController {
 

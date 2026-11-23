@@ -1,15 +1,9 @@
 /**
- * 全局卡片「出现 / 消失」动效。
- *
- * 两种用法：[CardReveal]（首选，直接包住卡片）或 [rememberCardRevealState]（卡片已有 `graphicsLayer` 时自写图层，参数同一份）。
- *
- * 约定：
- * 1. 稳态零代价：停稳后撤掉 `graphicsLayer`，静态只剩 `Box`。
- * 2. 不在组合期读进度：只在绘制阶段读，整段零重组（仅一个「是否还在动」布尔在起止各翻一次）。
- * 3. 始终参与布局：只做透明/位移/缩放，勿换 `AnimatedVisibility`（收拢尺寸会让外层 `wrapContentHeight` 逐帧变高、弹窗闪烁）。
- * 4. 错开由 [index] 负责：入场延迟 = `START_DELAY_MILLIS + index × STEP_DELAY_MILLIS`。
- *
- * ⚠ 入场延迟只在**首次**出现时生效；之后 `visible` 反复切换立即开始，避免「删一个又等一轮」。
+ * 全局卡片出现/消失动效。两种用法：[CardReveal]（首选，直接包卡片）或 [rememberCardRevealState]（已有 `graphicsLayer` 时自写，参数同一份）。
+ * 约定：稳态停稳后撤掉 `graphicsLayer`、静态只剩 `Box`；进度只在绘制阶段读、整段零重组（仅「是否还在动」布尔起止各翻一次）；
+ * 始终参与布局（只做透明/位移/缩放，不用 `AnimatedVisibility`，否则尺寸收拢令 `wrapContentHeight` 逐帧变高、弹窗闪烁）；
+ * 错开由 [index] 负责，入场延迟 = `START_DELAY_MILLIS + index × STEP_DELAY_MILLIS`。
+ * 入场延迟仅首次出现生效，之后 visible 切换立即开始。
  */
 package com.haooz.chedule.ui.components
 

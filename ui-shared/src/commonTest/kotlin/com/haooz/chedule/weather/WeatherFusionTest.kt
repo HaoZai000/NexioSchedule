@@ -8,10 +8,8 @@ import kotlin.test.assertTrue
 /**
  * 天气数据层的纯逻辑回归测试。
  *
- * 两条断言是**真实踩过的坑**，别删：
- * - `chinaWeatherText("0")`：`trimStart('0')` 会把「晴」吃成空串，晴天全页空白且不报错；
- * - `parseIsoEpochSec("...T06:46")`：Open-Meteo 的日出没有秒和时区，`substring(19)` 直接抛，
- *   表现为「三源里永远少一路」，日志里只有一行 StringIndexOutOfBounds。
+ * 两条异常输入回归：`chinaWeatherText("0")` 不能被 `trimStart('0')` 吃成空串；
+ * `parseIsoEpochSec` 要能吃下 Open-Meteo 无秒无时区的日出时间。
  */
 class WeatherFusionTest {
 

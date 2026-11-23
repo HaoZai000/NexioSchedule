@@ -7,14 +7,9 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 
 /**
- * 暂停这一层的绘制，但**保留它的组合与状态**。
+ * 暂停这一层的绘制但保留组合与状态：只挡 draw，布局与重组不受影响，静止时因此无开销。
  *
- * ## 覆盖范围
- *
- * 只挡 draw。**布局与重组不受影响** —— 二者本来是惰性的，没有 invalidate 就不会重跑，
- * 静止时本就没有开销；真正持续烧机的只有绘制。
- *
- * @param paused 在 draw 阶段求值，可安全读取快照状态（变化会自动触发失效重画）。
+ * @param paused 在 draw 阶段求值，可安全读取快照状态（变化自动触发失效重画）。
  */
 fun Modifier.skipDrawWhen(paused: () -> Boolean): Modifier = this then SkipDrawElement(paused)
 

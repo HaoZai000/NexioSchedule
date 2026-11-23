@@ -34,23 +34,12 @@ import kotlinx.serialization.json.putJsonArray
 import kotlin.coroutines.resume
 
 /**
- * 鸿蒙端的课程提醒排程（对应安卓的 `CourseReminderHelper` / iOS 的 `IosCourseNotifier`）。
+ * 鸿蒙端课程提醒排程，对应 Android `CourseReminderHelper` / iOS `IosCourseNotifier`。
  *
- * 职责切分与 iOS 一致：**这里只做平台无关的计算**（读开关、按日解析课表、限流排序），
- * 真正发通知的动作交给 ArkTS（见 `ReminderHost.ets`）。
- *
- * | 能力 | 安卓 | 鸿蒙 |
- * |---|---|---|
- * | 课前 / 次日提醒 | AlarmManager 精确闹钟 | 普通通知（ArkTS 进程内定时，到点 publish） |
- * | 课中实况 | 常驻通知 + 超级岛 | 实况窗未接（等 AGC 权益） |
- * | 免打扰 / 电池优化 / Shizuku | 有系统 API | 无对应概念，页面已隐藏这些行 |
- *
- * 注意：普通通知只能在本进程存活时触发；应用被系统回收后定时器消失，
- * 下次打开应用会重新对账。要在进程被杀死后仍准时提醒，需要「代理提醒」
- * (`reminderAgentManager`)，它依赖 AGC 申请的 `PUBLISH_AGENT_REMINDER` 受限权限，
- * 协议不变，届时只改 `ReminderHost.ets` 的发布实现。
- *
- * 每次对账都是「先全撤，再全发」（与安卓/iOS 同序），删课/改名不会留下孤儿提醒。
+ * 只做平台无关计算（读开关、按日解析、限流排序），发通知交给 ArkTS（`ReminderHost.ets`）。能力对照：
+ * 课前 / 次日提醒为 ArkTS 进程内普通通知（安卓用 AlarmManager 精确闹钟），课中实况窗未接（等 AGC 权益），免打扰 / 电池优化 / Shizuku 无对应概念（页面已隐藏）。
+ * 普通通知仅在进程存活时触发，回收后下次打开重新对账；要进程杀死后仍准时需 `reminderAgentManager`（依赖 AGC 受限权限）。
+ * 每次对账「先全撤再全发」（同安卓 / iOS），不留孤儿提醒。
  */
 internal object OhosCourseReminder {
 

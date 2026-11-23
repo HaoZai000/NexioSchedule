@@ -3,13 +3,7 @@ package com.haooz.chedule.data.backup
 import com.haooz.chedule.data.util.jsonToPlainValue
 import com.haooz.chedule.data.util.parseJsonObject
 
-/**
- * 本地备份文件的读写能力。Android 实现是 `AndroidBackupFileController`，桌面/iOS 用 [NoopBackupFileController]。
- * 备份 JSON 的序列化见 `BackupCodec.kt`，本接口只管文件在哪、怎么读写。
- *
- * ⚠ [listBackups] / [saveBackupFile] / [readBackupFile] / [deleteBackupFile] 是阻塞 IO，调用方需用
- * `withContext(ioDispatcher)` 包住；[pickAndReadBackup] 是异步发起系统选择器。
- */
+/** 本地备份文件读写能力（序列化见 BackupCodec）；列表/读写/删除为阻塞 IO，调用方须切 IO 调度器。 */
 interface BackupFileController {
 
     /** 扫描备份目录，按最后修改时间倒序。会逐个读 JSON 统计课表数，需在 IO 线程调。 */

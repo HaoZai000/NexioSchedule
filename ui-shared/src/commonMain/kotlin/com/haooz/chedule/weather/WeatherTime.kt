@@ -1,13 +1,9 @@
 package com.haooz.chedule.weather
 
 /**
- * 时间工具：只做三件事 —— ISO 串转纪元秒、纪元秒转当地「时:分」、当地「年月日」。
+ * 时间工具：ISO 串转纪元秒、纪元秒转当地「时:分」与日期。
  *
- * 为什么不用 kotlinx-datetime：这一步只需要**固定偏移**换算，三家源都给回
- * `utc_offset_seconds` 或自带 `+08:00`。走 `TimeZone.of("Asia/Shanghai")` 反而
- * 要依赖各平台内置 tzdb（iOS 目标默认关闭、鸿蒙是另一套构建），且海外城市会错。
- * 所以这里用「纪元日号 ↔ 民用日期」的整数算法（Howard Hinnant 的 civil_from_days），
- * 纯算术、零依赖、可单测。
+ * 仅做固定偏移换算，不用 kotlinx-datetime：不依赖各平台 tzdb，海外城市也不出错；用 civil_from_days 整数算法，零依赖可单测。
  */
 
 /** 公历 (y,m,d) → 自 1970-01-01 起的天数。月按 1..12。 */
@@ -36,11 +32,9 @@ internal fun civilFromDays(z0: Long): Triple<Int, Int, Int> {
 }
 
 /**
- * 解析 ISO 风格时间串为纪元秒。
+ * 解析 ISO 时间串为纪元秒：支持带偏移、无偏移（用 [fallbackOffsetSec]）与纯日期（当天 0 点）。
  *
- * 支持："2026-11-04T08:00:00+08:00"、"2026-11-04T08:00"（无偏移时用 [fallbackOffsetSec]）、
- * "2026-11-04"（当天 0 点）。解析失败返回 null —— 调用方一律当作"没这个字段"，
- * 不要拿 0 当兜底（那是 1970 年）。
+ * 解析失败返回 null，调用方按无此字段处理，不可用 0 兜底。
  */
 internal fun parseIsoEpochSec(raw: String?, fallbackOffsetSec: Int = 28_800): Long? {
     val s = raw?.trim().orEmpty()
@@ -57,8 +51,7 @@ internal fun parseIsoEpochSec(raw: String?, fallbackOffsetSec: Int = 28_800): Lo
         minute = s.substring(14, 16).toIntOrNull() ?: return null
         if (s.length >= 19) second = s.substring(17, 19).toIntOrNull() ?: 0
         // 尾部偏移：+08:00 / -05:00 / Z。
-        // ⚠ 必须先判长度再 substring：Open-Meteo 的 sunrise 是 "2026-11-04T06:46"（只有 16 位），
-        // 直接 substring(19) 会整条源被你抛出去 —— 表现是「Open-Meteo 一路永远缺数据」。
+        // 先判长度再 substring：Open-Meteo 的 sunrise 只有 16 位，直接 substring(19) 会抛异常丢掉整条数据。
         val tail = if (s.length > 19) s.substring(19) else ""
         offsetSec = when {
             tail.startsWith("Z") -> 0

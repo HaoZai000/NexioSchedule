@@ -42,14 +42,9 @@ import com.haooz.softglass.shape.continuousClip
 import com.haooz.nexioui.theme.NexioTheme
 
 /**
- * 周次选择网格。
+ * 周次选择网格：单击切换该周；长按震动后拖动，把起止周之间的连续周次并入已选集合（跳过占用周）。
  *
- * - 单击：切换该周
- * - **长按震动后**再滑动：从起点周拖到终点周，把二者之间的连续周次**并入**已选集合；
- *   例如先滑 1→8，再滑 10→14，结果为 1~8 且 10~14（已占用周自动跳过）
- *
- * 滑选始终追加、不会反选：起点周即使已选中，拖完该区间仍保持选中。
- * 取消某周请用单击。
+ * 滑选始终追加不反选，取消请单击。
  */
 @Composable
 fun WeekRangeSelectGrid(
@@ -119,7 +114,7 @@ fun WeekRangeSelectGrid(
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    // 落到空格子或已占用周：等抬手，不消费（原来就在这里干等）
+                    // 落到空格子或已占用周：等抬手，不消费。
                     val hitWeek = weekAt(down.position)
                     if (hitWeek == null || hitWeek in occupiedWeeksState.value) {
                         do {
@@ -129,8 +124,7 @@ fun WeekRangeSelectGrid(
                     }
                     val downWeek: Int = hitWeek
 
-                    // 阶段一：等长按。**这段不消费任何事件** —— 手指一滑父级滚动立刻接管，
-                    // 于是「上滑滚页面」和「滑选周次」不会再抢同一个手势。
+                    // 阶段一：等长按且不消费事件，让上滑滚页面与滑选周次不抢同一手势。
                     var longPressed = false
                     val upOrCancel = try {
                         withTimeout(viewConfiguration.longPressTimeoutMillis) {
@@ -146,8 +140,7 @@ fun WeekRangeSelectGrid(
                         return@awaitEachGesture
                     }
 
-                    // 阶段二：长按成立 → 震一下，从这里开始接管事件（滚动被锁住）。
-                    // 每次新手势现读已选集合，保证多段滑选是累加而不是被旧快照覆盖。
+                    // 阶段二：长按成立后震动并接管事件，现读已选集合以保证多段滑选累加。
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     val dragBase = selectedWeeksState.value
                     var currentWeek = downWeek

@@ -3,15 +3,13 @@ package com.haooz.chedule.ui.navigation
 /**
  * 应用内子页路由表（单宿主 + 显式路由；iOS 无 Activity，导航状态不能活在 Android back stack 里）。
  *
- * ⚠ [id] 是持久化契约（`rememberSaveable` 进程/配置重建用）：已发布路由的 id 不要改，否则多任务切换回来会落回首页；改 id 必须写迁移。
+ * [id] 是持久化契约（`rememberSaveable` 重建用），改动已发布 id 须写迁移。
  *
- * ⚠ 主界面（今日 / 课表）不在此处：它是常驻底座、不参与 save/restore，在此加路由会让非 saveable
- * 状态（`remember { mutableStateOf }`）丢失。要加主 tab 改 `CourseScheduleApp` 的 pager。
- * 例外是 [Settings]（2026-10 起）：它是二级页而不是主 tab，页内状态全是临时 UI 态，出栈销毁无妨。
+ * 主界面（今日 / 课表）是常驻底座、不参与 save/restore，故不列入；[Settings] 为例外（二级页，状态均为临时 UI 态）。
  */
 sealed interface AppRoute {
 
-    /** 持久化标识。已发布的 id 不要改（见接口 KDoc）。 */
+    /** 持久化标识；已发布 id 的改动约束见接口 KDoc。 */
     val id: String
 
     /** 设置（原主 pager 第三页，现为二级页）。 */

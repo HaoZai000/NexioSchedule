@@ -26,10 +26,8 @@ private val UNKNOWN_TIME = L("未知时间", "Unknown time")
 /**
  * [BackupFileController] 的鸿蒙实现。
  *
- * 备份目录固定在应用私有目录 `filesDir/Neixo_Schedule`（与 iOS 的 Documents 同口径）：
- * 鸿蒙普通应用没有可长期直写的公共目录，系统文件选择器只能逐次授权单个 URI，
- * 无法作为「固定目录」被列表扫描。文件格式、命名规则、8 MB 上限与 Android / iOS 完全一致，
- * 因此 Android 写出的备份可以拷进来恢复，反之亦然。
+ * 备份目录固定在应用私有 `filesDir/Neixo_Schedule`（同 iOS Documents）：鸿蒙无长期直写的公共目录，系统选择器只能逐次授权单个 URI。
+ * 文件格式、命名、8 MB 上限与 Android / iOS 完全一致，故三端备份可互相拷贝恢复。
  */
 class OhosBackupFileController : BackupFileController {
 

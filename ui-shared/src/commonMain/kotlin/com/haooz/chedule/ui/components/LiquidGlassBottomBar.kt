@@ -149,8 +149,7 @@ fun LiquidGlassBottomBar(
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
-        // ⚠ 不能把 selectedTabIndex 当 remember key：调用方每次重组都会传新 lambda，
-        // currentIndex 会被冲成新 state，旧的 snapshotFlow 还盯着老对象，点击后滑块就不动了。
+        // selectedTabIndex 不能作 remember key：调用方每次重组传新 lambda，会冲掉 currentIndex 并使 snapshotFlow 盯旧对象。
         val latestSelectedIndex by rememberUpdatedState(selectedTabIndex)
         var currentIndex by remember { mutableIntStateOf(latestSelectedIndex()) }
         val dampedDragAnimation = remember(animationScope) {
@@ -214,7 +213,7 @@ fun LiquidGlassBottomBar(
         // ① 录制副本：与可见底栏同一位置，`tabsBackdrop` 只给他用。
         // 玻璃四边各减 [CAPTURE_GLASS_INSET_X] / [CAPTURE_GLASS_INSET_Y] 画小一圈
         // （减高减宽，不是缩放——缩放会把两端胶囊拉成椭圆）；图标几何不动，只放大。
-        // ⚠ 必须真画，不能 alpha(0) 蒙掉：图层录制依赖「这一帧真的画过」。
+        // 录制副本须真实绘制，不能 alpha(0) 蒙掉：图层录制依赖这一帧真的画过。
         Box(
             Modifier
                 .clearAndSetSemantics {}

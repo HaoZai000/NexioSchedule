@@ -124,8 +124,7 @@ class AndroidBridge(
                             val escaped = input.replace("'", "\\'")
                             resolveJsPromise(promiseId, "'$escaped'")
                         } else {
-                            // ⚠ 不要加 "javascript:" 前缀：`evaluateJavascript` 收的是
-                            // JS 源码不是 URL，前缀只是被当成 label 侥幸能跑，别依赖它。
+                            // 不加 "javascript:" 前缀：evaluateJavascript 收 JS 源码而非 URL，前缀只是被当 label 侥幸能跑。
                             val jsScript = "${validatorJsFunction}('${input.replace("'", "\\'")}')"
                             webView.evaluateJavascript(jsScript) { result ->
                                 val error = result?.trim('"')

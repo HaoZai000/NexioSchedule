@@ -1,13 +1,9 @@
 /**
- * 天气现象的 1:1 复刻：把整页内容录进图层，再让 runtime shader 逐像素采样。
- *
- * - 雨/雷暴：移植 HyperOS 天气 `rain_drop.frag` 的水珠模型——40 格静态珠阵（淡入淡出）
- *   + 18×3 列的滑动水珠与拖尾；水珠处按覆盖度梯度偏移采样坐标，形成真实折射。
- * - 雪：移植 `snow.frag` 的思路，程序化噪声代替原版的 `vieweffect_snow.webp`，
- *   按 `1 - e^(-(1-y)²)` 从屏幕顶部往下累积。
- * - 霜（冰粒/冻雨）：移植 `frost.frag`，同样用噪声代替 `vieweffect_frost.webp`。
- *
- * 代价是每帧一次全屏录制 + 一次全屏 shader 采样，只在雨/雪/雷暴时挂载。
+ * 天气现象的 1:1 复刻：整页录进图层，由 runtime shader 逐像素采样，只在雨/雪/雷暴时挂载。
+ * - 雨/雷暴：移植 `rain_drop.frag`，40 格静态珠阵 + 18×3 列滑动水珠与拖尾，按覆盖度偏移采样坐标形成折射；
+ * - 雪：移植 `snow.frag`，程序化噪声代替 `vieweffect_snow.webp`，按 `1 - e^(-(1-y)²)` 自上而下累积；
+ * - 霜（冰粒/冻雨）：移植 `frost.frag`，噪声代替 `vieweffect_frost.webp`。
+ * 代价是每帧一次全屏录制 + 一次全屏 shader 采样。
  */
 package com.haooz.chedule.ui.activities.weather
 
@@ -216,13 +212,10 @@ private fun hash(a: Int, b: Int): Float {
 }
 
 /**
- * 水珠折射：`rain_drop.frag` 的逐行移植（这一版带雨势参数，原版就是用它按雨量调效果）。
- *
- * 六个强度 uniform 与原版一一对应：
- * - 静态珠阵：`uStaticDropSize` 决定格子密度（越大越稀）、`uStaticDropAmount` 控制可见量、
- *   `uStaticDropSpeed` 控制闪烁频率；
+ * 水珠折射：`rain_drop.frag` 的逐行移植，带雨势参数。六个强度 uniform 与原版一一对应：
+ * - 静态珠阵：`uStaticDropSize` 格密度（越大越稀）、`uStaticDropAmount` 可见量、`uStaticDropSpeed` 闪烁频率；
  * - 滑动水珠：`uRunningDropSize` / `uRunningDropAmount` / `uRunningDropSpeed` 同理；
- * - `uAlpha` 整体强度，`uFlash` 是本项目给雷暴加的闪光。
+ * - `uAlpha` 整体强度，`uFlash` 为本项目雷暴闪光。
  */
 internal val WEATHER_RAIN_SHADER = """
 uniform shader content;

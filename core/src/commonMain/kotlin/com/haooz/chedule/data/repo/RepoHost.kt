@@ -7,15 +7,7 @@ import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.storage.ScheduleFolder
 import com.haooz.chedule.data.storage.ScheduleRowSettings
 
-/**
- * 拆出去的协作者眼中的仓库。
- *
- * 拆出去的部分只决定「做什么、按什么顺序做」；键名规则、缓存失效、变更通知仍留在
- * [CourseRepository] 一处实现。这些看起来是琐碎动作，但都是不能有第二份实现的东西：
- * - 键名拼错一次就是读不到用户数据，且不会报错；
- * - 协作者直接改表后如果各自负责失效，漏一处就是读到旧值；
- * - 迁移/恢复期间的写入绕过业务入口，必须显式回调。
- */
+/** 协作者眼中的仓库：只决定「做什么、按什么顺序」；键名、缓存失效与变更通知仍在 [CourseRepository]。 */
 internal interface RepoHost {
 
     /** 当前实现的键值存储。**不要**在这里取 `AppStorage.store(...)`：那会拿到可能已换代的实例。 */

@@ -10,16 +10,11 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import platform.posix.chdir
 
 /**
- * 鸿蒙的存储装配：与 Android / iOS 同一个 `nexio.db` schema、同一份 [SqlDriverBackend]。
+ * 鸿蒙存储装配：与 Android / iOS 同一 `nexio.db` schema、同一 [SqlDriverBackend]。
  *
- * 差别只有两处：
- * 1. driver 用 `NativeSqliteDriver`；
- * 2. 数据库文件放在**沙箱绝对路径**下 —— `NativeSqliteDriver` 在 Kotlin/Native 上
- *    用相对路径会落到进程工作目录，而鸿蒙应用的 cwd 不可写。
- *
- * sqlite3 本体由 `third_party/sqlite` 自带（鸿蒙 NDK 的 sysroot 里没有）。
- *
- * 进程内只许有一份 backend：两个 `NexioDatabase` 实例会让「删课表 + 清课程」退回成两次提交。
+ * 两处差别：driver 用 `NativeSqliteDriver`；数据库放沙箱绝对路径——K/N 上相对路径会落到进程工作目录，而鸿蒙 cwd 不可写。
+ * sqlite3 本体由 `third_party/sqlite` 自带（鸿蒙 NDK sysroot 没有）。
+ * 进程内只许一份 backend：两个 `NexioDatabase` 实例会让「删课表 + 清课程」退回成两次提交。
  */
 object OhosSqlStorage {
 

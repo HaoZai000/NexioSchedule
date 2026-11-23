@@ -50,11 +50,8 @@ fun MainArkUIViewController(env: napi_env): napi_value {
 /**
  * 系统返回键的唯一入口。
  *
- * 先交给 Compose 里的弹窗 / 底部抽屉 / 连贯动画页（[BackDispatcher]），没层消费才出栈；
- * 都返回 false 时 ArkTS 的 `onBackPress` 返回 false，系统执行默认行为（退出 / 回桌面）。
- *
- * 鸿蒙 target 上 `rememberNavigationBack` 拿不到系统手势，所以必须由 ArkTS 转发。
- * ArkTS 主线程与 Compose 主线程同线程，直接改 snapshot list 是安全的。
+ * 先交给 Compose 的弹窗 / 抽屉 / 动画页（[BackDispatcher]），无层消费才出栈；都返回 false 时 ArkTS 的 `onBackPress` 返回 false，走系统默认行为。
+ * 鸿蒙 target 上 `rememberNavigationBack` 拿不到系统手势，须由 ArkTS 转发；ArkTS 与 Compose 主线程同线程，直接改 snapshot list 安全。
  */
 @CName("NexioOnBackPressed")
 fun NexioOnBackPressed(): Boolean {

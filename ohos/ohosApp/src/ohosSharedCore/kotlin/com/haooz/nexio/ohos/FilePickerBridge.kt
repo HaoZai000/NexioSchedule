@@ -26,11 +26,9 @@ import kotlinx.serialization.json.put
 /**
  * 文件选择 / 另存为的双向桥。
  *
- * 系统文件选择器只有 ArkTS 能拉起，而调用点在共享 UI 的导入导出页。方向与 HTTP 桥一致：
- * - Kotlin → ArkTS：C++ 把 `HostRequestFile` 指针交过来（`registerFilePicker` 注册 JS 函数）；
- * - ArkTS → Kotlin：选完/写完调 `setFileResult`，C++ 转到 [NexioOnFileResult]。
- *
- * ⚠ 调 ArkTS 必须在 JS 线程，统一丢到 `Dispatchers.Main`（由 `NexioInitMainHandler` 绑定）。
+ * 系统文件选择器只有 ArkTS 能拉起，调用点在共享 UI 的导入导出页。方向与 HTTP 桥一致：
+ * Kotlin → ArkTS 由 C++ 交来 `HostRequestFile` 指针（`registerFilePicker` 注册 JS 函数）；
+ * ArkTS → Kotlin 由选完 / 写完调 `setFileResult`，C++ 转到 [NexioOnFileResult]。调 ArkTS 须在 JS 线程，统一用 `Dispatchers.Main`（由 `NexioInitMainHandler` 绑定）。
  */
 private object FilePickerBridge {
 

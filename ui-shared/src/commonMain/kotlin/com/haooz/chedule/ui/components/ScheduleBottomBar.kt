@@ -192,8 +192,7 @@ fun ScheduleBottomBar(
 /**
  * 宿主画底栏时**唯一**的语义发布点（鸿蒙 ArkUI）。
  *
- * ⚠ 必须在 Scaffold 之外无条件调用：宿主接管时 [ScheduleBottomBar] 不会被组合，
- * 写在它里面等于一次都不发，宿主拿到 null 就整条不画。
+ * 须在 Scaffold 之外无条件调用：宿主接管时 [ScheduleBottomBar] 不组合，发布会一次都不发。
  *
  * Compose 这边一个像素都不画；[onTabSelected] 收到 `index >= tabsCount` 即为末尾的设置页签。
  */

@@ -9,19 +9,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * [com.haooz.chedule.data.storage.SqliteKeyValueStore] 的并发读：**读完全不进锁**，靠「不可变快照 + 整份换指针」。
- *
- * 三条不变量：
- * 1. 一次 `edit{}` 里的多个键**一起可见** —— 同一份快照里不可能出现「a 是新值、b 还是旧值」；
- * 2. 写完立刻读得到（同一线程），不会因为快照没换而读回旧值；
- * 3. 并发写不同键互不抹掉。
- *
- * ⚠ 注意「一起可见」的判据是**一次拿到快照**（`all()`），不是连着两次 `getInt`：
- * 两次读各自取快照，中途别的线程提交一次就会看到「不一致」—— 那是调用方的用法问题，
- * 不是存储的撕裂。多键一致性必须用 `all()`。
- *
- * 读锁删掉之前，draw 期每一次读设置都要抢一把正被写操作持着的 monitor；
- * 现在读只取一次字段引用，写只在 commitLock 里换指针。
+ * [com.haooz.chedule.data.storage.SqliteKeyValueStore] 的并发读：读不进锁，靠「不可变快照 + 整份换指针」。
+ * 三条不变量：一次 `edit{}` 里的多个键一起可见；写完立刻读得到；并发写不同键互不抹掉。
+ * 多键一致性必须用一次 `all()` 拿快照，不能连着两次 `getInt`（各自取快照，中途提交会看到不一致）。
  */
 class SqliteKeyValueStoreConcurrencyTest {
 

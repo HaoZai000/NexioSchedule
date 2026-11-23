@@ -8,13 +8,9 @@ import com.haooz.chedule.i18n.AndroidMiscStr
 /**
  * 「静态资源是否走 OkHttp 转发（剥离 `X-Requested-With`）」的站点开关，默认关。
  *
- * 必须按站点开，因为两类站点需求相反：
- * - 一类站点因 WebView 自带的 `X-Requested-With: <包名>` 被判"非浏览器"，
- *   降级剥掉 jQuery 等脚本 → `$ is not defined`、页面只剩文字。这头是网络层加的，
- *   JS 补丁碰不到，只能靠 OkHttp 重发剔除。
- * - 另一类站点的 WAF 会因 OkHttp 重发的请求缺完整浏览器属性直接拦截 —— 那类绝不能转发。
- *
- * 默认关（零回归）；检测到脚本缺失时自动开启并按 host 记住。
+ * 必须按站点开：一类站点因 WebView 自带的 `X-Requested-With: <包名>` 被判非浏览器而剥掉 jQuery 等脚本（`$ is not defined`），
+ * 该头由网络层添加、JS 补丁碰不到，只能靠 OkHttp 重发剔除；另一类站点的 WAF 会因 OkHttp 请求缺浏览器属性拦截，绝不能转发。
+ * 默认关；检测到脚本缺失时自动开启并按 host 记住。
  */
 object WebForwardHosts {
 

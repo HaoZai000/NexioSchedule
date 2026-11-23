@@ -8,14 +8,10 @@ import platform.Foundation.NSUserDomainMask
 import platform.Foundation.writeToFile
 
 /**
- * [AppFile] 的 iOS 实现：包装 `NSFileManager`（Kotlin/Native 无 `java.io.File`）。
- * 语义与 [FileAppFile]（Android / JVM 版）逐条对齐：[writeBytes] 自动建父目录，
- * [readBytes] 文件缺失**抛异常**（不是返回空数组），[resolve] 按 `/` 拼接。
- *
- * ⚠ [AppFiles.init] 的 `root` 传 **Documents**（用 [defaultDocumentsDir] 取），
- * 别换成 Caches / Application Support / tmp —— 系统在空间不足时会清空这些目录。
- * ⚠ 落盘路径必须逐字保持：`repo/index/school_index.pb` / `repo/schools/resources`，
- * 抄错一个字符 = 内置学校索引首启引导静默失效（见 `SchoolRepository`）。
+ * [AppFile] 的 iOS 实现：包装 `NSFileManager`（无 `java.io.File`）。语义对齐 [FileAppFile]：
+ * [writeBytes] 自动建父目录、[readBytes] 缺失抛异常、[resolve] 按 `/` 拼接。
+ * [AppFiles.init] 的 `root` 用 [defaultDocumentsDir] 取 Documents —— 空间不足时系统会清空 Caches/tmp 等目录；
+ * 落盘路径须逐字保持 `repo/index/school_index.pb` / `repo/schools/resources`，否则内置学校索引首启引导失效。
  */
 class NsFileAppFile(private val filePath: String) : AppFile {
 

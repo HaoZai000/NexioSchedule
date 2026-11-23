@@ -38,12 +38,7 @@ sealed interface AiAgentEvent {
 data class AiAgentReply(
     val content: String,
     val toolCalls: List<AiAgentToolCall> = emptyList(),
-    /**
-     * 思考模式下这轮的推理内容。
-     *
-     * ⚠ 不是给用户看的装饰：下一轮请求的 assistant 消息必须原样带回来。
-     * 官方文档明确要求多轮工具调用保留历史 `reasoning_content`，丢了模型会忘记自己为什么这么查。
-     */
+    /** 思考模式的推理内容：下一轮 assistant 消息须原样带回，否则模型丢失工具调用上下文。 */
     val reasoningContent: String = "",
     /** 模型的停止原因；`length` = 撞到长度上限，通常意味着思考把预算吃光 */
     val finishReason: String = "",
@@ -107,15 +102,7 @@ class AiEduAgentClient(
         return AiResult.Ok(parseReply(message, remaining))
     }
 
-    /**
-     * 流式跑一轮：思考内容随到随回调，结束时拿到与 [turn] 结构完全一致的回复。
-     *
-     * 走 `/agent/stream`，响应是 SSE，每条事件的 payload 都是**逐块加密**的密文，
-     * 用同一个 [AiEnvelopeSession] 逐条解开。这样"边想边看"与"线上不留明文"能同时成立。
-     *
-     * ⚠ iOS 的 `streamPost` 目前是一次性读完后按行回调（NSURLSession 没有真流式），
-     * 那边表现仍是"想完一次跳出来"，但协议、解析、渲染路径与 Android 完全一致。
-     */
+    /** 流式跑一轮：SSE 每块密文共用 [AiEnvelopeSession] 解开；iOS 无真流式，仍整段跳出。 */
     suspend fun turnStream(
         messages: List<JsonObject>,
         tools: JsonArray,

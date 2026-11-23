@@ -19,10 +19,8 @@ import com.haooz.chedule.viewmodel.SettingsViewModel
 
 
 /**
- * 宿主投递进来的「外部分享」请求。
- * 宿主负责在 `onNewIntent` / 冷启动里解析 Intent，**只把 ACTION_VIEW / ACTION_SEND 转成本类型**
- * （其它 action 直接丢，页面不再做 action 判断 —— 那需要 `android.content.Intent`）。
- * [version] 单调递增：同一 uri 再次分享时靠它触发重新处理（`LaunchedEffect` 的 key）。
+ * 宿主投递进来的外部分享请求：仅由宿主将 ACTION_VIEW / ACTION_SEND 转为本类型，其它 action 丢弃。
+ * [version] 单调递增，作为同一 uri 再次分享时触发重新处理的 key。
  */
 class SharedFileIntent(
     val uri: String,
@@ -30,14 +28,11 @@ class SharedFileIntent(
 )
 
 /**
- * 分享导入课表的状态与弹窗。
+ * 分享导入课表的状态与弹窗：监听 [shareIntent]，解析 JSON / ICS 后弹确认框让用户改名导入。
  *
- * 监听宿主投递的 [shareIntent]，解析 JSON / ICS 文件，弹出确认对话框让用户编辑课表名后导入。
- *
- * @param shareIntent 待处理的分享请求；null = 无
- * @param onShareIntentConsumed 已取走该请求（宿主据此清掉自己的 pending 状态）
- * @param readSharedFileText 读该 uri 的全部文本；读失败返回 null（**宿主内部已提示**，
- *   页面不再重复报错）
+ * @param shareIntent 待处理的分享请求；null 表示无。
+ * @param onShareIntentConsumed 请求已取走，宿主据此清掉 pending 状态。
+ * @param readSharedFileText 读取 uri 全部文本；返回 null 表示读失败，宿主已提示，页面不重复报错。
  */
 @Composable
 fun ShareImportDialog(
@@ -56,14 +51,14 @@ fun ShareImportDialog(
 
     LaunchedEffect(shareIntent?.version) {
         val payload = shareIntent ?: return@LaunchedEffect
-        // 先取走再读：与迁移前一致（原实现在读流之前就 clearShareIntent）
+        // 先标记已取走，再读取文件内容。
         onShareIntentConsumed()
 
         val text = readSharedFileText(payload.uri) ?: return@LaunchedEffect
         if (text.isBlank()) return@LaunchedEffect
 
         try {
-            // 与原实现同口径：`shareUri.lastPathSegment` 就是最后一段路径
+            // 取最后一段路径作文件名（对应 lastPathSegment）。
             val fileName = payload.uri.substringAfterLast('/').lowercase()
             val isIcs = fileName.endsWith(".ics")
 

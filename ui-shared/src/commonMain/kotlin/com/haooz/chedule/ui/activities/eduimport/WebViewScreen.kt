@@ -1,8 +1,7 @@
 /** WebView 页面 - 用于加载教务系统网页 */
 package com.haooz.chedule.ui.activities.eduimport
 
-// ⚠ 本文件不得出现 android.* / androidx.activity / androidx.core；
-// 需要新能力就往 WebHost 契约上加方法，而不是把平台类型带进来。
+// 本文件不引入 android.* / androidx.activity / androidx.core；新能力加到 WebHost 契约，勿带平台类型。
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -474,10 +473,7 @@ fun WebViewScreen(
                 )
         ) {
             // 顶栏区域：宿主采到的上屏色铺满 contentTopPadding。
-            // ⚠ 必须 animateColorAsState 连续过渡：宿主采样已节流到 8Hz 且只报目标色
-            // （加变化阈值），直接 background(target) 会一跳一跳、且每次上报都触发整条顶栏
-            // 重组（CollapsibleTopAppBar 内含多个 Animatable，不便宜）；动画在 render 线程
-            // 驱动 60fps，采样降频不影响帧率，重组只在目标色离散跳变时发生（稀疏）。
+            // 顶栏色用 animateColorAsState 连续过渡：宿主采样已节流到 8Hz，直接 background(target) 会跳变并频繁重组顶栏。
             topColor?.let { color ->
                 val animatedColor by animateColorAsState(
                     targetValue = color,

@@ -21,17 +21,12 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * 鸿蒙端 HTTP：走 ArkTS 的 `@ohos.net.http`。
+ * 鸿蒙端 HTTP：走 ArkTS 的 `@ohos.net.http`（NDK sysroot 无 curl / openssl）。
  *
- * NDK sysroot 里没有 curl/openssl，网络只能借系统的。桥的两个方向：
- * - 发起：C++ 把 `HostHttpSend` 函数指针交过来，这里调用它 → ArkTS `sendHttp`；
- * - 回传：ArkTS 调 `setHttpResult` → C++ → [NexioOnHttpResult]。
- *
- * ⚠ 调 ArkTS 必须在 **JS 线程**，否则 ArkTS VM 直接 `ecma_vm cannot run in multi-thread` 崩进程。
- * 所以发送包在 `withContext(Dispatchers.Main)` 里；`await` 挂起时会让出 JS 线程，不阻塞渲染。
- *
- * `maxBytes` 只能事后截断（ArkTS 侧一次性拿到整个响应，没有流式接口），
- * 与 iOS 的「边读边计数」不同 —— 超大响应仍会先在 ArkTS 侧占满内存。
+ * 桥两方向：发起由 C++ 交来 `HostHttpSend` 函数指针，这里调用 → ArkTS `sendHttp`；
+ * 回传由 ArkTS 调 `setHttpResult` → C++ → [NexioOnHttpResult]。
+ * 调 ArkTS 必须在 JS 线程（否则 `ecma_vm cannot run in multi-thread` 崩进程），故发送包在 `withContext(Dispatchers.Main)` 里。
+ * `maxBytes` 只能事后截断（ArkTS 无流式接口，与 iOS 边读边计数不同），超大响应仍会先占满 ArkTS 侧内存。
  */
 private object HttpBridge {
 

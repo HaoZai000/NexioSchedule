@@ -19,11 +19,9 @@ import kotlinx.serialization.json.JsonObject
 class EduBridgeReject(message: String) : Exception(message)
 
 /**
- * 教务导入桥的跨平台内核：四类负载（课程 / 配置 / 时间段 / 组合作息）的解析、落盘与调用顺序约束都在此，Android 与 iOS 共用一份（两端各写一遍必然漂移）。
- *
- * ⚠ 与云端脚本仓库是契约：JSON 字段名、[PREFS_NAME] 键名、默认值（20 / 45 / 10 / 1）逐字不能改，改了存量用户的作息配置会静默错位。
- *
- * 平台侧只留三件事：调用 [handle]、兑现 Promise、对话框三件套与 toast。
+ * 教务导入桥的跨平台内核：四类负载（课程 / 配置 / 时间段 / 组合作息）的解析与落盘，Android、iOS 共用一份。
+ * 与云端脚本仓库是契约：JSON 字段名、[PREFS_NAME] 键名、默认值（20 / 45 / 10 / 1）不可改。
+ * 平台侧只调 [handle]、兑现 Promise、弹对话框与 toast。
  */
 class EduImportBridgeCore(
     private val onCoursesImported: (List<Course>) -> Unit,
@@ -33,12 +31,12 @@ class EduImportBridgeCore(
     /** 本次导入的目标课表；null = 当前课表 */
     private var importTableId: String? = null
 
-    // 组合作息的顺序状态（契约 2.1.5 / 2.1.7）：saveComboSchedule 需以已提交的基础时间段为骨架；combo 提交后本次不再接受 savePresetTimeSlots（否则方案绑定被覆盖）。
-    // ⚠ 只在 [setImportTableId]（每次执行前必调）重置，不靠页面生命周期（会跨轮次残留）。
+    // 组合作息顺序状态：combo 以已提交的基础时间段为骨架，提交后不再接受 savePresetTimeSlots。
+    // 只在 [setImportTableId] 重置，不靠页面生命周期（会跨轮次残留）。
     private var baseTimeSlotsSaved = false
     private var comboSaved = false
 
-    /** 同名课程复用同色（与 Android 迁移前逐字一致，别改成随机） */
+    /** 同名课程复用同色，与 Android 迁移前逐字一致。 */
     private val courseJson = EduCourseJson()
 
     fun setImportTableId(tableId: String?) {
@@ -161,10 +159,7 @@ class EduImportBridgeCore(
         AppStorage.store(PREFS_NAME).edit { writeTarget(this) }
     }
 
-    /**
-     * ⚠ null 必须显式 remove —— `KeyValueEditor.putString` 只收非空值，不像
-     * SharedPreferences 的 `putString(k, null)` 会隐式移除该键。
-     */
+    /** null 必须显式 remove：`KeyValueEditor.putString` 只收非空值。 */
     private fun writeTarget(editor: KeyValueEditor) {
         val target = importTableId
         if (target != null) editor.putString(TARGET_KEY, target)
@@ -192,12 +187,8 @@ internal data class EduDraftCourses(
 )
 
 /**
- * 教务脚本的课程 JSON → [Course]。
- *
- * ⚠ 这份字段映射只有一处（以前是桥里的私有 `toCourse`，AI 导入的预览也要用同一套，
- * 复制一份必然漂移）：`position`→classroom、`day`→dayOfWeek、`weeks` 是周次数组。
- *
- * 同名课程复用同色，所以这个对象要在一次导入内保持同一个实例。
+ * 教务脚本的课程 JSON → [Course]；字段映射只此一处，AI 导入预览也复用。
+ * `position`→classroom、`day`→dayOfWeek、`weeks` 是周次数组；同名课程复用同色。
  */
 internal class EduCourseJson {
 
@@ -215,16 +206,10 @@ internal class EduCourseJson {
     }
 
     /**
-     * AI 草稿专用：严格解析 + 合并重复，**不猜任何字段**。
-     *
-     * 与 [parse] 的差别（[parse] 服务网页脚本桥，历史行为不能动）：
-     * - `day` 不在 1..7、或 `weeks` 为空 → 这门课跳过，而不是默认成「周一第 1 节 1-20 周」；
-     * - 没有节次、但给了合法真实起止时间（`isCustomTime`）→ 收下，按时间轴定位；
-     * - 同课同周次且节次连续（1-2 + 3-4）合成一段；
-     * - 同课（名称/教师/地点/星期/节次相同）合并成一条，`weeks` 取并集 —— 脚本按「一周一行」
-     *   输出时不该变成一堆重复卡片。
-     *
-     * 跳过的课与合并掉的条数都要在预览里让用户看见，不能悄悄消失（见 [EduDraftCourses]）。
+     * AI 草稿专用：严格解析 + 合并重复，不猜任何字段；[parse] 服务网页脚本桥，其行为不变。
+     * 分支：`day` 不在 1..7 或 `weeks` 为空则跳过（不默认成周一第 1 节 1-20 周）；无节次但有合法 `isCustomTime` 起止时间则收下，按时间轴定位。
+     * 合并：同课同周次且节次连续（1-2 + 3-4）合成一段；同课（名称/教师/地点/星期/节次相同）合并成一条、`weeks` 取并集，避免「一周一行」输出变成重复卡片。
+     * 跳过与合并的条数须在预览中可见（见 [EduDraftCourses]）。
      */
     fun parseDraft(json: String, importTableId: String?): EduDraftCourses {
         val elements = try {

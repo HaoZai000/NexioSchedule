@@ -106,18 +106,9 @@ import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 
 /**
- * 天气详情页。
- *
- * ## 数据从哪来
- *
- * 不接路由参数（`AppRoute` 只有稳定 id，没有参数通道），也不各自抓一份 ——
- * 直接读 [WeatherStore]：今日卡先落地，本页只消费。所以从卡片点进来是**零等待**，
- * 进程被杀后恢复本页则走加载态、由「重试」重新拉。
- *
- * ## 为什么所有可空字段都按「有才显示」
- *
- * 三家源覆盖的字段不一样（小米没有能见度、Open-Meteo 没有生活指数、中国天气网只有当天）。
- * 把缺的项显示成「—」会让整页全是横杠，看起来像坏了；隐藏掉反而像「本来就不需要」。
+ * 天气详情页：不接路由参数、不各自抓取，直接读 [WeatherStore]；今日卡先落地，本页只消费，
+ * 从卡片进入零等待，进程恢复则走加载态由「重试」重拉。所有可空字段按「有才显示」，
+ * 因三家源覆盖不同，显示「—」会让整页像坏了。
  */
 @Composable
 fun WeatherScreen(
@@ -428,8 +419,7 @@ internal fun SectionCard(
             if (bleed) {
                 content()
             } else {
-                // ⚠ 必须是 Column：Box 会把标题下的兄弟节点全部叠在同一个原点（短时降水两行字重叠、
-                // 空气质量整块糊在一起，都是这个坑）。通栏那条只能是单个节点（LazyRow）。
+                // 用 Column：Box 会把标题下兄弟节点叠在同一原点造成重叠；通栏那条须是单个节点。
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_H_PADDING)) {
                     content()
                 }
@@ -602,9 +592,7 @@ private fun weatherSky(text: String): Pair<Color, Color> = when {
 /**
  * 最终天光色。
  *
- * ⚠ **深浅两套**：同一套饱和色在深色卡片上正好"发光"，在白色卡片上却会变成一块灰渍
- * （明度不够，跟背景糊在一起）。浅色主题把色相往白里抬 40%~46% 提高明度，再靠更大的
- * alpha 保住"看得见"；深色主题保持原色、用小 alpha。
+ * 深浅两套配色：浅色卡片需提亮色相并加大 alpha，深色卡片用原色小 alpha，否则饱和色在白底上糊成灰渍。
  */
 private fun heroSky(snapshot: WeatherSnapshot, dark: Boolean): Pair<Color, Color> {
     val (top, bottom) = weatherSky(snapshot.now.text)
@@ -1112,8 +1100,7 @@ private fun HourlyStrip(points: List<HourPoint>) {
             val real = points.indices.map { i ->
                 Offset(cellW * (i + 0.5f), labelH + yOf(i).toPx())
             }
-            // 注意：buildList 的接收者是 MutableList，里面的 `size` 是列表长度 ——
-            // 画布宽度必须先取出来，不然 `size.width` 会被解析成 Int.width 直接编不过
+            // buildList 接收者是 MutableList，`size` 是列表长度；画布宽度须先取出，否则 `size.width` 解析为 Int.width 编不过。
             val canvasW = size.width
             // 虚拟点的 y 用「镜像外推」(2*y0 - y1)，不是照抄端点 y ——
             // 照抄会让切线在边上回钩，画出来是"边缘突然下坠"。
@@ -1403,12 +1390,7 @@ private fun DailyRow(
 
 /**
  * 绝对温度色阶：冷 → 天蓝，回暖 → 青，温和 → 黄，热 → 橙。
- *
- * 两个关键决定：
- * 1. **按绝对温度取色，不是按"这周最低到最高"排位**。后者看着五彩，但 30℃ 的一周里
- *    30℃ 会被涂成天蓝 —— 颜色说的是排名不是温度，那就只是装饰。
- * 2. **中间过青、黄两档，而不是蓝直接混橙**。sRGB 里蓝橙中点是灰粉色，一列灰条像坏了；
- *    走青→黄能保住饱和度，也符合温度色阶的惯例。
+ * 按绝对温度取色而非周内排位；中间经青、黄两档而非蓝直接混橙（sRGB 蓝橙中点发灰）。
  */
 private val TEMP_STOPS = listOf(
     -10.0 to Color(0xFF4E9BE0),

@@ -208,14 +208,10 @@ private fun fillLicensePlaceholders(text: String): String {
 }
 
 /**
- * 把 AGPL 原文行序列渲染成块。
- *
- * 标题判定有两处必须收紧，否则会误判：
- * 1. 条款标题在官方原文中缩进恰好是 2 空格，而正文第 5 条里存在
- *    "    7. This requirement modifies..." 这样 4 空格缩进的续行，
- *    所以必须锁定 `^ {2}(\d+)\.`；
- * 2. 第 15、16 条的免责/责任声明正文是 2 空格缩进的全大写段落，
- *    仅靠 isUpperCase() 会被当成小标题；真实居中标题缩进均 >= 20。
+ * 把 AGPL 原文行序列渲染成块。标题判定需同时收紧两处：
+ * 1. 条款标题缩进恰为 2 空格（第 5 条有 4 空格缩进的续行），用 `^ {2}(\d+)\.` 锁定；
+ * 2. 第 15、16 条免责/责任正文是 2 空格缩进的全大写段落，真实居中标题缩进 >= 20，
+ *    仅靠 isUpperCase() 会误判。
  */
 private fun renderLicenseBlocks(lines: List<String>, codeMode: Boolean = false): List<PolicyBlock> {
     val out = mutableListOf<PolicyBlock>()

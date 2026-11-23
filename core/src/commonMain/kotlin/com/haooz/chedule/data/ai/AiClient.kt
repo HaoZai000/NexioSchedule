@@ -52,20 +52,8 @@ sealed class AiResult<out T> {
 }
 
 /**
- * 云端 AI 客户端。
- *
- * ## 免费额度 / 自带服务商
- *
- * 默认所有请求都发给自己的服务器：apikey 只存服务端（加密落盘），App 从不接触，
- * 地址与模型都在服务端改，改完所有客户端立刻生效，不用发版。也因此 `/api/ai/task`
- * 只接受**预设任务**（prompt 模板在云端），不能拿它当通用 chat 代理。
- *
- * 用户在「AI 功能」页填了自己的服务商（BYOK）后，[shrinkLabels] 改走 [AiDirectClient]
- * 直连供应商：不占免费额度，key 只在本机，更不经过我们的服务器。
- *
- * ## 加密
- *
- * 每条请求都现开一个 [AiCryptoSession]：会话密钥一次性，请求与响应共用同一把。
+ * 云端 AI 客户端：默认走自有服务器（预设任务，key 只在服务端）；BYOK 时 [shrinkLabels] 直连供应商。
+ * 每条请求现开 [AiCryptoSession]，会话密钥一次性、请求与响应共用。
  */
 class AiClient(
     private val http: HttpService,
@@ -199,33 +187,14 @@ class AiClient(
 }
 
 /**
- * 混合加密信封：App 与服务端之间唯一的请求/响应形态。
- *
- * 服务端现在通过域名 HTTPS 访问；信封加密保留为第二层：即使链路被降级到明文，
- * 请求体和响应体也始终是密文。
- *
- * 1. App 每次随机生成 32 字节会话密钥；
- * 2. 会话密钥用服务端 RSA 公钥（OAEP + SHA-256）加密，得到 [ek]；
- * 3. 正文用会话密钥做 AES-256-GCM，得到 [iv] 与 [ct]；
- * 4. 服务端用私钥解出会话密钥，解正文，再用**同一把**会话密钥加密响应回传。
- *
- * 中间人既读不到明文，也因为没有私钥解不出 [ek]。会话密钥只在内存里，用完即弃。
- *
- * @property ek 被 RSA-OAEP 加密的会话密钥，base64
- * @property iv AES-256-GCM 的 12 字节 nonce，base64
- * @property ct 密文后附 16 字节 GCM tag，base64
+ * 混合加密信封：会话密钥 RSA-OAEP 加密为 [ek]，正文 AES-256-GCM 为 [iv]/[ct]，响应复用同一会话密钥。
+ * @property ek RSA-OAEP 加密的会话密钥（base64）
+ * @property iv AES-GCM 的 12 字节 nonce（base64）
+ * @property ct 密文含 16 字节 GCM tag（base64）
  */
 data class AiEnvelope(val ek: String, val iv: String, val ct: String)
 
-/**
- * 服务端 RSA 公钥（PEM，SPKI/X.509 格式）。
- *
- * 公钥本来就是公开的，进仓库没问题；配套的私钥只留在服务端
- * （`server/ai-rsa-private.pem` 或环境变量 `AI_RSA_PRIVATE`）。
- *
- * ⚠ 换服务器或重新生成密钥对后必须同步改这里，否则信封解不开、AI 直接不可用。
- * 取服务端公钥：`curl -H "Authorization: Bearer $DASH_TOKEN" https://nexioschedule.icu/api/ai/public-key`
- */
+/** 服务端 RSA 公钥（PEM/SPKI）；换服务器或密钥对后须同步更新，否则 AI 不可用。 */
 object AiServerKey {
 
     private const val PLACEHOLDER = "REPLACE_WITH_SERVER_PUBLIC_KEY"

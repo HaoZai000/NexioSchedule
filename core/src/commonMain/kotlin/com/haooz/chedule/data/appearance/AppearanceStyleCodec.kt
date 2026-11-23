@@ -6,14 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.floatOrNull
 
-/**
- * [AppearanceStyle] 的 JSON 编解码，与 Gson 输出逐字段对齐。
- *
- * ⚠ 存量数据由 `Gson().toJson(CombinationStyle)` 写入：键名 = 字段名，逐字不能改。
- * 也不能换成 `@Serializable` —— Gson 的 UnsafeAllocator 让 Kotlin 默认值失效，换实现会让
- * 「老数据里缺的字段」在两端落到不同默认值。枚举按 ordinal 存取，缺键用 Kotlin 默认值，
- * 解析失败返回 null（交给 safe getter 兜底）。
- */
+/** [AppearanceStyle] 的 JSON 编解码：键名=字段名须保持兼容，枚举按 ordinal，缺键用默认值。 */
 object AppearanceStyleCodec {
 
     /** 全部合法字段名。用于「这份 JSON 是不是外观快照」的校验。 */
@@ -58,12 +51,7 @@ object AppearanceStyleCodec {
         return obj.toString()
     }
 
-    /**
-     * 解析 JSON 快照；格式非法或键名一个都对不上时返回 null。
-     *
-     * ⚠ 「键名对不上即判不可用」是刻意的：字段名写错时值会停在 Java 默认值 0，
-     * 网格整页静默空白（不崩、无日志）。宁可回落默认，也不要静默显示坏状态。
-     */
+    /** 解析 JSON 快照；格式非法或键名全不匹配时返回 null，避免静默显示坏状态。 */
     fun decodeOrNull(json: String): AppearanceStyle? {
         val obj = runCatching { parseJsonObject(json) }.getOrNull() ?: return null
         if (obj.keys.none { it in FIELD_NAMES }) return null
@@ -105,10 +93,7 @@ object AppearanceStyleCodec {
     private fun JsonObject.boolOr(key: String, default: Boolean): Boolean =
         (this[key] as? JsonPrimitive)?.booleanOrNull ?: default
 
-    /**
-     * 枚举按 ordinal（数字）存取，与 Gson 对这几个枚举的实际行为一致。
-     * ⚠ 落盘格式就是 ordinal：枚举顺序不能改，也别改成按 name 解析。
-     */
+    /** 枚举按 ordinal 存取，与 Gson 一致；顺序不能改。 */
     private fun <T> JsonObject.enumOr(key: String, fromOrdinal: (Int) -> T): T? {
         val primitive = this[key] as? JsonPrimitive ?: return null
         // ordinal 为数字；float 落盘可能带 ".0" 尾巴，先 toDouble 再截断以兼容旧行为。

@@ -11,16 +11,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * [com.haooz.chedule.data.storage.SqlDriverBackend] 开库时钉住的三条 pragma。
- *
- * 这三条都是**连接级**的、且 schema 迁移带不上，只能靠「建完 driver 立刻设」：
- * - `foreign_keys` 漏了 → 所有外键约束静默失效（级联删不发生，孤儿行开始堆积）；
- * - `journal_mode` 漏了 → 桌面 / iOS 落在 SQLite 默认的 DELETE 模式，每次 commit 都 fsync；
- * - `synchronous` 与 journal 配套：WAL 下留在 FULL 就是白等磁盘。
- *
- * 用真文件库（`:memory:` 不支持 WAL），并且读的是驱动自己回出来的值 ——
- * 这条链上最容易犯的错就是「以为设上了」（sqlite-jdbc 对 `PRAGMA synchronous` 的
- * `execute` 就是静默无效的，所以桌面端必须靠连接属性，见 [com.haooz.chedule.data.storage.DesktopSqlStorage.openDriver]）。
+ * [com.haooz.chedule.data.storage.SqlDriverBackend] 开库时钉住的三条连接级 pragma（迁移带不上，只能建完 driver 立刻设）：
+ * `foreign_keys` 漏则外键约束与级联删静默失效；`journal_mode` 漏则桌面/iOS 落在默认 DELETE 模式、每次 commit fsync；`synchronous` 需与 journal 配套，WAL 下留 FULL 白等磁盘。
+ * 用真文件库（`:memory:` 不支持 WAL）并读驱动回出的值：sqlite-jdbc 的 `execute("PRAGMA synchronous")` 静默无效，桌面端须靠连接属性，见 [com.haooz.chedule.data.storage.DesktopSqlStorage.openDriver]。
  */
 class SqlBackendPragmaTest {
 
@@ -54,11 +47,7 @@ class SqlBackendPragmaTest {
     }
 
     /**
-     * 测试用的内存库也必须真开外键。
-     *
-     * 这不是形式主义：`driver.execute("PRAGMA foreign_keys = ON")` 在 sqlite-jdbc 上是静默
-     * 无效的，整个 JVM 测试套件曾经因此在「外键关闭」的库上跑 —— 级联删、RESTRICT 这些断言
-     * 全都空跑。所以外键改由连接属性注入（[openInMemoryDriver]），这里守着它没被改回去。
+     * 测试内存库由连接属性注入外键开关（[openInMemoryDriver]）；sqlite-jdbc 上 `PRAGMA foreign_keys = ON` 静默无效，断言会空跑。
      */
     @Test
     fun `测试用内存库真的开了外键`() {

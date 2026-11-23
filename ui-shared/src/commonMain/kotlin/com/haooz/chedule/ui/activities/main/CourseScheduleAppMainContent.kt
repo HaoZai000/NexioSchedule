@@ -165,14 +165,9 @@ import com.haooz.nexioui.overscroll.LocalOverScrollState
 private const val OVERLAY_GLASS_RELEASE_DELAY_MS = 420L
 
 /**
- * 课表主界面的「主内容层」：整屏 Box（模糊 / 裁切 / 快照录制）+ Scaffold + 各 tab 页。
- *
- * 层级自下而上固定为：共享壁纸层 → 各页内容层 → 底栏 → 页面顶栏。顶栏与菜单画在各自的
- * 页面内部，跟着页面一起平移；只有壁纸是屏幕坐标的静态底图。
- *
- * 参数只放外壳算好的局部值，其余一律走 [CourseScheduleAppState]（函数体内 `with(state)`）。
- * 注意：这里读的很多是 state 的**普通字段**，它们不参与订阅，靠外壳重组把新值带下来 ——
- * 所以不要把这段拆成「参数只有 state」的独立 composable，那样会被跳过、页面不再更新。
+ * 课表主界面的「主内容层」：整屏 Box（模糊/裁切/快照录制）+ Scaffold + 各 tab 页。
+ * 层级自下而上固定：共享壁纸层 → 各页内容 → 底栏 → 页面顶栏；顶栏与菜单画在页面内部随页平移，壁纸是静态底图。
+ * 参数只放外壳算好的局部值，其余走 [CourseScheduleAppState]（`with(state)`）；其中多为普通字段、不参与订阅，靠外壳重组带新值，故不可拆成只传 state 的独立 composable。
  */
 @Composable
 internal fun CourseScheduleAppMainContent(
@@ -237,9 +232,7 @@ internal fun CourseScheduleAppMainContent(
             else if (detailBackgroundSnapshot != null) 0f
             else managePageBlurRadius.value
 
-        // 顶栏/底栏那两层采样层的重录谓词。⚠️ 不能复用 liquidGlassMustRecord：那份闭包里
-        // 带着 rail 强制续录的帧计数与自己的比较状态，两个节点各调一次会把计数双倍扣掉。
-        // 这两层只跟滚动 + nav 几何，自己另起一份追踪器。
+        // 顶栏/底栏采样层另起追踪器，只跟滚动与 nav 几何；复用 liquidGlassMustRecord 会把 rail 续录计数双倍扣掉。
         val chromeBarNavSampling = remember { TabletNavSamplingTracker() }
         val chromeBarMustRecord = remember(
             scheduleScrollState,
@@ -419,9 +412,7 @@ internal fun CourseScheduleAppMainContent(
             // 底栏那层录制**按需挂载**：只有真的有浮层在采「比底栏更高一层」的采样层时
             // 才挂上，否则滚动帧里会白白多录一条全宽条带。
             // 顶栏已经下放到各页面内、随内容层一起录制，这里不再单独挂条带。
-            // ⚠️ Scaffold 先组 popup → 底栏，**最后**才组 content，所以这里要读的
-            // 开关不能是 content 槽里的局部量（那时底栏已经组完了）。
-            // 这两个 collectAsState 因此提前到 Scaffold 之外订阅。
+            // 这两个开关提前到 Scaffold 之外订阅：Scaffold 最后才组 content，那时底栏已组完。
             val showJumpWeekDialog by viewModel.showJumpWeekDialog.collectAsState()
             val showAddDialog by viewModel.showAddDialog.collectAsState()
             var notice by remember { mutableStateOf<Notice?>(null) }
@@ -1452,7 +1443,7 @@ internal fun CourseScheduleAppMainContent(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    // ⚠ background 在 padding 之前：卡片面铺到屏幕边缘
+                                                    // background 在 padding 之前，让卡片面铺到屏幕边缘
                                                     .background(NexioTheme.colorScheme.surface)
                                                     .then(pageInsetModifier)
                                             ) {
@@ -1573,8 +1564,7 @@ internal fun CourseScheduleAppMainContent(
                                 else -> false
                             }
                     val backToNowLabel = ChromeStr.todayBadge()
-                    // ⚠ 必须与底栏同一套间距算法（bottomFloatingPadding）：按钮悬在底栏胶囊
-                    // 上方 64dp，底栏间距变了这里必须跟着变，否则按钮会陷进底栏里
+                    // 沿用底栏的间距算法：按钮悬在底栏胶囊上方，底栏间距变了这里要跟着变
                     val backToNowBottomPadding = if (nativeBottomBar) {
                         hostNavigation!!.bottomBarInset.toFloat().dp + 8.dp
                     } else bottomFloatingPadding() + 56.dp
@@ -1959,8 +1949,7 @@ internal fun CourseScheduleAppMainContent(
                             conflictConfirmResolution = null
                         },
                     )
-                    // 节点常驻组合树、仅 show 控显隐，退出动画才能播完
-                    // ⚠ notice 的声明在 Scaffold 之外（采样层开关要先读它）
+                    // 节点常驻组合树、仅 show 控显隐，退出动画才能播完；notice 声明在 Scaffold 之外，供采样层先读
                     LaunchedEffect(privacyConsented) {
                         // 合规：未同意隐私政策前不拉取公告（不触网）
                         if (!privacyConsented) return@LaunchedEffect
@@ -2197,15 +2186,10 @@ private fun PublishNativeTopBarButtons(
 }
 
 /**
- * 平板主 tab 页面宿主。
- *
- * - 今日(0) / 课程表(1) 常驻组合；其余页只在成为当前页或转场旧页时组合（不预加载）。
- * - 顶栏已经移进页面内部，所以每个页面槽位自己承担缩放 / 模糊 / alpha：
- *   旧页 `1.0→0.96` + 模糊渐强 + 淡出，新页 `0.96→1.0` + 模糊渐弱 + 淡入，双页同时绘制交叉。
- * - **角色在组合期定死**（隐藏 / 稳态 / 旧页 / 新页），只有参与交叉的两页挂 layer；
- *   空闲时一个全屏 layer 都不留，避免侧栏展开重排时玻璃采样贴旧层走。
- * - 进度是每帧写的 float state，只在 `graphicsLayer` 的绘制期读，动画不触发重组。
- * - 隐藏页跳过绘制并 place 到屏外：组合与测量保留，但不吃点击。
+ * 平板主 tab 页面宿主。今日(0)/课程表(1) 常驻组合，其余页仅当前页或转场旧页时组合（不预加载）。
+ * 顶栏在页面内部，各槽位自担缩放/模糊/alpha：旧页 `1.0→0.96` + 模糊渐强 + 淡出，新页 `0.96→1.0` + 模糊渐弱 + 淡入。
+ * 角色组合期定死（隐藏/稳态/旧页/新页），仅交叉两页挂 layer，空闲不留全屏 layer；进度 float state 只在 `graphicsLayer` 绘制期读。
+ * 隐藏页跳过绘制并 place 屏外，保留组合与测量但不吃点击。
  */
 @Composable
 private fun TabletMainTabPages(

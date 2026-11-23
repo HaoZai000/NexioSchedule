@@ -87,7 +87,7 @@ fun WebImportScreen(
 
     val nativeChrome = LocalNativeDocumentChrome.current
     val nativeBarInset = (nativeChrome?.barInset ?: 0.0).dp
-    // ⚠ 必须在组合期取好：SideEffect 的 lambda 不是 @Composable，读不了 MiuixTheme
+    // 组合期取色：SideEffect lambda 非 @Composable，读不了 MiuixTheme。
     val chromeTint = NexioTheme.colorScheme.primary.toArgb().toLong()
     // iOS 原生文档页：顶栏整个交给系统（原生导航栏标题 + 材质 + 关闭/刷新按钮）
     NativeDocumentSystemHeaderEffect(nativeChrome != null)
@@ -106,7 +106,7 @@ fun WebImportScreen(
     val webBarContentColor = if (webTopIsLight) Color.Black else Color.White
     var reloadWebViewAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    // ⚠ 必须先读出来：SideEffect 在提交阶段跑，在那里读 state 不建立订阅（标题变化不触发重组）
+    // 先读出标题：SideEffect 在提交阶段读 state 不建立订阅，标题变化不触发重组。
     val chromeTitle = webPageTitle
     SideEffect {
         nativeChrome?.title = chromeTitle
@@ -203,9 +203,7 @@ fun WebImportScreen(
 
             // iOS 顶栏归系统，Compose 渐变模糊顶栏整条不画。
             //
-            // ⚠ 刻意例外（全站唯一）：本页的「顶栏」是教务网页自己的色条，App 只在其上叠两颗按钮，
-            // 所以 `blurAlpha = 0` + `showShadow = false` —— 既没有模糊带也没有按钮玻璃，
-            // 不参与「滚动出材质」那条链。新增页面别照抄这里，统一走 DocumentPageScaffold。
+            // 全站唯一例外：本页顶栏是教务网页自身色条，App 仅叠按钮，故无模糊带也无按钮玻璃；新页勿照抄，走 DocumentPageScaffold。
             if (nativeChrome == null) ProgressiveBlurTopBar(
                 backdrop = webContentBackdrop,
                 height = blurHeight,

@@ -11,13 +11,8 @@ import com.haooz.chedule.data.platform.AppFiles
 import com.haooz.chedule.data.storage.AppStorage
 
 /**
- * 小部件壁纸。
- *
- * 与 App 壁纸（[WallpaperStore]）分开存：小部件是独立于主界面的另一张画布，
- * 用户给课表换壁纸不该顺手改掉桌面组件的样子。共用同一个 [WallpaperBackend] 做编解码。
- *
- * 文件按「小部件种类」分槽（[key]），不是按页面序号 —— 序号会随页面增减漂移，
- * 种类名是稳定的数据契约。
+ * 小部件壁纸，与 App 壁纸（[WallpaperStore]）分开存：小部件是独立画布，换主界面壁纸不应改动桌面组件；共用 [WallpaperBackend] 编解码。
+ * 文件按「小部件种类」分槽（[key]）而非页面序号，序号会随页面增减漂移，种类名才是稳定数据契约。
  */
 object WidgetWallpaperStore {
 
@@ -26,7 +21,7 @@ object WidgetWallpaperStore {
     const val KEY_TODAY_TOMORROW = "today_tomorrow"
     const val KEY_SMALL = "small"
 
-    /** 小部件种类 → 落盘文件名。**逐字勿改**，改了等于用户的组件壁纸凭空消失。 */
+    /** 小部件种类 → 落盘文件名；该映射是数据契约，改动会使用户已存的组件壁纸失效。 */
     fun fileNameFor(key: String): String = "widget_wallpaper_$key.webp"
 
     /** 偏好文件名（偏移/缩放）。 */
@@ -95,7 +90,7 @@ object WidgetWallpaperStore {
             } else {
                 image
             }
-            // ⚠ 必须用 encodeBytes：encode 在 Android 上会写 App 壁纸文件
+            // 用 encodeBytes：encode 在 Android 上会写 App 壁纸文件。
             val bytes = backend.encodeBytes(scaled, quality = 85) ?: return false
             fileFor(key).writeBytes(bytes)
             cache[key] = scaled
@@ -170,12 +165,9 @@ object WidgetWallpaperStore {
 
 /**
  * 小部件外观参数（按种类各存一份，与壁纸同槽位）。
- *
  * @param textScale 字号倍率（1 = 原始）
  * @param wallpaperBlur 壁纸模糊半径（dp）
- *
- * 卡片不做磨砂：有壁纸就是固定半透明底色（[WIDGET_CARD_ALPHA_WITH_WALLPAPER]）压在照片上，
- * 没壁纸就是纯色。真机 RemoteViews 表达不了动态 alpha，所以只能是静态资源 + 常量。
+ * 卡片不做磨砂：有壁纸用固定半透明底色（[WIDGET_CARD_ALPHA_WITH_WALLPAPER]）压在照片上，没壁纸用纯色；RemoteViews 不支持动态 alpha，故只能是静态资源 + 常量。
  */
 data class WidgetAppearance(
     val textScale: Float = 1f,

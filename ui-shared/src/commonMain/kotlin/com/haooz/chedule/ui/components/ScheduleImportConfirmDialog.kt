@@ -22,7 +22,7 @@ import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 
 /**
- * @param show 是否呈现；组件本身始终挂载（靠它驱动进出场动画，别用 `if` 包）
+ * @param show 是否呈现；组件本身始终挂载，以驱动进出场动画。
  * @param scheduleName 当前输入框里的课表名（状态由调用方持有）
  * @param existingNames 本机现有课表名，仅用于实时判冲突
  * @param newScheduleSummary 没撞名时的说明文案（各入口口径不同，入参是当前名字）

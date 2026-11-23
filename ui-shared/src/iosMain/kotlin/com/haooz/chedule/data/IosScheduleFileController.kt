@@ -22,26 +22,11 @@ import platform.UniformTypeIdentifiers.UTTypePlainText
 import platform.darwin.NSObject
 
 /**
- * iOS 的文件选择 / 另存为实现（对应 Android 的 SAF 包装）。
- *
- * ## 映射关系
- *
- * | 接口 | iOS |
- * |---|---|
- * | [openTextFile] | `UIDocumentPickerViewController(forOpeningContentTypes:)` + 安全作用域读取 |
- * | [saveTextFile] | 先写临时文件，再 `forExportingURLs:`（系统负责拷到用户选的位置） |
- *
- * ## 两个必须记的点
- *
- * 1. **delegate 是 weak**（`UIDocumentPickerViewController.delegate`）：对象必须由本类**强引用**
- *    持有（`openDelegate` / `exportDelegate`），否则 picker 一弹出来就被回收，回调永远不来
- *    （表现为「选完文件没反应」）。
- * 2. **安全作用域资源**：`forOpeningContentTypes` 选出来的 URL 在 app 沙箱外，
- *    读之前必须 `startAccessingSecurityScopedResource()`、读完 `stop...`；
- *    漏了会读到 nil（不是抛异常，是静默失败）。
- *
- * 编码：Android 侧是 `bufferedReader()` 默认 UTF-8，这里同 UTF-8；额外补一条 GB18030
- * 兜底（国内教务导出的文件常见），失败才回调 null。
+ * iOS 文件选择/另存实现（对应 Android SAF 包装）。映射：[openTextFile] → `UIDocumentPickerViewController(forOpeningContentTypes:)` + 安全作用域读；
+ * [saveTextFile] → 先写临时文件再 `forExportingURLs:`（系统拷到用户选的位置）。
+ * `UIDocumentPickerViewController.delegate` 是弱引用，由 `openDelegate`/`exportDelegate` 强引用持有，否则 picker 被回收、回调不来；
+ * 选出的 URL 在沙箱外，读前 `startAccessingSecurityScopedResource()`、读完 `stop...`，漏了会静默读到 nil。
+ * 编码同 Android 的 UTF-8，另补 GB18030 兜底（国内教务导出常见），失败才回调 null。
  */
 class IosScheduleFileController : ScheduleFileController {
 

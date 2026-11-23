@@ -115,10 +115,7 @@ fun EducationalImportScreen(
     dataVersion: Int,
     onForceUpdate: () -> Unit,
     onFinish: () -> Unit,
-    /**
-     * 选完学校/适配器后打开网页导入页（独立路由）。
-     * ⚠ 由路由层注入而非页内读 `LocalAppRouter`：iOS 原生文档页容器不 provide 它，默认值会抛 error。
-     */
+    /** 选完学校/适配器后打开网页导入页（独立路由），由路由层注入：iOS 文档页容器不 provide `LocalAppRouter`。 */
     onOpenWebImport: () -> Unit,
     /** 打开 AI 教务导入（模型现场写适配脚本）。同样由路由层注入。 */
     onOpenAiImport: () -> Unit = {},
@@ -180,7 +177,7 @@ fun EducationalImportScreen(
         // iOS 上 statusBars 含原生导航栏，模糊带按纯状态栏算，否则多出一条导航栏高度
         val blurHeight = 80.dp +
             (statusBarHeight - nativeBarInset).coerceAtLeast(0.dp) + 120.dp
-        // ⚠ 不再加 nativeBarInset：consumeWindowInsets 已把原生导航栏那截扣掉，再加会多出 54
+        // 不再加 nativeBarInset：consumeWindowInsets 已扣掉原生导航栏那截
         val contentTopInset = paddingValues.calculateTopPadding()
 
         var searchBackdropAlpha by remember { mutableFloatStateOf(0f) }
@@ -730,7 +727,7 @@ private data class ComboTimeSlotImportModel(
 )
 
 /**
- * 教务脚本索引的后台更新器。⚠ 逻辑与迁移前逐字保留，勿改。
+ * 教务脚本索引的后台更新器。
  * - [startUpdateIfNeeded]：进入页面时调用，距上次成功更新 ≥7 天才动
  * - [forceUpdate]：顶栏「更新」按钮，结果 Toast 给用户
  */
@@ -802,7 +799,7 @@ object EduImportUpdater {
                     -1 -> ImportStr.updateFailedNoNetwork()
                     else -> ImportStr.updateFailed()
                 }
-                // Toast 必须回主线程（Main 是 kotlinx-coroutines 的跨平台 dispatcher）。⚠ 与迁移前逐字一致，勿改。
+                // Toast 回主线程，Main 是 kotlinx-coroutines 的跨平台 dispatcher
                 withContext(Dispatchers.Main) { showToast(msg) }
                 if (result >= 0) {
                     val prefs = AppStorage.store(PREFS_NAME)

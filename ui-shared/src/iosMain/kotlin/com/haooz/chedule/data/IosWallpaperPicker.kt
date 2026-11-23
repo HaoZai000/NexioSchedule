@@ -32,29 +32,11 @@ import platform.darwin.NSObject
 private const val TAG = "WallpaperPicker"
 
 /**
- * iOS 相册选壁纸（对应 Android 的 `ActivityResultContracts.PickVisualMedia` + 降采样解码）。
- *
- * ## 流水线
- *
- * `PHPickerViewController` → `PHPickerResult.itemProvider`
- * → `loadDataRepresentationForTypeIdentifier("public.image")` → `NSData`
- * → `UIImage` 解码 + `UIGraphics` 降到屏幕像素 → JPEG `NSData`
- * → skia `Image.makeFromEncoded` → `ImageBitmap`
- *
- * ## 三个必须记住的点
- *
- * 1. **必须用 `loadDataRepresentation…`，不能用 `loadItemForTypeIdentifier`**：后者对相册图
- *    返回 `PLSandboxedURL`（Photos 沙盒 URL），拿 `path` 读出来是 **0 字节**（App 没有那个沙盒的
- *    读权限、也不是 security-scoped）—— 表现就是「选完图没反应」；前者由系统读好数据再交给我们。
- * 2. **必须在 iOS 侧降采样**：共享层的 `applyPickedWallpaper` 拿到位图后**直接原样用**
- *    （只算 `minScale` 做显示缩放，不重采样），Android 是靠宿主在解码阶段三级降采样压内存的。
- *    相册原图动辄 4000×3000，不降采样直接把内存顶爆。
- * 3. **解码必须回主线程**：`loadDataRepresentation…` 的 completion 在**后台队列**，
- *    而解码用的 `UIGraphics*` / `UIScreen` 是 UIKit 的图形 API（非线程安全），
- *    且共享层会写 Compose 状态 —— 后台跑会静默失败或崩。
- *
- * ⚠ 另：不能用 `loadObjectOfClass(UIImage, …)`：它要 `Class<NSItemProviderReading>` 协议对象，
- * Kotlin/Native 侧只能硬转 —— 编译期只报「This cast can never succeed」警告，**运行期直接抛**。
+ * iOS 相册选壁纸（对应 Android `PickVisualMedia` + 降采样解码）。流水线：PHPickerViewController → itemProvider →
+ * `loadDataRepresentationForTypeIdentifier("public.image")` → NSData → UIImage + `UIGraphics` 降至屏幕像素 → JPEG → skia `ImageBitmap`。
+ * 用 `loadDataRepresentation…` 而非 `loadItemForTypeIdentifier`（后者给 Photos 沙盒 URL，读出 0 字节）；`loadObjectOfClass(UIImage,…)` 需协议对象，Kotlin/Native 硬转运行期抛。
+ * 降采样在 iOS 侧完成：共享层 `applyPickedWallpaper` 原样用位图（只算 `minScale`，不重采样）。
+ * 解码回主线程：`loadDataRepresentation…` completion 在后台队列，`UIGraphics*`/`UIScreen` 非线程安全且共享层会写 Compose 状态。
  */
 class IosWallpaperPicker {
 
@@ -103,7 +85,7 @@ class IosWallpaperPicker {
                         "loadData 没拿到数据" + (error?.let { "：${it.localizedDescription}" } ?: ""),
                     )
                 }
-                // ⚠ 解码必须回主线程，见类 KDoc 第 3 点
+                // 解码回主线程，见类 KDoc
                 NSOperationQueue.mainQueue.addOperationWithBlock {
                     onResult(data?.let { decodeViaUIImage(it) })
                 }
@@ -114,14 +96,9 @@ class IosWallpaperPicker {
     companion object {
 
         /**
-         * `NSData` → `ImageBitmap`：**必须先过 `UIImage`**。
-         *
-         * ⚠ 相册原图多是 **HEIC**（iOS 默认拍照格式），而 skia 的
-         * `Image.makeFromEncoded` **不带 HEIC 解码器** —— 直接把字节喂给它会抛
-         * `Failed to Image::makeFromEncoded`。`UIImage` 支持系统全部图片格式，
-         * 让它解码 + 降采样 + 转 JPEG 后 skia 才认。
-         *
-         * 兜底保留 skia 直解：万一 `UIImage` 也解不开（如非图片字节）再试一次。
+         * `NSData` → `ImageBitmap`：须先过 `UIImage`。相册原图多是 HEIC（iOS 默认格式），skia `Image.makeFromEncoded` 无 HEIC 解码器会抛
+         * `Failed to Image::makeFromEncoded`；`UIImage` 支持系统全部图片格式，解码 + 降采样 + 转 JPEG 后 skia 才认。
+         * 兜底保留 skia 直解：`UIImage` 也解不开时（如非图片字节）再试一次。
          */
         fun decodeViaUIImage(data: NSData): ImageBitmap? {
             val bytes = data.toByteArray()
@@ -163,7 +140,7 @@ class IosWallpaperPicker {
             null
         }
 
-        /** 直接给编码字节（JPEG/PNG/WebP…）时：skia 解码 + 按屏幕降采样。⚠ skia 不认 HEIC。 */
+        /** 直接给编码字节（JPEG/PNG/WebP…）时：skia 解码 + 按屏幕降采样；skia 不认 HEIC。 */
         fun decodeBytes(bytes: ByteArray): ImageBitmap? = try {
             val src = Image.makeFromEncoded(bytes)
             val (targetW, targetH) = screenPixelSize()
@@ -193,12 +170,7 @@ class IosWallpaperPicker {
             null
         }
 
-        /**
-         * 按比例把原图缩到不超过屏幕像素（`UIGraphics` 经典路径）。
-         *
-         * ⚠ 不用 `preparingThumbnailOfSize`：该 API（iOS 15+）在 Kotlin/Native 的 UIKit 绑定里
-         * 没生成（实测 Unresolved reference）；`UIGraphics*` 是 iOS 2 起的老 API，绑定齐全且稳定。
-         */
+        /** 按比例把原图缩到不超过屏幕像素（`UIGraphics` 经典路径）：不用 `preparingThumbnailOfSize`（iOS 15+，Kotlin/Native 绑定未生成），`UIGraphics*` 绑定齐全稳定。 */
         private fun downscale(image: UIImage, maxW: Double, maxH: Double): UIImage {
             var w = 0.0
             var h = 0.0

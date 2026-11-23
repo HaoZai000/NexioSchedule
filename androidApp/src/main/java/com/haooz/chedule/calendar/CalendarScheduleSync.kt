@@ -24,20 +24,12 @@ import kotlinx.datetime.LocalDateTime
 import java.time.ZoneId
 
 /**
- * 「同步到日历」：把课表的每一节课写进系统日历。
+ * 把课表每节课写进系统日历。
  *
- * 权限是运行时申请 —— 没有就现点现要，拒绝了返回 [CalendarSyncResult.PermissionDenied]，
- * 不做二次解释弹窗（用户再点一次系统还会问）。
- *
- * 只写进「可写且可见」的日历（优先主日历）；宁可报 [CalendarSyncResult.NoWritableCalendar]
- * 也不自建账户 —— 自建本地账户在多数国产 ROM 上会被日历应用隐藏。
- *
- * 提醒口径跟随「课程提醒 → 课前提醒」：开着的按同一提前量写 `Reminders`，
- * 关着就写静默事件（`HAS_ALARM = 0`），两边不会一个响一个不响。
- *
- * **每次同步是覆盖，不是追加**：先按 `CUSTOM_APP_PACKAGE` 标记清掉本包写过的全部事件，再全量重写。
- * 课表里删掉的课、改过的时间、改过的课名都不会留残影；代价是用户在日历里给这些事件手加的
- * 备注/自定义项会一起没掉（这正是「以课表为准」该有的语义）。
+ * 权限运行时申请，拒绝返回 [CalendarSyncResult.PermissionDenied]。
+ * 只写可写且可见的日历（优先主日历），无可用日历返回 [CalendarSyncResult.NoWritableCalendar]；不自建账户（国产 ROM 会隐藏本地账户）。
+ * 提醒口径跟随「课前提醒」开关：开启写 `Reminders`，关闭写静默事件（`HAS_ALARM = 0`）。
+ * 每次同步按 `CUSTOM_APP_PACKAGE` 清掉本包事件后全量重写（覆盖而非追加），用户手加的备注会一并丢失。
  */
 object CalendarScheduleSync {
 

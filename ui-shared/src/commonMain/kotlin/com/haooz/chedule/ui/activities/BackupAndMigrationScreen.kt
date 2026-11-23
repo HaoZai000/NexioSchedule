@@ -960,8 +960,7 @@ sealed interface CalendarSyncResult {
  * 把某张课表展开成逐节课的事件列表；课表为空时弹 toast 并返回 null。
  *
  * [buildExportIcs] 和宿主的「同步到日历」都走这里，时间口径只有一份。
- * ⚠ 节次时间可能越界（如 `24:00`）：`LocalTime` 入参越界会抛异常，故夹取到 23:59，
- * 不沿用旧 `Calendar.set` 的静默进位。
+ * 节次时间可能越界（如 24:00），`LocalTime` 入参越界会抛异常，故夹取到 23:59。
  */
 fun buildScheduleCalendarEvents(scheduleName: String): List<ScheduleCalendarEvent>? {
     val repository = CourseRepository()

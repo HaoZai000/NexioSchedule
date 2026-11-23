@@ -41,11 +41,9 @@ import java.util.Locale
 /**
  * [BackupFileController] 的 Android 实现。
  *
- * 本机备份默认落在公共 `Download/Neixo_Schedule`：
- * - Android 10+ 通过 MediaStore.Downloads 写入，不需要存储权限，卸载重装后文件仍在；
- * - 用户授权 SAF 目录后改用该目录，可跨重装自动枚举（重新授权一次即可）。
- *
- * 旧版本的公共 / 私有目录仍做只读扫描，保证升级前写下的备份还能列出来恢复。
+ * 备份默认落在公共 `Download/Neixo_Schedule`：Android 10+ 用 MediaStore.Downloads 写入（无需存储权限，卸载重装后仍在）；
+ * 用户授权 SAF 目录后改用该目录，可跨重装自动枚举。
+ * 旧版公共 / 私有目录仍做只读扫描，以恢复升级前写下的备份。
  */
 class AndroidBackupFileController(private val context: Context) : BackupFileController {
 
@@ -594,9 +592,7 @@ internal fun readBoundedUtf8(
 /**
  * 从任意 Context 向外层找到宿主 Activity（同 AndroidReminderController 的 findActivity 套路）。
  *
- * ⚠ 保持 `private`（文件级）：`AndroidReminderController.kt` 里也有一份同名扩展，
- * 改成 `internal` 会直接撞成 `Conflicting overloads` —— 这个包里的每个控制器
- * 各带一份自己的私有副本，是既定做法，别去「统一」它们。
+ * 保持 `private`（文件级）：`AndroidReminderController.kt` 里也有同名扩展，改成 `internal` 会撞成 `Conflicting overloads`。
  */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

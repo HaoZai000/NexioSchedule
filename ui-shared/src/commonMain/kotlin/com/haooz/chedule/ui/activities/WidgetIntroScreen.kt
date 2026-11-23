@@ -116,10 +116,7 @@ import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 /**
  * 预览小部件的**固定物理宽度**。
  *
- * ⚠ 绝不允许 `fillMaxWidth()`：卡内字号是固定 sp、内边距是固定 dp，宽度一跟着容器走，
- * 平板上卡片面积按平方放大而文字不变 ⇒ 「面积巨大、文字占比完全不对」。
- * 所有设备都取同一个 dp 宽度，只有可用宽度不足时才收敛（防止小屏溢出）。
- * 340dp 与真机 4×2 组件同量级，也约等于手机端原先的观感。
+ * 取固定物理宽度：字号与内边距为固定 sp/dp，宽度跟容器走会让平板卡片面积按平方放大而文字占比失衡。
  */
 private val WidgetPreviewMaxWidth = 340.dp
 
@@ -386,14 +383,8 @@ fun WidgetIntroScreen(
 }
 
 /**
- * 翻页指示器：三颗里有一颗会「跑」。
- *
- * 位置直接取 `currentPage + currentPageOffsetFraction`，手指拖到哪它就跟到哪；
- * 松手后由 pager 自己的吸附动画把它带整 —— 视觉上的「吸住」就是这两段接起来的，
- * 不需要另外写 spring。宽度、颜色按与它重合的程度逐帧插值，所以是「拉长过去」而不是跳格。
- *
- * ⚠ 全程在 **draw 阶段** 读 pager 状态：拖动时只脏这一条 Canvas，不重组整页
- * （这页的节点数不便宜，见 topics/pager-perf.md 的口径）。
+ * 翻页指示器：位置取 `currentPage + currentPageOffsetFraction`，跟手并由 pager 吸附动画带回整点，
+ * 宽度与颜色按重合度逐帧插值。全程在 draw 阶段读 pager 状态，拖动只脏这条 Canvas，不重组整页。
  */
 @Composable
 private fun WidgetPagerIndicator(
@@ -590,8 +581,7 @@ private val LocalWidgetGlass = compositionLocalOf<WidgetGlassSpec?> { null }
 /**
  * 小部件根节点：壁纸单独录进采样层，卡片从层外采「自己背后那块」。
  *
- * ⚠ 采样节点必须在被录的子树**外面**（与课表页玻璃按钮同一套路）：
- * 录进去的话卡片会采到自己，模糊出来是一团糊。
+ * 采样节点须在被录子树之外，否则卡片采到自己、模糊成一团。
  */
 @Composable
 private fun WidgetGlassHost(

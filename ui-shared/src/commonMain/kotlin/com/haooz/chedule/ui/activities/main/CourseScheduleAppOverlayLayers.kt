@@ -304,8 +304,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                     style = overlayGlassStyle,
                                     solidBacking = floatSolidBacking,
                                     isTablet = isTablet,
-                                    // ⚠ 必须把浮层 Box 的高度原样传给卡片，否则长按浮层会偏上：
-                                    // 两者高度不一致时按顶部对齐，视觉中心偏上 (heightPx − 卡片高)/2。
+                                    // 浮层 Box 高度原样传给卡片：两者高度不同时按顶部对齐，浮层视觉中心会偏上。
                                     customCardHeightDp = with(density) { heightPx.toDp().value },
                                 )
                             }
@@ -622,8 +621,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         isCustomizeExiting = true
                     }
                 }
-                // ⚠ 必须 remember：`asImageBitmap()` 每次调用都新建包装对象，不 remember 会让
-                // 页面里 `remember(wallpaperBitmap, …)` 之类的 key 每帧都变（白跑一遍计算）。
+                // 须 remember：asImageBitmap() 每次新建包装对象，不 remember 会让以位图为 key 的计算每帧白跑。
                 val customizeSnapshotImage = customizeSnapshot
                 val customizeWallpaperImage = wallpaperBitmap
                 // 搭配缩略图：页面只认「两张图」，宿主的 Combination（含 Bitmap，要做
@@ -1127,9 +1125,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                             switchCardBitmap = null
                                             switchCardBounds = null
                                             switchAnimRunning = false
-                                            // ⚠ mainScreenShot 这里**不能释放**：退出方向
-                                            // （切换页 → 主界面）的「主内容层」也要用它，
-                                            // 否则返回时的快照又没有顶栏/底栏。退出动画结束时才回收。
+                                            // mainScreenShot 此处不释放：退出方向的主内容层仍要用它，否则返回快照缺顶栏/底栏。
                                         }
                                     }
                                 },

@@ -14,13 +14,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 跨周调课（拖着课翻周后松手）的拆分/合并语义回归。
- *
- * 这条路径以前只有假期调休列能触发，UI 放开「任意周 → 任意周」后成为常规入口：
- * `moveWeekInPlace` 的四个分支（同位置跨周只挪周次 / 合并同源 / 单周直接改 / 多周拆分）
- * 里跨周用到的三条都在这里过一遍。
- *
- * 语义约定：**移动** —— 源周少一节，目标周多一节。
+ * 跨周调课的拆分/合并语义回归。
+ * `moveWeekInPlace` 四分支（同位置跨周只挪周次 / 合并同源 / 单周直接改 / 多周拆分）中跨周用到的三条都在此覆盖；语义为移动：源周少一节、目标周多一节。
  */
 class CourseRepositoryCrossWeekMoveTest {
 

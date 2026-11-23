@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 
 /**
  * 作息绑定：真相在 `schedule.time_config_id`，prefs 键是镜像，两边都断言。
- * ⚠ `CourseRepository` 是单例，prefs 在首次构造时钉死，测试类之间共用。
+ * `CourseRepository` 是单例，prefs 在首次构造时钉死，测试类之间共用。
  */
 class TimeConfigBindingTest {
 

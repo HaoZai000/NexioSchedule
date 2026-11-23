@@ -38,12 +38,8 @@ interface WallpaperBackend {
     fun screenBoundsPx(): Pair<Int, Int>
 
     /**
-     * 保存尺寸策略：cover 到当前屏幕，只缩不扩，长边封顶 2×屏幕长边；
-     * 返回应保存的 (宽, 高)，与原图相同即原样保存。幂等，多层链路重复应用安全。
-     *
-     * ⚠ 曾用「屏幕长短边」做目标，横图被按短边对齐屏宽砍高度
-     * （4000×3000 → 1674×1256），竖屏 cover 再放大 2.2 倍，即「选完壁纸很糊」根因。
-     * 短边不足屏幕的小图无解，原样保存、显示侧放大是唯一选择。
+     * 保存尺寸策略：cover 到当前屏幕，只缩不扩，长边封顶 2×屏幕长边；返回应保存的 (宽, 高)，幂等。
+     * 目标是当前屏幕方向而非长短边，否则横图按短边砍高、竖屏再放大导致糊。
      */
     fun saveTargetSize(width: Int, height: Int): Pair<Int, Int> {
         if (width <= 0 || height <= 0) return width to height
@@ -63,15 +59,10 @@ interface WallpaperBackend {
     }
 }
 
-/**
- * 壁纸存储。
- *
- * ⚠ 存储路径是数据兼容契约：文件名与落盘根目录（[AppFiles.root]）逐字勿改，
- * 否则存量用户壁纸静默丢失。后缀 `.webp` 仅为名字，解码按内容识别格式而非扩展名。
- */
+/** 壁纸存储；文件名与落盘根目录（[AppFiles.root]）是数据兼容契约，改动会丢失存量壁纸。 */
 object WallpaperStore {
 
-    /** 壁纸文件名；数据兼容契约，勿改。 */
+    /** 壁纸文件名，数据兼容契约。 */
     const val FILE_NAME = "appearance_wallpaper.webp"
 
     /** 测光网格边长（16×16）。 */
@@ -106,10 +97,7 @@ object WallpaperStore {
     var transformScale: Float = 1f
         private set
 
-    /**
-     * 写入当前生效的壁纸变换。
-     * ⚠ 须在已 remap 到当前屏幕后调用，否则旋转一圈画面会漂。
-     */
+    /** 写入当前生效的壁纸变换，须在 remap 到当前屏幕后调用，否则旋转后画面会漂。 */
     fun saveTransform(offset: Offset, scale: Float) {
         wallpaperOffset = offset
         transformScale = scale
@@ -204,8 +192,7 @@ object WallpaperStore {
     }
 
     /**
-     * 16×16 网格**感知加权平均亮度**（0.299R + 0.587G + 0.114B），阈值 128。
-     * ⚠ 与 Android 侧一致 —— 阈值改了会让「跟随壁纸」的主题在临界图上翻转。
+     * 16×16 网格感知加权平均亮度（0.299R + 0.587G + 0.114B），阈值 128，须与 Android 侧一致。
      *
      * @return null = 无壁纸或尺寸非法（调用方按「未测光」处理）
      */

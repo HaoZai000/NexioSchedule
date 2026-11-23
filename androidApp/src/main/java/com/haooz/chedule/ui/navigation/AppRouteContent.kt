@@ -55,13 +55,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 子页路由 → 页面的映射表。
+ * 子页路由 → 页面的映射表，是唯一需要知道「哪个路由对应哪个 Screen」的地方。
  *
- * 这是**唯一**需要知道「哪个路由对应哪个 Screen」的地方 —— 宿主只负责创建
- * [AppRouter]、渲染 [AppNavHost]，不关心具体有哪些页面。
- *
- * 本文件留在 androidApp：页面壳多已迁到 `:ui-shared`，这里只剩映射与 Android 能力装配。
- * 两模块**共享包名**，靠「无同名顶层符号」维持，新增页面时先确认另一侧没有同名文件。
+ * 宿主只负责创建 [AppRouter]、渲染 [AppNavHost]；页面壳多在 `:ui-shared`，这里只剩映射与 Android 能力装配。
+ * 两模块共享包名，靠「无同名顶层符号」维持；新增页面时须确认另一侧没有同名文件。
  */
 @Composable
 fun AppRouteContent(
@@ -104,8 +101,7 @@ fun AppRouteContent(
         AppRoute.AppreciateAuthor -> AppreciateAuthorRoute(router)
 
         // 文档壳路由，Android 注入平台能力。
-        // ⚠ context/activity 必须在组合期取好再捕获 —— `LocalContext.current` 是
-        // @Composable getter，写进非组合 lambda 会编不过。
+        // context/activity 在组合期取好再捕获：LocalContext.current 是 @Composable getter，写进非组合 lambda 编不过。
         AppRoute.PreferenceSettings -> {
             val context = LocalContext.current
             val activity = LocalActivity.current

@@ -2,7 +2,7 @@ package com.haooz.chedule.i18n
 
 /** 切换课表 / 课程管理 / 排班模式相关页面文案 */
 object SwitchStr {
-    // ⚠ 中文侧必须与 core CourseRepository.DEFAULT_FOLDER_NAME 逐字一致
+    // 中文侧与 core CourseRepository.DEFAULT_FOLDER_NAME 逐字一致。
     val defaultFolderName = L("默认文件夹", "Default folder")
 
     // —— 切换课表（列表与标题） ——

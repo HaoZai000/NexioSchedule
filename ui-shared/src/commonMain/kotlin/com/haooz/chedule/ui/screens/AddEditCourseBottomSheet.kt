@@ -289,7 +289,7 @@ fun AddEditCourseBottomSheet(
             onConfirm(course)
             onDismissRequest()
         } else {
-            // 一节课都没选就点确定：以前是静默不动（看起来像点了没反应）
+            // 一节课都没选就点确定时给出提示，而非静默不动。
             showToast(CourseEditStr.selectWeeksFirst())
         }
     }

@@ -1,12 +1,6 @@
 package com.haooz.chedule.data.platform
 
-/**
- * 应用更新控制器。Android 实现是 `AndroidUpdateController`，桌面/iOS 用 [NoopUpdateController]；
- * 本地安装包用绝对路径字符串表示（commonMain 没有 `java.io.File`）。
- *
- * ⚠ [checkForUpdate] / [hasValidApk] / [resolveApkUrl] 是阻塞 IO，调用方需用 `withContext(ioDispatcher)`
- * 包住；[downloadApk] 是 suspend，实现内部自行切调度器。
- */
+/** 应用更新控制器；[checkForUpdate] 等为阻塞 IO，调用方须用 withContext(ioDispatcher) 包裹。 */
 interface UpdateController {
     /** 当前安装的版本号；取不到时为 `"未知"`。 */
     val currentVersion: String

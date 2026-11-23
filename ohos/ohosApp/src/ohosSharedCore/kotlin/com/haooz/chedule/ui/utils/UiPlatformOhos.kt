@@ -21,12 +21,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 /**
  * 当前平台。
  *
- * `AppPlatform` 只有 Android / Ios / Desktop 三值，鸿蒙是「三者之外的 native 宿主」。
- * 取 [AppPlatform.Desktop] 是因为它代表「没有 Android 专属语义、也没有 iOS 原生 chrome 接管」，
- * 与鸿蒙当前形态最接近。
- *
- * ⚠ 目前 UI 层没有任何调用点（`currentAppPlatform()` 全仓库只在定义处出现），
- * 所以这个取值暂时无行为影响；将来真要按平台分叉时，应该给枚举加 `Ohos` 值而不是复用别的。
+ * `AppPlatform` 只有 Android / Ios / Desktop 三值，鸿蒙取 [AppPlatform.Desktop]——它代表「无 Android 专属语义、也无 iOS 原生 chrome 接管」，与鸿蒙最接近。
+ * 目前 UI 层无调用点，取值暂无行为影响；将来按平台分叉时应给枚举加 `Ohos` 值而非复用别的。
  */
 actual fun currentAppPlatform(): AppPlatform = AppPlatform.Desktop
 
@@ -51,16 +47,9 @@ actual fun screenHeightDp(): Int {
 /**
  * 屏幕物理圆角（px）。
  *
- * 数据来自 ArkTS 的 `Display.getRoundedCorner()`（API 17+，单位 px，无需权限），
- * 经 `setAppEnv` 传进来存在 [OhosEnv.screenCornerRadiusPx]。
- *
- * 与 Android/iOS 的差别只有一点：Android 能拿到「每个角各自的值」，
- * 鸿蒙这个 API 只给一个半径（API 23+ 的 `RoundedCorner[]` 才有分角数据，
- * 我们这一档 SDK 拿不到），所以四角按同一个值填。
- * 折叠屏/外接屏这类四角确实不同的场景会有细微差别，但常规直板机完全一致。
- *
- * 无圆角设备（外接显示器、部分模拟器）返回 0 = 不裁切；消费方的 `coerceAtLeast`
- * 会兜底出最小圆角，不会退化成硬直角。
+ * 来自 ArkTS `Display.getRoundedCorner()`（API 17+，px，无需权限），经 `setAppEnv` 存入 [OhosEnv.screenCornerRadiusPx]。
+ * 该 API 只给一个半径（API 23+ 的 `RoundedCorner[]` 才有分角数据，当前 SDK 拿不到），故四角同值；折叠屏 / 外接屏会有细微差别。
+ * 无圆角设备返回 0 = 不裁切，消费方的 `coerceAtLeast` 兜底出最小圆角。
  */
 @Composable
 actual fun rememberScreenCornerRadiiPx(): ScreenCornerRadiiPx {

@@ -104,6 +104,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
@@ -127,15 +128,9 @@ var bitmapRecycler: ((ImageBitmap) -> Unit)? = null
 internal const val CUSTOMIZE_ENTRY_DELAY_MS = 320L
 
 /**
- * 课表主界面外壳：注入宿主能力与组合期上下文、搭背景与采样层，再交给
- * [CourseScheduleAppMainContent] 和 [CourseScheduleAppOverlayLayers] 绘制。
- *
- * - 平台差异全部走参数：不支持的能力传 `null`，对应入口整体不渲染。
- * - 宿主参数写入 [CourseScheduleAppState] 的普通字段（不触发重组）；`collectAsState` 留在
- *   本作用域，靠这里重组把新值带进子组合。
- * - 高频动画量只在 draw 阶段读：组合期读 `Animatable.value` 会让整个外壳逐帧重组。
- * - 采样层按「谁采谁」分层，见 [CourseScheduleAppState] 中各 backdrop 的说明。
- *
+ * 课表主界面外壳：注入宿主能力与组合期上下文、搭背景与采样层，再交给 [CourseScheduleAppMainContent] 与 [CourseScheduleAppOverlayLayers] 绘制。
+ * 平台差异走参数（不支持传 `null` 即不渲染）；宿主参数写入 [CourseScheduleAppState] 普通字段，`collectAsState` 留本作用域；
+ * 高频动画量只在 draw 阶段读；采样层分层见 [CourseScheduleAppState]。
  * @param resumeCount 宿主 resume 次数，>1 时才刷新设置与课表（冷启动不重复全量刷新）。
  * @param showUpdateSettings iOS 走 App Store 时传 `false`，设置页不显示更新入口。
  */
@@ -176,12 +171,6 @@ fun CourseScheduleApp(
     var onboardingFinishing by remember { mutableStateOf(false) }
     // 入场圆角裁切要在动画结束前一直保留（引导消失比入场动画早，不能拿 showOnboarding 当判据）
     var mainEnterClipActive by remember { mutableStateOf(false) }
-    LaunchedEffect(onboardingFinishing) {
-        if (!onboardingFinishing) return@LaunchedEffect
-        mainEnterClipActive = true
-        delay(OOBE_HOME_ENTER_MILLIS.toLong())
-        mainEnterClipActive = false
-    }
     val mainEnterScale by animateFloatAsState(
         targetValue = if (onboardingFinishing || !showOnboarding) 1f else 1.36f,
         animationSpec = tween(
@@ -190,6 +179,13 @@ fun CourseScheduleApp(
         ),
         label = "mainEnterScale",
     )
+    // 入场裁切跟真实动画走：scale 精确到位才撤，掉帧拖长动画时不会提前撤出圆角跳变
+    LaunchedEffect(onboardingFinishing) {
+        if (!onboardingFinishing) return@LaunchedEffect
+        mainEnterClipActive = true
+        snapshotFlow { mainEnterScale }.first { it >= 1f }
+        mainEnterClipActive = false
+    }
     val mainEnterAlpha by animateFloatAsState(
         targetValue = if (onboardingFinishing || !showOnboarding) 1f else 0f,
         animationSpec = tween(
@@ -840,10 +836,7 @@ fun CourseScheduleApp(
                 )
             }
 
-            // ⚠ 这些动画值不要写成 `rememberUpdatedState(x.value)`：那是在组合期读
-            //   `Animatable.value`，长按菜单模糊 / 开洞缩放 / 面板位移期间外壳会逐帧重组
-            //   （实测长按后每 11~14ms 一次，整张课表跟着重跑）。lambda 里直接读即可，
-            //   它只在 draw 阶段执行，订阅落在 draw 上。
+            // 动画值用 lambda 直读、不写 rememberUpdatedState(x.value)：后者在组合期读 value，会让外壳逐帧重组。
             val latestShowCustomize by rememberUpdatedState(showCustomizePage)
             val latestIsCustomizeExiting by rememberUpdatedState(isCustomizeExiting)
 
@@ -893,9 +886,7 @@ fun CourseScheduleApp(
                             customizeExitScale.value != 1f ||
                             customizeCoverScale.value != 1f ||
                             customizeCoverAlpha.value != 1f
-                    // ⚠ 拖课卡（isDraggingCard）也刻意不在此列：浮动卡片画在录制层**之上**，
-                    //   根本不进 backdrop 像素；原卡隐藏 / 落点高亮由 recordKey 的
-                    //   isDraggingCard 在起手、收手各补一帧。
+                    // 拖课卡不在此列：浮卡画在录制层之上、不进 backdrop，其隐藏/高亮由 recordKey 在起收手各补一帧。
                 }
             }
 

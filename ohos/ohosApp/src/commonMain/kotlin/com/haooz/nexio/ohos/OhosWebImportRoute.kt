@@ -32,11 +32,8 @@ import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 /**
  * 鸿蒙的网页导入页（纯 ArkUI 界面）。
  *
- * 网页、顶栏（返回 / 刷新 / 标题）、底部条、弹窗全部由 ArkTS 画 —— 这一层只做：
- * 路由生命周期、导入结果的落库与收尾、系统返回键转发。
- *
- * ⚠ 刻意不发布 Compose 的 doc chrome：那套是「一层一个 Navigation 壳」，
- * 转场期间会与新页顶栏同时出现两套按钮，退出时还会比网页先走。
+ * 网页、顶栏、底部条、弹窗全由 ArkTS 绘制；本层只做路由生命周期、导入结果落库与收尾、系统返回键转发。
+ * 不发布 Compose 的 doc chrome：那套「一层一个 Navigation 壳」会在转场时与新页顶栏同时出现两套按钮，退出时还比网页先走。
  */
 @Composable
 fun OhosWebImportRoute(router: AppRouter) {

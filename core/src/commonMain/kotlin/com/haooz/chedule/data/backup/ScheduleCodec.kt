@@ -19,17 +19,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
-// 课表数据模型 ↔ JSON 的显式字段清单编解码（手写清单，因 kotlinx-serialization 编译器插件本机不可用）。
-//
-//  兼容性判据是「字段集合 + 字段名 + 值的语义」，不是逐字相等：JSON 对象按规范无序，两端按名字取值。
-//  与 Gson 的对齐点：null 字段省略、默认值照写、Long 原样输出、`<>&='` 不转义；缺字段导致的 null 由调用方 sanitize* 兜底。
+// 模型 ↔ JSON 的显式字段清单编解码（本机无 kotlinx-serialization 编译器插件而手写）。
+// 兼容性看字段集合/名字/语义而非逐字相等；对齐 Gson：省略 null、写默认值、Long 原样、<>&=' 不转义。
 
-/**
- * 落盘/备份用的 JSON 实例。
- *
- * ⚠ 不要拿 `JsonSupport` 里那个内部实例来序列化模型 —— 那个是给动态 JsonElement 解析用的，
- * 语义取向不同（它对 null 会写 `JsonNull`）。
- */
+/** 落盘/备份专用 JSON 实例：与 JsonSupport 的动态解析实例不同（后者会把 null 写成 JsonNull）。 */
 internal val scheduleJson: Json = Json {
     // Gson 会写默认值（真实备份里 `isCustomTime:false` / `selectedWeeks:[]` 都在）
     encodeDefaults = true
@@ -38,10 +31,8 @@ internal val scheduleJson: Json = Json {
 }
 
 /**
- * 把「值可能是 null」的 Map 转成 JSON，递归跳过对象里的 null 值（对应 Gson `serializeNulls = false`）。
- *
- * ⚠ 必须递归：`specialBlocks` / `routines` 是嵌套对象，只跳顶层的话内层 `"items":null` 照样写出。
- * ⚠ 数组元素里的 null 要保留：`serializeNulls` 只影响对象字段，集合元素照写 null。
+ * Map → JSON，递归跳过对象里的 null（对齐 Gson serializeNulls=false）。
+ * 数组元素中的 null 要保留：serializeNulls 只影响对象字段。
  */
 private fun plainValueToJsonWithoutNulls(value: Any?): JsonElement? = when (value) {
     null -> null
@@ -105,12 +96,7 @@ fun Course.toJsonMap(): Map<String, Any?> = buildMap {
     }
 }
 
-/**
- * JSON Map → `Course`。
- *
- * ⚠ 缺字段取零值（0 / "" / emptyList / null），刻意不用 Kotlin 构造默认值 —— 与 Gson 的
- * `UnsafeAllocator` 路径一致（绕开构造器，非空 `String` 字段因此会变 null），由调用方 sanitize* 兜底。
- */
+/** JSON Map → Course：缺字段取零值而非 Kotlin 默认值，对齐 Gson 绕开构造器的路径，由 sanitize* 兜底。 */
 fun courseFromJsonMap(map: Map<*, *>): Course = Course(
     id = map.str("id") ?: "",
     name = map.str("name") ?: "",
@@ -353,10 +339,7 @@ fun timeConfigFromJsonMap(map: Map<*, *>): TimeConfig {
 fun encodeTimeConfig(config: TimeConfig): String =
     scheduleJson.encodeToString(JsonElement.serializer(), toJsonElementWithoutNulls(config.toJsonMap()))
 
-/**
- * JSON 串 → `TimeConfig`。顶层不是对象或格式非法时抛异常（Gson 同），调用点用 `runCatching` 兜。
- * ⚠ 调用方拿到之后必须再过 [TimeConfig.sanitize]。
- */
+/** JSON 串 → TimeConfig：顶层非对象或非法时抛异常，调用点 runCatching 兜底并须再过 [TimeConfig.sanitize]。 */
 fun decodeTimeConfig(json: String): TimeConfig {
     val element = parseJsonElement(json)
     val map = jsonToPlainValue(element) as? Map<*, *>

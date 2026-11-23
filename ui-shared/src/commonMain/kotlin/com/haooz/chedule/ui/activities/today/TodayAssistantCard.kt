@@ -95,18 +95,8 @@ import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.theme.NexioTheme
 
 /**
- * 中文现象文本 → 图标。
- *
- * 按**关键词**匹配而不是枚举：三家源的现象词表各写各的（"小到中雨"/"强阵雨"/"霾"），
- * 枚举永远落后一步，关键词包含关系才是稳的。internal 是因为天气详情页也要用同一套，
- * 两处图标打起来比没有图标更难看。
- *
- * 判断顺序是**强度从重到轻**，不是从常见到少见：
- * 「大到暴雪」同时含"暴雪"和"雪"，先命中哪条决定画哪个图标；暴雨/大雪排在小雨/小雪前面，
- * 否则所有雨天都会退化成毛毛雨图标。同理「雨夹雪」必须排在"雨"判定之前。
- *
- * ⚠ 资源里**没有风图标、也没有"未知"图标**：大风借中性云顶替，空现象同样走中性云 ——
- * 千万别让它落到兜底的"晴"（阴天显示大太阳是最容易被当成 bug 报上来的）。
+ * 中文现象文本 → 图标，按关键词匹配（枚举会落后于各源的词表）、强度从重到轻判断。
+ * 没有风/未知图标，大风与空现象走中性云，避免兜底成"晴"。
  */
 internal fun weatherIconRes(type: String, isNight: Boolean = false): DrawableResource = when {
     type.contains("冰雹") || type.contains("雷") -> Res.drawable.icon_t_storm
@@ -638,8 +628,7 @@ fun TodayAssistantCard(
     val nameStyle = remember(textStyles) { textStyles.body1.copy(fontSize = 18.sp) }
     val metaStyle = remember(textStyles) { textStyles.body2.copy(fontSize = 13.sp) }
     val countdownStyle = remember(textStyles) { textStyles.footnote1.copy(fontSize = 13.sp) }
-    // ⚠ 不要回落到 courses.lastOrNull()：全部上完后状态已是「当前没有课程」，
-    //   颜色却还挂着最后一节课 —— 那就是一片永远散不掉的残留色斑
+    // 不回落到最后一节课：全部上完后该状态是「当前没有课程」，回落会留下散不掉的残留色
     val tintCourse = courseStatus.currentCourse ?: courseStatus.nextCourse
     val isDarkTheme = isAppDarkTheme()
     val tintTarget = remember(tintCourse, isDarkTheme) {
@@ -705,8 +694,7 @@ fun TodayAssistantCard(
         }
     }
 
-    // ⚠ 别给这个 Box 挂 animateContentSize：它会按目标尺寸裁内容，首帧就是从 0 高度展开、
-    //   底部圆角先被切成直角。高度变化交给下面各行动画自己收拢
+    // 不挂 animateContentSize：它会按目标尺寸裁内容，高度变化交给各行动画收拢
     Box(modifier = Modifier.fillMaxWidth()) {
         BlurCard(
             surfaceOpacity = surfaceOpacity,
@@ -737,8 +725,7 @@ fun TodayAssistantCard(
                 val name = active?.name
                     ?: if (courses.isEmpty()) AssistantStr.noCourseTodayRest() else AssistantStr.noCourseNow()
 
-                // ⚠ AnimatedVisibility 播 exit 时 content 仍在重组，此时 label / timeMessage 已是空串；
-                //   必须留住最后一次非空值，否则那行先瞬间消失、只剩空白慢慢收
+                // 留住最后一次非空文案：exit 期间 content 仍在重组，label/timeMessage 已空
                 val lastLabel = remember { arrayOf("") }
                 val lastTime = remember { arrayOf("") }
                 if (label.isNotBlank()) lastLabel[0] = label

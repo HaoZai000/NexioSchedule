@@ -11,15 +11,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * 全字段往返：造一门「每个字段都不是默认值」的课，写进去再读出来，整体相等。
- *
- * 为什么用 `assertEquals(full, loaded)` 而不是逐字段断言：`Course` 是 data class，
- * `equals` 比的就是全部字段 —— 少映射一个字段，读回的那一项就是默认值，断言立刻红。
- * 逐字段写反而容易在加字段时忘了补一条，那就和被测的 bug 同型了。
- *
- * 覆盖两条写入路径：
- * - [SqliteCourseRowStore.replaceAll]（恢复备份，自带自校验）
- * - [SqliteCourseRowStore.writeDiff]（日常编辑，**没有**自校验，是最容易漏的地方）
+ * 全字段往返：造一门每个字段都不是默认值的课，写进去再读出来整体相等。
+ * 用 `assertEquals(full, loaded)` 而非逐字段断言：`Course` 是 data class，`equals` 比全部字段，少映射一个字段读回即默认值。
+ * 覆盖两条写入路径：[SqliteCourseRowStore.replaceAll]（恢复备份，自带自校验）与 [SqliteCourseRowStore.writeDiff]（日常编辑，无自校验）。
  */
 class CourseRoundTripTest {
 

@@ -45,13 +45,10 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * 网页导入宿主 —— 鸿蒙端用 ArkUI 的 `Web` 组件（Kotlin 侧没有 WebView）。
+ * 网页导入宿主 —— 鸿蒙用 ArkUI 的 `Web` 组件（Kotlin 侧没有 WebView）。
  *
- * 与 Android / iOS 的关键差异（架构事实，不是偷懒）：
- * - 网页是 ArkUI 的兄弟节点，画在覆盖层 Compose 之上、原生顶栏之下。所以
- *   [Content] 是空实现 —— 页面把「壳」照常组合出来，网页本体由宿主叠上去。
- * - 因为网页压在 Compose 之上，页面里的底部胶囊与三个对话框会被盖住：底部胶囊与
- *   `alert/prompt/单选` 都由 ArkTS 原生画；这里只保留课程落库与流程收尾（共享内核）。
+ * 网页是 ArkUI 的兄弟节点，画在覆盖层 Compose 之上、原生顶栏之下，故 [Content] 是空实现（壳照常组合，网页由宿主叠加）。
+ * 网页压在 Compose 之上会盖住底部胶囊与对话框：这些由 ArkTS 原生绘制；本层只保留课程落库与流程收尾。
  */
 private object WebHostBridge {
 
@@ -185,7 +182,7 @@ private class OhosWebHostController {
             put("desktop", config.isDesktopMode)
             put("schoolName", config.schoolName)
             put("currentSchedule", config.currentScheduleName)
-            // ⚠ 必须是 JSON 数组：写成字符串会让 ArkTS 侧 ForEach 拿到 string 直接崩
+            // 必须是 JSON 数组：写成字符串会让 ArkTS 侧 ForEach 拿到 string 直接崩
             putJsonArray("schedules") {
                 config.scheduleNames.forEach { add(it) }
             }

@@ -9,15 +9,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * [SchoolRepository] 的迁移等价性验证。
- *
- * 这次改动把它的文件访问从 `Context.filesDir` + `java.io.File` 换成了注入的 [AppFiles]，
- * **涉及真实数据落盘**，所以要验证的不是「能编译」，而是：
- * - 路径逐字未变（`repo/index/school_index.pb`、`repo/schools/resources`）
- * - 「本地不存在才从内置资源引导」的分支仍正确
- * - 引导后能解析出与直接解析同样的结果
- *
- * 用真实生产索引做夹具（与 SchoolIndexRealFileTest 同一份 78,911 字节快照）。
+ * [SchoolRepository] 的迁移等价性验证：文件访问从 `Context.filesDir` + `java.io.File` 换成注入的 [AppFiles]，涉及真实数据落盘。
+ * 验证路径逐字未变（`repo/index/school_index.pb`、`repo/schools/resources`）、「本地不存在才从内置资源引导」分支仍正确、引导后解析结果与直接解析一致。
+ * 夹具用真实生产索引（与 SchoolIndexRealFileTest 同一份 78,911 字节快照）。
  */
 class SchoolRepositoryTest {
 

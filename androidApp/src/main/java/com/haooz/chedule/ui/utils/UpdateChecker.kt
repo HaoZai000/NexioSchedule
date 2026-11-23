@@ -17,13 +17,10 @@ import java.util.zip.ZipFile
 /**
  * 更新 APK 的校验与清理入口。
  *
- * 清理策略与 [UpdateInstaller] 下载路径对齐，按 **tag 有效性** 保留，而不是「按修改时间只留最新」：
- * - 目标 tag（update_settings.latest_tag）且包体完整 → 保留
- * - 其它 tag 的 update-*.apk → 删除
- * - 不完整/半成品（含 .part）→ 删除，即使它 mtime 最新
- * - 没有 latest_tag 时：至多保留一个完整 APK，同样先丢掉半成品
- *
- * 「完整」的判据见 [verifyApk]：必须真的能被 PackageManager 解析，而不是只看 ZIP 魔数。
+ * 清理策略按 tag 有效性保留（与 [UpdateInstaller] 下载路径对齐）：
+ * 目标 tag（update_settings.latest_tag）且包体完整才保留；其它 tag 的 update-*.apk、半成品（含 .part）删除，哪怕 mtime 最新；
+ * 没有 latest_tag 时至多留一个完整 APK，同样先丢半成品。
+ * 「完整」以 [verifyApk] 为准：须能被 PackageManager 解析，而非只看 ZIP 魔数。
  */
 internal object UpdateChecker {
 
@@ -156,11 +153,9 @@ internal object UpdateChecker {
     }
 
     /**
-     * 把一次检查到的 release 落到 update_settings 缓存（弹窗与设置页共用同一份）。
+     * 把一次检查到的 release 落到 update_settings 缓存（弹窗与设置页共用）。
      *
-     * 这里**原样缓存** apkUrl，即使它为空：release 先创建、APK 资产后上传时，
-     * 当天缓存下来的会是空串。此时不写缓存反而会让弹窗拿到的是别的 tag，
-     * 那比空串更危险（会把别的版本下到当前 tag 的文件名下）。
+     * apkUrl 原样缓存，即使为空：release 先建、APK 资产后上传时当天会缓存空串；不写反而会让弹窗拿到别的 tag。
      * 空值由 [resolveApkUrl] 在下载时回源补齐。
      */
     fun persistRelease(context: Context, release: GiteeRelease) {
@@ -180,17 +175,8 @@ internal object UpdateChecker {
     /**
      * 解析 [tag] 对应的 APK 下载地址，解析不到返回 null。
      *
-     * 缓存优先，但**不接受缓存里的空值**。`last_check_date` 会把一次失败的检查
-     * 缓存一整天，若 release 当时还没挂上 APK 资产，缓存里就是空串；
-     * 弹窗直接放弃的话会一直报「未找到下载链接」，而进「设置 - 应用更新」
-     * 重新检查反而能下——两条路径行为不一致。
-     *
-     * 缓存不可用时回源重查（两种通道各试一次，因为 tag 可能来自另一通道），
-     * 命中即回写缓存，让后续进入设置页时也拿到同一个地址。
-     *
-     * 缓存里的 tag 与 [tag] 不一致时**不复用**那条链接，否则会把别的版本
-     * 下到 [tag] 的文件名下。
-     *
+     * 缓存优先，但不接受空值；缓存不可用（或 tag 不一致）时回源重查，两种通道各试一次（tag 可能来自另一通道），命中即回写缓存。
+     * tag 不一致时绝不复用缓存链接，否则会把别的版本下到 [tag] 的文件名下。
      * 需在 IO 线程调用。
      */
     fun resolveApkUrl(
@@ -286,16 +272,11 @@ internal object UpdateChecker {
     }
 
     /**
-     * 安装包完整性校验：能不能安全交给系统安装器。
+     * 安装包完整性校验：能否安全交给系统安装器，任一层失败即判定不可用并给出可展示原因。
      *
-     * 分层校验，任一层失败即判定不可用，并给出可展示的原因：
-     * 1. 体积 + ZIP 魔数：挡住明显的半成品/空文件
-     * 2. ZIP 中央目录 + AndroidManifest.xml：挡住截断包与「HTML 错误页伪装成 APK」
-     * 3. PackageManager 解析归档：与系统安装器同一套解析逻辑，能提前复现「解析失败」
-     * 4. 包名一致、versionCode 递增：挡住张冠李戴的包
-     * 5. 签名证书与已安装应用一致：挡住签名不符导致的安装失败
-     * 6. （可选）服务端下发的 SHA-256：字节级校验
-     *
+     * 1. 体积 + ZIP 魔数（挡半成品 / 空文件）；2. ZIP 中央目录 + AndroidManifest.xml（挡截断包与 HTML 错误页伪装）；
+     * 3. PackageManager 解析归档（与系统安装器同源，提前复现解析失败）；4. 包名一致、versionCode 递增；
+     * 5. 签名证书与已安装应用一致；6.（可选）服务端下发的 SHA-256 字节级校验。
      * 需在 IO 线程调用。
      */
     fun verifyApk(context: Context, file: File, expectedSha256: String? = null): ApkCheck {

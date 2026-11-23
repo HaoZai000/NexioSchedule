@@ -30,18 +30,10 @@ import platform.UniformTypeIdentifiers.UTTypeItem
 import platform.darwin.NSObject
 
 /**
- * [BackupFileController] 的 iOS 实现 —— 备份目录扫描（`Documents/Neixo_Schedule`）、
- * 系统文件选择器（`UIDocumentPickerViewController`）、备份文件的写 / 读 / 删。
- *
- * ⚠ 备份目录用 **Documents**（[AppFiles.root]）：Info.plist 开了 `UIFileSharingEnabled`
- * 与 `LSSupportsOpeningDocumentsInPlace`，用户能在「文件」App 里直接看到并拷走备份 ——
- * 与 Android 放公共 Download 的意图一致。
- *
- * ⚠ `UIDocumentPickerViewController.delegate` 是**弱引用**：delegate 必须由本类强引用持有
- *（[pickDelegate]），否则 picker 一弹出来就被回收，回调永远不来（表现为「选完没反应」）。
- *
- * ⚠ 别和 [IosScheduleFileController] 合并：两者都是文件 I/O，但「应用自己的备份目录」
- * 与「用户选定的任意位置」生命周期、失败文案完全不同（见 KMP 迁移文档的两条 I/O 分工线）。
+ * [BackupFileController] 的 iOS 实现：备份目录扫描（`Documents/Neixo_Schedule`）、系统文件选择器（`UIDocumentPickerViewController`）、读写删备份文件。
+ * 备份目录用 Documents（[AppFiles.root]）：Info.plist 开 `UIFileSharingEnabled` 与 `LSSupportsOpeningDocumentsInPlace`，用户可在「文件」App 拷走备份，与 Android 公共 Download 意图一致。
+ * `UIDocumentPickerViewController.delegate` 是弱引用，delegate 由本类强引用（[pickDelegate]），否则 picker 弹出后被回收、回调不来。
+ * 不与 [IosScheduleFileController] 合并：前者是应用自己的备份目录、后者是用户选定位置，生命周期与失败文案不同。
  */
 class IosBackupFileController : BackupFileController {
 

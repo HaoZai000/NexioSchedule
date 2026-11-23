@@ -25,22 +25,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * [ScheduleCodec] 与**真实 Gson** 的差分对拍 —— R2 数据层迁移的安全网。
- *
- * ## 判据：语义相等，不是逐字相等
- *
- * Gson 按声明顺序输出字段、保留 Map 插入顺序；而真实用户备份里 `_courses` 的字段是
- * **字母序** —— 那是 release 构建被 **R8 重排字段**的产物。JSON 对象按规范无序，
- * 两端都按名字取值，所以**字段顺序不是兼容契约**。
- *
- * 因此用「**解析回 Map 后比较**」：Map 相等与键顺序无关，数字统一成 Double 后也比较得动。
- * 这既能抓住真正的兼容性问题（字段名/字段集合/值/类型），又不会被无意义的顺序差异绊倒。
- *
- * ## 数据来源
- *
- * `全部备份_20261009_155825.json`（真实全量备份）。文件不在时打印警告并跳过。
- *
- * ⚠ 本文件不入库（用户长期要求）。
+ * [ScheduleCodec] 与真实 Gson 的差分对拍。
+ * 判据为语义相等而非逐字相等：JSON 字段顺序不是契约（release R8 会重排），两端都按名字取值；解析回 Map 后比较，数字统一成 Double，可抓住字段名/集合/值/类型的差异。
+ * 数据来自 `全部备份_20261009_155825.json`（真实全量备份），文件不在时打印警告并跳过。
  */
 class ScheduleCodecGsonParityTest {
 
@@ -232,7 +219,7 @@ class ScheduleCodecGsonParityTest {
     }
 
     /**
-     * ⚠ 这批最容易出错的地方：Gson 走 `UnsafeAllocator` 绕开构造器，
+     * 对拍重点：Gson 走 `UnsafeAllocator` 绕开构造器，
      * **缺字段会让非空字段变 null**，`sanitize()` 正是靠这个兜底。
      * 手写解码若图省事取 Kotlin 构造默认值（`morningSections = 4`），
      * 就会跳过 `total <= 0 → 4/4/4` 的恢复分支。这个用例逐个字段钉死。
@@ -268,14 +255,8 @@ class ScheduleCodecGsonParityTest {
     }
 
     /**
-     * **一处有意的行为改进**（不是回归，单独钉住以免被误判成 bug）。
-     *
-     * `{"routines":null}` 这种 JSON：Gson 会把 null 塞进 `TimeConfig.routines`（非空类型），
-     * 随后 `TimeConfig.sanitize()` 内部的 `raw.copy(...)` 因为要复制 `routines` 而**直接 NPE**。
-     * 也就是说**现有实现遇到这种数据会崩**。
-     *
-     * 手写解码把「显式 null」与「字段缺失」都归一成 `emptyList()`，
-     * 于是能正常走完 sanitize —— 这是**更健壮**，且不会改变任何正常数据的语义。
+     * `{"routines":null}` 的归一化：手写解码把显式 null 与字段缺失都归一成 `emptyList()`。
+     * Gson 会把 null 塞进非空类型 `TimeConfig.routines`，随后 `TimeConfig.sanitize()` 的 `raw.copy(...)` 因复制 `routines` 而 NPE；归一化后正常走完 sanitize，且不改变正常数据语义。
      */
     @Test
     fun `routines 显式为 null 时本实现比 Gson 更健壮（有意为之）`() {

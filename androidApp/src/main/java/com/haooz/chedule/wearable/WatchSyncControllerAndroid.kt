@@ -15,11 +15,9 @@ import kotlinx.coroutines.withContext
 /**
  * 把 [BleScheduleSender] 包装成 `ui-shared` 认识的 [WatchSyncController]。
  *
- * 权限交给调用现场申请：扫描前没授权就先弹系统对话框，用户同意后**这一次**继续，
- * 拒绝则抛错由面板显示文案——不做二次解释弹窗，用户再点一次系统还会问。
- *
- * 写法与 `rememberCalendarSyncAction` 一致：用 [CompletableDeferred] 把异步的权限回调接回协程，
- * 这样面板里的 `scope.launch { scan() }` 可以原地等结果。
+ * 权限由调用现场申请：扫描前未授权则弹系统对话框，同意后本次继续，拒绝则抛错由面板显示文案。
+ * 写法同 `rememberCalendarSyncAction`：用 [CompletableDeferred] 把异步权限回调接回协程，
+ * 使面板里 `scope.launch { scan() }` 可原地等结果。
  */
 @Composable
 fun rememberWatchSyncController(): WatchSyncController {

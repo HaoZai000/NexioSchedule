@@ -11,7 +11,7 @@ import java.util.Properties
  * 桌面的存储装配：与 Android / iOS 同一个 `nexio.db` schema、同一份 [SqlDriverBackend]，
  * 差别只有 driver（`JdbcSqliteDriver`）。
  *
- * ⚠ `JdbcSqliteDriver` **不像** `AndroidSqliteDriver` / `NativeSqliteDriver` 那样接 schema
+ * `JdbcSqliteDriver` 不像 `AndroidSqliteDriver` / `NativeSqliteDriver` 那样接 schema
  * 自动建表/迁移，必须自己读 `PRAGMA user_version` 再决定 create 还是 migrate。
  */
 object DesktopSqlStorage {

@@ -1729,10 +1729,7 @@ private fun CourseItemWithClick(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            // ⚠ 无壁纸时必须用 surfaceContainer，不能用 background：外层 BlurCard 此时退化成
-            //   miuix `Card()`，卡片色正是 surfaceContainer（Card.kt defaultColors）。内置方案下
-            //   两者恰好相等（#FFFFFF / #242424），莫奈下才分家：background 取 tone 98/6、
-            //   surfaceContainer 取 tone 94/12，差 4 个明度阶，写错会偏色。
+            // 无壁纸时用 surfaceContainer：BlurCard 退化为 miuix Card 的卡片色即此值，莫奈主题下与 background 差 4 个明度阶，写错会偏色。
             .then(if (hasGlass) Modifier else Modifier.background(NexioTheme.colorScheme.surfaceContainer))
             .clickable {
                 openTodayCourse(course, pageWeek, onCourseClick)

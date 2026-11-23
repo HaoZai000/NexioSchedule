@@ -3,6 +3,7 @@ package com.haooz.chedule.ui.navigation
 import com.haooz.chedule.ui.components.NoopWatchSyncController
 import com.haooz.chedule.ui.components.WatchSyncController
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -224,8 +225,7 @@ import com.haooz.chedule.ui.utils.PredictiveBackAnimation
 
 /**
  * 路由宿主的跨平台部分：路由跳转、状态接线、Updater 订阅，平台能力一律参数注入。
- *
- * ⚠ 本文件不能改名 `AppRouteContent.kt`：`:androidApp` 同包已有一个同名文件，两边会生成同一 facade 类 `AppRouteContentKt`，编译期静默通过，但 D8/R8 打 dex 时同名 class 冲突只留一个，本文件路由全部 `NoSuchMethodError`，Android/iOS 都闪退。往 `:ui-shared` 加文件前先查 `:androidApp` 同包有无同名 `.kt`；Android 侧同名包装加 `Android` 前缀（如 `AndroidWebHost`）。
+ * 本文件不能改名 `AppRouteContent.kt`：与 `:androidApp` 同包同名会生成同名 facade 类，打 dex 时 class 冲突导致路由全失效。
  */
 
 // ── 路由间共用的结构件 ──
@@ -692,13 +692,9 @@ fun WeatherRoute(router: AppRouter) {
 }
 
 /**
- * 设置（二级页）。
- *
- * ⚠ 平板（rail）仍走 pager 内嵌那套，不经过这里。
- * 壳用 [DocumentPageScaffold]：返回按钮、折叠标题、页内采样层、iOS 原生 chrome 都由它给。
- *
- * @param settingsPane 宿主装配（Android = `AndroidSettingsScreen`，iOS = `IosSettingsScreen`）；
- *   null 时回落到共享 [SettingsScreen] 默认装配。
+ * 设置（二级页）；平板（rail）走 pager 内嵌那套，不经过这里。
+ * 壳用 [DocumentPageScaffold] 提供返回按钮、折叠标题、页内采样层与 iOS 原生 chrome。
+ * @param settingsPane 宿主装配（Android = `AndroidSettingsScreen`，iOS = `IosSettingsScreen`），null 时回落到共享 [SettingsScreen] 默认装配。
  */
 @Composable
 fun SettingsRoute(
@@ -817,6 +813,8 @@ fun UpdateSettingsRoute(
     var changelogOrigin by remember { mutableStateOf<UpdateChangelogOrigin?>(null) }
     var changelogOpen by remember { mutableStateOf(false) }
     var changelogMounted by remember { mutableStateOf(false) }
+    // 展开是否真正播完：由 grow 动画的完成回调置位，不用 grow 进度阈值近似。
+    var changelogSettled by remember { mutableStateOf(false) }
     // 翻出去的那张卡已经在这一层真正出图：这时才让列表里那张隐身，避免首帧看到卡一闪
     var changelogCardReady by remember { mutableStateOf(false) }
     // 整页内容等翻转走起来再挂：点击那一帧只画卡和遮罩，翻不会先楞一拍
@@ -859,10 +857,11 @@ fun UpdateSettingsRoute(
                     )
                 }
                 launch {
-                    changelogGrow.animateTo(
+                    val result = changelogGrow.animateTo(
                         1f,
                         tween(720, easing = OobeQuartOutEasing),
                     )
+                    if (result.endReason == AnimationEndReason.Finished) changelogSettled = true
                 }
                 // 背景缩放/模糊与翻转同一条曲线：1 → 0.9、0 → 12px（与连贯动画同款数值）
                 launch {
@@ -879,6 +878,8 @@ fun UpdateSettingsRoute(
                 }
             }
         } else if (changelogMounted) {
+            // 开始退场即撤销落定态：clip/采样/全量列表跟着退回动画态，避免退场首帧结构突变
+            changelogSettled = false
             coroutineScope {
                 launch {
                     changelogFlip.animateTo(
@@ -921,6 +922,8 @@ fun UpdateSettingsRoute(
         enabled = changelogMounted && changelogOpen,
         initialProgress = { changelogFlip.value },
         onGestureStart = {
+            // 手势一起即退落定态：退场跟手时 clip/采样跟着回到动画态
+            changelogSettled = false
             // 入场没播完就滑返回时，从各动画当前值接着走，不跳回全开
             changelogGestureBase[0] = changelogFlip.value.coerceIn(0f, 1f)
             changelogGestureBase[1] = changelogGrow.value.coerceIn(0f, 1f)
@@ -942,7 +945,10 @@ fun UpdateSettingsRoute(
             routeScope.launch {
                 coroutineScope {
                     launch { changelogFlip.animateTo(1f, tween(460, easing = OobeCubicOutEasing)) }
-                    launch { changelogGrow.animateTo(1f, tween(540, easing = OobeCubicOutEasing)) }
+                    launch {
+                        val result = changelogGrow.animateTo(1f, tween(540, easing = OobeCubicOutEasing))
+                        if (result.endReason == AnimationEndReason.Finished) changelogSettled = true
+                    }
                     launch {
                         changelogBackdropScale.animateTo(
                             MORPH_BACKGROUND_SHRINK, tween(460, easing = OobeCubicOutEasing)
@@ -1118,6 +1124,7 @@ fun UpdateSettingsRoute(
                 origin = cardOrigin,
                 flip = { changelogFlip.value },
                 grow = { changelogGrow.value },
+                settled = changelogSettled,
                 pageReady = changelogPageReady,
                 onPageLaidOut = { changelogPageLaidOut = true },
                 onCardReady = { changelogCardReady = true },
@@ -1322,8 +1329,8 @@ fun HolidaySettingsRoute(
 /**
  * 桌面小部件引导路由。
  *
- * @param onRequestWidgetRefresh Android 注入 `WidgetUpdateCache` 清缓存 + 刷新已安装小部件；桌面/iOS 无 AppWidget 概念，默认空实现。
- * ⚠ 弹窗「添加到桌面」文案是 Android 措辞；iOS 若做 WidgetKit 需提成参数（现在走不到这一页）。
+ * @param onRequestWidgetRefresh Android 注入 `WidgetUpdateCache` 清缓存 + 刷新已安装小部件；桌面/iOS 默认空实现。
+ * 弹窗「添加到桌面」文案是 Android 措辞，iOS 做 WidgetKit 时需提成参数。
  */
 @Composable
 fun WidgetIntroRoute(
@@ -1694,7 +1701,7 @@ private fun modeTabLabel(mode: ScheduleDataManageMode): String = when (mode) {
  * 上课时间。
  *
  * 比普通文档页多一层结构：外层 `Box` 做「背景模糊」动画；
- * ⚠ 二级编辑页 [TimeConfigEditScreen] 必须渲染在 [DocumentPageScaffold] 外面，否则会被顶栏裁掉。
+ * 二级编辑页 [TimeConfigEditScreen] 渲染在 [DocumentPageScaffold] 外面，避免被顶栏裁掉。
  *
  * @param isInFreeformWindow Android 读宿主 `MainActivity` 的 Compose 状态（子页拿不到自己的 Activity 回调）；桌面/iOS 没有这个概念，传 false。
  */

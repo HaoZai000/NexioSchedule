@@ -17,14 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * 把 AI 生成的教务适配脚本上传到服务端脚本库。
- *
- * 用户确认导入时填写的学校名称是这条记录的唯一标识：后台按学校名展示、按学校名下载源码，
- * 所以名称是必填项（界面侧据此禁用确认按钮）。
- *
- * ⚠ 接口地址与字段名是与 `server/index.js` 的契约，改一边必须改另一边。
- */
+/** 把 AI 生成的教务适配脚本上传服务端；学校名为唯一标识必填，接口须与 server/index.js 一致。 */
 object AiEduScriptUploader {
 
     private const val TAG = "AiEduScriptUploader"

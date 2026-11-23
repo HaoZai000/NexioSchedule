@@ -20,19 +20,12 @@ import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 
 /**
- * 课程提醒的 ArkTS 桥。
- *
- * 鸿蒙的通知发布只能由 ArkTS 调，方向与文件选择桥一致：
- * Kotlin 负责算「哪天几点要提醒」，ArkTS 负责真正发布 / 撤销，并把通知权限状态回传。
+ * 课程提醒的 ArkTS 桥：Kotlin 算「哪天几点提醒」，ArkTS 负责发布 / 撤销并回传权限状态。
  *
  * ```
- * Kotlin（OhosCourseReminder） -> request("reschedule", json)
- *   -> C++ HostReminderRequest -> ReminderHost.ets（notificationManager）
- *   -> setReminderResult -> NexioOnReminderResult -> 回到 Kotlin 回调
+ * Kotlin(OhosCourseReminder) -> request("reschedule", json) -> C++ HostReminderRequest -> ReminderHost.ets(notificationManager) -> setReminderResult -> NexioOnReminderResult -> Kotlin 回调
  * ```
- *
- * 另有一条**单向**通道：ArkTS 启动/授权后把通知开关写回 [notificationEnabled]，
- * 因为 `ReminderController.hasNotificationPermission()` 是同步签名，不能每次去问系统。
+ * 另有单向通道：ArkTS 启动 / 授权后把通知开关写回 [notificationEnabled]，因为 `ReminderController.hasNotificationPermission()` 是同步签名，不能每次问系统。
  */
 internal object ReminderBridge {
 

@@ -15,11 +15,8 @@ import platform.Foundation.NSURL
 import platform.Foundation.dataWithContentsOfURL
 
 /**
- * iOS 侧「外部分享进来一个文件」的接收器 —— Swift 的 `.onOpenURL` 写，`CourseScheduleApp` 读。
- *
- * ⚠ 必须用 Compose 的 `mutableStateOf` 存：Swift 调 [onOpenURL] 不在组合作用域，普通字段
- * 值会更新但**不触发重组合** → 弹窗永远不出来（表现为「点了打开没反应」）。
- * `version` 单调递增，同一 URL 再次分享靠它触发 `LaunchedEffect` 重跑。
+ * iOS「外部分享文件」接收器：Swift `.onOpenURL` 写，[pending] 由 Compose 读。
+ * 须用 `mutableStateOf` 存：Swift 调用不在组合作用域，普通字段更新不触发重组合；`version` 单调递增，同一 URL 再分享靠它触发 `LaunchedEffect` 重跑。
  */
 object IosSharedFileReceiver {
 
@@ -47,11 +44,8 @@ object IosSharedFileReceiver {
     }
 
     /**
-     * 读该 URL 的全部文本（`CourseScheduleApp` 的 `onReadSharedFileText`）。
-     *
-     * ⚠ 外部分享文件在 app 沙箱外，必须走安全作用域
-     * （`startAccessingSecurityScopedResource()`），否则读到 null（静默失败）。
-     * 失败时此处已提示，页面不重复报错。
+     * 读该 URL 全部文本（`CourseScheduleApp` 的 `onReadSharedFileText`）。外部分享文件在沙箱外，
+     * 须走 `startAccessingSecurityScopedResource()` 安全作用域，否则读到 null；失败时此处已提示，页面不重复报错。
      */
     fun readText(urlString: String): String? {
         val url = NSURL.URLWithString(urlString) ?: run {

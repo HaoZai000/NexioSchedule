@@ -27,16 +27,8 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /**
- * `WebDavManager` 的**请求契约**测试。
- *
- * ## 为什么是「契约」而不是「功能」
- *
- * 本地起不了 WebDAV 服务器，没法端到端测；而 WebDAV 的失败方式恰恰是
- * 「编译全绿、真机才发现」那类：方法名写错（PROPFIND vs POST）、少一个 `Depth` 头、
- * 认证头拼错 —— 全部只在连真服务器时才暴露。
- *
- * 所以塞一个**记录请求的假 [com.haooz.chedule.data.platform.HttpService]**，把「发出去的请求长什么样」逐条钉死：
- * 方法 / URL / `Authorization` / `Depth` / body / contentType。
+ * `WebDavManager` 的请求契约测试：本地起不了 WebDAV 服务器，而方法名（PROPFIND vs POST）、`Depth` 头、认证头等错误只在连真服务器时暴露。
+ * 塞一个记录请求的假 [com.haooz.chedule.data.platform.HttpService]，把方法 / URL / `Authorization` / `Depth` / body / contentType 逐条钉死。
  */
 class WebDavManagerContractTest {
 
@@ -459,19 +451,10 @@ class WebDavManagerContractTest {
     }
 
     /**
-     * 云端备份含「孤儿时间配置绑定」时恢复必须成功 —— 用户真实踩坑（2026-10-10 报障）。
-     *
-     * 云端备份（如 2026-10-01 11:36 那份）由当时的旧版 App 导出，
-     * `data` 里带 `schedule_time_config_默认课表`（课表已删、绑定键残留）。
-     * 旧校验要求绑定名 ∈ schedule_names → `restoreLatestBackup` 的 catch 把
-     * 异常包成用户看到的 **「恢复异常: Invalid full schedule backup:
-     * time configuration belongs to an unknown schedule」**。
-     * 修复 `9d13813` 后孤儿绑定被豁免（与本地恢复共用同一个
-     * `importAllPreferences` → `validateFullScheduleBackupStructure`）——
-     * 本用例钉住云端链路同样被覆盖。
-     *
-     * 断言全部走 repository 自身（getScheduleNames / exportAllPreferences），
-     * 不依赖本地 store —— CourseRepository 是 JVM 级单例，本地 store 可能不是同一份。
+     * 云端备份含孤儿时间配置绑定时恢复必须成功。
+     * 云端备份 `data` 带 `schedule_time_config_默认课表`（课表已删、绑定键残留）；旧校验要求绑定名 ∈ schedule_names，被 `restoreLatestBackup` 的 catch 包成「恢复异常: Invalid full schedule backup: time configuration belongs to an unknown schedule」。
+     * 现孤儿绑定被豁免，与本地恢复共用 `importAllPreferences` → `validateFullScheduleBackupStructure`。
+     * 断言走 repository 自身（getScheduleNames / exportAllPreferences），不依赖本地 store —— CourseRepository 是 JVM 级单例。
      */
     @Test
     fun `云端备份含孤儿时间配置绑定也能恢复成功`() = runTest {
@@ -554,7 +537,7 @@ class WebDavManagerContractTest {
         assertEquals(null, parseCompactStamp("abcdefgh_120000"))
         assertEquals(null, parseCompactStamp("20261301_120000"))
 
-        // ⚠ 一处**有意的**差异：`SimpleDateFormat` 默认 lenient，会把不存在的日期滚过去
+        // 有意差异：`SimpleDateFormat` 默认 lenient，会把不存在的日期滚过去
         // （2026 非闰年，20260229 → 3 月 1 日）；本实现是严格的 → null。
         // 备份 id 只会由 formatCompactStamp 从真实日期生成，格式坏只可能是文件被改名，
         // 此时 BackupInfo 回退显示原始 id —— 比显示一个「滚出来的假日期」更诚实。

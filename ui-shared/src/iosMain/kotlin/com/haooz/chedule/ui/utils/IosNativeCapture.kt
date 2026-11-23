@@ -12,11 +12,8 @@ import org.jetbrains.skia.ImageInfo
 import platform.Foundation.NSData
 
 /**
- * 原生层截屏桥：把含原生 chrome（UITabBar + 导航栏右上角菜单）的全屏画面交给 Compose——
- * 转场快照走 `GraphicsLayer.record()` 只录 Compose 绘制，抓不到 UIKit 那两层。
- *
- * ⚠ 传递**未压缩 BGRA 原始像素**而非 PNG：实测（iPhone 18 Pro Max / iOS 27.0）PNG 编解码共 270ms，
- * 改裸像素后截图段 344ms → ~90ms（同进程内存直接递缓冲，无需可传输压缩格式）。
+ * 原生层截屏桥：把含原生 chrome（UITabBar + 导航栏菜单）的全屏画面交给 Compose；转场快照 `GraphicsLayer.record()`
+ * 只录 Compose 绘制，抓不到 UIKit 那两层。传未压缩 BGRA 原始像素而非 PNG：同进程直接递缓冲，无需可传输压缩格式。
  */
 object IosNativeCapture {
 
@@ -46,14 +43,9 @@ object IosNativeCapture {
         pendingHeight = height
     }
 
-    /**
-     * 截一张含原生 chrome（底栏 **+ 导航栏右上角菜单**）的全屏图，失败返回 null
-     * （调用方都能处理「没有快照」）。
-     * 全程兜住异常：全屏 drawHierarchy 在低端机上容易 OOM，而 OOM 是 Error 不是
-     * Exception，只 catch 常规异常等于没防。
-     */
+    /** 截含原生 chrome（底栏 + 导航栏菜单）的全屏图，失败返回 null；同时 catch Exception 与 Throwable，因 drawHierarchy OOM 属 Error。 */
     fun captureScreenWithChrome(): ImageBitmap? {
-        // 先清空：Swift 若没回调（或回调失败），绝不能拿到上一次的残留像素
+        // 先清空，避免 Swift 未回调时拿到上一次残留像素
         pendingPixels = null
         pendingWidth = 0
         pendingHeight = 0

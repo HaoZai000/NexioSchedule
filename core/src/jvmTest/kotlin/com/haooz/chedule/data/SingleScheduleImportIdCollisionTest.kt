@@ -16,16 +16,8 @@ import kotlin.test.assertTrue
 
 /**
  * 单课表恢复：课程 id 必须唯一。
- *
- * 单课表备份**不导出课程 id**，恢复时用
- * `"${scheduleName}_${name}_${dayOfWeek}_$startSection"` 现造。这个键不含教室、教师、
- * 结束节与周次 —— 同一门课在同一时段分两个实验室上（真实课表里很常见）就会撞 id。
- * 撞了之后 `INSERT OR REPLACE` 把后一条覆盖掉前一条，末尾的行表自校验因尺寸不符失败，
- * **整单恢复回滚**，用户看到「恢复失败」，还会因为课表名先写进去了而多一张空课表。
- *
- * 夹具 [FIXTURE] 是用户真实备份（「数字经济3」，23 门课），其中「三茶统筹专题」
- * 在 day=3 / startSection=6 与 day=3 / startSection=8 各有一对只差实验室的课 ——
- * 正是撞 id 的形态，所以这份真实数据本身就是最好的回归用例。
+ * 单课表备份不导出 id，恢复时用 `"${scheduleName}_${name}_${dayOfWeek}_$startSection"` 现造，不含教室/教师/结束节/周次；同一门课同一时段分两个实验室会撞 id，被 `INSERT OR REPLACE` 覆盖后行表自校验失败、整单回滚并留下空课表。
+ * 夹具 [FIXTURE] 是「数字经济3」真实备份（23 门课），「三茶统筹专题」在 day=3 / startSection=6 与 8 各有一对只差实验室的课，正是撞 id 形态。
  */
 class SingleScheduleImportIdCollisionTest {
 

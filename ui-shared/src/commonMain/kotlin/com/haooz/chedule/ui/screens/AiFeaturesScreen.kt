@@ -71,13 +71,8 @@ import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 
 /**
- * 「AI 功能」页：免费额度 + 自己的服务商（BYOK）+ 各功能入口。
- *
- * 额度来自服务端 `/api/ai/capabilities`（按本机 device_id 计）；BYOK 只改本机配置，
- * 开启后通知精简与教务导入都直连用户填的服务商，不再占用免费额度。
- *
- * 版式约定：卡片内部一律自己控 padding（`insideMargin = 0`），
- * 卡片之间统一用 [SECTION_GAP]；卡片内输入行用无边框的 [InlineInputRow]。
+ * 「AI 功能」页：免费额度 + 自带服务商（BYOK）+ 功能入口。额度来自 `/api/ai/capabilities`（按 device_id 计）；BYOK 只改本机配置，开启后通知精简与教务导入直连用户服务商，不占免费额度。
+ * 版式：卡片内部自控 padding（`insideMargin = 0`），卡片间用 [SECTION_GAP]，输入行用无边框 [InlineInputRow]。
  */
 @Composable
 fun AiFeaturesScreen(

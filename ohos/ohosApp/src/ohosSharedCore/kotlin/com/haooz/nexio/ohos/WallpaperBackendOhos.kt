@@ -14,13 +14,10 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
 
 /**
- * 壁纸后端（鸿蒙实现）。与 `WallpaperBackendIos` 同一套 skia 编解码，只有屏幕尺寸来源不同
- * （这里读 [OhosEnv]）。
+ * 壁纸后端（鸿蒙实现）：与 `WallpaperBackendIos` 同一套 skia 编解码，仅屏幕尺寸来源不同（读 [OhosEnv]）。
  *
- * 落盘格式 PNG，文件名仍是 `appearance_wallpaper.webp`（格式按内容识别，不看扩展名）。
- *
- * 编解码**不切线程**：鸿蒙的 `Dispatchers.Main` 没初始化，`withContext` 会内联在调用线程上，
- * 切了反而把 Compose 续体从 worker 线程上恢复 —— 那是主线程卡死的原因之一。
+ * 落盘格式为 PNG，文件名仍是 `appearance_wallpaper.webp`（格式按内容识别，不看扩展名）。
+ * 编解码不切线程：鸿蒙 `Dispatchers.Main` 未初始化，`withContext` 会内联在调用线程；切线程反会把 Compose 续体从 worker 恢复，导致主线程卡死。
  */
 internal class OhosWallpaperBackend : WallpaperBackend {
 

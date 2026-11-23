@@ -33,18 +33,11 @@ import java.util.UUID
 data class WatchDevice(val name: String, val address: String)
 
 /**
- * 手机侧蓝牙发送端（BLE 中心设备）。
+ * 手机侧蓝牙发送端（BLE 中心设备），与手表端 [com.haooz.chedule.sync.BleScheduleServer] 对应。
  *
- * 角色分工与手表端 [com.haooz.chedule.sync.BleScheduleServer] 对应：
- * **手表广播并提供 GATT 服务，手机扫描、连接、把整表分片写进去**。
- *
- * 之所以由手机发起：导出的入口在手机设置页，用户需要先看到「附近有哪些手表」再选一个。
- *
- * 数据格式：4 字节大端总长度 + 整表 JSON，按协商后的 MTU 分片写入同一特征。
- * 手表端累计到长度足够即解析落盘。
- *
- * 用 WRITE_TYPE_DEFAULT（带响应）而不是 NO_RESPONSE：整表 70 片左右，需要流控，
- * 否则手表的 GATT 缓冲会被瞬间打满而丢片。
+ * 手表广播并提供 GATT 服务，手机扫描、连接并把整表分片写入；导出入口在手机设置页，用户先选附近手表。
+ * 数据格式：4 字节大端总长度 + 整表 JSON，按协商 MTU 分片写入同一特征，手表累计足够长度后解析落盘。
+ * 用 WRITE_TYPE_DEFAULT（带响应）而非 NO_RESPONSE：整表约 70 片需要流控，否则手表 GATT 缓冲会被打满而丢片。
  */
 @SuppressLint("MissingPermission")
 class BleScheduleSender(private val context: Context) {

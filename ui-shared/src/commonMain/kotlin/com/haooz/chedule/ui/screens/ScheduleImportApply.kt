@@ -51,9 +51,8 @@ fun applyScheduleData(
     scheduleName: String,
     data: Map<String, Any>,
     /**
-     * 撞名时是否允许覆盖。false（默认）保留了「只新建、绝不改旧表」的老语义；
-     * 用户在确认弹窗里明确点了「覆盖导入」才传 true —— 口令同步同一张表必然会撞名，
-     * 以前这里直接失败，课程一条都进不来。
+     * 撞名时是否覆盖。false（默认）只新建、不改旧表；
+     * 用户在确认弹窗点「覆盖导入」才传 true —— 口令同步同一张表必然撞名，不覆盖会导致课程全部无法导入。
      */
     overwriteExisting: Boolean = false,
 ): Pair<Boolean, String> {
@@ -378,11 +377,7 @@ fun applyScheduleData(
                 }.getOrNull()?.let { HolidayManager.restoreBackupDataFor(scheduleName, it) }
             }
 
-            // ⚠ 顺序与条件都是有意的：setCurrentWeek 在「周数与当前不同」时会重算并写回
-            // 开学日（那是给「手动选周」设计的 rebase）。导入时两者几乎必然不等 —— 源设备
-            // 导出时的周次 ≠ 接收方按今天算出的周次 —— 所以它会把刚写进去的开学日改掉，
-            // 表现为整张课表日期整体偏移。current_week 本来就能由日期推出，故只在备份
-            // 没有带开学日时才拿它兜底。
+            // 导入须先写开学日、再仅在缺开学日时按 current_week 兜底：setCurrentWeek 在周数变化时重算开学日，会覆盖刚写入的值导致日期整体偏移。
             val importedClassStartTime = settings["class_start_time"] as? String
             // ICS 没有开学日字段（IcsCodec 给的 settings 是空 map），上面反推出的周一原本
             // 只用于算周次。不落库的话新表会落到「今天」，第 N 周的课全挤到今天附近 ——

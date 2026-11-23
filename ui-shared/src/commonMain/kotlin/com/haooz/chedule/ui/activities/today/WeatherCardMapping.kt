@@ -4,13 +4,8 @@ import com.haooz.chedule.weather.WeatherSnapshot
 import kotlin.math.roundToInt
 
 /**
- * 融合快照 → 卡片要的那一薄层。
- *
- * 卡片只显示一行（图标 + 温度 + 现象 + 一句补充），而快照有几十个字段。
- * 转换写在这里而不是卡片的参数里，是为了让卡片保持「笨」：它不认识多源融合，
- * 只认识五个字段，换数据源不用动 UI。
- *
- * 是 public 不是 internal：`:androidApp` / iOS 宿主各自装配 `rememberWeather`，都要用它。
+ * 融合快照 → 卡片所需字段的映射：卡片只认一行（图标 + 温度 + 现象 + 补充），转换放这里使其不感知多源融合。
+ * 公开可见：`:androidApp` / iOS 宿主各自装配 `rememberWeather` 都要用。
  */
 fun WeatherSnapshot.toCardData(): WeatherData {
     val today = daily.firstOrNull()
@@ -32,8 +27,7 @@ fun WeatherSnapshot.toCardData(): WeatherData {
 /**
  * 卡片那句补充：优先给「今天多少度」，有降水概率就带上，都没有才退回分钟级降水文案。
  *
- * ⚠ 别把 nowcast 全文塞进来 —— 小米那句是「未来两小时不会下雨，您可以放心出门~」，
- * 一行放不下，卡片会用省略号截断在一半的位置，比不给还难看。
+ * 不放 nowcast 全文：句子过长会被卡片省略号截断在一半，比不给更难看。
  */
 private fun shortNotice(snapshot: WeatherSnapshot): String {
     val today = snapshot.daily.firstOrNull()

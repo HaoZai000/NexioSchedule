@@ -7,18 +7,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import com.haooz.nexioui.navigationback.rememberNavigationBack
 
-/**
- * 把系统返回手势接到一段 0..1 动画进度上（1 = 全开，0 = 收起）。
- *
- * handler 与 backProgress 必须取同一份 state —— 拆成两个 remember 会静默失效。
- * 手势首帧记下当前进度为基准：入场没播完就滑返回时从当前值续接，不跳回全开。
- *
- * @param enabled 是否接管系统返回
- * @param initialProgress 手势首帧的进度基准
- * @param onGestureStart 手势首帧回调，调用方可在此记录自己的其它进度基准
- * @param onProgress 手势期间把 (基准 × 剩余) 写回动画
- * @param onDismissed 完整返回：提交关闭
- * @param onCancelled 手势中途取消：回弹到全开
+/** 把系统返回手势接到 0..1 动画进度（1 全开，0 收起）：handler 与 backProgress 须取同一份 state；首帧记当前进度为基准以续接入场。
+ * @param enabled 是否接管系统返回。
+ * @param initialProgress 手势首帧的进度基准。
+ * @param onGestureStart 手势首帧回调，供调用方记录其它进度基准。
+ * @param onProgress 手势期间把 (基准 × 剩余) 写回动画。
+ * @param onDismissed 完整返回，提交关闭。
+ * @param onCancelled 中途取消，回弹到全开。
  */
 @Composable
 fun PredictiveBackAnimation(

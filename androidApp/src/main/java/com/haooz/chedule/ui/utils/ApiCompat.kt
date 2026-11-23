@@ -15,11 +15,8 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 /**
  * minSdk 26 兼容层。
  *
- * 应用最低支持 Android 8.0（API 26），但代码里用到了 28~36 才有的 API
- * （RenderEffect 模糊、WindowMetrics、SigningInfo、canScheduleExactAlarms 等）。
- * 这些能力全部收敛到本文件做「存在性检测 + 降级」，低版本一律降级为
- * 「该效果不生效」，绝不抛 NoSuchMethodError / NoSuchFieldError。
- *
+ * 应用最低支持 Android 8.0（API 26），但用到 28~36 才有的 API（RenderEffect 模糊、WindowMetrics、SigningInfo、canScheduleExactAlarms 等）。
+ * 这些能力收敛到本文件做「存在性检测 + 降级」，低版本降级为「效果不生效」，不抛 NoSuchMethodError / NoSuchFieldError。
  * 约定：调用方拿到 null / false 即表示当前系统不具备该能力，按「无效果」处理。
  */
 object ApiCompat {
@@ -91,11 +88,9 @@ object ApiCompat {
     /**
      * 设置系统栏图标明暗。
      *
-     * API 30+ 走 [android.view.WindowInsetsController.setSystemBarsAppearance]；
-     * API 26~29 回退到等价的 systemUiVisibility 标志位
+     * API 30+ 走 [android.view.WindowInsetsController.setSystemBarsAppearance]；API 26~29 回退到 systemUiVisibility 标志位
      * （LIGHT_STATUS_BAR API 23 / LIGHT_NAVIGATION_BAR API 26，minSdk 26 均有）。
-     * 两套标志都带 edge-to-edge 副作用，故回退路径只增删本方法负责的那一位，
-     * 不整体覆写 decorView.systemUiVisibility。
+     * 两套标志都带 edge-to-edge 副作用，故回退路径只增删本方法负责的那一位，不整体覆写 decorView.systemUiVisibility。
      */
     fun setSystemBarsAppearance(window: Window, appearance: Int, mask: Int) {
         if (Build.VERSION.SDK_INT >= 30) {

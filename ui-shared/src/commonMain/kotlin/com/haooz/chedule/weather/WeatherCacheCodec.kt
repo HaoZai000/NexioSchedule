@@ -3,17 +3,8 @@ package com.haooz.chedule.weather
 /**
  * 天气快照的离线缓存编解码（纯 Kotlin，不依赖序列化插件）。
  *
- * ## 为什么要手写
- *
- * 本项目没有 kotlinx-serialization 的编译器插件（见 `libs.versions.toml` 里 kotlinxSerialization
- * 那一段的注释）。这些模型全是扁平的可空字段，手写一份「一行一条记录、`|` 分隔」的文本，
- * 比为了缓存去引一个编译器插件便宜得多。
- *
- * ## 格式
- *
- * 第一行是版本号，后面每行一条记录：`TAG|字段1|字段2|…`。空串代表 null。
- * 改字段时**版本号 +1**：旧缓存直接当「读不出来」丢掉。缓存丢了最多多一次联网，
- * 不值得为它写迁移 —— 这与项目里存储层「表是唯一真相」的口径一致。
+ * 格式：首行为版本号，之后每行一条 `TAG|字段1|字段2|…` 记录；空串代表 null。
+ * 改字段时版本号 +1，旧缓存直接丢弃，不写迁移；读取按列取值，解析失败返回 null 当作无缓存。
  */
 
 private const val CACHE_VERSION = "1"
@@ -205,7 +196,7 @@ internal fun decodeWeatherSnapshot(raw: String): WeatherSnapshot? = runCatching 
         sawRecord = true
     }
 
-    // 版本对得上但一条记录都认不出来：别返回一坨默认值（那会画出空卡片，比没有缓存更糟）
+    // 版本匹配但没有可识别记录时返回 null，避免画出空卡片。
     if (!sawRecord) return null
 
     WeatherSnapshot(
@@ -239,10 +230,7 @@ private fun StringBuilder.row(tag: String, vararg values: Any?): StringBuilder {
     return append('\n')
 }
 
-/**
- * 字段内的 `|` 与换行会破坏行/列结构，必须转义。
- * 生活指数的 tip、预警 detail 都是长句，出现换行是完全正常的输入。
- */
+/** 转义字段内的 `|` 与换行，避免破坏行/列结构（生活指数 tip、预警 detail 常含换行）。 */
 private fun escapeField(s: String): String {
     if (s.none { it == '\\' || it == '|' || it == '\n' || it == '\r' }) return s
     return buildString(s.length + 8) {
@@ -257,11 +245,9 @@ private fun escapeField(s: String): String {
 }
 
 /**
- * 按 `|` 切列，但**跳过被转义的 `|`**。
+ * 按 `|` 切列但跳过被转义的 `|`。
  *
- * 不能用 `line.split('|')`：预警详情里出现竖线是正常的（"阵风 7 级 | 请防范"），
- * 切分前不认转义的话，一条记录会被切碎，后面所有列整体错位 —— 这类 bug 不抛异常，
- * 只让温度显示成湿度。
+ * 预警详情常含竖线，不能用 `split('|')`，否则列整体错位且不抛异常。
  */
 private fun splitRow(line: String): List<String> {
     val out = ArrayList<String>(8)

@@ -5,13 +5,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * 在页面里跑一段 JS 并等结果（超时回 null）。
- *
- * AI 教务导入的每个工具都是「注入脚本 → 等值 → 交给模型」，所以统一从这里走：
- * 平台差异只在 [WebHost.evaluateJavascriptWithResult]，超时与协程语义留在这里一份。
- *
- * @param timeoutMs 页面脚本自己也要有预算 —— 工具侧一般给 15s，读大页面够用；
- *   接口查询由 JS 内部的 AbortController 先兜（见脚本侧 8s），这里只是最终保险。
+ * 在页面里跑 JS 并等结果（超时回 null）。AI 教务工具均为「注入脚本 → 等值 → 交给模型」，故统一走此：平台差异只在 [WebHost.evaluateJavascriptWithResult]，超时与协程语义集中于此。
+ * @param timeoutMs 脚本预算，工具侧一般 15s；接口查询由 JS 内部 AbortController 先兜（见脚本侧 8s），此处为最终保险。
  */
 suspend fun WebHost.evaluateJavascriptAwait(
     js: String,

@@ -72,13 +72,9 @@ class PageMoreMenuState(
 )
 
 /**
- * 顶栏「更多」菜单的宿主：负责定位、遮罩与菜单项。
- *
- * 课程表页与今日页各有一颗，收起态就是 [LiquidGlassDropdownMenu] 的触发按钮；
- * 由宿主原生绘制的那一份通过 [scheduleMoreNative] / [todayMoreNative] 关掉。
- *
- * @param moreSlotTopPx 顶栏「更多」占位槽的顶部（页面坐标 px）。传 state 而非 Float，
- *   让定位在绘制期读取，首帧不会因测量未完成而跳动。
+ * 顶栏「更多」菜单宿主：定位、遮罩与菜单项。课程表页与今日页各一颗，收起态即 [LiquidGlassDropdownMenu] 触发按钮；
+ * 宿主原生绘制的那份通过 [scheduleMoreNative] / [todayMoreNative] 关掉。
+ * @param moreSlotTopPx 占位槽顶部（页面坐标 px）；传 state 而非 Float 以便在绘制期读取，首帧不因测量未完成跳动。
  */
 @Composable
 internal fun MorePopupMenus(

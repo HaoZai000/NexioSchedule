@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -664,27 +663,33 @@ private fun PreviewCard(
     minCornerPx: Float,
 ) {
     val density = LocalDensity.current
-    val scale = cardScale.value
     val aspect = (snapshot?.height?.toFloat() ?: screenHPx) / (snapshot?.width?.toFloat() ?: screenWPx)
-    val cardWidth = screenWPx * scale
-    val cardHeight = cardWidth * aspect
-    val progress = scaleProgress(scale)
-    val offsetX = cutoutOffsetX.value * (1f - progress)
-    val offsetY =
-        (screenHPx * CARD_OFFSET_Y_RATIO + cutoutOffsetY.value + sheetOffsetY.value) * (1f - progress)
+    // 满屏布局只测一次；缩放/位移/圆角都在 graphicsLayer 的绘制期读动画值，逐帧不重组不重测
+    val previewShape = remember(density, screenCornerRadius, minCornerPx) {
+        screenCornerRadius.coerceAtLeast(minCornerPx).toShape(density)
+    }
 
     Box(
         modifier = Modifier
-            .width(with(density) { cardWidth.toDp() })
-            .height(with(density) { cardHeight.toDp() })
-            .offset(x = with(density) { offsetX.toDp() }, y = with(density) { offsetY.toDp() })
-            // 与遮罩洞共用同一套圆角（含下限），避免卡片露直角
-            .clip(
-                screenCornerRadius.scaled(scale)
-                    .coerceAtLeast(minCornerPx)
-                    .toShape(density)
-            )
-            .graphicsLayer { alpha = if (cardHidden) 0f else 1f }
+            .fillMaxSize()
+            .graphicsLayer {
+                val scale = cardScale.value
+                val progress = scaleProgress(scale)
+                val cardW = size.width * scale
+                val cardH = cardW * aspect
+                scaleX = scale
+                scaleY = cardH / size.height
+                transformOrigin = TransformOrigin(0f, 0f)
+                // 满屏层没有父容器居中，这里补回原 Box 的 Center 位移
+                translationX = (size.width - cardW) / 2f + cutoutOffsetX.value * (1f - progress)
+                translationY =
+                    (size.height - cardH) / 2f +
+                        (size.height * CARD_OFFSET_Y_RATIO + cutoutOffsetY.value + sheetOffsetY.value) *
+                        (1f - progress)
+                clip = true
+                shape = previewShape
+                alpha = if (cardHidden) 0f else 1f
+            }
             .clickable(enabled = interactive, onClick = {})
     ) {
         // 刚选完壁纸时搭配快照为空，优先实时壁纸，避免旧快照盖住新图

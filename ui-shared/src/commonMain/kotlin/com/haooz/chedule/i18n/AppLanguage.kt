@@ -21,13 +21,9 @@ enum class LanguagePref {
 enum class AppLang { ZH, EN }
 
 /**
- * 应用语言中枢。
- *
- * - `pref` 是用户选择（含「跟随系统」），由宿主持久化，启动时 [init]、设置页变更时 [set]。
- * - `resolved` 是最终生效语言，底层是 Compose 快照状态：组合内读取的地方随切换自动重组，
- *   非 Composable 代码（通知、小部件、ViewModel）读取的则是当前值。
- *
- * 界面文案一律经由 [L10n]（`L(...)`）取值，不要直接缓存 `isZh` 的判断结果。
+ * 应用语言中枢。`pref` 为用户选择（含「跟随系统」），宿主持久化，启动时 [init]、设置页变更时 [set]。
+ * `resolved` 为最终生效语言，底层是 Compose 快照状态：组合内读取随切换自动重组，非 Composable 读取为当前值。
+ * 界面文案经 [L10n]（`L(...)`）取值，缓存 `isZh` 判断结果会导致语言切换不生效。
  */
 object AppLanguage {
 

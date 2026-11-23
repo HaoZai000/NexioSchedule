@@ -5,7 +5,7 @@ import android.util.Log
 /**
  * Android 实现：原样转发到 Logcat。
  *
- * ⚠ 刻意不加过滤或级别映射：加映射会让同一行日志在两个平台长得不一样。
+ * 不加过滤或级别映射，避免同一行日志在两个平台长得不一样。
  */
 actual fun platformLog(level: Int, tag: String, message: String, throwable: Throwable?) {
     when (level) {

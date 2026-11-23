@@ -21,45 +21,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 手机端 → 手表端 课表 JSON 组装，协议 version=4 整表推送。
- *
- * 一次下发完整学期，手表端自行推算任意日期，不再依赖「当前周快照 + 按日期窗口」。
- * 协议与手表 `src/common/sync.js` 的整表分支对齐，跨端字段改动必须两边同步：
- * - 顶层：protocol=nexio.schedule / version=4.1 / action=replace / sentAt / schedule_name
- *   （手环对 version 只做诊断，4.0 只能读它认识的字段，4.1 多出的 overrides 会被忽略）
- * - settings：class_start_time 开学日、current_week 实时教学周（手表据此校准调休合并周
- *   偏移）、total_weeks、morning|afternoon|evening_sections、
- *   pre_class_reminder_minutes 课前提醒提前量（手表「快上课了」判定用，缺省手表端取 15）
- * - times：相对节次号 -> "HH:mm-HH:mm"（getPeriodTimes 原格式）
- * - courses：整学期全部课程，不过滤周次；dayOfWeek 1=周一…7=周日；
- *   startWeek/endWeek 为原始值（0=未设置），weekType 0全周/1单周/2双周，
- *   selectedWeeks 非空时优先于上面三者
- * - holidays：HolidayEntry[]，缺失则手表无法显示调休日。
- *   ⚠ 数组顺序即优先级：手表端只取第一条命中，不认 custom / 年份优先级，
- *     排序与去重见 buildHolidaysJson，改动前务必读 HolidayEntries.forFlatPush。
- *
- * 手表端周次 = floorDiv(开学日到当天天数 + (开学日星期-1), 7) + 1，再用 current_week
- * 校准偏移（±2 内吸收）；周次过滤与 Course.isActiveInWeek 严格一致。
- *
- * ── v4.1 新增：overrides ────────────────────────────────────────────────
- * - overrides：DayOverride[]，**手机逐日裁决好的结果**，覆盖假期内外的每一天（见
- *   [buildOverridesJson]）。手表翻到这些日期时直接采用，不再自行推算。
- * - 为什么必须有它：v4.0 手表拿到的只有「星期模板 + 全局节次表 + 假期条目」，它按自己的
- *   公式重算某一天，但以下四类信息 v4.0 根本没发，重算必然和手机不一致：
- *     1. 调休跟随日的**教学周**（[DayScheduleResolver.resolveDaySchedule] 用的是
- *        follow 那天的周，不是查看日的周 —— 跨周边界的调休会套错周，单双周翻转）；
- *     2. 假期末日 / 假期前一天的**节次剔除**（HolidayEndCourseExclusion /
- *        HolidayBeforeCourseExclusion，手表端完全没有这两个概念）；
- *     3. **按日期生效的作息方案**（TimeConfig.routineFor 按日历日期挑夏令时/冬令时，
- *        v4.0 的 times 只有推送时刻生效的那一套）；
- *     4. 教学周重组把某标成休课日时的退回星期（position.weekday == null → 日历星期）。
- *   「单独调整调休日的课程时间 / 节数」正是 1/2/3 的表现 —— 用户改的东西能出手机，
- *   只要那天落在 overrides 里就能同步。
- * - 兼容性：overrides 是**新增字段**，v4.0 手表读到不认识的 version=4.1 也只打一行诊断
- *   日志、照旧解析（见手表 sync.js normalizePayload 的版本宽容分支），行为与 4.0 一致；
- *   新版手表命中 overrides 才用它，未命中回落到原推算。因此**不需要与 rpk 同步发版**。
- * - 体积：只覆盖假期区间端点与调休日（寒假/暑假这类长区间不逐日展开），上限
- *   [MAX_OVERRIDE_DAYS] 条，每条一门课约 120 字节，最坏 +10 KB 量级。
+ * 手机→手表课表 JSON（协议 v4.1），一次下发整学期，手表自行推算任意日期。
+ * 顶层 courses/settings/times/holidays 与 v4.0 一致；overrides 是新增的逐日裁决覆盖，老手表忽略。
+ * 字段是与手表 sync.js 的契约，改动须两端同步；holidays 数组顺序即优先级，手表只取第一条命中。
  */
 object WatchPayload {
 
@@ -86,10 +50,8 @@ object WatchPayload {
     /**
      * 单包字节硬上限（公开给 WearableScheduleSync 做失败归因用）。
      *
-     * 手环端 interconnect 的具体上限没有公开契约，这里取一个保守值：正常课表
-     * （20 门课 + 假期）大约 20–30 KB，留够余量。超了不是「发失败」而是
-     * `sendMessage` 静默失败 —— 所以必须自己裁（见 [fitOverridesWithinBudget]）；
-     * 裁完仍超限说明主数据本身就太大，只能由 UI 明确告诉用户。
+     * 手环 interconnect 上限无公开契约，取保守值：正常课表约 20–30 KB 并留余量。
+     * 超限不会报错而是 `sendMessage` 静默失败，故须自行裁剪（见 [fitOverridesWithinBudget]）；裁完仍超限只能由 UI 明确告知用户。
      */
     const val MAX_PAYLOAD_BYTES = 48 * 1024
 
@@ -253,41 +215,21 @@ object WatchPayload {
 
     /**
      * HolidayEntry → 手表 holidays 数组（字段与 HolidayEntry.toJson 一致）。
-     *
-     * ⚠ 顺序即语义：手表端只按数组顺序取第一条命中，没有 `custom` / 年份优先级概念。
-     * 所以排序 + 去重必须在手机端做完（[HolidayEntries.forFlatPush]），否则自定义
-     * 调休 / 当年条目会被更早年份的同名条目盖掉，手表换课跟错。
-     *
-     * 现在收的是 [buildFullJson] 里已经过 forFlatPush 的同一份列表，overrides 用的也是它，
-     * 两端同源，不会漂。
+     * 数组顺序即优先级，手表只取第一条命中，故排序去重须在手机端（[HolidayEntries.forFlatPush]）做完。
      */
     private fun buildHolidaysJson(flatHolidays: List<HolidayEntry>): JSONArray {
         val arr = JSONArray()
         for (entry in flatHolidays) {
-            // ⚠ 必须包一层 JSONObject(...)：entry.toJson() 现在返回 kotlinx 的 JsonObject
-            // （不是 org.json 的类型），直接 put 进去会被 org.json 当成未知对象转成
-            // 一个**带引号的字符串**，手表侧就解析不出结构了。转成 JSON 文本再解析回来
-            // 得到的还是同一个对象，载荷逐字不变。
+            // 包一层 JSONObject：toJson() 返回 kotlinx 类型，直接 put 会被转成带引号的字符串
             arr.put(JSONObject(entry.toJson().toString()))
         }
         return arr
     }
 
     /**
-     * v4.1：手机逐日裁决 → 手表 overrides 数组。
-     *
-     * 逐日调用 [DayScheduleResolver.resolveDaySchedule] —— 就是手机今日页/提醒/小组件用的
-     * **同一个**函数，所以手表拿到的是"答案"而不是"再算一遍的材料"，四类 v4.0 发不出的
-     * 信息（跟随周、节次剔除、按日期作息、重组休课日）自动全对。
-     *
-     * 覆盖范围：窗口内每个假期区间的**端点日**（首日/末日/末日±1）与每个**调休日**。
-     * 长区间（寒暑假）不逐日展开，只有端点附近几天。上限 [MAX_OVERRIDE_DAYS]。
-     *
-     * ⚠ 时间表达：override 内的课程**默认原样下发**（保留 startSection/endSection 语义）。
-     * 只有当该日作息解析出的钟点与推送时刻全局 `times`（即手表收到的 `times` 字段）**不同**时，
-     * 才把墙钟写成 isCustomTime/customStartTime/customEndTime（[renderCourse]）—— 手表端
-     * `fullCourseTimes` 的「自定义时间优先」会采用它。时间一致的课程不受改写影响，「第几节」
-     * 与上午/下午分组语义完全保留。
+     * v4.1：手机逐日裁决 → 手表 overrides 数组，复用 [DayScheduleResolver.resolveDaySchedule]，手表拿"答案"而非材料。
+     * 只覆盖假期端点日与调休日，上限 [MAX_OVERRIDE_DAYS]。
+     * 课程时间默认原样下发，仅当该日作息钟点与全局 `times` 不同时才写成自定义时间。
      */
     private fun buildOverridesJson(
         repository: CourseRepository,
@@ -324,11 +266,7 @@ object WatchPayload {
 
     /**
      * 某个 override 日的时间来源：该日按 [TimeConfig.routineFor] 选中的作息。
-     *
-     * 实现 [PeriodTimeSource] 是为了直接喂给 [CourseTimeResolver] —— 手机上今日页/提醒
-     * 解析课程时间走的就是这个解析器，这里复用同一入口，杜绝第二套时间算法。
-     * ⚠ 不能图省事传 repository：它的 getPeriodTimes 按「今天」选作息，而 override 可能是
-     * 下周或假期另一头，按日偏差正是要修的东西。
+     * 实现 [PeriodTimeSource] 复用 [CourseTimeResolver]；不用 repository，它按「今天」选作息，override 可能是别的日子。
      */
     private class DayContext(
         private val config: TimeConfig,
@@ -378,9 +316,8 @@ object WatchPayload {
     /**
      * 课程 → 手表字段（与顶层 courses 同构）。
      *
-     * 与顶层的唯一差异：该日作息与推送时刻作息解析出的钟点不同时，把墙钟固化成
-     * isCustomTime/customStartTime/customEndTime（手表端 `fullCourseTimes` 的
-     * 「自定义时间优先」直接采用）。一致则原样下发，节次号语义保留。
+     * 唯一差异：该日作息与推送时刻作息解析出的钟点不同时，把墙钟固化为 isCustomTime / customStartTime / customEndTime
+     * （手表端 `fullCourseTimes` 的「自定义时间优先」直接采用）；一致则原样下发，节次号语义保留。
      */
     // Course 字段 Gson 泛型丢失后可能为 null，与 buildFullJson 同一处理
     @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS", "ELVIS_ALWAYS_NULL")

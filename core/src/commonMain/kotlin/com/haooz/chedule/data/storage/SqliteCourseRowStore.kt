@@ -7,13 +7,7 @@ import com.haooz.chedule.data.db.NexioDatabase
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NexioLog
 
-/**
- * [CourseRowStore] 的 SQLite 实现，只用 [NexioDatabase] 与 `transactionWithResult`，
- * 无平台 API，三端一份逻辑。
- *
- * 一次写一个事务，中途失败整体回滚。
- * ⚠ `upsertCourse` 是 `INSERT OR REPLACE`，会级联删掉子表，必须先 upsert 课程再写周次。
- */
+/** 课程行的 SQLite 实现：一次写一个事务；upsertCourse 会级联删子表，须先写课程再写周次。 */
 class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore {
 
     private val q get() = database.scheduleQueries

@@ -9,10 +9,8 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 
 /**
- * iOS：CMP 的 `ImageBitmap` 就是 skia 对象，但 skia 编码入口只认 [Bitmap]，
- * CMP 侧只有 `readPixels` 这一个取像素出口，所以要过一道 IntArray → ByteArray。
- *
- * ⚠ 字节序与 stride 的坑与 `WallpaperBackendIos.readToSkiaBitmap` 同源，见那边的注释。
+ * iOS：CMP `ImageBitmap` 是 skia 对象，但编码入口只认 [Bitmap]，CMP 侧取像素只有 `readPixels`，
+ * 故经 IntArray → ByteArray；字节序与 stride 同 `WallpaperBackendIos.readToSkiaBitmap`。
  */
 internal actual fun encodeImageBitmapPng(image: ImageBitmap): ByteArray? = runCatching {
     val w = image.width

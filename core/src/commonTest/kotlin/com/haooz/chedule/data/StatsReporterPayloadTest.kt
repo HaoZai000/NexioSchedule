@@ -16,20 +16,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 上报负载的**字段契约**测试。
- *
- * `device_id` / `event_type` / `timestamp` / `app_version` / `device_model` /
- * `brand` / `manufacturer` / `android_version` / `sdk_level` 这九个键是
- * **服务端既有统计口径**。迁移中把任意一个改名或漏掉，客户端不会报错，
- * 只表现为「服务端某维度数据突然归零/变成 unknown」—— 属极难发现的静默故障。
- *
- * 所以断言的价值不在于测逻辑，而在于**锁住字段名**：谁改字段，测试立刻红。
- *
- * ## 测试隔离说明
- *
- * [com.haooz.chedule.data.platform.StatsReporter] 是 object，内部 `deviceId` 有内存缓存。
- * 整个测试类共用一个 [com.haooz.chedule.data.storage.InMemoryKeyValueStore] 实例，
- * 避免 install 标记与其它用例互相干扰。
+ * 上报负载的字段契约：锁住服务端既有统计口径的九个键 —— `device_id` / `event_type` / `timestamp` / `app_version` / `device_model` / `brand` / `manufacturer` / `android_version` / `sdk_level`，改名或漏掉会导致服务端维度数据静默归零。
+ * 隔离：[com.haooz.chedule.data.platform.StatsReporter] 是 object 且 `deviceId` 有内存缓存，全类共用一个 [com.haooz.chedule.data.storage.InMemoryKeyValueStore] 实例，避免 install 标记互相干扰。
  */
 class StatsReporterPayloadTest {
 

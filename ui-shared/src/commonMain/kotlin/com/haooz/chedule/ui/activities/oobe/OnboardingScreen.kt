@@ -101,12 +101,12 @@ import com.haooz.nexioui.motion.ArcBendShape
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
 import com.haooz.nexioui.motion.arcBend
 import com.haooz.nexioui.motion.arcBendSupported
-import com.haooz.chedule.ui.navigation.NAV_BG_DIM
 import com.haooz.chedule.ui.navigation.NAV_ENTER_DURATION
 import com.haooz.chedule.ui.navigation.NAV_ENTER_EASING
 import com.haooz.chedule.ui.navigation.NAV_EXIT_DURATION
 import com.haooz.chedule.ui.navigation.NAV_EXIT_EASING
 import com.haooz.chedule.ui.navigation.NAV_PARALLAX
+import com.haooz.chedule.ui.navigation.NAV_BG_DIM
 import com.haooz.chedule.ui.navigation.rememberNavTransitionState
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.KEY_TODAY_INFO_CARDS
@@ -323,10 +323,7 @@ internal fun OnboardingLanguageScreen(
 }
 
 /**
- * 设置页：协议与声明 → 基础设置 → 位置服务（仅开启天气时）→ 完成页。
- *
- * 页内切换与平板端主 tab 同一套参数：新旧两页共存，按进度交叉缩放、淡变、模糊。
- *
+ * 设置页：协议与声明 → 基础设置 → 位置服务（仅开启天气时）→ 完成页；页内切换与平板主 tab 同套参数（新旧两页交叉缩放、淡变、模糊）。
  * @param onFinishRequest 点击「开始使用」，退场动画由宿主统一处理
  * @param onReachedFinishPage 完成页入场结束后回调，宿主据此开始加载主界面
  * @param settled 翻转是否已落定；未落定时不录玻璃层、底部按钮也不出现
@@ -457,7 +454,7 @@ internal fun OnboardingSetupScreen(
                 Modifier
                     .fillMaxSize()
                     // 被完全盖住时停绘；层仍留在组合里，状态不丢
-                    .drawWithContent { if (policyProgress.value < 0.999f) drawContent() }
+                    .drawWithContent { if (policyProgress.value < 1f) drawContent() }
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
                         layout(placeable.width, placeable.height) {
@@ -595,7 +592,7 @@ internal fun OnboardingSetupScreen(
                 // 黑幕只压暗下层，不压当前页
                 Box(
                     Modifier.fillMaxSize().drawBehind {
-                        val a = if (policyProgress.value < 0.999f) {
+                        val a = if (policyProgress.value < 1f) {
                             NAV_BG_DIM * policyProgress.value
                         } else {
                             0f

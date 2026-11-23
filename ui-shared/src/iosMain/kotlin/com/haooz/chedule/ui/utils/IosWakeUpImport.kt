@@ -33,32 +33,11 @@ import platform.WebKit.WKWebViewConfiguration
 import platform.darwin.NSObject
 
 /**
- * iOS 的 WakeUp 课表导入：**无头 WKWebView 跑云端适配脚本**，对应 Android
- * `ThirdPartyShareImporter.importWakeUp`（无头 `WebView` + `@JavascriptInterface`）。
- * 脚本本体由 [ShareCodeImport] 用共享 `ScriptRepository` 下载好再传入 —— 下载是跨平台能力，
- * 不与 WKWebView 绑在一起。
- *
- * ## 桥接差异（本文件唯一难的地方）
- *
- * Android 的 `addJavascriptInterface` 可让 JS 直接 `AndroidBridge.saveImportedCourses(a, b)`；
- * WKWebView **没有这个能力**，只有 `window.webkit.messageHandlers.X.postMessage(...)` 单向通道。
- * 故先注入 JS shim（[IOS_BRIDGE_JS]）：造一个**方法签名逐字相同**的 `window.AndroidBridge`，
- * 内部把 `(方法名, 参数数组)` postMessage 出来 —— 云端脚本与共享 [JS_PROMISE_BRIDGE] 零改动。
- *
- * Promise 兑现方向相反（Native → JS）：走 `evaluateJavaScript` 调
- * `window._resolveAndroidPromise(id, result)`，与 Android 完全同构。
- *
- * ## 三个必须记住的坑
- *
- * 1. **WKWebView 只能在主线程创建和调用**：协程跑在 `ioDispatcher`，所有 WebKit 操作切主队列，
- *    否则直接崩（不是静默失败）。
- * 2. **参数里的数字是 NSNumber**：WKScriptMessage 的 body 走 Foundation 桥，JS number 到 Kotlin
- *    是 `NSNumber`，**不能 `as? Number`**，一律 `toString()` 再转。
- * 3. **handler / delegate 要自己强引用**（[Controller] 的字段），否则页面加载完成前就可能被回收，
- *    回调永远不来（表现为「点了没反应」）。
- *
- * 另外：WebView 要**加到 key window 上**（1×1、屏幕外、`alpha` 0.01）—— 不挂视图层级时
- * WKWebView 可能延后执行 JS；`hidden = true` 会让系统跳过渲染，别用。
+ * iOS WakeUp 导入：无头 WKWebView 跑云端脚本（对应 Android ThirdPartyShareImporter），脚本由 [ShareCodeImport] 下载。
+ * 桥接：WKWebView 无 `addJavascriptInterface`，注入 JS shim [IOS_BRIDGE_JS] 造同签名 `window.AndroidBridge`，
+ * 经 `messageHandlers.X.postMessage` 传出 `(方法名, 参数)`；Promise 反向走 `evaluateJavaScript` 调 `window._resolveAndroidPromise`，与 Android 同构，共享 [JS_PROMISE_BRIDGE] 零改动。
+ * 约束：WKWebView 仅主线程创建调用（ioDispatcher 切主队列）、JS number 过桥为 NSNumber（用 `toString()` 不用 `as? Number`）、
+ * handler/delegate 须强引用；WebView 挂 key window（1×1、屏外、alpha 0.01），`hidden = true` 会让系统跳过渲染。
  */
 internal object IosWakeUpImport {
 
@@ -160,7 +139,7 @@ internal object IosWakeUpImport {
 
     // ── 主队列切换 ──────────────────────────────────────────────────
 
-    /** 同步块切到主队列。⚠ 参数不是 suspend lambda —— 队列回调里起不了协程。 */
+    /** 同步块切到主队列。参数不是 suspend lambda：队列回调里起不了协程。 */
     private suspend fun <T> onMain(block: () -> T): T = suspendCancellableCoroutine { cont ->
         NSOperationQueue.mainQueue.addOperationWithBlock {
             try {
@@ -204,8 +183,7 @@ internal object IosWakeUpImport {
             config.userContentController = contentController
 
             val wv = WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = config)
-            // 挪到屏幕外 + 几乎全透明：保证 WKWebView 正常渲染/执行 JS，又看不见。
-            // ⚠ 别用 hidden = true —— 系统会跳过渲染，JS 执行时机不可控。
+            // 挪到屏幕外 + 几乎全透明：保证 WKWebView 正常渲染/执行 JS 又看不见；不用 hidden = true（系统会跳过渲染）。
             wv.setFrame(CGRectMake(-10000.0, -10000.0, 1.0, 1.0))
             wv.alpha = 0.01
             val nav = NavDelegate(
@@ -220,11 +198,8 @@ internal object IosWakeUpImport {
         }
 
         /**
-         * 等空白页载入完成（注入脚本的前置条件）。
-         *
-         * ⚠ 自带 20s 超时并把 `TimeoutCancellationException` 换成可读文案：网络不通时
-         * `didFinishNavigation` 不会来，不兜底就干等到外层 45s 超时、抛没人看得懂的
-         * "Timed out waiting for ..."（文案风格与 ShareCodeImport 一致）。
+         * 等空白页载入完成（注入脚本前置条件）。自带 20s 超时，把 `TimeoutCancellationException` 换成可读文案；
+         * 否则会干等到外层 45s 超时并抛 "Timed out waiting for ..."（与 ShareCodeImport 文案风格一致）。
          */
         suspend fun awaitPageLoad() {
             try {
@@ -317,7 +292,7 @@ internal object IosWakeUpImport {
                 }
                 "showPrompt" -> resolvePromise(args.getOrNull(4) as? String, "'${escapeJs(shareKey)}'")
                 "showSingleSelection" -> {
-                    // ⚠ JS number 过桥后是 NSNumber，不能 as? Number（见类注释第 2 点）
+                    // JS number 过桥后是 NSNumber，不能 as? Number（见类注释第 2 点）
                     val index = args.getOrNull(2)?.toString()?.toIntOrNull() ?: 0
                     resolvePromise(args.getOrNull(3) as? String, index.toString())
                 }
@@ -437,10 +412,8 @@ internal object IosWakeUpImport {
             onFinish()
         }
 
-        // ⚠ 只留一个 didFail：Kotlin 侧 `didFailNavigation` 与 `didFailProvisionalNavigation`
-        // 签名**完全一样**（仅 ObjC selector 不同），两个都写会报 "Conflicting overloads"
-        // （编译器提示的 @ObjCSignatureOverride 本仓库 Kotlin 版本没有）。
-        // 载入失败/没载入完由 [Controller.awaitPageLoad] 的超时兜底。
+        // 只留一个 didFail：`didFailNavigation` 与 `didFailProvisionalNavigation` Kotlin 签名相同，同时定义报 "Conflicting overloads"
+        // （本仓库 Kotlin 版本无 @ObjCSignatureOverride）；载入失败由 [Controller.awaitPageLoad] 超时兜底。
         override fun webView(
             webView: WKWebView,
             didFailNavigation: WKNavigation?,

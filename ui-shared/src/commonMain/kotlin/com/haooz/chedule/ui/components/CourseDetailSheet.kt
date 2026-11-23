@@ -80,20 +80,12 @@ import com.haooz.nexioui.card.PressFeedbackType
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 
-/**
- * 课程详情底部弹窗（今日页与课程表页共用）。
- *
- * 内容 = 这门课在 [selectedCourses] 里的各条记录卡片，按「本周是否有课」排序：
- * 点卡片进全屏详情，卡片底部是备注行（点一下就地输入，可选「仅本周 / 所有周」）。
- *
- * 今日页与课程表页的差别全部收在参数里：今日页不传 [onEdit]（没有编辑弹窗入口），
- * 也不传 endAction（右上角没有「加课」按钮）。
- *
- * @param allCourses 整张课表的全部课程：点卡片时要按课名捞同名课，跨周次展示。
- * @param selectedCourses 本次弹窗要展示的课程记录（通常 = 该槽位上的同名课）。
- * @param viewingWeek 当前查看的周次，决定排序、备注取哪条、「仅本周」写到哪一周。
- * @param onCourseClick 点卡片 → 全屏详情（参数与课程表页原有回调一致）。
- * @param onNoteSave week = null 表示「所有周」，否则只写该周；空文本等于删除备注。
+/** 课程详情底部弹窗（今日页与课程表页共用）：按「本周是否有课」排序展示 [selectedCourses] 的记录卡片，两页差异由 [onEdit]、endAction 等参数区分。
+ * @param allCourses 整张课表的全部课程，用于按课名捞同名课跨周次展示。
+ * @param selectedCourses 本次弹窗展示的课程记录（通常为该槽位上的同名课）。
+ * @param viewingWeek 当前查看周次，决定排序、备注取哪条及「仅本周」写入哪一周。
+ * @param onCourseClick 点卡片进入全屏详情的回调。
+ * @param onNoteSave 保存备注；week 为 null 表示所有周，空文本表示删除。
  */
 @Composable
 fun CourseDetailSheet(
@@ -187,8 +179,8 @@ private fun CourseDetailSheetContent(
     onNoteSave: (course: Course, week: Int?, text: String) -> Unit,
     onEdit: ((Course) -> Unit)?,
 ) {
-    // 本周有课的排前面；都没课时按「离当前周多近」排，别让用户先看到很久以前那学期的那条。
-    // 按 id 回到 allCourses 取最新版本：改完备注要立刻显示，传入的快照列表不会跟着更新。
+    // 本周有课的排前面；无课时按距当前周远近排。
+    // 按 id 回到 allCourses 取最新版本，改完备注才能立刻显示（传入的快照列表不会更新）。
     val coursesToShow = remember(selectedCourses, allCourses, viewingWeek) {
         val latestById = allCourses.associateBy { it.id }
         selectedCourses
@@ -450,13 +442,9 @@ private fun WeekBadge(
 }
 
 /**
- * 卡片底部的备注块：点一下就地输入，不跳页面也不弹二级窗。
+ * 卡片底部的备注块：点击就地编辑，范围 chip 仅在编辑态出现。
  *
- * 范围 chip 只在编辑态出现，避免常驻两个按钮把卡片撑高。
- * 默认范围跟着「本周这条备注属于谁」走：
- * - 本周已有单周备注 → 正在改的就是它，默认「仅本周」；
- * - 本周没有单周备注、但存在「所有周」备注 → 默认「所有周」；
- * - 一条备注都没有（第一次加）→ 默认**只写本周**，要全周生效得自己点 chip。
+ * 默认范围：本周有单周备注取「仅本周」；只有全局备注取「所有周」；都没有取「仅本周」。
  */
 @Composable
 private fun CourseNoteBlock(

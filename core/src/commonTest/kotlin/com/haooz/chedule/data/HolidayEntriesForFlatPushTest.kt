@@ -10,14 +10,8 @@ import kotlinx.datetime.LocalDate
 
 /**
  * [HolidayEntries.forFlatPush] 的对齐测试。
- *
- * 背景：小米穿戴 rpk 只能线性扫数组取**第一条**命中，没有 `custom` / 年份优先级概念。
- * 所以手机端必须在下发前把优先级烘焙进数组顺序 —— 否则自定义调休 / 当年条目会被
- * 更早年份的同名条目盖掉，手表换课直接跟错。
- *
- * 本测试的核心断言不是「排序结果长什么样」，而是更强的性质：
- * **对窗口内任意一天，forFlatPush 线性扫到的第一条 == entriesForDate 的首条。**
- * 这一条成立，两端在任意日期上的选课结果就必然一致。
+ * 手环端只能线性扫数组取第一条命中，无 custom / 年份优先级概念，故手机端须把优先级烘焙进数组顺序。
+ * 核心断言：窗口内任意一天，forFlatPush 线性扫到的首条 == entriesForDate 的首条。
  */
 class HolidayEntriesForFlatPushTest {
 

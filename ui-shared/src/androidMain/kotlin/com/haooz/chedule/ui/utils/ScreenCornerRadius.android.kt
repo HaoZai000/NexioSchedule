@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 /**
  * Android：自由窗口固定 20dp；Android 12+ 读系统四角真实圆角；更老系统返回 0（不裁切）。
  *
- * ⚠ remember key 必须含 containerSize：否则只挂 context/density 时全屏会缓存屏幕物理圆角，
+ * remember key 必须含 containerSize：否则只挂 context/density 时全屏会缓存屏幕物理圆角，
  *   进出小窗不重算，导致「有的页裁、有的页不裁」。
  */
 @Composable

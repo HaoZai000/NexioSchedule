@@ -5,15 +5,9 @@ import kotlin.math.roundToInt
 /**
  * 融合器：把 2~3 个源拼成一份完整快照。
  *
- * 规则只有四条，别加第五条 —— 每多一条都要问「为什么这个字段归它管」：
- *
- * 1. **温度/体感取加权中位数**，不是加权平均。三个源里有一个抽风（换季时常见差 5℃），
- *    平均值会把它摊进每个人的体感，中位数直接把它扔掉。
- * 2. **其余标量「谁有谁填」**：按权重从高到低覆盖空值，主源已有的一律不动。
- * 3. **现象文本跟主源**（小米的中文比模型翻译准），主源空才降级。
- * 4. **逐时/逐日按时间对齐**后补洞 —— 只补 null，不覆盖已有的。
- *
- * 输出里 [WeatherSnapshot.sources] 记录真正出力的源，页面照实展示。
+ * 四条规则：①温度/体感取加权中位数（抗单源异常）；②其余标量按权重从高到低补空值，不覆盖已有；
+ * ③现象文本跟主源，主源空才降级；④逐时/逐日按时间或日期对齐后只补 null，不覆盖已有。
+ * 输出 [WeatherSnapshot.sources] 记录真正出力的源。
  */
 internal object WeatherFusion {
 
@@ -52,8 +46,7 @@ internal object WeatherFusion {
             fetchedAtEpochMs = fetchedAt,
             utcOffsetSec = offset,
         ).let { snapshot ->
-            // 实况的露点三家都不给，但逐时有 —— 拿当前这小时的补上，
-            // 否则「露点」那格永远不出现（页面按"有才显示"处理，缺了就静默消失）
+            // 实况露点用当前小时的逐时值补齐，否则该格静默消失。
             val dew = snapshot.now.dewPointC ?: snapshot.hourly.firstOrNull()?.dewPointC
             snapshot.copy(
                 now = snapshot.now.copy(
@@ -101,16 +94,11 @@ internal object WeatherFusion {
 
     // ── 逐时 ──────────────────────────────────────────────────────────
 
-    /**
-     * 24 小时预报的骨架优先用**权重最高的源（小米）**：小米的逐时是本地观测+插值
-     * （同样来自小米实况）对得上。只有小米**完全没给逐时数据**时，才退到其它源当骨架
-     * 骨架定下后，其它源只按**整点**对齐补 null 缺字段，不覆盖已有值
-     */
+    /** 24 小时骨架取权重最高的源（小米）；缺失时退到其它源，其余源按整点对齐只补 null，不覆盖已有值。 */
     private fun mergeHourly(ordered: List<SourceData>): List<WeatherHour> {
         val withHourly = ordered.filter { it.hourly.isNotEmpty() }
         if (withHourly.isEmpty()) return emptyList()
-        // 注意：不能按条目数选骨架
-        // 改按权重选，小米永远优先
+        // 骨架按权重选，小米优先。
         val base = withHourly.maxByOrNull { it.weight }!!
         val byHour = withHourly
             .filter { it !== base }
@@ -186,10 +174,7 @@ internal object WeatherFusion {
 
     // ── 空气质量 ──────────────────────────────────────────────────────
 
-    /**
-     * AQI 数字只认**官方口径**的源（小米拿 CNEMC、中国天气网是气象局），
-     * 污染物浓度谁有谁填。Open-Meteo 的浓度是国内没有的补充，但它没有 AQI。
-     */
+    /** AQI 只认官方口径源（小米 CNEMC、中国天气网气象局），污染物浓度谁有谁填；Open-Meteo 仅补浓度。 */
     private fun mergeAir(ordered: List<SourceData>): AirQuality? {
         val airs = ordered.mapNotNull { it.air }
         if (airs.isEmpty()) return null
@@ -230,8 +215,8 @@ internal object WeatherFusion {
     // ── 加权中位数 ────────────────────────────────────────────────────
 
     /**
-     * @param pairs (数值, 权重)，权重必须 > 0
-     * 空输入返回 null；单值直接返回。偶数个时取中间两点的均值（与普通中位数一致）。
+     * @param pairs (数值, 权重)，权重须 > 0。
+     * 空输入返回 null，单值直接返回，偶数个取中间两点均值。
      */
     internal fun weightedMedian(pairs: List<Pair<Double, Double>>): Double? {
         if (pairs.isEmpty()) return null

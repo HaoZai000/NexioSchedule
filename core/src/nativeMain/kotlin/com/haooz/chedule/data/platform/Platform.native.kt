@@ -11,13 +11,8 @@ import platform.Foundation.NSRecursiveLock
  */
 
 /**
- * 给每个 lock 对象配一把 `NSRecursiveLock`，按对象身份分发。
- *
- * 用递归锁而不是 `NSLock`：`edit{}` 里存在「持 commitLock 再取 lock」的嵌套。
- * 锁表本身由 [mapLock] 保护，查完立刻放开 —— 不同命名空间的读写互不阻塞
- * （主线程读设置不会被后台写课表卡住）。
- *
- * 锁表强引用 lock 对象：调用点的 lock 都是长生命周期 `val`，不会无限增长。
+ * 给每个 lock 对象配一把 `NSRecursiveLock`，按身份分发。用递归锁而非 `NSLock`：`edit{}` 有「持 commitLock 再取 lock」的嵌套。
+ * 锁表由 [mapLock] 保护、查完即放，不同命名空间读写互不阻塞；强引用 lock 对象，调用点都是长生命周期 `val`。
  */
 private val mapLock = NSRecursiveLock()
 private val locks = HashMap<Any, NSRecursiveLock>()
@@ -45,7 +40,7 @@ private fun lockFor(lock: Any): NSRecursiveLock {
 /** Native 上 `Dispatchers.IO` 是 internal，用 `Dispatchers.Default`（同样是多线程池）。 */
 actual val ioDispatcher: CoroutineDispatcher get() = Dispatchers.Default
 
-/** ⚠ 退化为 Unicode 码点比较：有意降级，中文不会按拼音排。 */
+/** 退化为 Unicode 码点比较：有意降级，中文不按拼音排。 */
 actual fun compareByChineseCollator(a: String, b: String): Int = a.compareTo(b)
 
 /** 宿主注入过 [toastHandler] 就用它（iOS 注入原生 HUD），否则落日志。 */

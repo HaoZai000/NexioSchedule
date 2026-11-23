@@ -35,16 +35,8 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 
 /**
- * `:core` 的 [DateExt] 补齐层 —— 与 `java.time` 的**差分等价性验证**。
- *
- * [DateExt] 里那些是 **kotlinx-datetime 根本没有**、手写的（`lengthOfMonth` /
- * `plusDays` / `MIN`、`MAX` 哨兵 / `HH:mm` 解析格式化 / `Math.addExact` …）。
- * 这类手写替换**编译永远绿、错了就是静默算错**，只能靠差分比对兜住。
- *
- * 覆盖真实会走到的输入域：全项目日期都在 1900-2100 之间，但特意把闰年、世纪年、
- * 月末、跨年、跨周都塞进去。
- *
- * ⚠ 本文件不入库（用户长期要求），与 `DateMigrationEquivalenceTest` 同属本地安全网。
+ * `:core` 的 [DateExt] 补齐层与 `java.time` 的差分等价性验证。
+ * 覆盖手写部分（`lengthOfMonth` / `plusDays` / `MIN`、`MAX` 哨兵 / `HH:mm` 解析格式化 / `Math.addExact`），输入域取 1900-2100 并含闰年、世纪年、月末、跨年、跨周。
  */
 class DateExtEquivalenceTest {
 

@@ -61,8 +61,7 @@ fun HorizontalPageSwitch(
     /**
      * 拖课浮层占住第一根指针时，第二只手的纵向位移旁路喂给页内滚动容器。
      * 只有周 pager 传：`verticalScroll` 的 `awaitEachGesture` 要等所有手指抬起，
-     * 第一根一直按着时第二只手的事件根本没人处理（页内滚动协程挂在
-     * `awaitAllPointersUp()`）。见 2026-10-21 的「第二只手纵向滚动」。
+     * 第一根一直按着时第二只手的事件没人处理，故把其纵向位移旁路给页内滚动。
      */
     onVerticalScroll: ((Float) -> Unit)? = null,
     onGestureStart: () -> Unit = {},
@@ -111,12 +110,7 @@ fun HorizontalPageSwitch(
     }
 }
 
-/**
- * 横向翻页手势：每帧挑一根「没被别的交互占用」的按下指针。
- *
- * 不用 Modifier.draggable —— 它锁死第一根按下的指针，那根被别处消费后会停在
- * gesture-pickup 状态，只有抬手才换指针；长按拖课时另一只手就翻不了页。
- */
+/** 横向翻页手势：每帧挑一根未被其它交互占用的按下指针，避免 draggable 锁死首根指针导致多指时无法翻页。 */
 private fun Modifier.horizontalPageDragGesture(
     state: PageSwitchState,
     pageWidthPx: Float,

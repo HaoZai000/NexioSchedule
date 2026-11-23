@@ -104,18 +104,7 @@ class WebCompatDelegate(private val webView: WebView) {
     /**
      * 启用/关闭桌面模式视口覆盖。返回 document-start 注入是否成功注册；
      * false（老 WebView 不支持）时 onPageFinished 兜底注入仍会开着。
-     *
-     * ⚠ 三条通道分工明确，别互相替代（每条都是被真机 bug 逼出来的）：
-     *  - **document-start meta（width=1280 + initial-scale）**：保证首帧起布局宽度
-     *    就是桌面宽 —— 站点脚本在 ready 里量到的 innerWidth 才是桌面值。1.6.4 曾
-     *    整个砍掉它，结果首帧按窄视口渲染、onPageFinished 才注入 → 「先窄后宽」
-     *    闪一下，资源只显示左半边。
-     *  - **原生 setInitialScale**：load 前设置，部分 ROM 下唯一被理睬的初始缩放通道。
-     *  - **zoomBy（onPageFinished 检测未落实时）**：前两条都靠不住 —— meta 的 width
-     *    大于屏宽时 Chromium 的 mobile viewport 计算直接丢弃 initial-scale
-     *    （inner=1283 但视觉 scale=1.0，只看得见左 28%，1.6.4 报的就是它），
-     *    setInitialScale 也会被同一计算覆盖。zoomBy 走 page scale 通道、不经 meta
-     *    解析，是唯一必然生效的手段，见 [applyDesktopZoomFix]。
+     * 三条通道不可互替：document-start meta 保证首帧桌面宽、setInitialScale 供部分 ROM、zoomBy 走 page scale 通道兜底。
      */
     fun applyDesktopViewportOverride(enabled: Boolean): Boolean {
         viewportScriptHandler?.remove()
@@ -278,9 +267,7 @@ class WebCompatDelegate(private val webView: WebView) {
                 return super.shouldInterceptRequest(view, request)
             }
 
-            // ⚠ 两个重载都必须转发给 original：自定义 scheme 外跳写在那里。漏转发 =
-            // WebView 按默认行为当 URL 加载 → onReceivedError 误判"回退上一页"，
-            // 表现就是点了支付/跳转没反应（外壳迁 :ui-shared 时真漏过一次）。
+            // 两个重载都转发给 original：自定义 scheme 外跳在那里处理，漏转发会让跳转无反应。
             @Deprecated("Deprecated in Java")
             @Suppress("DEPRECATION")
             override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
@@ -290,8 +277,7 @@ class WebCompatDelegate(private val webView: WebView) {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean =
                 original.shouldOverrideUrlLoading(view, request)
 
-            // ⚠ 同样必须转发：4xx/5xx 只走这个回调（onReceivedError 只报网络层失败）。
-            // 静态资源被 WAF 拦（403）、防盗链、路径变更 404，全靠它现形。
+            // 转发：4xx/5xx 只走这个回调，静态资源被拦/失效全靠它现形。
             override fun onReceivedHttpError(
                 view: WebView?,
                 request: WebResourceRequest,
@@ -369,9 +355,7 @@ class WebCompatDelegate(private val webView: WebView) {
 
             override fun onReceivedTitle(v: WebView?, t: String?) = original.onReceivedTitle(v, t)
 
-            // ⚠ 必须转发：Chromium 自己的诊断（"Refused to apply style ... MIME type"、
-            // "Mixed Content ... was blocked"）只走 onConsoleMessage。漏转发 = 静态资源
-            // 为什么没生效一行日志都没有，只能看到"页面没样式"。
+            // 转发：Chromium 对静态资源的诊断只走 onConsoleMessage，漏转发会看不到失败原因。
             override fun onConsoleMessage(m: ConsoleMessage?): Boolean = original.onConsoleMessage(m)
         }
     }

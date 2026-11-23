@@ -25,7 +25,7 @@ object AppreciationFetcher {
     private const val TOP_URL = ApiEndpoints.APPRECIATIONS_TOP
     const val PAGE_SIZE = 10
 
-    // ⚠ 超时与迁移前一致：connect 5s / read 5s
+    // 超时对齐迁移前：connect 5s / read 5s
     /** `internal var` 以便测试注入 FakeHttpService（object 单例需置换实现）。 */
     internal var http: HttpService =
         createHttpService(HttpTimeouts(connectSeconds = 5, readSeconds = 5))

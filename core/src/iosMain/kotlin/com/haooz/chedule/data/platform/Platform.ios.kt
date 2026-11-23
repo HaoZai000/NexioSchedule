@@ -44,15 +44,11 @@ import platform.posix.size_tVar
 import applesysctl.nexio_sysctlbyname
 
 /**
- * iOS 实现：用 `sysctl` 读取真实机型与系统版本。
- *
- * 刻意不走 `UIDevice`——统计上报跑在 IO 线程，UIKit 的 currentDevice 属主线程 API，
- * 而且被裁剪过的 native target 也要能编。纯 posix 读取，线程安全：
- * - `hw.machine` → 机型标识（如 "iPhone16,2"，与 Android 侧 `Build.MODEL` 同为标识符口径）
- * - `kern.osproductversion` → 系统版本（如 "26.0"，对应 `Build.VERSION.RELEASE`）
- *
- * `brand` / `manufacturer` 恒为 "Apple"：iOS 生态没有厂商之分，写死即可。
- * `sdkLevel` 恒为 0 —— 它是 Android `Build.VERSION.SDK_INT` 的语义。
+ * iOS 实现：用 `sysctl` 读机型与系统版本。不走 `UIDevice`——它在主线程、统计上报跑在 IO 线程，
+ * 且裁剪后的 native target 也要能编；纯 posix 读取，线程安全。
+ * - `hw.machine` → 机型标识（对应 Android `Build.MODEL`）
+ * - `kern.osproductversion` → 系统版本（对应 `Build.VERSION.RELEASE`）
+ * `brand` / `manufacturer` 恒为 "Apple"，`sdkLevel` 恒为 0（Android `Build.VERSION.SDK_INT` 语义）。
  */
 @OptIn(ExperimentalForeignApi::class)
 private fun sysctlString(name: String): String? = memScoped {

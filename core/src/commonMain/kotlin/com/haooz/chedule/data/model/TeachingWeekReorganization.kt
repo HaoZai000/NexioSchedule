@@ -317,13 +317,7 @@ object TeachingWeekReorganization {
         return null
     }
 
-    /**
-     * 序列化为备份用的 JSON 串。
-     *
-     * ⚠ **持久化格式**（存 prefs / 进备份文件），输出必须与迁移前 Gson 的产出**逐字一致**：
-     * 键顺序 = 插入顺序，无空白，数字不带小数点 —— 已用真实 Gson 产出对拍
-     * （见 `TeachingWeekReorganizationJsonTest`）。
-     */
+    /** 序列化为备份 JSON：键顺序=插入顺序、无空白、数字不带小数点，须与旧 Gson 产出一致。 */
     fun encode(rules: List<TeachingWeekReorganizationRule>, totalWeeks: Int): String {
         val error = validationError(rules, totalWeeks)
         require(error == null) { error!! }

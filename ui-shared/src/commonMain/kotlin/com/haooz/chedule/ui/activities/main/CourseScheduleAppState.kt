@@ -89,14 +89,11 @@ import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.overscroll.OverScrollState
 
 /**
- * 课表主界面的状态与交互逻辑，由 [CourseScheduleApp] 用 `remember` 持有。
- *
- * 字段分三类，不要混用：
- * 1. `by mutableStateOf(...)`：界面状态，读写都参与重组；
- * 2. 普通 `var`：每次重组由外壳同步的当前值快照，只在外壳里写，子组合读它不订阅；
- * 3. `lateinit var`：组合期创建、注入一次即不变的实例。
- *
- * `Animatable.value` 一律只在 draw 阶段读，避免逐帧动画触发重组。
+ * 课表主界面的状态与交互逻辑，由 [CourseScheduleApp] 用 `remember` 持有。字段分三类：
+ * 1. `by mutableStateOf(...)`：界面状态，读写参与重组；
+ * 2. 普通 `var`：外壳每次重组同步的值快照，只在外壳写，子组合读不订阅；
+ * 3. `lateinit var`：组合期创建、注入一次即不变。
+ * `Animatable.value` 只在 draw 阶段读，避免逐帧重组。
  */
 
 /** 拖到边缘后每一页之间的驻留时间：卡片停在热区里，每满 500ms 翻一页。 */
@@ -511,8 +508,7 @@ class CourseScheduleAppState {
     var pendingEnterCutout by mutableStateOf(false)
 
     // 外观从当前搭配派生，编辑只写 combinations；未加载时回退启动缓存防冷启动闪默认值。
-    // ⚠ 保持未钳制的纯派生：存档保存（AppearanceStore.saveCardBlur 等）与外观编辑页都走它；
-    // 无材质档的「卡片模糊/折射渲染强制关」在 CourseScheduleApp 的 displayAppearance 处做。
+    // 保持未钳制的纯派生：存档保存与编辑页都走它；无材质档的强制关在 displayAppearance 处做。
     fun currentAppearance(): AppearanceConfig =
         combinations.getOrNull(currentCombinationIndex)
             ?.let { AppearanceConfig.fromCombination(it) }
@@ -949,9 +945,7 @@ class CourseScheduleAppState {
     }
 
     /**
-     * 浮动卡片的飞行节奏：位置按缓入缓出插值，缩放 1 → [peakScale] → 1 再轻弹落地，
-     * 落地前 80% 触发一次涟漪。粘贴、覆盖、交换、回程四条路径共用同一份时序。
-     *
+     * 浮动卡片飞行节奏：位置缓入缓出，缩放 1 → [peakScale] → 1 轻弹落地，落地前 80% 触发涟漪；粘贴/覆盖/交换/回程共用此时序。
      * @param startX 起始相对偏移（相对浮层锚点）
      * @param endX 终点相对偏移（相对浮层锚点，不是相对起点）
      * @param rippleCenter 涟漪中心（绝对坐标，飞行途中才求值）

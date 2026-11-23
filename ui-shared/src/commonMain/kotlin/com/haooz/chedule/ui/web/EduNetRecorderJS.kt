@@ -2,13 +2,8 @@
 package com.haooz.chedule.ui.web
 
 /**
- * 注入到 WebView 的 document-start 脚本：记录页面自身的 fetch / XHR / 表单请求。
- *
- * 为什么必须 document-start 注入：教务系统的课表接口往往在页面首屏脚本里就发出了，
- * 等 `onPageFinished` 再挂钩子只能看到之后的请求。
- *
- * 记录内容会截断并脱敏，经 `window.AndroidBridge.netLog` 交给原生侧环形缓冲；
- * 桥还没就绪时先暂存，随后重试。只记录同源或 CORS 可读的响应，opaque 响应只留状态。
+ * 注入 WebView 的 document-start 脚本，记录页面自身的 fetch / XHR / 表单请求；课表接口常在首屏脚本发出，`onPageFinished` 才挂钩会漏掉。
+ * 记录经 `window.AndroidBridge.netLog` 交原生侧环形缓冲，截断脱敏；桥未就绪时暂存重试。只记同源或 CORS 可读响应，opaque 只留状态。
  */
 val EDU_NET_RECORDER_JS: String = """
 (function () {

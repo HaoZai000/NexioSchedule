@@ -9,18 +9,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 发一次加密请求并解开响应 —— 所有走云端 AI 的能力共用这一段。
- *
- * 响应体既可能是 `{iv, ct}`（正常），也可能是服务端的明文错误体（信封都解不开时）。
- * 后者一律当失败 —— 拿不到会话密钥就没有可读内容。
- *
- * ⚠ 会话密钥一次性：加密请求与解密响应必须是同一个 session，所以不能拆成两步调用。
- */
-/**
- * 一次请求用的加密会话。
- *
- * 请求体只封一次（里面带 ek），响应可以**逐块**解密 —— 流式（SSE）每一块都是新的 iv/ct，
- * 但共用同一把会话密钥。抽出来是为了让一次性请求与流式请求走同一套密钥逻辑。
+ * 一次请求用的加密会话：请求只封一次（含 ek），响应可逐块解密；SSE 每块新 iv/ct 但共用会话密钥。
+ * 请求与响应必须是同一 session；明文错误体一律当失败。
  */
 internal class AiEnvelopeSession(pem: String = AiServerKey.PUBLIC_KEY_PEM) {
 

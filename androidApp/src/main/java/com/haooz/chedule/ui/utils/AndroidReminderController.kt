@@ -25,25 +25,12 @@ private const val ACTION_MANAGE_APP_PROMOTED_NOTIFICATIONS =
     "android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS"
 
 /**
- * [ReminderController] 的 Android 实现 —— 包装 `CourseReminderHelper` / `ClassDndHelper` /
- * `IslandNotificationHelper` / `ShizukuManager` 等全局单例，`AlarmManager` / `PowerManager`
- * 系统服务，以及权限弹窗与系统设置页跳转。
+ * [ReminderController] 的 Android 实现：包装 CourseReminderHelper / ClassDndHelper / IslandNotificationHelper / ShizukuManager 等单例及系统服务。
  *
- * 同 [AndroidDiagnosticRecorder] / [AndroidUpdateController] 的套路：单例方法都带 `context`，
- * 本层在构造时捕获宿主注入的 context，接口层保持无参 —— `:ui-shared` 的「课程提醒」页只依赖
- * 跨平台接口（commonMain 无 android / java import）。宿主（SettingsScreen 的 androidPane /
- * AppRouteContent 路由）在调用点创建本实例并注入：
- * `reminderController = remember { AndroidReminderController(context) }`。
- *
- * ## 设置页 / 权限的结果回调
- * 原页面用 `rememberLauncherForActivityResult`（每类请求一个 launcher + `rememberUpdatedState`
- * 回调）。这里改用 `ActivityResultRegistry.register(固定 key, 合同) { 走回调槽 }` ——
- * 非组合环境也能注册；**同 key 重复注册只会替换回调槽，不会抛「重复 key」**（见
- * ActivityResultRegistry.register 字节码：`keyToCallback.put`）；Activity 重建后用同 key 再注册
- * 还能接上恢复的挂起结果。回调槽在每次发起请求前更新，等价于原实现的最新回调语义。
- *
- * 拿不到 `ActivityResultRegistryOwner`（异常注入了 Application context 等）时降级：
- * 直接 `startActivity` 并立即回调，权限申请按「被拒绝」回调 —— 正常宿主（MainActivity）不会走到。
+ * 构造时捕获宿主注入的 context、接口层无参（`:ui-shared` 只依赖跨平台接口，commonMain 无 android / java import）；
+ * 宿主在调用点创建：`reminderController = remember { AndroidReminderController(context) }`。
+ * 权限与设置页结果用 `ActivityResultRegistry.register(固定 key, 合同)`：非组合环境可注册，同 key 重复注册只替换回调槽，Activity 重建后可接上恢复的挂起结果。
+ * 回调槽每次请求前更新以保持最新回调语义；拿不到 `ActivityResultRegistryOwner` 时降级为直接 `startActivity` 并按「拒绝」回调权限。
  */
 class AndroidReminderController(private val context: Context) : ReminderController {
 

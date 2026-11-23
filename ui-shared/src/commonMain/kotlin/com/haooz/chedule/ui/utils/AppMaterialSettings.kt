@@ -17,15 +17,10 @@ import com.haooz.softglass.tuning
 import com.haooz.softglass.platform.isRenderEffectSupported
 
 /**
- * 应用材质质量档（柔光玻璃 / 液态玻璃 / 清透磨砂 / 无材质），玻璃模糊、折射、边光都读它；默认柔光玻璃。
- * 顶栏「真·渐进模糊」是独立开关 [trueProgressiveBlur]，不占用档位。
+ * 应用材质质量档（柔光 / 液态 / 清透磨砂 / 无材质），玻璃模糊、折射、边光都读它；默认柔光。
  *
- * 液态玻璃与柔光共用几何 / 边光 / 底色，折射换成液态位移场、调色换成清透口径
- * （见 `SoftGlassStyle.liquidClear`）；模糊压低一档（小控件 4dp、面板与对话框 8dp），
- * 见 [GlassMaterialLevel.LIQUID]。
- *
- * 统一限制：RenderEffect 不可用（Android API < 31）的设备锁死无材质档（见 [normalize]），
- * 模糊相关的按能力降级分支不在这里出现——能力不足时档位本身就是无材质。
+ * 顶栏「真·渐进模糊」是独立开关 [trueProgressiveBlur]。液态档共用几何与边光，折射换位移场、调色走 liquidClear，模糊降一档（见 [GlassMaterialLevel.LIQUID]）。
+ * RenderEffect 不可用（Android API < 31）锁无材质档（见 [normalize]），降级分支不在此出现。
  */
 object AppMaterialSettings {
 
@@ -62,10 +57,9 @@ object AppMaterialSettings {
     var level: String by mutableStateOf(BEST)
 
     /**
-     * 顶栏「真·渐进模糊」开关（默认开启）。
-     * 开 → AGSL 逐像素半径渐变的真渐进；关 → 等值 blur + alpha 淡出的轻量假渐进。
-     * 无材质档走渐变遮罩，此开关对它无效（设置页会置灰）。
-     * 组合期可读：Theme 下发 `progressiveBlurUseFake()` 时读它，切开关要当场重算。
+     * 顶栏「真·渐进模糊」开关（默认开）：开为 AGSL 逐像素渐变，关为 blur+alpha 淡出。
+     *
+     * 无材质档无效（设置页置灰）；Theme 下发 `progressiveBlurUseFake()` 时读取。
      */
     var trueProgressiveBlur: Boolean by mutableStateOf(true)
         private set
@@ -95,11 +89,10 @@ object AppMaterialSettings {
     fun isLiquidTier(): Boolean = level == LIQUID
 
     /**
-     * 悬浮控件（顶栏按钮、胶囊这类）的玻璃样式：基准样式套上基调与填充，再按材质档位
-     * 决定折射、调色与高光 —— 磨砂档没有折射，方向光也关掉（纯磨砂面）；
-     * 柔光 / 液态档两者都留，液态档再把折射换成位移场、调色换成 [liquidClear]。
+     * 悬浮控件的玻璃样式：基准样式套基调与填充，再按档位定折射、调色与高光。
      *
-     * 控件的材质就这一处定义，调用方只传「用哪个基调 / 哪个填充」。
+     * 磨砂档无折射且关方向光；柔光/液态两者都留，液态把折射换位移场、调色换 [liquidClear]。
+     * 材质仅此处定义，调用方只传基调与填充。
      */
     fun chromeGlassStyle(
         base: SoftGlassStyle,
@@ -143,12 +136,7 @@ object AppMaterialSettings {
     /** 无材质档玻璃面实色化：半透明底色换成不透明（[baseAlpha] 其余档原样返回）。 */
     fun solidSurfaceAlpha(baseAlpha: Float): Float = if (level == NONE) 1f else baseAlpha
 
-    /**
-     * 课卡表面白膜：液态档再降一档，让折射位移透出来。
-     *
-     * 白膜盖在玻璃之上，是「雾感」最直接的来源；液态档靠位移场立通透，
-     * 白膜不降下来就又把位移压平了。
-     */
+    /** 课卡表面白膜：液态档再降一档以透出折射位移（白膜会压平位移场）。 */
     fun cardSurfaceAlpha(base: Float): Float =
         if (isLiquidTier()) (base - LIQUID_CARD_SURFACE_ALPHA_DROP).coerceAtLeast(0f) else base
 
@@ -158,10 +146,7 @@ object AppMaterialSettings {
         return if (isLight) tuning.surfaceAlphaDropLight else tuning.surfaceAlphaDropDark
     }
 
-    /**
-     * 顶栏是否走「假渐进模糊」（等值 blur + alpha 淡出，不跑 AGSL 多重采样）。
-     * 由「真·渐进模糊」开关决定，与材质档位无关；无材质档另有渐变遮罩优先。
-     */
+    /** 顶栏是否走假渐进模糊（等值 blur + alpha 淡出）；与材质档无关，无材质档另有遮罩优先。 */
     fun progressiveBlurUseFake(): Boolean = !trueProgressiveBlur
 
 
@@ -176,8 +161,9 @@ object AppMaterialSettings {
     }
 
     /**
-     * 启动时从偏好载入到全局状态，走 [AppStorage] 按名字取（Android 仍是同一个
-     * `app_preferences` 文件，存量数据不受影响）。旧「性能优先」档值由 [normalize] 回落到柔光玻璃。
+     * 启动时从偏好载入全局状态，走 [AppStorage] 按名字取。
+     *
+     * 已下线的档值由 [normalize] 回落到柔光玻璃。
      */
     fun load() {
         val store = AppStorage.store(PREFS_NAME)

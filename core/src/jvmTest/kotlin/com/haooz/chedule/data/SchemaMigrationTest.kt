@@ -8,12 +8,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 真实升级路径：拿 v1 基线库插上数据，跑 `Schema.migrate(1, version)`，验证
- * 「旧数据还在 + 新列拿到正确默认值 + 死键被清掉」。
- *
- * `verifyMigrations` 只保证「迁移脚本执行完的 schema 与 .sq 声明一致」，
- * 它不证明旧行能读出来 —— 而 1.6.8 用户的库就是 v2。
- *
+ * 真实升级路径：拿 v1 基线库插上数据，跑 `Schema.migrate(1, version)`，验证旧数据还在、新列拿到正确默认值、死键被清掉。
+ * `verifyMigrations` 只保证迁移后 schema 与 .sq 声明一致，不证明旧行能读出来。
  * 基线库由 `:core:generateCommonMainNexioDatabaseSchema` 生成，改 schema 前要先落一份。
  */
 class SchemaMigrationTest {

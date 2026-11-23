@@ -14,21 +14,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
 /**
- * 多课表作息隔离回归 —— 「只同步了作息」「改一张表的作息另一张跟着变」的根因。
- *
- * ## 背景
- *
- * 课表与作息是「一个课表绑一个 TimeConfig」，绑定键为 `schedule_time_config_{课表名}`。
- * 问题在于 [com.haooz.chedule.data.repo.CourseRepository.getScheduleTimeConfigId] 对**未绑定**的课表会回退到
- * 旧全局指针 / 第一个配置 —— 这是给升级老数据兜底的读取语义，但写入路径当年也复用了它：
- * 于是任何未绑定的课表改节次、改时间、删作息时，改的都是它回退到的那套配置，
- * 也就是**另一张课表的作息**（2026-10-28/29 用户反馈的「传到平板后只有作息变了」）。
- *
- * 修复：写路径统一走 `ensureScheduleTimeConfigId` —— 未绑定就先绑上（回退到的那套若没人用
- * 就过户，已被别人绑着就复制独立副本），读取路径保持回退以便老数据不炸。
- *
- * ⚠ `CourseRepository()` 实为单例，prefs 在 JVM 内首次构造时钉死当时的 store，且测试类之间
- * 共用同一份 store；所以这里所有数据都自己造，不假设 store 是空的。
+ * 多课表作息隔离回归：课表与作息一一绑定，键为 `schedule_time_config_{课表名}`。
+ * [com.haooz.chedule.data.repo.CourseRepository.getScheduleTimeConfigId] 对未绑定课表回退旧全局指针/第一个配置（为老数据兜底的读取语义）；写路径复用它会误改另一张表的作息。
+ * 写路径统一走 `ensureScheduleTimeConfigId`（未绑定先绑，回退到的配置没人用就过户、已被占则复制副本），读取保持回退。
+ * `CourseRepository()` 为 JVM 级单例，prefs 首次构造时钉死 store 且测试类间共用，故数据全部自造、不假设 store 为空。
  */
 class TimeConfigBindingIsolationTest {
 

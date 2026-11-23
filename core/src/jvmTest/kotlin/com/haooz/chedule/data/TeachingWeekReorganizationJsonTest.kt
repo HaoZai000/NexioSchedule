@@ -11,18 +11,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * `TeachingWeekReorganization.encode/decode` 的**持久化格式回归**。
- *
- * 这两个函数原来用 **Gson**，下沉 `:core` 时换成了 `JsonSupport`
- * （kotlinx-serialization），而**它们的输出会落盘、会进备份文件** ——
- * 换 JSON 库等于换持久化格式，属于数据兼容红线。
- *
- * ## 基准是怎么来的（不是猜的）
- *
- * 字面量是用**真实的 Gson 2.11.0** 跑 `toJson(toBackupValue(...))` 打出来的，逐字抄进来。
- * 所以这些断言等于「新旧实现在同一份输入上输出完全一致」的机械证明。
- *
- * ⚠ 本文件不入库（用户长期要求）。
+ * `TeachingWeekReorganization.encode/decode` 的持久化格式回归。
+ * 原用 Gson，下沉 `:core` 换成 `JsonSupport`（kotlinx-serialization）；输出会落盘、进备份，换库等于换持久化格式。
+ * 字面量由真实 Gson 2.11.0 跑 `toJson(toBackupValue(...))` 打出并逐字抄入，等于新旧实现在同一输入上输出完全一致的机械证明。
  */
 class TeachingWeekReorganizationJsonTest {
 

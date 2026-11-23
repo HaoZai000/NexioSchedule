@@ -1,14 +1,6 @@
 package com.haooz.chedule.data.ai
 
-/**
- * 预设模型服务商。
- *
- * 地址与模型按 2026-11 各家官方文档核对过；地址都填到 OpenAI 兼容层这一级，
- * 请求时由 [AiDirectClient] 统一拼 `/chat/completions`。
- *
- * 模型列表只保留当前主力与上一代，方便用户选；服务商随时会发新模型，
- * 填不对就选「自定义模型」自己写。
- */
+/** 预设模型服务商：地址填到 OpenAI 兼容层，[AiDirectClient] 拼 /chat/completions；仅列主力与上一代。 */
 data class AiProviderPreset(
     val id: String,
     /** 品牌名，中英文一致，不走 L10n */

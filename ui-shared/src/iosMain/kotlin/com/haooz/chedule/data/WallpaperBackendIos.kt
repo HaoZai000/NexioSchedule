@@ -15,14 +15,9 @@ import org.jetbrains.skia.Rect
 import platform.UIKit.UIScreen
 
 /**
- * iOS 壁纸后端。
- *
- * CMP 的 `ImageBitmap` 在 iOS 上就是 skia 对象，UIKit 侧没有公开的 `ImageBitmap ⇄ UIImage`
- * 双向转换，所以 encode 只能 `ImageBitmap → skia Bitmap → encodeToData`。
- *
- * ⚠ 文件名仍是 `appearance_wallpaper.webp`（数据兼容契约，Android 侧同一路径）但 iOS 存
- * **JPEG**：格式按内容识别不看扩展名，iOS 是新平台无存量 webp 可读，且 skia 的 WEBP 编码
- * 在 iOS 上不可用。
+ * iOS 壁纸后端。CMP `ImageBitmap` 在 iOS 就是 skia 对象，无公开 `ImageBitmap ⇄ UIImage` 转换，
+ * 故 encode 走 `ImageBitmap → skia Bitmap → encodeToData`。文件名仍是 `appearance_wallpaper.webp`（数据兼容契约，Android 同路径）
+ * 但 iOS 存 JPEG：格式按内容识别不看扩展名，iOS 无存量 webp、skia WEBP 编码在 iOS 不可用。
  */
 internal class IosWallpaperBackend : WallpaperBackend {
 
@@ -167,12 +162,9 @@ internal class IosWallpaperBackend : WallpaperBackend {
     }
 
     /**
-     * 把 `ImageBitmap` 的像素读进一块新的 skia [Bitmap]（N32 / ARGB_8888）—— CMP 只有
-     * `readPixels` 这一个取像素出口，而 skia 编码/缩放入口只认 `Bitmap`，中间没有直接桥。
-     *
-     * ⚠ 字节序：`readPixels` 给 IntArray、`installPixels` 吃 ByteArray（每像素 4 字节）；
-     * 小端下 Int 低位在前 = BGRA，与 N32 内存布局一致，`int → 4 字节` 平铺即等价。
-     * ⚠ `stride` 单位是**像素**（不是字节），必须等于 `width`。
+     * 把 `ImageBitmap` 像素读进新 skia [Bitmap]（N32 / ARGB_8888）：CMP 只有 `readPixels` 出口，skia 入口只认 `Bitmap`。
+     * 字节序：`readPixels` 给 IntArray、`installPixels` 吃 ByteArray（每像素 4 字节），小端 Int 低位在前 = BGRA，与 N32 布局一致；
+     * `stride` 单位是像素（非字节），须等于 `width`。
      */
     private fun readToSkiaBitmap(image: ImageBitmap, w: Int, h: Int): Bitmap? {
         val pixels = IntArray(w * h)

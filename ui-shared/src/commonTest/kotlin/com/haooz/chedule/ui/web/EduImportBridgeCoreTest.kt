@@ -126,7 +126,7 @@ class EduImportBridgeCoreTest {
 
         core.handle("saveCourseConfig", listOf(json))
 
-        // ⚠ 落盘走 App 内部的 yyyy/MM/dd 格式（normalizeClassStartDate 归一），不是脚本传的 ISO 串
+        // 落盘走 App 内部的 yyyy/MM/dd 格式（normalizeClassStartDate 归一），不是脚本传的 ISO 串
         assertEquals("2024/09/01", prefsString("semester_start_date"))
         assertEquals(18, prefsInt("semester_total_weeks"))
         assertEquals(5, prefsInt("default_break_duration"))

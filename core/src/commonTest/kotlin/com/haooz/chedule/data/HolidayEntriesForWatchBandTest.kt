@@ -7,19 +7,10 @@ import kotlin.test.assertEquals
 import kotlinx.datetime.LocalDate
 
 /**
- * [com.haooz.chedule.data.holiday.HolidayEntries.forFlatPush] 与**手环端真实算法**的对拍。
- *
- * 与 [HolidayEntriesForFlatPushTest] 的区别：那份按「数组首条命中」建模，而手环
- * `src/common/schedule.js` 实际是两条独立扫描：
- *
- * - `findHolidayEntry(date, 0)`：只扫 type=0，第一条命中即采用
- * - `findWorkSwap(date)`：只扫 type=1，**优先返回配了 follow 映射的那条**，都没有才用第一条
- * - `resolveDisplayDayKey`：`if (findHolidayEntry(date, 0)) return -1` —— **假期无条件压倒调休**
- *
- * 手机端同款口径（`HolidayCourseExclusion.resolveDayCourses`）：有 type=0 就空课表，
- * 调休取首条 type=1。所以真正的对齐条件是两条：
- * 1. **假期判定**：两端「有没有 type=0 命中」一致（与顺序无关）
- * 2. **调休选取**：手机端首条 type=1 == 手环端 `findWorkSwap` 的结果
+ * [com.haooz.chedule.data.holiday.HolidayEntries.forFlatPush] 与手环端真实算法对拍；[HolidayEntriesForFlatPushTest] 按「数组首条命中」建模，手环则是两条独立扫描：
+ * `findHolidayEntry(date,0)` 只扫 type=0 首条命中；`findWorkSwap(date)` 只扫 type=1、优先返回带 follow 映射的那条；`resolveDisplayDayKey` 中 `if (findHolidayEntry(date,0)) return -1`，假期无条件压倒调休。
+ * 手机端同口径（`HolidayCourseExclusion.resolveDayCourses`）：有 type=0 空课表，调休取首条 type=1。
+ * 对齐条件：① 有无 type=0 命中一致（与顺序无关）；② 手机端首条 type=1 == 手环 `findWorkSwap`。
  */
 class HolidayEntriesForWatchBandTest {
 

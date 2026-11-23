@@ -22,9 +22,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 
 /**
- * ⚠ 原继承 `AndroidViewModel(application)` 只为拿 `Context` 调提醒/小组件/手表，现三者全走 `:core` 的 [ScheduleEffects] 出口（由 `NexioApplication` 注入 `AndroidScheduleEffects`），不再需要 Application。
- *
- * 保持无参构造：调用点几乎都用 AndroidX `viewModel()`（默认工厂只认无参），改成带参就得给每个调用点写自定义 Factory。
+ * 无参构造以适配 AndroidX `viewModel()` 默认工厂；提醒/小组件/手表能力走 `:core` 的 [ScheduleEffects] 出口，不再持有 Application。
  */
 class CourseViewModel : ViewModel() {
 
@@ -248,7 +246,7 @@ class CourseViewModel : ViewModel() {
                     date = todayLocalDate(),
                     teachingWeek = week.toLong(),
                     rules = repository.getTeachingWeekReorganizations(),
-                    // ⚠ 必须写具名 return@synchronizedOn：`synchronizedOn` 刻意非 inline（见 :core 的 `Lock.kt`），非局部 return 会被 Kotlin 拒绝；此处 lambda 即函数体、块后无代码，具名返回行为一致。
+                    // 须用具名 return@synchronizedOn：该锁非 inline，非局部 return 不被允许，而 lambda 即函数体，具名返回行为一致。
                 ) ?: return@synchronizedOn
             } else null
             _currentWeek.value = week

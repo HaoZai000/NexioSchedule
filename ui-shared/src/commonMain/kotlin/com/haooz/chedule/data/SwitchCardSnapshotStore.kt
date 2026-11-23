@@ -7,17 +7,13 @@ import com.haooz.chedule.ui.utils.encodeImageBitmapPng
 
 /**
  * 「切换课表」卡片快照落盘存储。
- *
- * 需落盘的原因：`GraphicsLayer.record{}` 只存引用、活不过组合销毁，
- * `ImageBitmap` 活不过进程，仅文件能留到下次启动。
- * 生命周期：保留至下次从切换课表页退出，每次退出覆盖写、进入只读。
- * 快照可能来自上次会话，首帧形变先复用它再接真实内容（形变仅数百毫秒）。
- *
- * ⚠ 文件名是数据兼容契约，勿改。
+ * `GraphicsLayer.record{}` 与 `ImageBitmap` 均无法跨进程存活，仅文件可从下次启动读回，故落盘。
+ * 生命周期：保留至下次退出切换课表页，退出覆盖写、进入只读；首帧形变复用上次快照再接真实内容。
+ * 文件名是数据兼容契约。
  */
 object SwitchCardSnapshotStore {
 
-    /** 快照落盘文件名；数据兼容契约，勿改。 */
+    /** 快照落盘文件名，数据兼容契约。 */
     const val FILE_NAME = "switch_card_snapshot.png"
 
     /** 读回上次退出固化的卡片快照；没有/读失败/未初始化都返回 null。 */

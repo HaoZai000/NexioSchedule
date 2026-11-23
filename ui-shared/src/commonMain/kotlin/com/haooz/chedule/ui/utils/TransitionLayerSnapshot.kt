@@ -62,7 +62,7 @@ class TransitionLayerSnapshot(
      * `drawLayer` 是活引用：每帧重放整页绘制列表（镜像平铺会重复重放多次）。副本是
      * 单张纹理，适合源内容固定、需要整屏反复绘制的转场背景。也顺手解决源内容在
      * 形变期间被隐藏后重放内容跟着消失的问题。
-     * ⚠ Android 上是硬件位图，只能用于上屏绘制；走 state 写入，只失效绘制不触发重组。
+     * Android 上是硬件位图，仅用于上屏绘制；经 state 写入，只失效绘制不触发重组。
      */
     var frozen: ImageBitmap?
         get() = frozenState.value
@@ -74,7 +74,7 @@ class TransitionLayerSnapshot(
 /**
  * 把 [layer] 光栅化后原地替换 [frozen]，失败则保留活引用重放。
  *
- * 整页快照的光栅化有一次性回读开销，必须在形变开始前调用，别塞进动画帧里。
+ * 整页快照光栅化有一次性回读开销，须在形变开始前调用。
  */
 suspend fun TransitionLayerSnapshot.freezeSource() {
     if (frozen != null) return

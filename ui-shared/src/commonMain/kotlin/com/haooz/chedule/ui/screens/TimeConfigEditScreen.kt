@@ -160,7 +160,7 @@ private fun formatTimeRangeForDisplay(timeStr: String): String = timeStr.replace
 /** 特殊时段块列表项的摘要文本：时段 + 已排的星期 */
 private fun specialBlockSummary(block: SpecialBlock): String {
     // 纯展示文案，时间区间也用 en dash，与项目其它区间（如「第1–3节」）一致。
-    // ⚠️ 别改 block.startTime/endTime 本身：那是 "HH:mm" 单值，拼接与解析都另有约定。
+    // block.startTime/endTime 是 "HH:mm" 单值，拼接与解析另有约定。
     val base = "${block.startTime}–${block.endTime}"
     val items = block.safeItems
     if (items.isEmpty()) return base

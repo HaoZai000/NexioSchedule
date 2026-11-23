@@ -1,19 +1,9 @@
 package com.haooz.chedule.i18n
 
 /**
- * 双语字符串。创建时同时给出中文与英文文案，调用 [invoke] 时按当前语言取值。
- *
- * 在组合内读取会跟踪 [AppLanguage] 的快照状态，语言切换后引用它的 UI 自动重组；
- * 非 Composable 上下文（ViewModel、通知、分享编解码等）同样按调用时刻的语言取值。
- *
- * 占位符：`%s` / `%d` 按出现顺序替换为 [invoke] 的实参；无占位符时不需要传参。
- *
- * ```
- * val ok = L("确定", "OK")
- * val weekN = L("第%d周", "Week %d")
- * Text(ok())
- * Text(weekN(currentWeek))
- * ```
+ * 双语字符串：创建时给出中英文案，[invoke] 按当前语言取值。
+ * 组合内读取跟踪 [AppLanguage] 快照，语言切换后自动重组；非 Composable 上下文按调用时刻的语言取值。
+ * 占位符 `%s` / `%d` 按出现顺序替换为 [invoke] 实参，无占位符时无需传参。
  */
 class L10n(private val zh: String, private val en: String) {
 

@@ -1,17 +1,8 @@
 package com.haooz.chedule.data.platform
 
-/**
- * 跨平台日志门面：用法与 `android.util.Log` 完全同形（tag 在前、message 在后、Throwable 为可选末参），
- * 调用点只需改 import。级别映射：Android 保留原始级别，桌面/JVM 按级别分流到 stdout/stderr。
- *
- * ⚠ 不要在这里加 Android 专有重载（可变参数、Bundle、字节数组等），否则 commonMain 又出现平台 API。
- */
+/** 跨平台日志门面：用法同 android.util.Log；勿加 Android 专有重载以保持 commonMain 平台中立。 */
 
-/**
- * 平台日志实现。Android → Logcat；JVM/桌面 → stdout/stderr；iOS 后续接 NSLog。
- *
- * 用顶层 `expect fun` 而非 `expect object`：后者在 Kotlin 仍是 Beta，会刷 KT-61573 警告。
- */
+/** 平台日志实现：Android Logcat、JVM/桌面 stdout/stderr、iOS 待接入；顶层 expect fun 避开 Beta 的 expect object。 */
 expect fun platformLog(level: Int, tag: String, message: String, throwable: Throwable?)
 
 /** 级别常量，对外公开以便调用方设置门槛（如 debug 包放开到 DEBUG） */

@@ -15,16 +15,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.TimeSource
 
-/**
- * 用户自带服务商（BYOK）时的直连客户端。
- *
- * 请求直接发给用户填的 OpenAI 兼容端点，**不经过 Nexio 服务器**：
- * - 不占免费额度，也不受服务端参数配置影响；
- * - apikey 只在本机内存/偏好里，不随请求发给我们自己的服务端。
- *
- * prompt 与结果解析必须与云端保持一致（`AI_TASKS.shrink_classrooms`），
- * 否则用户切换服务商后缩略质量会肉眼可见地掉一档。
- */
+/** BYOK 直连客户端：请求直达用户端点不经 Nexio，不占额度；prompt 与解析须与云端一致。 */
 internal class AiDirectClient(private val http: HttpService) {
 
     private companion object {

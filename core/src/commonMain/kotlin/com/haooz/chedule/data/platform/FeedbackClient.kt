@@ -10,15 +10,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
- * 应用内反馈与开发进度的数据层。
- *
- * 与 [StatsReporter] 同包同风格：HTTP 封装走 [HttpService]，**不要换 Ktor**
- * （会把 coroutines 顶到 1.10+，影响提醒/闹钟/小组件）。
- *
- * 身份只有匿名 `device_id`（与统计上报同一个 ID）+ 用户自填的邮箱：
- * 邮箱不是登录，只用来让用户在换设备后还能查到自己的提交。
- *
- * ⚠ 接口地址与字段名是与 `server/index.js` 的契约，改一边必须改另一边。
+ * 应用内反馈的数据层：HTTP 走 [HttpService]（勿换 Ktor，会升级 coroutines）。
+ * 身份为匿名 device_id + 自填邮箱；接口地址与字段名须与 server/index.js 一致。
  */
 object FeedbackClient {
 

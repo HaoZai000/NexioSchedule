@@ -4,11 +4,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.storage.getStringOrNull
 
-/**
- * 外观存储（跨平台）：键名、快照编解码与缓存。getter/setter 与宿主同名，调用点不用改。
- * ⚠ 键名与文件位置是数据兼容契约（[AppearancePrefs.FILE] / [AppearancePrefs.FILE_STYLE_KEY]），
- * 改了等于老用户外观读不出来。
- */
+/** 外观存储：键名/文件位置须兼容（[AppearancePrefs.FILE] 等），getter/setter 与宿主同名。 */
 object AppearanceStore {
 
     /** 独立 prefs 文件名（与 [AppearancePrefs.FILE] 同值） */

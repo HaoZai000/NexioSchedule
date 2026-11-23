@@ -28,10 +28,7 @@ interface AppFile {
     fun resolve(relative: String): AppFile
 }
 
-/**
- * 应用文件系统入口：`:core` 只声明接口，平台实现由应用启动时注入（保持 commonMain 平台中立），Android 继续用 `java.io.File`。
- * ⚠ 必须在 [root]/[readAsset] 使用前 [init]，否则抛异常而非静默失败——静默返回空目录会让「学校索引读不出来」极难定位。
- */
+/** 应用文件系统入口：平台实现启动时注入；须先 [init] 再用 [root]/[readAsset]，否则抛异常。 */
 object AppFiles {
     private var rootFile: AppFile? = null
     private var assetReader: ((String) -> ByteArray)? = null

@@ -37,14 +37,8 @@ import com.haooz.chedule.data.util.toJsonElement
 import com.haooz.chedule.data.util.todayLocalDate
 
 /**
- * 全量备份的导出与恢复、单课表导入。
- *
- * 只负责「数据在键值快照与实体表之间搬一个来回」；格式定义与结构校验在 `ScheduleBackup`。
- *
- * 两条硬约定：
- * - **只带走课表内容键**（[isScheduleContentKey]），提醒 / 小组件 / 个性化 / 外观等设备本地设置
- *   既不导出，恢复时也不覆盖本机。表管的键由 [materializeRowBackedKeys] 物化，表答不出就删键。
- * - **恢复后立刻重建实体表**，不留「等下次启动再迁」的窗口。
+ * 全量备份导出/恢复与单课表导入：只在键值快照与实体表间搬运，格式定义见 ScheduleBackup。
+ * 只带走课表内容键（[isScheduleContentKey]）；恢复后立刻重建实体表。
  */
 internal class BackupTransfer(private val host: RepoHost) {
 

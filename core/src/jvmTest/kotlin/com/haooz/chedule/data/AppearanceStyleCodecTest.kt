@@ -12,17 +12,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * [com.haooz.chedule.data.appearance.AppearanceStyleCodec] 与 **真实 Gson** 的差分基准（数据兼容红线的直接证明）。
- *
- * 存量用户 `appearance_settings` 里的外观快照是 `Gson().toJson(CombinationStyle)`
- * 写的（键名 = 字段名，枚举存 ordinal，null 字段跳过）。读写换成 [com.haooz.chedule.data.appearance.AppearanceStyleCodec]
- * （kotlinx-serialization 手写映射）后**输出必须与 Gson 一致**，光靠手写字面量不够，
- * 所以拉真实 Gson 对拍。
- *
- * 对拍口径：
- * 1. **读**：手写金样 JSON（**枚举 = ordinal**，模拟真实存量数据）逐字段断言
- * 2. **写**：encode → decode round-trip 必须逐字段相等；枚举落盘为 ordinal 数字
- * 3. **坏数据**：键名全对不上 / 空 JSON 判 null（不静默把默认值当用户设置）
+ * [com.haooz.chedule.data.appearance.AppearanceStyleCodec] 与真实 Gson 的差分基准（数据兼容红线）。
+ * 存量 `appearance_settings` 由 `Gson().toJson(CombinationStyle)` 写出（键名=字段名、枚举=ordinal、跳过 null），换用 kotlinx-serialization 手写映射后输出必须一致。
+ * 对拍口径：读手写金样 JSON 逐字段断言；写走 encode→decode 逐字段相等且枚举落盘为 ordinal；坏数据（键名全不匹配 / 空 JSON）判 null，不把默认值当用户设置。
  */
 class AppearanceStyleCodecTest {
 
@@ -149,7 +141,7 @@ class AppearanceStyleCodecTest {
         )
         assertNotNull(decoded)
         assertEquals(5f, decoded.cardBlur)
-        // ⚠ fromOrdinal 越界走 getOrElse 兜**默认值**（不抛异常）——
+        // fromOrdinal 越界走 getOrElse 兜默认值，不抛异常。
         //   这是 CardAppearance.kt 的既有行为，固化它
         assertEquals(CardTextColor.COLORFUL, decoded.cardTextColor)
     }

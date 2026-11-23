@@ -1,14 +1,6 @@
 package com.haooz.chedule.data.model
 
-/**
- * 课程节次→时间字符串的唯一解析器。
- *
- * 之前这段逻辑（自定义时间优先 / 上午下午晚间归属 / 时段映射）在 `CourseReminderHelper`
- * 与 4 个 widget provider 里各有一份，改一处极易漏改，正是"查课时间不对"类 bug 的温床。
- * 现在统一调用这里。
- *
- * 返回值：节次对应的 "HH:mm"，非法节次返回 null。
- */
+/** 节次→时间字符串的唯一解析器；自定义时间优先，非法节次返回 null。 */
 object CourseTimeResolver {
 
     /** 课程开始时间（如 "08:00"）；自定义时间优先 */
@@ -41,14 +33,8 @@ object CourseTimeResolver {
     }
 
     /**
-     * 「上课提醒节次范围」判定。
-     *
-     * 范围先换算成一个**时间窗**：`startSection` 的上课时间 ~ `endSection` 的下课时间
-     * （`endSection <= 0` 表示不设上限），再拿**课程自己的上课时间**落点判断。
-     * 这样自定义时间的课也能被范围屏蔽，不再有「按节次过滤跳过自定义时间课」的例外。
-     *
-     * 节次时间表缺失或异常（旧数据、未配置的节次）时退回按 [Course.startSection] 比较；
-     * 此时自定义时间的课定位不到节次，保持提醒 —— 宁可多提醒，不漏提醒。
+     * 上课提醒节次范围判定：换算为时间窗后按课程实际上课时间判断，自定义时间的课也能被屏蔽。
+     * 节次表缺失时退回按 [Course.startSection] 比较，宁可多提醒。
      */
     fun isInReminderSections(
         course: Course,

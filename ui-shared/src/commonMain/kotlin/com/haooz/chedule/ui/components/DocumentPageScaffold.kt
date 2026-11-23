@@ -64,11 +64,7 @@ internal val PageBlurBaseHeight: Dp = 72.dp
 /** 存在头部组件（搜索框、分段控件）时，顶部糊带的额外高度。 */
 internal val HeaderComponentBlurExtra: Dp = 72.dp
 
-/**
- * 标题下方的固定头部内容（分段控件、搜索框等）。
- *
- * 统一把内容顶到折叠标题之下，并跟随标题一起让出高度；调用方不要再自行计算这段偏移。
- */
+/** 标题下方的固定头部内容（分段控件、搜索框等），统一顶到折叠标题之下并随标题让出高度。 */
 @Composable
 fun PageHeaderContent(
     paddingValues: PaddingValues,
@@ -88,19 +84,13 @@ fun PageHeaderContent(
     )
 }
 
-/**
- * 全屏文档页脚手架：折叠大标题顶栏、玻璃返回按钮与内容采样层。
- *
- * 页面内容会被录制进采样层 [GlassBackdrop]，顶栏按钮和页面浮层都以它作为玻璃折射的来源。
- *
- * @param recordKey 采样层的结构指纹。null 表示每帧重录；传入稳定的键（如数据版本）可在内容
- *   静止时跳过重录。键必须覆盖所有会改变被采样像素的因素，否则玻璃会采到旧帧。
- * @param pageBlurDp 页面级模糊半径（dp，绘制期取值），0 表示不模糊。内容层、顶栏层与浮层
- *   各自成层，因此不会把页内浮层（如翻面卡片）一起糊掉。
- * @param chromeBlocked 页面浮层是否接管顶栏。为 true 时顶栏区域拦下点击并转给 [onChromeBlockedTap]。
- * @param endAction 顶栏右侧动作；第三个参数是采样层，供玻璃按钮折射页面内容。
- * @param overlay 覆盖整页的浮层（下拉菜单等），绘制在顶栏之上，同样跟随页面级模糊。
- * @param headerOverlay 标题下方的固定头部内容，与顶栏按钮共用同一份材质状态。
+/** 全屏文档页脚手架：折叠大标题顶栏、玻璃返回按钮与内容采样层；内容录制进 [GlassBackdrop] 供顶栏按钮与浮层折射。
+ * @param recordKey 采样层结构指纹；null 每帧重录，稳定键可在静止时跳过重录，须覆盖所有改变采样像素的因素。
+ * @param pageBlurDp 页面级模糊半径（dp，绘制期取值），0 不模糊；各层独立，不糊掉页内浮层。
+ * @param chromeBlocked 浮层是否接管顶栏；为 true 时拦下点击并转给 [onChromeBlockedTap]。
+ * @param endAction 顶栏右侧动作，第三参数为采样层。
+ * @param overlay 覆盖整页的浮层，绘制在顶栏之上并跟随页面级模糊。
+ * @param headerOverlay 标题下方的固定头部内容，与顶栏按钮共用材质状态。
  */
 @Composable
 fun DocumentPageScaffold(
@@ -119,8 +109,7 @@ fun DocumentPageScaffold(
     val nativeBarInset = (nativeChrome?.barInset ?: 0.0).dp
     val showNavigationActions = nativeChrome == null
     val paneChrome = LocalTabletSettingsPaneChrome.current
-    // 平板右栏不在屏幕左缘，宿主已按窗口避让过：页内再套一层 safeDrawing 会在左边多出
-    // 一个状态栏高度的留白（右边没有），左右不对称。
+    // 平板右栏由宿主避让横向 insets，页内再加 safeDrawing 会造成左右不对称。
     val horizontalSafeInsets = if (paneChrome.hostHandlesHorizontalInsets) {
         Modifier
     } else {
@@ -279,10 +268,9 @@ fun DocumentPageScaffold(
 }
 
 /**
- * 页面级模糊修饰符：把整块内容渲染进独立图层后整体模糊。
+ * 页面级模糊修饰符：整块内容渲染进独立图层后整体模糊。
  *
- * 半径在绘制期读取，动画期间逐帧生效但不触发重组；半径不变时复用同一个 [BlurEffect]，
- * 避免每次绘制都重建 RenderEffect 连带触发图层重绘。
+ * 半径绘制期读取、动画期逐帧生效但不重组；半径不变时复用同一 [BlurEffect]。
  */
 @Composable
 private fun rememberPageBlurModifier(blurDp: (() -> Float)?): Modifier {

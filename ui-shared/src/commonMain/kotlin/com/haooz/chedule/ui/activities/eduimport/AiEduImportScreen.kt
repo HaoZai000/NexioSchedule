@@ -313,7 +313,7 @@ fun AiEduImportScreen(
     val nativeChrome = LocalNativeDocumentChrome.current
     val nativeBarInset = (nativeChrome?.barInset ?: 0.0).dp
     val showNavigationActions = nativeChrome == null
-    // ⚠ 必须在组合期取好：SideEffect 的 lambda 不是 @Composable，读不了 MiuixTheme
+    // 组合期取好：SideEffect 的 lambda 不是 @Composable，读不了 MiuixTheme
     val chromeTint = NexioTheme.colorScheme.primary.toArgb().toLong()
 
     var stage by remember { mutableStateOf(Stage.Web) }
@@ -657,8 +657,7 @@ private fun ChatSheet(
         }
     }
 
-    // 输入条玻璃的采样源：浮层**内部**的内容（列表 + 底色）。
-    // ⚠ 生产者只包列表，Composer 在它外面 —— 玻璃节点不能采样自己所在的层（见 topics/glass.md）。
+    // 输入条玻璃的采样源：浮层内部的内容；生产者只包列表，Composer 在外，玻璃节点不采样自己所在的层。
     val sheetBackdrop = rememberLayerBackdrop()
     val glassOn = AppMaterialSettings.glassEffectsEnabled()
     val glassStyle = AppMaterialSettings.chromeGlassStyle(
@@ -750,7 +749,7 @@ private fun ChatSheet(
             ) {
                 items(
                     count = rows.size,
-                    // ⚠ 不能用 atMs 当 key：排队消息会在同一毫秒批量插入，key 撞车 LazyColumn 抛异常
+                    // 用 index 当 key：排队消息会在同一毫秒批量插入，atMs 撞车会让 LazyColumn 抛异常
                     key = { index -> index },
                 ) { index ->
                     when (val row = rows[index]) {
@@ -924,12 +923,7 @@ private fun SheetDragHandle() {
     }
 }
 
-/**
- * 状态条。
- *
- * ⚠ 这里用 `PlainText`（material3 原生）而不是项目的 `Text`：项目的 Text 包了 TextMotionBox，
- * 秒数每 250ms 变一次会不停触发模糊聚焦过渡，整行字看着一直在抖。
- */
+/** 状态条；用 material3 原生 `PlainText` 而非项目的 `Text`，避免秒数变化反复触发文字聚焦过渡。 */
 @Composable
 private fun StatusRow(
     state: EduAgentUiState,

@@ -30,16 +30,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-// ════════════════════════════════════════════════════════════════════════
-//  节假日与调休 · 存储层（加载 / 备份 / 数据源）
-//
-//  数据按课表分区：每张课表一个 `holiday_settings_<课表名十六进制>` 命名空间
-//  （课表名可含 `/`，存储层拿命名空间当 prefs 文件名，故整体转十六进制）；
-//  `holiday_settings` 只留全局数据源设置。全量备份按课表导出。
-//
-//  [HolidayEntry.toJson] 产出的串以 `entries_{年}` 为键直接落盘，字段名、字段顺序、
-//  紧凑格式与存量数据逐字一致，由 `HolidayManagerStorageTest` 做 round-trip 回归。
-// ════════════════════════════════════════════════════════════════════════
+// 节假日与调休存储层：数据按课表分区（课表名转十六进制作命名空间），holiday_settings 只留全局设置。
+// [HolidayEntry.toJson] 的落盘格式（entries_{年}、字段名/顺序/紧凑格式）须与存量数据一致。
 
 /** 节假日与调休数据。假期跳过提醒，调休按配置的课表周次和星期调度。 */
 object HolidayManager {
@@ -124,10 +116,7 @@ object HolidayManager {
         return AppStorage.store(namespaceFor(scheduleId))
     }
 
-    /**
-     * 1.6.8 只有一份全局节假日数据；1.7.0 起按课表分区。
-     * 在这里做一次性搬运，升级到本版本的用户不会丢配置。
-     */
+    /** 把 1.6.8 的全局节假日数据一次性搬到课表分区，升级用户不丢配置。 */
     private fun migrateGlobalPartitionOnce() {
         val global = globalStore()
         if (global.getBoolean(KEY_PARTITION_MIGRATED, false)) return
@@ -655,12 +644,7 @@ object HolidayManager {
 
     // ── 存量数据解析（org.json 语义）──────────────
 
-    /**
-     * 解析 `entries_{年}` 里的一行。
-     *
-     * ⚠ 用 [optRaw]（返回原始值）而非 `optString` / `optInt`：后者会做强制转换，
-     * 语义不同（`optString` 会把数字 `1` 变成 `"1"`）。
-     */
+    /** 解析 entries_{年} 的一行；用 [optRaw] 保留原始类型，optString 会把数字 1 变成 "1"。 */
     private fun parseStoredEntry(item: JsonObject): HolidayEntry? {
         val date = item.optRaw("date") as? String ?: return null
         val endDate = if (item.containsKey("endDate")) {
@@ -961,12 +945,7 @@ object HolidayManager {
         if (holidaySource() == SOURCE_HOLIDAY_CALENDAR) parseApiResponse(json)
         else parseApiHubsResponse(json)
 
-    /**
-     * APIHubs 全年响应 → 条目列表（一次请求即全年）。
-     *
-     * ⚠ 只能用 holiday_recess / holiday_overtime 判定：该源会把圣诞、感恩节等一堆
-     * **不放假**的日子也标成「节日当天」，按名字或 holiday_today 导入会多出假假期。
-     */
+    /** APIHubs 全年响应 → 条目；只用 holiday_recess/overtime 判定，按名字会导入假假期。 */
     fun parseApiHubsResponse(json: String): List<HolidayEntry> = runCatching {
         val rows = parseJsonObject(json).optJsonObject("data")?.optJsonArray("list")
             ?: throw IllegalArgumentException("Invalid holiday response")
@@ -1070,12 +1049,7 @@ object HolidayManager {
     }
 }
 
-/**
- * 条目 → JSON。
- *
- * ⚠ 这是落盘格式：产出以 `entries_{年}` 为键直接写进 `holiday_settings`
- * （见 [HolidayManager.updateEntries]），字段名、字段顺序、紧凑格式必须与存量数据逐字一致。
- */
+/** 条目 → JSON：落盘以 entries_{年} 为键，字段名/顺序/紧凑格式须与存量数据一致。 */
 fun HolidayEntry.toJson(): JsonObject = jsonObjectOf(
     "date" to date,
     "endDate" to endDate,

@@ -14,12 +14,8 @@ import kotlin.test.assertEquals
 
 /**
  * 课程备注的持久化回归。
- *
- * 备注是 `Course` 的后加字段，而 [com.haooz.chedule.data.repo.CourseRepository] 读盘时会用 `sanitizeCourses` **显式构造**
- * 重建对象（UnsafeAllocator 可能给出 null 字段）。那里漏一个字段，表现就是
- * 「重启后备注全丢」—— 2026-10-29 实际踩过一次。
- *
- * 这里用「清内存缓存 → 从行表重新读」模拟重启，锁住这条路径。
+ * 备注是 `Course` 后加字段，[com.haooz.chedule.data.repo.CourseRepository] 读盘时用 `sanitizeCourses` 显式构造重建对象（UnsafeAllocator 可能给出 null 字段），漏字段则重启后备注全丢。
+ * 用「清内存缓存 → 从行表重新读」模拟重启，锁住这条路径。
  */
 class NotePersistenceTest {
 

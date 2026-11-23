@@ -1,10 +1,8 @@
 /**
  * 小部件「点击 = 打开应用 + 刷新」的共用接线。
  *
- * 一个 PendingIntent 只能做一件事，所以「打开」和「刷新」不能各挂一个点击：
- * RemoteViews 里后设的会覆盖先设的，且二者互相独立、看不出因果。
- * 这里改成：点击 → 带标记启动 Activity → Activity 检测标记后调
- * [WidgetUpdateCache.updateInstalledWidgets] 刷新，全部小部件一次刷到位。
+ * PendingIntent 只能做一件事，RemoteViews 里后设的点击会覆盖先设的，故打开与刷新不能各挂一个点击。
+ * 改为：点击 → 带标记启动 Activity → Activity 检测标记后调 [WidgetUpdateCache.updateInstalledWidgets]，一次刷全部小部件。
  */
 package com.haooz.chedule.widget
 

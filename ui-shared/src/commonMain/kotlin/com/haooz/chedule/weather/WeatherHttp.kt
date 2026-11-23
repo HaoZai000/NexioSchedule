@@ -8,13 +8,10 @@ import com.haooz.chedule.data.util.parseJsonObject
 import kotlinx.serialization.json.JsonObject
 
 /**
- * 天气抓取的统一出口。
+ * 天气抓取的统一出口，走 :core 的 [HttpService]（Android=OkHttp / iOS=NSURLSession / 桌面=HttpURLConnection）。
  *
- * 走 :core 的 [HttpService]（Android=OkHttp / iOS=NSURLSession / 桌面=HttpURLConnection），
- * **不引 Ktor** —— 它会把协程顶到 1.10+，全 app 的提醒/小组件都压在 1.9.0 上。
- *
- * 三个源都是「网页自用通道」：无 SLA、结构可能变、经常要伪装 UA。所以这里的
- * 失败一律返回 null 而不是抛，由融合器当作"这一路没数据"，别让一个源拖垮整页。
+ * 不引 Ktor，以免协程版本被顶到 1.10+（app 仍锁 1.9.0）。三个源均为网页自用通道，
+ * 失败一律返回 null 而不抛，由融合器视为该路无数据。
  */
 internal object WeatherHttp {
 

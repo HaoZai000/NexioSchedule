@@ -1,11 +1,6 @@
 package com.haooz.chedule.data.platform
 
-/**
- * 课程提醒控制器 —— 平台能力抽象（注入模式，同 [DiagnosticRecorder]）。真实实现包装 AlarmManager、
- * 权限与系统设置页跳转等 Android 专有能力，桌面/iOS 用 [NoopReminderController]。
- *
- * ⚠ companion 里的 KEY_ / IN_CLASS_TIMING_ / MODE_ 常量与 Android 侧实现**保持同值**，不要单方面改。
- */
+/** 课程提醒的平台能力抽象；companion 中 KEY_/IN_CLASS_TIMING_/MODE_ 常量须与 Android 侧同值。 */
 interface ReminderController {
 
     // —— 提醒服务（幂等对账）——
@@ -46,20 +41,7 @@ interface ReminderController {
     /** 设备是否支持超级岛（非 HyperOS 返回 false） */
     fun isIslandSupported(): Boolean
 
-    /**
-     * Whether this platform has a Live Activity container (iOS Dynamic Island /
-     * lock screen).
-     *
-     * Kept separate from [isIslandSupported] on purpose: that one probes for HyperOS
-     * super island, which enables Xiaomi-specific controls (Shizuku, left/right
-     * slot, AOD). This method only reports whether a live container exists at all.
-     * iOS 26+ is always true, but skips the Xiaomi-specific sub-options.
-     *
-     * The shared screen computes:
-     * `showIslandCard = isIslandSupported() || supportsLiveActivity()`.
-     *
-     * Defaults to false so desktops never need to implement it.
-     */
+    /** 平台是否有 Live Activity 容器（iOS 26+ 恒 true）；与 [isIslandSupported] 的 HyperOS 探测分开，默认 false。 */
     fun supportsLiveActivity(): Boolean = false
 
     /** Shizuku 服务是否在运行 */

@@ -72,7 +72,6 @@ import com.haooz.chedule.ui.navigation.HolidaySettingsRoute
 import com.haooz.chedule.ui.navigation.McpServiceRoute
 import com.haooz.chedule.ui.navigation.LicenseRoute
 import com.haooz.chedule.ui.navigation.LocalAppRouter
-import com.haooz.chedule.ui.navigation.NAV_BG_DIM
 import com.haooz.chedule.ui.navigation.NAV_ENTER_DURATION
 import com.haooz.chedule.ui.navigation.NAV_ENTER_EASING
 import com.haooz.chedule.ui.navigation.NAV_EXIT_DURATION
@@ -86,6 +85,7 @@ import com.haooz.chedule.ui.navigation.UpdatePreferencesRoute
 import com.haooz.chedule.ui.navigation.UpdateSettingsRoute
 import com.haooz.chedule.ui.navigation.WebDavSettingsRoute
 import com.haooz.chedule.ui.navigation.WidgetIntroRoute
+import com.haooz.chedule.ui.navigation.NAV_BG_DIM
 import com.haooz.chedule.ui.navigation.rememberNavTransitionState
 import com.haooz.chedule.ui.navigation.settleOnGlobalCurve
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -299,7 +299,7 @@ private fun TabletPaneNavHost(
             if (isTop && top > 0) {
                 Box(
                     Modifier.fillMaxSize().drawBehind {
-                        val a = if (progress.value < 0.999f) NAV_BG_DIM * progress.value else 0f
+                        val a = if (progress.value < 1f) NAV_BG_DIM * progress.value else 0f
                         if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
                     }
                 )
@@ -312,7 +312,7 @@ private fun TabletPaneNavHost(
                         .then(
                             if (isTop) Modifier
                             else Modifier.drawWithContent {
-                                if (progress.value < 0.999f) drawContent()
+                                if (progress.value < 1f) drawContent()
                             }
                         )
                         .layout { measurable, constraints ->

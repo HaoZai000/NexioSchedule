@@ -6,7 +6,7 @@ import androidx.lifecycle.ViewModel
 /**
  * ViewModel 工厂 —— 跨平台。
  *
- * ⚠ 必须有这一层：`viewModel()` 在 Kotlin/Native 上直接抛 `UnsupportedOperationException: Factory.create(String, CreationExtras) is not implemented`（编译期不报、运行期才炸，且只在 iOS）。也不能换成 `remember { XxxViewModel() }` —— 那会变成每页一个实例，而 Android 的 `viewModel()` 是 Activity 级共享，「一个页面改了设置、另一个页面不刷新」这类 bug 会无声出现。
+ * 这一层不可省：`viewModel()` 在 iOS 上抛未实现异常，也不能换成每页自建的 `remember`，否则破坏 Activity 级实例共享。
  *
  * Android 原样走 `viewModel()`；iOS / 桌面拿进程级单例（等价「整个 App 一个 Activity」）。这四个 VM 都无参构造、只依赖 `:core` 的 `CourseRepository`，单例是安全的。
  */

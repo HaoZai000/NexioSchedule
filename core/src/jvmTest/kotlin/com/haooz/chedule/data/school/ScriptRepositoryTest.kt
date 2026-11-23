@@ -13,15 +13,9 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /**
- * [ScriptRepository] 迁移等价性验证：验证的不是「能编译」，而是**分支行为没变**。
- *
- * - 防盗链跟随（`isGiteeAntiHotlinkPage` / `extractGiteeSignedUrl` / `remoteBase` 的 `.git` 处理）
- * - 版本比较的三个分支（更新 / 相同 / 更旧）
- * - 协议版本闸门
- * - 8MB 上限（原来靠 `byteStream()` 边读边计数，现在下推到 `HttpService.get(maxBytes)`）
- * - 偏好文件名与键名**逐字未变**（改了等于用户的仓库地址丢失）
- *
- * 用真实生产索引（78,911 字节）做夹具；「旧版本」「高协议版本」用**等长原地补丁**构造。
+ * [ScriptRepository] 迁移等价性验证：验证分支行为没变而非「能编译」。
+ * 覆盖防盗链跟随（`isGiteeAntiHotlinkPage` / `extractGiteeSignedUrl` / `remoteBase` 的 `.git` 处理）、版本比较三分支（更新/相同/更旧）、协议版本闸门、8MB 上限（下推到 `HttpService.get(maxBytes)`）、偏好文件名与键名逐字未变。
+ * 夹具用真实生产索引（78,911 字节）；「旧版本」「高协议版本」用等长原地补丁构造。
  */
 class ScriptRepositoryTest {
 

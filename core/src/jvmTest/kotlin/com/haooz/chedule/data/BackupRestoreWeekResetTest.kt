@@ -15,13 +15,8 @@ import kotlin.test.assertEquals
 import kotlinx.datetime.LocalDate
 
 /**
- * 用户反馈回归：WebDAV 备份 → 另一台设备恢复 → 当前周被重置为第 1 周。
- *
- * 根因在「当前周」的语义：它是**派生缓存**（`loadEssentialData` 每次按开学日重算覆盖），
- * 但备份把它当成独立字段搬运。跨设备恢复时这一份经常对不上 —— 老备份没这个键、
- * 迁移空窗期被写成默认 1、或旧设备手动选过周 —— 恢复后就直接停在第 1 周。
- *
- * 现在恢复完成后一律按开学日 + 今天重算；开学日缺失时靠导出侧回退 prefs 保住。
+ * WebDAV 备份 → 另一台设备恢复 → 当前周被重置为第 1 周的回归。
+ * 当前周是派生缓存（`loadEssentialData` 每次按开学日重算覆盖），备份却当独立字段搬运；恢复后一律按开学日 + 今天重算，开学日缺失时靠导出侧回退 prefs。
  */
 class BackupRestoreWeekResetTest {
 

@@ -12,20 +12,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * 「导入课表」JSON 解析（[com.haooz.chedule.data.backup.parseFullScheduleJson]）的**真实备份**回归测试。
- *
- * [com.haooz.chedule.data.backup.parseFullScheduleJson] 原用 `Gson().fromJson(text, TypeToken<Map<String,Any>>)`；
- * Gson 走运行时反射，Kotlin/Native（iOS）上不存在 —— 2026-10-11 换成
- * `kotlinx-serialization`（`JsonSupport.parseJsonObject` + `jsonToPlainValue`）。
- * **落盘/输入格式一字节未改**，只换了库；本测试用两份**用户真实备份文件**固化
- * 「换库后行为不变」。
- *
- * 夹具（2026-10-11 从本机导出，冻结快照）：
- * - `/backup_single_schedule.json`（12,285 字节）：单课表备份「数字经济3」，
- *   含 `semester_settings` + `teaching_week_reorganizations` + `courses[]`（23 门课）。
- * - `/backup_full_export.json`（61,949 字节）：全量导出，扁平 `schedule_*` 键值。
- *
- * 放 `jvmTest`：需读文件资源；解析器本身在 commonMain。
+ * 「导入课表」JSON 解析（[com.haooz.chedule.data.backup.parseFullScheduleJson]）的真实备份回归测试。
+ * 原用 Gson 运行时反射（Kotlin/Native 不存在），现换 `kotlinx-serialization`（`JsonSupport.parseJsonObject` + `jsonToPlainValue`）；落盘/输入格式未改，用两份真实备份固化换库后行为不变。
+ * 夹具：`/backup_single_schedule.json`（单课表「数字经济3」，含 `semester_settings` + `teaching_week_reorganizations` + `courses[]`，23 门课）、`/backup_full_export.json`（全量导出，扁平 `schedule_*` 键值）。
+ * 放 `jvmTest`（需读文件资源），解析器本身在 commonMain。
  */
 class ScheduleImportCodecTest {
 
@@ -137,10 +127,7 @@ class ScheduleImportCodecTest {
     }
 
     /**
-     * 真实用户反馈（2026-11-23）：这份拾光导出是 **4 上午 + 4 下午 + 2 晚上** 的作息，
-     * 旧的 `number <= 6 → morning` 硬编码假设把第 5、6 节（14:00 / 14:55）写成
-     * `morning_5` / `morning_6`，而渲染按 4/4/2 骨架取 `afternoon_1`（15:50）——
-     * 第 5 节之后整段作息错位。这里固化「按真实时间间隔切段 + 全局节次 1:1 对齐」。
+     * 拾光 4 上午 + 4 下午 + 2 晚上的作息按真实时间间隔切段，全局节次 1:1 对齐，避免硬编码 `number <= 6` 造成错位。
      */
     @Test
     fun `拾光四四二作息按真实间隔切段，全局节次时间不错位`() {

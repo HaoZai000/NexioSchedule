@@ -21,12 +21,9 @@ import org.json.JSONObject
 /**
  * 小米穿戴（手表 rpk）课表推送。
  *
- * 通道：xms-wearable MessageApi ↔ 手表 @system.interconnect
- * 权限：必须先 requestPermission(DEVICE_MANAGER)，否则 bind/send 会 permission denied
- *
- * 注意：手表 rpk 与 APK 必须同包名（com.haooz.chedule）且**同签名**。
- * 签名不一致时 sendMessage 会失败且报错含糊（手环侧表现为一直连不上），
- * 所以失败时要把可执行的原因说清楚，而不是只给一句"推送失败"。
+ * 通道：xms-wearable MessageApi ↔ 手表 @system.interconnect；须先 requestPermission(DEVICE_MANAGER)，否则 bind / send 会 permission denied。
+ * 手表 rpk 与 APK 必须同包名（com.haooz.chedule）且同签名；签名不符时 sendMessage 失败且报错含糊（手环侧表现为一直连不上）。
+ * 失败时给出可执行的原因，而不是只给一句「推送失败」。
  */
 object WearableScheduleSync {
 
@@ -70,11 +67,7 @@ object WearableScheduleSync {
     /**
      * 把结果交回主线程再执行。
      *
-     * ⚠ 这里踩过坑：SDK 的 Task 监听器在主线程回调，但"没有节点 / 通道不可用"这些
-     * 早退分支是在 scheduler 线程上直接回调的，而回调里会 showToast ——
-     * Android 在无 Looper 的线程上 Toast 会抛 "Can't toast on a thread that has not
-     * called Looper.prepare()"，异常顺着 lambda 抛出把整个推送任务带走。
-     * 用户侧看到的就是「点了导出，只有一句'正在推送'，然后再无下文」。
+     * SDK Task 监听器在主线程回调，但早退分支在 scheduler 线程回调，那里 showToast 会抛异常中断推送，故统一回主线程执行。
      */
     private fun deliver(
         onResult: ((ok: Boolean, message: String) -> Unit)?,
@@ -133,9 +126,7 @@ object WearableScheduleSync {
     /**
      * 界面「导出到手环」：打包 JSON 落盘 + 推送到手表。
      *
-     * @return JSON 文件路径（打包失败返回 null）。⚠ 这只表示**文件写好了**，
-     *   不代表手环收到了 —— 推送是异步的，真实结果走 [onDone]，并同时 Toast 出来。
-     *   以前这里写文件就回调成功，四个推送失败出口全无反馈，用户看到的就是「点了没反应」。
+     * @return JSON 文件路径（打包失败返回 null）；仅表示文件写好，推送异步结果走 [onDone]。
      */
     fun exportToWearable(
         context: Context,
@@ -282,9 +273,7 @@ object WearableScheduleSync {
             api.sendMessage(id, payload.toByteArray(Charsets.UTF_8))
                 .addOnSuccessListener {
                     NexioLog.i(TAG, "push ok ($reason), node=$id, bytes=$payloadBytes")
-                    // ⚠ 推送槽必须在这里、也就是 sendMessage 真正落地后才释放。
-                    //   放进 finally 的话会在 sendMessage 还没回调时就把标记清掉，
-                    //   合帧形同虚设，连点「推送到手环」会连发多包。
+                    // 推送槽在 sendMessage 成功落地后释放；放 finally 会在回调前清标记，导致合帧失效、连点多包。
                     releasePushSlot()
                     deliver(onResult, true, "已推送到手环（${payloadBytes / 1024} KB）")
                 }
@@ -303,14 +292,12 @@ object WearableScheduleSync {
     }
 
     /**
-     * 推送失败时给出**可执行**的原因，而不是一句"推送失败"。
+     * 推送失败时给出可执行的原因，而不是一句「推送失败」。
      *
-     * 手环侧收不到推送只有三类原因，用户能做的动作完全不同：
-     *  1. 手环上没装/装的是别的包 —— isWearAppInstalled 能直接判出来；
-     *  2. 装了但没在前台（interconnect 连接随页面建立）—— 拉起手环 App 即可自愈：
-     *     手环打开后会自己发 action=request，手机随即整包推送；
-     *  3. 签名/包名不一致 —— 这种 sendMessage 会直接失败且没有可读信息，
-     *     只能提示用户装配套版本（手环端同步诊断也会给出「连接异常」）。
+     * 手环收不到推送有三类原因，用户动作各不相同：
+     * 1. 手环没装 / 装的是别的包 —— `isWearAppInstalled` 可直接判定；
+     * 2. 装了但没在前台（interconnect 随页面建立）—— 拉起手环 App 自愈：它打开后发 action=request，手机随即整包推送；
+     * 3. 签名 / 包名不一致 —— sendMessage 直接失败且无可读信息，只能提示装配套版本。
      */
     private fun explainFailure(
         bytes: Int,

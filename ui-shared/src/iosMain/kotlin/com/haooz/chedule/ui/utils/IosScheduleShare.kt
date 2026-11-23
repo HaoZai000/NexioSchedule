@@ -43,16 +43,10 @@ import platform.UIKit.UIPopoverPresentationController
 import platform.UIKit.popoverPresentationController
 
 /**
- * iOS 的「分享课表」全流程（对应 Android `ScheduleExport.performScheduleShare`）。
- *
- * 流程：共享层读课表 → 序列化成 JSON → POST 口令服务（共享 `HttpService` = NSURLSession）
- * → 口令复制到剪贴板（`UIPasteboard`）→ 模板图绘口令 → PNG → `UIActivityViewController` 分享。
- *
- * 上传 + JSON 是跨平台的，但 Android 现有 `ShareCodeApi` 还在用 OkHttp + JSONObject；
- * 为 Android 零回归，这里仅 iOS 侧重写、复用共享网络与 JSON 层，不动 Android 那份。
- *
- * 出图必须用 skia：iOS 没有 `android.graphics`，在模板 1417×1417、口令框 (121,600)-(1296,775)
- * 上绘字，常量与 Android `ShareImageGenerator` 逐字一致，保证两端观感一致。
+ * iOS「分享课表」全流程（对应 Android `ScheduleExport.performScheduleShare`）：共享层读课表 → JSON → POST 口令服务
+ * （共享 `HttpService`=NSURLSession）→ 口令复制到 `UIPasteboard` → 模板图绘口令 → PNG → `UIActivityViewController`。
+ * 复用共享网络/JSON 层，不动仍用 OkHttp+JSONObject 的 Android `ShareCodeApi`（零回归）。
+ * 出图用 skia（iOS 无 `android.graphics`）；模板 1417×1417、口令框 (121,600)-(1296,775)，常量与 Android `ShareImageGenerator` 逐字一致。
  */
 object IosScheduleShare {
 
@@ -143,7 +137,7 @@ object IosScheduleShare {
                 if (code.isBlank()) {
                     return@withContext Result.failure(IllegalStateException(L("服务器未返回口令", "The server did not return a share code")()))
                 }
-                // 有效期以服务端 expires_in 为准（与 Android 同口径），别再写死 30 分钟
+                // 有效期以服务端 expires_in 为准（与 Android 同口径）
                 val validMinutes = ((parsed?.optInt("expires_in", 1800) ?: 1800) + 59) / 60
                 Result.success(code to validMinutes.coerceAtLeast(1))
             } catch (e: Exception) {
@@ -185,8 +179,7 @@ object IosScheduleShare {
         val widthCap = if (code.isNotEmpty()) boxWidth / (code.length * 0.95f) else heightCap
         val textSize = minOf(heightCap, widthCap).coerceAtLeast(36f)
 
-        // skiko 没有 makeFromName/makeDefault（实测 Unresolved），走 FontMgr 匹配：
-        // 传 null 家族名 = 系统默认字体，只指定 bold 字重
+        // skiko 无 makeFromName/makeDefault，走 FontMgr 匹配：null 家族名为系统默认，只指定 bold 字重。
         val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.BOLD)
         val font = Font(typeface, textSize)
         val paint = Paint().apply { color = 0xFF1C1C1E.toInt() }

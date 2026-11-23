@@ -8,18 +8,10 @@ import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.school.AdapterData
 
-// ════════════════════════════════════════════════════════════════════════
-//  网页内容宿主 —— 教务导入用的 WebView 的平台无关契约
-//
-//  ⚠ 按框架铁律切开：`WebViewScreen` 的外壳（顶栏 / 进度条 / 底部胶囊 / 三个对话框 / 目标课表选择）是纯 Compose，进 commonMain；网页本体（`android.webkit.WebView` + PixelCopy 采色 + `addJavascriptInterface` 桥）留宿主 —— iOS 要整体换 WKWebView，一行都复用不了。
-//
-//  与 todayAssistantCard 的槽位注入不同：那个只注入一段 UI，这里还要注入行为（前进后退 / 执行 JS / 切桌面模式），所以是「接口 + 工厂」而非纯 @Composable 槽位。
-// ════════════════════════════════════════════════════════════════════════
+// 教务导入 WebView 的平台无关契约：外壳进 commonMain，网页本体留宿主（iOS 换 WKWebView）。
 
 /**
- * 宿主构造 [WebHost] 时需要的配置 —— 全部来自页面状态。
- *
- * ⚠ 这些字段会变（桌面模式可切换、`contentTopPadding` 随顶栏高度变），宿主必须用 `LaunchedEffect` / `rememberUpdatedState` 跟上，不能只在首次读一次。
+ * 宿主构造 [WebHost] 时需要的配置，全部来自页面状态；字段会变，宿主须用 `LaunchedEffect` 跟上。
  */
 class WebHostConfig(
     /** 教务系统入口地址；null = 无（页面会兜底 about:blank） */
@@ -55,9 +47,7 @@ class WebHostConfig(
 )
 
 /**
- * 宿主向页面回报的事件。
- *
- * ⚠ 宿主必须用 `rememberUpdatedState` 持有本对象：页面会随重组重建它，而 WebView 的回调是长生命周期对象，持旧闭包会写到过期的 state 上。
+ * 宿主向页面回报的事件；宿主须用 `rememberUpdatedState` 持有，避免回调闭包过期。
  */
 class WebHostEvents(
     /** 页面标题 */
@@ -100,7 +90,7 @@ interface WebHost {
     @Composable
     fun Content(modifier: Modifier)
 
-    // ⚠ 刻意没有 loadUrl / setDesktopMode setter：初始地址与桌面模式都由 [WebHostConfig] 驱动，宿主用 `LaunchedEffect(config.xxx)` 跟 —— 接口上再开一对 setter 就是两个真相源。
+    // 初始地址与桌面模式由 [WebHostConfig] 驱动，宿主用 `LaunchedEffect` 跟，故不另开 setter。
 
     fun reload()
 
@@ -119,15 +109,11 @@ interface WebHost {
     /** 在页面里执行 JS（导入脚本靠它注入） */
     fun evaluateJavascript(js: String)
 
-    /**
-     * 执行 JS 并把结果回传 —— AI 教务导入读页面 / 打接口要用它。
-     *
-     * 约定：JS 必须自己 `return` 一个字符串（调用方会包一层 `JSON.stringify` 或直接给文本），
-     * 回传的也是那个字符串原文。平台侧「执行了但拿不到值」时回 null ——
-     * 调用方要把它当成「这平台读不了页面」，而不是「页面是空的」。
-     *
-     * 默认实现只执行不回传：桌面 / 鸿蒙暂不支持 AI 教务，走 [NoopWebHost] 也无从回传。
-     */
+/**
+ * 执行 JS 并回传结果，供 AI 教务导入读页面 / 打接口。
+ * 约定：JS 自行 `return` 字符串（调用方包 `JSON.stringify` 或直接给文本）并原样回传；拿不到值时回 null，表示平台读不了页面而非页面为空。
+ * 默认实现只执行不回传：桌面 / 鸿蒙暂不支持 AI 教务，[NoopWebHost] 无从回传。
+ */
     fun evaluateJavascriptWithResult(js: String, onResult: (String?) -> Unit) {
         evaluateJavascript(js)
         onResult(null)

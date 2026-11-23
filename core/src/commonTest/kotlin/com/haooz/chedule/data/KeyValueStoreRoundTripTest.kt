@@ -7,13 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * KeyValueStore 的 round-trip 回归。
- *
- * 迁移 `SharedPreferences` 的最大风险不是编译失败，而是**类型或默认值悄悄变了**，
- * 表现为「用户设置静默丢失」—— 而且往往要等到用户反馈才发现。
- *
- * 这里用 [InMemoryKeyValueStore] 锁定语义：任何实现（Android 的 SharedPreferences
- * 包装、iOS 的 NSUserDefaults）都必须满足同一组断言。
+ * KeyValueStore 的 round-trip 回归：用 [InMemoryKeyValueStore] 锁定语义，任何实现（Android SharedPreferences 包装、iOS NSUserDefaults）都必须满足同一组断言，防止类型或默认值悄悄变化导致用户设置静默丢失。
  */
 class KeyValueStoreRoundTripTest {
 

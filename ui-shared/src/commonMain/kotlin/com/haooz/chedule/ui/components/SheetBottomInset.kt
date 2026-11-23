@@ -10,9 +10,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * 平板弹窗：卡片下边缘 → 内容的留白。**唯一来源**，别在调用点写数字。
+ * 平板弹窗卡片下边缘到内容的留白，唯一来源。
  *
- * 注意卡片本身还有 [TabletSheetFloatGap] 的悬浮间距，量到屏幕最下沿时要把它算进去。
+ * 量到屏幕最下沿时须计入 [TabletSheetFloatGap] 的悬浮间距。
  */
 val TabletSheetBottomInset: Dp = 16.dp
 

@@ -20,14 +20,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 用**本机现场生成**的 Gson 产物对拍 [ScheduleCodec]，不依赖任何外部备份文件。
- *
- * [ScheduleCodecGsonParityTest] 里 6 个「真实 …」用例依赖本机 Downloads 下的备份文件，
- * 不在仓库、CI 上也没有 —— 那些用例实际上是**静默自跳过**，从未真正跑过。本文件用等价
- * 数据把同一批断言补上，保证「Gson 写的老数据能被新解码器读回」这条红线随时可验证。
- *
- * 判据同那份：语义相等（按名字取值、数字归一为 Double），不是逐字相等 ——
- * release 构建会被 R8 重排字段顺序，字段顺序不是兼容契约。
+ * 用本机现场生成的 Gson 产物对拍 [ScheduleCodec]，不依赖外部备份文件，保证「Gson 写的老数据能被新解码器读回」随时可验证。
+ * 判据同 [ScheduleCodecGsonParityTest]：语义相等（按名字取值、数字归一为 Double），不是逐字相等 —— 字段顺序不是兼容契约（release R8 会重排）。
  */
 class GsonParitySyntheticTest {
 

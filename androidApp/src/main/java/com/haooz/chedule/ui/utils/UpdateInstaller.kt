@@ -52,8 +52,7 @@ internal object UpdateInstaller {
     /**
      * 下载 APK：先写 .part，通过完整性校验后再原子 rename。
      *
-     * 校验链见 [UpdateChecker.verifyApk]；任何一步失败都会删掉 .part，
-     * 保证不会残留半成品被当成可安装包。
+     * 校验链见 [UpdateChecker.verifyApk]；任一步失败都会删掉 .part，避免残留半成品被当成可安装包。
      *
      * @param onProgress 0f..1f，在主线程回调
      */

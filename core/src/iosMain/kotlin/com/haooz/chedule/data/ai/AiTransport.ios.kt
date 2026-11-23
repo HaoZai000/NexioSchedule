@@ -1,21 +1,10 @@
 package com.haooz.chedule.data.ai
 
 /**
- * Swift 侧注入的加解密实现。
+ * Swift 侧注入的加解密实现：Kotlin 定义接口，Swift 用 Security / CryptoKit 实现并在启动时注入闭包。
  *
- * ## 为什么不在 Kotlin/Native 里做
- *
- * 这套信封要两样东西：RSA-OAEP(SHA-256) 和 AES-256-GCM。Kotlin/Native 自带的
- * Apple 平台库对这两样都不完整 —— `platform.Security` 只有 SecKey 那一套低层接口，
- * 而 CommonCrypto 的 `CCCryptorGCM` 根本没有绑定。在 Kotlin 里硬凑要么引入 cinterop
- * 定义文件，要么手写算法（绝不该手写密码学）。
- *
- * Swift 侧两样都是一行：`SecKeyCreateEncryptedData` + `CryptoKit` 的 `AES.GCM`。
- * 所以照仓库既有惯例（`IosNativeCapture` / `IosToast` 同一招）——
- * Kotlin 定接口，Swift 实现并在启动时把闭包塞进来。
- *
- * 四个闭包都是「失败返回 null」，不抛异常：跨语言的异常传递比返回值难查得多。
- * 会话密钥由 Swift 侧持有，Kotlin 只拿一个不透明的 handle。
+ * 信封需 RSA-OAEP(SHA-256) 与 AES-256-GCM，Kotlin/Native 无完整绑定，故交给 Swift。
+ * 四个闭包均「失败返回 null」不抛异常；会话密钥由 Swift 持有，Kotlin 只拿不透明 handle。
  */
 object IosAiCryptoBridge {
 

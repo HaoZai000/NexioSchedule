@@ -5,18 +5,10 @@ import com.haooz.chedule.data.IosCourseNotifier
 import com.haooz.chedule.data.platform.ReminderController
 
 /**
- * iOS [ReminderController] over local notifications and the Live Activity island.
- *
- * | Capability | Android | iOS |
- * |---|---|---|
- * | Pre-class / tomorrow | exact alarms | local notices, may fire late |
- * | Notification permission | runtime permission | system dialog on first schedule |
- * | In-class island | ongoing notice + Shizuku | Live Activity, tap or foreground only |
- * | Exact alarm / battery / DND / Shizuku / promoted | available | no system API |
- *
- * Every method without an iOS counterpart reports "not granted" so the shared page
- * falls through to its existing guidance branch. Returning true instead would show an
- * "authorized" state that does nothing, which is worse than hiding the entry.
+ * iOS [ReminderController] over local notifications + Live Activity. No iOS counterpart → report "not granted" so the
+ * shared page uses its guidance branch (true would show a no-op "authorized" state). Capability differences:
+ * pre-class/tomorrow exact alarms → local notices (may fire late); permission runtime → system dialog on first schedule;
+ * in-class island ongoing notice+Shizuku → Live Activity (tap/foreground only); exact alarm/battery/DND/Shizuku/promoted → no system API.
  */
 class IosReminderController : ReminderController {
 
@@ -43,11 +35,7 @@ class IosReminderController : ReminderController {
     /** iOS forbids third-party DND control. */
     override fun isDndPermissionGranted(): Boolean = false
 
-    /**
-     * HyperOS island probe, kept false on purpose: the shared page hides
-     * Shizuku-specific rows when this is false. The island container itself is
-     * reported separately by [supportsLiveActivity].
-     */
+    /** HyperOS island probe kept false so the shared page hides Shizuku rows; the island container is reported by [supportsLiveActivity]. */
     override fun isIslandSupported(): Boolean = false
 
     override fun isShizukuRunning(): Boolean = false
@@ -72,10 +60,7 @@ class IosReminderController : ReminderController {
         IosCourseNotifier.ensureAuthorization { granted -> onResult(granted) }
     }
 
-    /**
-     * DND access is an Android-only concept, so opening a settings page here would
-     * only confuse. Calls back and lets the page show its own guidance.
-     */
+    /** DND access is Android-only; just calls back so the page shows its own guidance. */
     override fun openNotificationAccessSettings(onResult: () -> Unit) = onResult()
 
     override fun openPromotedNotificationSettings(onResult: () -> Unit) = onResult()

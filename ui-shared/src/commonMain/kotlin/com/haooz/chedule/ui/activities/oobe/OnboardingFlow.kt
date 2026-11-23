@@ -1,11 +1,7 @@
 /**
- * 引导宿主：组织欢迎页、语言页、设置页，并负责三者之间的过渡。
- *
- * 欢迎页 → 语言页复用项目已有的「卡片 ⇄ 全屏」形变（rememberMorphTransition + fadeInMorphClip），
- * 源卡片是欢迎页那颗圆形箭头按钮；语言页 → 设置页走 OobeFlipLayer 的横向翻转。
- * 收尾统一按「缩到 0.8 + 模糊 8dp + 淡出」退出，结束后回调宿主。
- *
- * 性能约定：所有动画进度只在绘制阶段读取（graphicsLayer / drawWithContent），不触发逐帧重组。
+ * 引导宿主：组织欢迎页、语言页、设置页及三者过渡。
+ * 欢迎页 → 语言页复用卡片⇄全屏形变（rememberMorphTransition + fadeInMorphClip），语言页 → 设置页走 OobeFlipLayer 横向翻转；
+ * 收尾统一「缩到 0.8 + 模糊 8dp + 淡出」后回调宿主。动画进度只在绘制阶段读取，不触发逐帧重组。
  */
 package com.haooz.chedule.ui.activities.oobe
 
@@ -73,7 +69,7 @@ import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -235,9 +231,10 @@ private fun OnboardingFlowContent(
     val finishClipShape = remember(screenCornerRadius, density) {
         if (screenCornerRadius.maxRadius > 0f) screenCornerRadius.toShape(density) else null
     }
+    // 退场收尾跟真实动画走：淡出到位才结束，掉帧拖长动画时不会提前卸载引导
     LaunchedEffect(finishing) {
         if (!finishing) return@LaunchedEffect
-        delay(OOBE_FINISH_MILLIS.toLong())
+        snapshotFlow { finishAlpha }.first { it >= 1f }
         onFinish()
     }
 

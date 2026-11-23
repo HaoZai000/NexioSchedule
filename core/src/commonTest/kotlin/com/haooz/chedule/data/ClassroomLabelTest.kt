@@ -10,12 +10,8 @@ import kotlin.test.assertTrue
 
 /**
  * [com.haooz.chedule.data.model.ClassroomLabel] 的行为锁定。
- *
- * 两组真实反馈串是重点：`2号综合楼B3027` 被系统截成 `2号综合楼B3`（issue #69），
- * `新校区J02西414` 被截成 `新校区J02西4`（前缀把房号挤出去了）。
- *
- * 另外固化一条设计红线：精简只做格式清理与缩写，房号与楼栋永远不由程序删；
- * 缩写表覆盖不到的楼名原样保留。`超宽也不丢字样` 钉的就是这条，不能省。
+ * 覆盖截断反馈串 `2号综合楼B3027`→`2号综合楼B3`、`新校区J02西414`→`新校区J02西4`，
+ * 以及红线：精简只做格式清理与缩写，房号与楼栋不由程序删，缩写表未覆盖的楼名原样保留。
  */
 class ClassroomLabelTest {
 
@@ -340,7 +336,7 @@ class ClassroomLabelTest {
     @Test
     fun `读出来的规则直接可用`() {
         // 回归用：设置页开了开关、选了 AI 方式后，通知链路读出来的规则必须真的生效。
-        // 曾经 Android 侧手抄字段漏掉键，界面改了通知没反应，而编译期没有任何提示。
+        // 设置页的开关与 AI 方式必须落到通知读取的同一组键，编译期不校验。
         val store = InMemoryKeyValueStore(
             mapOf(
                 ClassroomLabel.KEY_SCOPE to ClassroomLabel.SCOPE_BOTH,

@@ -11,13 +11,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * [NsFileAppFile] 的**运行时**契约测试（只在 iOS 模拟器上跑）。
- *
- * 为什么不能只靠 `compileKotlinIos*` 交差：编译只能证明 Foundation 的签名对得上，
- * 证明不了 `NSFileManager` 的**路径语义**。最要紧的是 [AppFile.writeBytes] 会自动
- * 建父目录这条 —— 调用点全都默认它成立，一旦不成立，症状是「学校索引 / 课程数据
- * 写不进去」，而且**不报错**，极难定位。
- *
+ * [NsFileAppFile] 的运行时契约测试（只在 iOS 模拟器上跑）。
+ * 验证 `NSFileManager` 的路径语义，核心是 [AppFile.writeBytes] 自动建父目录 —— 调用点都默认它成立，不成立则学校索引 / 课程数据静默写不进去。
  * 跑法：`./gradlew -Pnexio.ios=true :core:iosSimulatorArm64Test`
  */
 class NsFileAppFileTest {

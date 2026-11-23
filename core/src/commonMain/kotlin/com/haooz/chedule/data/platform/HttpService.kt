@@ -1,23 +1,14 @@
 package com.haooz.chedule.data.platform
 
 /**
- * 跨平台 HTTP 门面。
- *
- * 这里只定义接口，各平台给实现（Android → OkHttp，JVM → HttpURLConnection，iOS → NSURLSession）。
- * 注意：引入 Ktor 会把 kotlinx-coroutines 从 1.9.0 顶到 1.10+，影响提醒、同步与小组件，
- * 不要顺手替换。
- *
- * 语义：网络异常照常抛出（调用方普遍自带 try/catch）；响应体一次性读入内存。
+ * 跨平台 HTTP 门面：各平台给实现（OkHttp / HttpURLConnection / NSURLSession）。
+ * 勿换 Ktor（会升级 coroutines）；网络异常照常抛出，响应体一次性读入内存。
  */
 interface HttpService {
 
     /**
      * GET，返回状态码与响应体。
-     *
-     * @param maxBytes 响应体上限，`<= 0` 表示不限制。超出时**不抛异常**，而是返回
-     *   [HttpResult.truncated] = true，由调用方决定怎么处理（迁移前 `ScriptRepository`
-     *   就是「超限即视为下载失败」）。
-     *   ⚠ 平台实现必须**边读边计数、超限即中止**，不能读完再检查大小（那样 OOM 已经发生）。
+     * @param maxBytes 响应体上限（<=0 不限制）；超出返回 [HttpResult.truncated]=true，实现须边读边计数、超限即中止。
      */
     suspend fun get(
         url: String,
@@ -46,16 +37,8 @@ interface HttpService {
     ): HttpResult
 
     /**
-     * 流式 POST：响应体**边到边回调**，每收到完整一行就交给 [onLine]。
-     *
-     * 只给 AI 的 SSE 用（`/api/ai/agent/stream`）：思考内容只有在流里才有中间态，
-     * 一次性读完再切行等于又退回「想完才显示」。
-     *
-     * @param onLine 在 IO 线程上调用；回调里更新 StateFlow 是安全的，但不要做耗时操作，
-     *   会拖住读取（服务的 keep-alive 会因此超时）。
-     *
-     * 默认实现退化为「一次性读完再按行切」：iOS 侧 NSURLSession 目前只有一次性回调，
-     * 拿不到真流式（表现为思考整段跳出来），但协议与调用方完全一致。
+     * 流式 POST：每收到完整一行回调 [onLine]，供 AI SSE 显示思考中间态。
+     * @param onLine 在 IO 线程调用，勿做耗时操作以免拖住读取；默认实现退化为一次性读完再切行（iOS）。
      */
     suspend fun streamPost(
         url: String,

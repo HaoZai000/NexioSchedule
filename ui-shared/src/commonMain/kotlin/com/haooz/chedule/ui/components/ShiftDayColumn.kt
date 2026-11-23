@@ -113,9 +113,7 @@ fun ShiftDayColumn(
             (morningSections + afternoonSections + 1).takeIf { eveningSections > 0 }
         )
 
-        // ⚠ 不能用 `sortedSetOf`：它是 JVM 专有（kotlin.collections 里只有 JVM 有实现），
-        // 在 commonMain 里能编过 Android/JVM、编 iOS 才炸（2026-10-11 实测）。
-        // 用普通 Set 收集、最后统一排序，语义一致。
+        // sortedSetOf 是 JVM 专有，commonMain 编 iOS 会失败，故用普通 Set 收集后统一排序。
         val cuts = mutableSetOf(1)
         for ((_, course) in allCourses) {
             val s = course.startSection

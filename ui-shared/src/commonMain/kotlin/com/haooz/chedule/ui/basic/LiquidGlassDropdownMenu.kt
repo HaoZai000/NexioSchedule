@@ -113,8 +113,7 @@ private val PanelWidth = 200.dp
 private val PanelCornerRadius = 25.dp
 
 /**
- * 面板外投射阴影档位。⚠️ ListPopup.kt 的 popupPanelShadow 有一份**同值副本**
- * （那边是 miuix 通用组件，不反向依赖 app 层），调整时两处必须同步，否则两种弹窗阴影深浅不一。
+ * 面板外投射阴影档位，与 ListPopup.kt 的同值副本须同步，否则两种弹窗阴影深浅不一。
  */
 private val ShadowColorLight = Color(0x1A000000)
 private val ShadowColorDark = Color(0x2E000000)
@@ -199,8 +198,7 @@ fun LiquidGlassDropdownMenu(
         DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)
     }
 
-    // 预测性返回：始终注册（否则动画未播完时立即返回会抓不到手势）。⚠️ handler 与进度读取
-    // 必须绑定同一份状态，拆开会导致跟手动画失效。
+    // 预测性返回始终注册，避免动画未播完时返回抓不到手势；handler 与进度读取须绑定同一份状态。
     val navBackState = rememberNavigationBack()
     val backProgress = remember { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()

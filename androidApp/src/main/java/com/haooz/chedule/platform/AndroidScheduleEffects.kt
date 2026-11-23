@@ -9,7 +9,7 @@ import com.haooz.chedule.widget.WidgetUpdateCache
 /**
  * [ScheduleChangeSink] 的 Android 实现（`NexioApplication.onCreate` 注入）。
  * 平台机制边界：AlarmManager / 小米穿戴 SDK / AppWidgetManager 均 Android 专有，iOS 各自实现。
- * ⚠ 接口只说「重排/同步/刷新」，具体机制留此层，勿把 Context 之外的东西带上，免 iOS 为假抽象从零实现。
+ * 接口只说「重排/同步/刷新」，机制留此层；勿带 Context 之外的依赖，以免 iOS 为假抽象从零实现。
  */
 class AndroidScheduleEffects(
     private val app: Application,

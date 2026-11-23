@@ -9,11 +9,8 @@ import platform.Foundation.dataWithBytes
 import platform.posix.memcpy
 
 /**
- * `NSData` ⇄ `ByteArray` 转换（iOS 侧共用）。
- *
- * ⚠ `public` 是刻意的：internal 跨模块不可见，`:ui-shared` 的 `iosMain` 也要用，勿改回。
- * 坑：空数组不能取 `addressOf(0)`（零长数组取指针会抛），须走 `null + 0`；
- * `length` 是 `ULong`，`memcpy` 的长度参数要显式 `convert()`。
+ * `NSData` ⇄ `ByteArray` 转换（iOS 侧共用）。`public` 是刻意的：internal 跨模块不可见，`:ui-shared` 的 `iosMain` 也要用。
+ * 空数组不能取 `addressOf(0)`（零长取指针会抛），须走 `null + 0`；`length` 为 `ULong`，`memcpy` 长度须显式 `convert()`。
  */
 public fun NSData.toByteArray(): ByteArray {
     val size = length.toInt()

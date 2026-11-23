@@ -12,7 +12,7 @@ import com.haooz.chedule.i18n.ChromeStr
 /**
  * 供深处的 Composable（如 `SettingsScreen`）发起路由跳转，**不经过 Activity 引用**。
  *
- * 在 `MainActivity.setContent` 的最外层 provide。⚠ 只在主线程（组合）里用，不加锁。
+ * 在 `MainActivity.setContent` 的最外层 provide，只在主线程（组合）里用，不加锁。
  */
 val LocalAppRouter = staticCompositionLocalOf<AppRouter> {
     error(ChromeStr.routerNotProvided())
@@ -24,7 +24,7 @@ enum class NavDirection { Push, Pop }
 /**
  * 子页叠加路由器：主界面（`CourseScheduleApp`）永远保持组合、不参与路由 save/restore，子页以叠加层压在其上；栈内子页整栈常驻，出栈才销毁组合（saveable 状态由 `SaveableStateHolder` 托管，见 [AppNavHost]）。静止时底层页暂停绘制，等价 Activity back stack。
  *
- * ⚠ 主界面不能塞进 `AnimatedContent` + `SaveableStateHolder`：`rememberSaveable` 救得回，`remember { mutableStateOf }` 救不回，`CourseScheduleApp` 里大量此类状态会丢（切设置再回来 pager 位置变了）。
+ * 主界面不塞进 `AnimatedContent` + `SaveableStateHolder`：`remember { mutableStateOf }` 状态救不回，会丢（如 pager 位置）。
  *
  * 用 [rememberAppRouter] 创建，`rememberSaveable` 保存当前栈，配置变更/进程被杀后都能回到原页面。只在主线程（组合）改。
  */
@@ -92,11 +92,7 @@ class AppRouter {
     internal fun stackIds(): List<String> = stack.map { it.id }
 }
 
-/**
- * 创建并记住一个空的叠加路由器。
- *
- * ⚠ 栈**从空开始**：主界面不是路由，是常驻底座。
- */
+/** 创建并记住一个空的叠加路由器；栈从空开始，主界面是常驻底座、不是路由。 */
 @Composable
 fun rememberAppRouter(): AppRouter {
     return rememberSaveable(saver = appRouterSaver) { AppRouter() }

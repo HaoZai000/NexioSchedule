@@ -36,16 +36,10 @@ import kotlinx.coroutines.launch
 import com.haooz.nexioui.navigationback.rememberNavigationBack
 
 /**
- * 子页叠加层：整栈常驻组合，用一个进度驱动栈顶滑入滑出。
+ * 子页叠加层：整栈常驻组合，单一进度驱动滑入滑出与视差。
  *
- * 栈内各层始终保持组合，pop 回去是活页而不是重建。转场只有进度 `p`：栈顶 `(1-p)×W`、
- * 直接下层 `-NAV_PARALLAX×p×W`、黑幕 `NAV_BG_DIM×p`；push 0→1 与 pop 1→0 共用同一公式，
- * 打断续播与手势跟手都依赖这一点。
- *
- * 返回手势走 `:miuix` 的 [rememberNavigationBack]（Android 实现基于 navigationevent，skiko 为空实现）。
- *
- * @param mainTransition 主界面（常驻底座）的首层进度；它不在此容器内，视差只能由宿主施加。
- * @param transitionState 外置的栈顶进度持有者，缺省内部自建。鸿蒙宿主用它逐帧读取进度。
+ * @param mainTransition 常驻主界面的首层进度，视差由宿主施加。
+ * @param transitionState 外置栈顶进度，鸿蒙宿主用它逐帧读值。
  */
 @Composable
 fun AppNavHost(
@@ -166,15 +160,13 @@ fun AppNavHost(
 
     // backProgress 手势期间为 0..1、非手势期间为 null（skiko 恒为 null）。
     LaunchedEffect(Unit) {
-        // 必须按手势起点成比例回落，不能写成 `p = 1 - 手势进度`：入场没播完就滑返回
-        // （p 还在 0.4）时，第一帧手势进度≈0 会把 p 拉到 1，页面先跳到全屏再跟手。
+        // 按手势起点成比例回落，避免半途返回时先跳全屏
         var gestureBase = 1f
         var mainGestureBase = 1f
         var sawGesture = false
         snapshotFlow { back.backProgress() }.collect { gestureProgress ->
             if (gestureProgress == null) {
-                // 手势打断的若是出场收尾、而页面当时已彻底滑出屏幕，那次收尾没人接手，
-                // 这里补一次，否则那一层永远挂在渲染列表上。
+                // 补收尾被打断且已滑出屏的层，避免它常驻渲染列表
                 if (sawGesture && outgoing != null && progress.value <= 0f) {
                     scope.launch { settleExit() }
                 }
@@ -270,9 +262,9 @@ private fun NavLayerStack(
         if (cornerRadiusPx.maxRadius > 0f) cornerRadiusPx.toShape(density) else null
     }
     val inFlight: () -> Boolean = { progress.value > 0f && progress.value < 1f }
-    // 黑幕只压暗被盖住的内容，栈顶自身不压暗；p 到位就不画，省一次全屏 alpha 混合。
+    // 黑幕只压暗被盖住的内容，栈顶自身不压暗；动画精确落到 1 才撤，避免 0.999 提前归零。
     val scrimAlpha: () -> Float = {
-        if (progress.value < 0.999f) NAV_BG_DIM * progress.value else 0f
+        if (progress.value < 1f) NAV_BG_DIM * progress.value else 0f
     }
 
     Box(modifier) {
@@ -316,15 +308,9 @@ private fun NavLayerStack(
 internal class ExitingLayer(val route: AppRoute, val key: String)
 
 /**
- * 给「这一帧要渲染的每一层」分配 [SaveableStateHolder] 的 key。
- *
- * 栈内重复路由首次用裸 id、其后 `#2`/`#3`：裸 id 才能让重开同一页恢复状态，
- * 而同帧出现两个相同 key 会抛 `IllegalArgumentException` 整屏崩（连点两次同一入口即可触发）。
- *
- * 边分配边占坑，不能预先把整个栈的 id 塞进 used —— 那样裸 id 一个都发不出去，
- * 与事后按栈复算的 key 对不上，`removeState` 会静默落空。
- * 也不能包进 remember：`routes` 是 [androidx.compose.runtime.snapshots.SnapshotStateList]，
- * 未重写 equals，`Composer.changed` 会判「没变」而让 key 与实际栈脱节。
+ * 给每帧要渲染的每一层分配 [SaveableStateHolder] key：重复路由首次用裸 id、其后 `#2`/`#3`，裸 id 用于重开恢复状态，同帧重复 key 会抛 `IllegalArgumentException`。
+ * 边分配边占坑而非预占全栈：否则裸 id 发不出，key 与事后复算脱节，`removeState` 静默落空。
+ * 不包进 remember：[androidx.compose.runtime.snapshots.SnapshotStateList] 未重写 equals，`Composer.changed` 会误判未变。
  */
 internal fun layerKeys(routes: List<AppRoute>, exiting: ExitingLayer?): Pair<List<String>, String?> {
     val used = HashSet<String>(routes.size + 1)
@@ -342,14 +328,9 @@ internal fun poppedLayerKey(stackBeforePop: List<AppRoute>): String =
     layerKeys(stackBeforePop, null).first.last()
 
 /**
- * 按「占自身宽度的比例」横向摆位的一层。
- *
- * 用 [Modifier.layout] 自行 place：`offset` 会把位移写进 constraints，子节点每帧真正
- * re-measure（整页列表、pager、玻璃采样全跟着重测，必掉帧）；`graphicsLayer` 虽不重测，
- * 但会套一层离屏 layer，可能干扰页内 `layerBackdrop` 采样。
- *
- * 黑幕与圆角分居 `layout` 两侧：黑幕在外层，内层坐标系跟着页面平移，放里面会跟着滑走；
- * 圆角在内层，才长在页面自己的角上，放外层则锚在屏幕四角，等于没生效。
+ * 按占自身宽度的比例横向摆位的一层，用 [Modifier.layout] 自行 place。
+ * 不用 `offset`（位移写进 constraints，子节点每帧重测掉帧）或 `graphicsLayer`（离屏 layer 干扰 `layerBackdrop` 采样）。
+ * 黑幕在 `layout` 外层，否则随页面平移滑走；圆角在内层，否则锚在屏幕四角失效。
  */
 @Composable
 private fun PageLayer(
@@ -388,12 +369,9 @@ private fun PageLayer(
 }
 
 /**
- * 在开/关曲线上截取 [fromProgress] 到 [toProgress] 的剩余段，供打断续播与手势吸附使用：
- * 半路接手时速度连续，而不是按一条新曲线从头重播。
- *
+ * 在开/关曲线上截取 [fromProgress] 到 [toProgress] 的剩余段，供打断续播与手势吸附，使半路接手速度连续。
  * - [invertGlobal] = false：全局进度 = `fullEasing(u)`（入场 0→1）
  * - [invertGlobal] = true：全局进度 = `1 - fullEasing(u)`（出场 1→0）
- *
  * @return 剩余时长与该尾段映射到 0..1 的局部 easing
  */
 internal fun settleOnGlobalCurve(

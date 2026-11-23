@@ -80,7 +80,7 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
             requestMethod = method
             connectTimeout = (timeouts.connectSeconds * 1000).toInt()
             readTimeout = (timeouts.readSeconds * 1000).toInt()
-            // ⚠ [HttpTimeouts.callSeconds] 在 HttpURLConnection 上无法表达，故此处忽略。早先版本误把它当 readTimeout 覆盖 readSeconds，导致与 Android 行为不一致。
+            // [HttpTimeouts.callSeconds] 在 HttpURLConnection 上无法表达，此处忽略；不能拿它覆盖 readSeconds。
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (contentType != null) setRequestProperty("Content-Type", contentType)
             // 与 OkHttp 默认一致

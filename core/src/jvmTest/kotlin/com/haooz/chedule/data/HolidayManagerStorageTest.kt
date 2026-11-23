@@ -15,22 +15,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * `HolidayManager` 的**存量数据兼容回归**。
- *
- * ## 为什么必须有这份测试
- *
- * `HolidayManager` 从 `:app` 下沉 `:core` 时换掉了三样东西，每一样都能静默毁掉用户数据：
- *
- * | 换掉 | 风险 |
- * |---|---|
- * | `SharedPreferences` → `KeyValueStore` | 偏好文件名 / 键名写错 → 用户数据读不出来 |
- * | `org.json` → `JsonSupport` | 类型判断语义变了 → 合法数据被判为非法，**整行被丢弃** |
- * | Gson → `JsonSupport` | 备份里的条目行解析语义变了 → 导入备份丢数据 |
- *
- * 这里用**真实的存量串**（迁移前 org.json 写出来的那种）做 round-trip：
- * 读得进来 + 原样写得回去。
- *
- * ⚠ 本文件不入库（用户长期要求）。
+ * `HolidayManager` 的存量数据兼容回归：用迁移前的真实串做 round-trip，读得进且原样写回。
+ * 覆盖三处替换：`SharedPreferences`→`KeyValueStore`（偏好文件名/键名）、`org.json`→`JsonSupport`（类型判定语义）、Gson→`JsonSupport`（备份条目行解析），任一处语义变化都可能静默丢数据。
  */
 class HolidayManagerStorageTest {
 
@@ -190,7 +176,7 @@ class HolidayManagerStorageTest {
                 "version" to 123L,
             ),
         )
-        // ⚠ `entries_20261` **是**合法键：原实现的判据是「去掉前缀后能 toInt 且 toString 回来一模一样」，
+        // `entries_20261` 是合法键：去掉前缀后能 toInt 且 toString 回来一模一样。
         // 20261 满足。这里如实锁住，避免有人"顺手修正"成 4 位数而改变存量行为。
         assertEquals(setOf(2025, 2026, 20261), HolidayManager.loadAllByYear().keys)
     }

@@ -290,10 +290,8 @@ object CourseReminderHelper {
     /**
      * 日期变化时重调度：原调度仅覆盖今天，跨日后需为新一天重新注册闹钟。
      *
-     * 两处必须点（都曾把「一整天一条提醒都没有」留给用户）：
-     * 1. **先排期、成功后才记日期**。反过来写，只要排期抛异常或进程被杀，当天就再也不会重试。
-     * 2. **绕过 400ms 合并窗口直接排**。日切这次是今天唯一一次全量注册，被合并后要等 Handler
-     *    补跑，而广播接收器一返回进程随时可能被回收，补跑就永远不来了。
+     * 先排期、成功后才记日期，否则排期异常或进程被杀会导致当天不再重试。
+     * 绕过 400ms 合并窗口直接排，否则被合并后要等 Handler 补跑，而广播返回后进程可能已被回收。
      */
     fun checkAndRescheduleOnDayChange(context: Context) {
         val today = getTodayDateString()
@@ -537,10 +535,8 @@ object CourseReminderHelper {
     /**
      * 全量重排入口：串行化 + 有界等待。
      *
-     * 串行化：日切、开机、闹钟收尾、合并补跑分属不同线程，同时进来会互相 cancel 对方刚排的闹钟
-     * （cancelAllAlarms 是全局清场），表现是随机丢提醒。
-     * 有界等待：持锁方在做 DB / SP / 闹钟注册，主线程（设置页、接收器、刷新链）不能无限等。
-     * 拿不到锁说明**同一份状态**已经有人在排，交给合并补跑再排一次就够了，代价远小于卡主线程。
+     * 串行化：日切、开机、闹钟收尾、合并补跑分属不同线程，并发会经 `cancelAllAlarms` 互相清掉刚排的闹钟。
+     * 有界等待：持锁方在做 DB / SP / 闹钟注册，主线程不能无限等；拿不到锁说明同一状态已有人在排，交合并补跑即可。
      *
      * @return true 表示这次真的排完了
      */
@@ -807,10 +803,9 @@ object CourseReminderHelper {
     /**
      * 次日提醒的排期闸门。
      *
-     * 学期已开始：沿用原口径（周次须落在 1..totalWeeks 且不超过最后有课周，学期结束后不再排）。
-     * 学期未开始（放长假）：整个假期每天弹「明日无课」纯属噪音，只有**明天确有课**才排 ——
-     * 这正是「返校前一天 / 假期最后一天明天要上课」的场景，不能被学期闸门一起吞掉。
-     * 「明天有课」直接问 resolveDaySchedule，调休映射、节假日末日例外一并生效。
+     * 学期已开始：周次须落在 1..totalWeeks 且不超过最后有课周，学期结束后不再排。
+     * 学期未开始（放长假）：仅当明天确有课才排，避免整个假期每天弹「明日无课」。
+     * 「明天有课」直接问 resolveDaySchedule，调休映射与节假日末日例外一并生效。
      */
     fun shouldScheduleNextDayReminder(context: Context, repository: CourseRepository): Boolean {
         if (isSemesterStarted(repository)) {
@@ -1223,7 +1218,7 @@ object CourseReminderHelper {
         return safe
     }
 
-    // 切勿改用 setAndAllowWhileIdle 降级（详见下方 scheduleNextWidgetRefresh）：链式刷新会逐次累积漂移，Doze 深处延迟可达数小时。
+    // 不用 setAndAllowWhileIdle 降级：链式刷新会累积漂移，Doze 深处延迟可达数小时。
 
     /**
      * 刷新链必须始终精确唤醒，不能降级为 setAndAllowWhileIdle。
@@ -1288,8 +1283,7 @@ object CourseReminderHelper {
     }.maxByOrNull { it.first }?.second
 
     /**
-     * ⚠ 某日课表解析已整体抠进 :core 的 [DayScheduleResolver]（平台中立纯计算，iOS 本地通知也用）。
-     * 本处 [DayScheduleResolution] 与下方函数改为委托，行为一位未改——排课算错的代价是用户上课没收到通知且极难复现。
+     * 某日课表解析已下沉到 :core 的 [DayScheduleResolver]（平台中立，iOS 也用），此处改为委托，行为不变。
      */
 
     fun resolveDaySchedule(context: Context, forTomorrow: Boolean): DayScheduleResolution {
@@ -1314,8 +1308,7 @@ object CourseReminderHelper {
         repository: CourseRepository,
         holidayEntriesByYear: Map<Int, List<HolidayEntry>>?,
     ): DayScheduleResolution = DayScheduleResolver.resolveDaySchedule(
-        // ⚠ context **从未被使用**（原实现只读 HolidayManager 与 repository），
-        // 保留它只是为了 20 个既有调用点一行都不用改 —— 别因为「参数没用」就删掉签名。
+        // context 未被使用，保留签名只为兼容 20 个既有调用点。
         date = date,
         repository = repository,
         holidayEntriesByYear = holidayEntriesByYear,
@@ -1666,7 +1659,7 @@ object CourseReminderHelper {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             // 绕过勿扰：本频道承载倒计时/已上课/课中进度，若不放行，
             // 开「上课勿扰」后用户特意打开的课中提醒就永远看不见了。
-            // 注意：仅对 PRIORITY 档生效；完全勿扰（INTERRUPTION_FILTER_NONE）
+            // 仅对 PRIORITY 档生效；完全勿扰（INTERRUPTION_FILTER_NONE）
             // 属系统级全静音，bypassDnd 无法放行。
             setBypassDnd(true)
         }

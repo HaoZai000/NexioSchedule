@@ -230,7 +230,7 @@ private const val HeroCloseMotionMs = 380
 /** 状态胶囊的柔光 shader 缓存键（尺寸与其它玻璃件不同，不能共用 uniform）。 */
 private const val HeroPillGlassKey = "NexioSoftGlassLiveHeroPill"
 
-/** 今日日期 `yyyy-MM-dd`（手写零填充；⚠ 与迁移前逐字一致，勿改）。 */
+/** 今日日期 `yyyy-MM-dd`（手写零填充，格式与迁移前一致）。 */
 private fun todayIsoDate(): String {
     val date = todayLocalDate()
     return date.year.toString().padStart(4, '0') +
@@ -441,8 +441,7 @@ fun UpdateSettingsScreen(
         if (heroOpen) {
             heroMounted = true
             heroSettled = false
-            // ⚠ 必须在这里置位：heroMounted 只在 Scaffold 内容作用域里被读，外层组合不会跟着重组，
-            // 写在 SideEffect 里会一直停留在初值，顶栏拦截就永远不生效。
+            // 在此置位：heroMounted 只在 Scaffold 内容作用域被读，放 SideEffect 会停在初值使顶栏拦截失效。
             heroChrome.blocked = true
             // 模糊与翻转并行：模糊套 morph 的口径（16dp / 540ms QuartOut），翻转跟随同一曲线
             launch {
@@ -837,13 +836,9 @@ private class HeroRectRef {
 }
 
 /**
- * 列表里的版本卡：只画正面、只负责「点我」。
- *
- * 真正的翻转不在这里发生——卡片要先离位浮到屏幕中央，所以静态面与浮层面是两套节点，
- * 中间靠 [onBoundsChanged] 记录的矩形对齐（浮层从同一位置起跳，视觉上就是同一张卡）。
- *
- * 翻成更新日志页时也一样：卡片要先跳到遮罩之上（否则下潜时会被下面的按钮盖住），
- * 所以那一张由 [UpdateChangelogMorphLayer] 按同一矩形重画，这里只留坑。
+ * 列表里的版本卡只画正面、负责「点我」；翻转由浮层完成。
+ * 静态面与浮层面是两套节点，靠 [onBoundsChanged] 记录的矩形对齐；
+ * 翻成更新日志页时由 [UpdateChangelogMorphLayer] 按同一矩形重画，这里只留占位。
  */
 @Composable
 private fun HeroCardPlaceholder(
@@ -963,8 +958,7 @@ internal fun HeroOpenCard(
                 HeroCardFront(
                     version = version,
                     entry = entry,
-                    // ⚠ 别用 `release != null`：「检查更新」即使没新版本也可能回一个 release，
-                    // 那样翻面过程中正面会假报「发现新版本」
+                    // 用 hasUpdate 而非 release != null：没新版本时也可能回 release，会假报「发现新版本」。
                     hasUpdate = hasUpdate,
                     checking = checking,
                     glass = glass,
@@ -1067,6 +1061,8 @@ internal fun UpdateChangelogMorphLayer(
     origin: UpdateChangelogOrigin,
     flip: () -> Float,
     grow: () -> Float,
+    /** 展开动画真正播完才置位；由驱动层的 animateTo 完成回调给，不靠 grow 进度阈值近似。 */
+    settled: Boolean,
     pageReady: Boolean = true,
     onPageLaidOut: () -> Unit = {},
     onCardReady: () -> Unit = {},
@@ -1076,7 +1072,6 @@ internal fun UpdateChangelogMorphLayer(
     val densityScope = LocalDensity.current
     val screenCorners = rememberScreenCornerRadiiPx()
     val maxCurvePx = with(densityScope) { HeroChangelogBackCurveDp.dp.toPx() }
-    val settled by remember { derivedStateOf { heroGrowProgress(grow()) >= 0.999f } }
     val frontCardGone by remember { derivedStateOf { flip() >= 0.5f } }
     val dimColor = ComposeColor.Black
     var originInRoot by remember { mutableStateOf<Offset?>(null) }

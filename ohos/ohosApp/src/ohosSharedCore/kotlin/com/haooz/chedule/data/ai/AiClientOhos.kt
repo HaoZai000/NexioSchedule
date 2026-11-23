@@ -17,12 +17,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 /**
  * 鸿蒙端 AI 会话加密。
  *
- * 实现在 `libentry.so` 的 `ai_crypto.cpp`（CryptoArchitectureKit C API），参数与
- * Android / 服务端逐项一致：RSA-OAEP(SHA-256/MGF1-SHA256) 包裹 32 字节会话密钥，
- * AES-256-GCM（12 字节 IV、128 位 tag）加密正文。
- *
- * 为什么不走 ArkTS：`AiCryptoSession` 的接口是同步的，而 NAPI 调 JS 必须在 JS 线程；
- * CryptoArchitectureKit 有 NDK C API，Kotlin/Native 直接拿到函数指针即可在任意线程调用。
+ * 实现在 `libentry.so` 的 `ai_crypto.cpp`（CryptoArchitectureKit C API），参数与 Android / 服务端逐项一致：
+ * RSA-OAEP(SHA-256/MGF1-SHA256) 包裹 32 字节会话密钥，AES-256-GCM（12 字节 IV、128 位 tag）加密正文。
+ * 不走 ArkTS：`AiCryptoSession` 接口同步，而 NAPI 调 JS 必须在 JS 线程；用 NDK C API 拿函数指针可在任意线程调用。
  */
 private object AiCryptoBridge {
 

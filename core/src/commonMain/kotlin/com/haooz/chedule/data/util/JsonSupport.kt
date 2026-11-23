@@ -170,14 +170,7 @@ fun JsonArray.optString(index: Int, fallback: String = ""): String =
 /** 对应 `length()`。用 [size] 亦可，这里提供同名方法便于机械替换。 */
 fun JsonArray.length(): Int = size
 
-/**
- * [JsonElement] → 纯 Kotlin 值（`Map` / `List` / `String` / `Double` / `Boolean` / null），
- * 替代 Gson 的 `fromJson<Map<String, Any>>(raw, TypeToken…)` 路径 —— 多个解析器
- * （`TeachingWeekReorganization.fromBackupValue`、`HolidayManager.decodeBackup*`）按此形状编写。
- *
- * ⚠ 别改：数字一律转 `Double`（`1` → `1.0`）；仅 `isString` 的 primitive 为 `String`；
- * 对象保持插入顺序（`LinkedHashMap`，同 Gson 的 `LinkedTreeMap`）；`JsonNull` → null。
- */
+/** JsonElement → 纯 Kotlin 值（数字一律 Double、对象保序、JsonNull→null），对齐 Gson 反序列化形状。 */
 fun jsonToPlainValue(element: JsonElement?): Any? = when (element) {
     null, is JsonNull -> null
     is JsonObject -> LinkedHashMap<String, Any?>(element.size).apply {

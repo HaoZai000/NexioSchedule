@@ -1,15 +1,9 @@
 package com.haooz.chedule.data.school
 
 /**
- * 学校索引数据模型，对应 shiguang_warehouse 的 `school_index.proto`。
- *
- * wire 字段名对照（解析走下面的手写 protobuf，不引入 gson/protobuf 运行时）：
- * ```
- * SchoolIndexData: protocol_version=1, version_id=2, schools=3
- * SchoolData:      id=1, name=2, initial=3, resource_folder=4, adapters=5
- * AdapterData:     adapter_id=1, adapter_name=2, category=3, asset_js_path=4,
- *                  import_url=5, description=6, maintainer=7
- * ```
+ * 学校索引模型，对应 school_index.proto；手写 protobuf 解析，不引入运行时。
+ * wire 号：SchoolIndexData(1 protocol_version,2 version_id,3 schools)、SchoolData(1 id,2 name,3 initial,4 resource_folder,5 adapters)、
+ * AdapterData(1 adapter_id,2 adapter_name,3 category,4 asset_js_path,5 import_url,6 description,7 maintainer)。
  */
 data class SchoolIndexData(
     /** wire 名 `protocol_version` */

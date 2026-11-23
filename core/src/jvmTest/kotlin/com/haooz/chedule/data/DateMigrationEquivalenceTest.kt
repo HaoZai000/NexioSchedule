@@ -19,13 +19,8 @@ import kotlinx.datetime.plus
 private val DayOfWeek.isoNumber: Int get() = ordinal + 1
 
 /**
- * `java.time` ↔ `kotlinx-datetime` 的**差分等价性验证**。
- *
- * 拿 `java.time` 当基准穷举比对：不用「手写期望值」（写期望值的人可能就是算错的人），
- * 而是同时用两套库算同一个值逐条断言。日期算错不会崩、只会静默错位一天，
- * 而「时间配置丢失」是本项目历史最严重的事故类型。
- *
- * 放在 `jvmTest`：只有 JVM 才有 `java.time` 可对照，被验证的 kotlinx-datetime 代码在 commonMain。
+ * `java.time` ↔ `kotlinx-datetime` 的差分等价性验证。
+ * 拿 `java.time` 当基准穷举比对：两套库算同一个值逐条断言，而非手写期望值。放在 `jvmTest`（只有 JVM 有 `java.time`），被测代码在 commonMain。
  */
 class DateMigrationEquivalenceTest {
 

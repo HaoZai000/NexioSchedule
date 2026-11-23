@@ -15,8 +15,7 @@ import kotlin.time.Clock
 /**
  * 天气编排：并发拉多源 → 融合 → 缓存。
  *
- * 三个源各自独立失败：小米挂了 Open-Meteo 顶上，中国天气网挂了只是少了几项指数。
- * 全挂才返回 null（调用方据此显示「获取失败」）。
+ * 三个源各自独立失败；全挂才返回 null（调用方据此显示「获取失败」）。
  */
 object WeatherRepository {
 
@@ -76,27 +75,21 @@ object WeatherRepository {
 /**
  * 天气缓存 —— 卡片、详情页、顶栏徽标共用同一份数据。
  *
- * ## 缓存策略（也是唯一的刷新规则）
- * 1. **查到就落盘**
- * 2. **15 分钟内不重复联网**
- * 3. **只在应用前台判定过期**
- * 4. 打开应用时缓存已过期 → 立刻重拉；没过期 → 直接用缓存
+ * 缓存策略（唯一刷新规则）：查到即落盘；15 分钟内不重复联网；仅在应用前台判定过期；
+ * 打开应用时已过期则立刻重拉，未过期直接用缓存。
  */
 object WeatherStore {
 
     /** 缓存有效期：超过这个时长才算「过期」，才允许联网。 */
     const val CACHE_TTL_MS: Long = 15 * 60 * 1000L
 
-    /**
-     * 落盘快照的最长保留时间
-     * 超过一天的数据直接当没有缓存
-     */
+    /** 落盘快照的最长保留时间，超过一天当没有缓存。 */
     private const val CACHE_MAX_AGE_MS: Long = 24 * 60 * 60 * 1000L
 
     /** 拉取失败后的重试间隔；只在应用前台空转时用得到。 */
     private const val RETRY_MS: Long = 60 * 1000L
 
-    /** 前台轮询的最小间隔：时间戳异常时别把循环打成死转。 */
+    /** 前台轮询的最小间隔，防止时间戳异常时循环空转。 */
     private const val MIN_TICK_MS: Long = 5 * 1000L
 
     private const val PREFS = "weather_prefs"
@@ -114,10 +107,7 @@ object WeatherStore {
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
-    /**
-     * 刷新信号：没有定位时置零 + 自增，让今日页的卡片重新走一次定位。
-     * 卡片是常驻底座（`AppRouter` 的叠加层设计），只要用户在主界面它就活着。
-     */
+    /** 刷新信号：无定位时置零 + 自增，让常驻的今日页卡片重新定位。 */
     private val _refreshToken = MutableStateFlow(0)
     val refreshToken: StateFlow<Int> = _refreshToken.asStateFlow()
 
@@ -153,11 +143,9 @@ object WeatherStore {
     }
 
     /**
-     * 距下一次该检查还有多久（毫秒）。宿主的前台循环照着它 `delay`。
+     * 距下一次检查的毫秒数，宿主前台循环据此 `delay`。
      *
-     * - 有新鲜快照 → 到过期为止（最多 [CACHE_TTL_MS]）；
-     * - 刚拉失败 → [RETRY_MS] 后再试；
-     * - 什么都没有 → 尽快（下一次立刻试）。
+     * 有新鲜快照 → 到过期为止（最多 [CACHE_TTL_MS]）；刚拉失败 → [RETRY_MS] 后重试；无数据 → 尽快。
      */
     fun nextCheckDelayMs(): Long {
         ensureRestored()
@@ -171,10 +159,9 @@ object WeatherStore {
     }
 
     /**
-     * 详情页「重试」用：拿上次的定位强制重拉一遍。
+     * 详情页「重试」用：拿上次的定位强制重拉。
      *
-     * 没有定位（进程被杀后直接恢复本页、且没落过盘）时只发刷新信号、返回 null ——
-     * 定位是平台能力，这一层拿不到，得由今日页的卡片补上。
+     * 无定位时只发刷新信号并返回 null，由今日页卡片补上平台定位。
      */
     suspend fun requestRefresh(): WeatherSnapshot? {
         ensureRestored()
@@ -218,8 +205,7 @@ object WeatherStore {
                     _snapshot.value = result
                     _failed.value = false
                     loadedAtMs = lastAttemptAtMs
-                    // 落盘在 IO 上做：详情页手动刷新是 main 线程调进来的，
-                    // 一次 KV 事务虽然只有几毫秒，但足以在动画里掉一帧
+                    // 落盘切到 IO，避免主线程 KV 事务在动画中掉帧。
                     withContext(ioDispatcher) { persist(result, place, source) }
                 } else {
                     // 拉不到就留着旧快照：过期归过期，总比空一块强（下一轮会重试）
@@ -254,8 +240,7 @@ object WeatherStore {
 
     private fun ensureRestored() {
         if (restored) return
-        // 存储还没初始化（对象被提前访问）就先不动手：下次访问再来一次，
-        // 一旦置位就再也不试了 —— 那时候缓存还没进内存，等于白白丢掉一次落盘数据
+        // 存储未就绪时不还原也不置位，留待下次访问；否则会丢失落盘数据。
         if (!AppStorage.isReady) return
         restored = true
         runCatching {

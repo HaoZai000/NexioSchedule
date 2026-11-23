@@ -41,14 +41,11 @@ private const val TAG = "IosWebHost"
 /** scriptMessageHandler 注册名；[IOS_BRIDGE_JS] 里必须同名 */
 private const val HANDLER_NAME = "NexioEduBridge"
 
-/** 系统大版本号（"26.0" → "26"）。UA 里的版本号跟它走，绝不写死。 */
+/** 系统大版本号（"26.0" → "26"），UA 版本号取它。 */
 private fun iosMajorVersion(): String =
     UIDevice.currentDevice.systemVersion.substringBefore('.').takeIf { it.isNotBlank() } ?: "18"
 
-/**
- * 手机版 UA —— 必须显式设置：WKWebView 默认 UA 缺 `Version/x.x ... Safari/604.1`，
- * 不少教务系统只认 Safari 版本号，会判「浏览器版本过低」拒绝渲染。
- */
+/** 手机版 UA：需显式设置，WKWebView 默认 UA 缺 Safari 版本段，教务系统会判「浏览器版本过低」拒渲染。 */
 private fun mobileUserAgent(): String {
     val v = iosMajorVersion()
     return "Mozilla/5.0 (iPhone; CPU iPhone OS ${v}_0 like Mac OS X) AppleWebKit/605.1.15 " +
@@ -109,12 +106,9 @@ private val DESKTOP_VIEWPORT_JS = """
 """.trimIndent()
 
 /**
- * 造一个 iOS 网页宿主（WKWebView），对应 Android 的 `AndroidWebHost`。
- *
- * 与 Android 的差异（平台事实）：顶栏取色无等价物（不上报 onTopColor）；进度/标题靠轮询
- * （estimatedProgress 是 KVO 属性）；无 POST 转发通道（isPostForwardEnabled 恒 false）。
- *
- * ⚠ WKWebView 只能主线程创建与调用 —— 组合、回调都在主线程，别丢后台队列（会崩）。
+ * iOS 网页宿主（WKWebView），对应 Android `AndroidWebHost`。与 Android 差异：顶栏取色无等价物（不上报 onTopColor）、
+ * 进度/标题靠轮询（estimatedProgress 为 KVO）、无 POST 转发（isPostForwardEnabled 恒 false）。
+ * WKWebView 仅在主线程创建与调用，组合/回调均在主线程。
  */
 @Composable
 fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
@@ -139,7 +133,7 @@ fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
         controller.setDesktopMode(currentConfig.isDesktopMode)
     }
 
-    // 必须早于首轮 load：document-start 脚本只对之后的文档生效
+    // 需早于首轮 load：document-start 脚本只对之后的文档生效
     LaunchedEffect(currentConfig.netRecorderEnabled) {
         controller.setNetRecorderEnabled(currentConfig.netRecorderEnabled)
     }
@@ -163,8 +157,7 @@ fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
         object : WebHost {
             @Composable
             override fun Content(modifier: Modifier) {
-                // ⚠ 刻意不用传入的 modifier：它带 Offscreen（Android 为 layerBackdrop 录
-                // WebView 像素而加），iOS 原生视图包进离屏 layer 后不参与合成，整块变黑。
+                // 刻意不用传入的 modifier：它带 Offscreen（Android 录 WebView 像素用），iOS 原生视图入离屏 layer 不参与合成会变黑。
                 UIKitView(factory = { controller.webView }, modifier = Modifier.fillMaxSize())
             }
 
@@ -188,10 +181,8 @@ fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
 }
 
 /**
- * WKWebView 宿主本体。
- *
- * ⚠ handler / navDelegate / timer 都被本对象强引用 —— addScriptMessageHandler 与
- * navigationDelegate 都是 weak，不拿住回调永远不来（表现为「点了导入没反应」）。
+ * WKWebView 宿主本体。handler / navDelegate / timer 均由本对象强引用：addScriptMessageHandler 与
+ * navigationDelegate 为 weak，不持有时回调不会到达。
  */
 private class IosWebHostController {
 
@@ -223,7 +214,7 @@ private class IosWebHostController {
     private var desktopMode = false
     private var netRecorderEnabled = false
 
-    /** 首次必须应用一次 UA（手机版也要）—— 否则拿到的是 WKWebView 那个「版本过低」的默认 UA */
+    /** 首次需应用一次 UA（手机版也如此），否则是 WKWebView「版本过低」的默认 UA。 */
     private var userAgentApplied = false
 
     val webView: WKWebView = WKWebView(
@@ -262,10 +253,8 @@ private class IosWebHostController {
     }
 
     /**
-     * 把「系统安全区 + 页面要求的让位」写进滚动 inset，让网页铺满整屏、内容由 inset 避让。
-     *
-     * ⚠ 顶部用 webView 自己的 `safeAreaInsets.top`（含状态栏 + 原生导航栏）；window 那份只有
-     * 状态栏会少算导航栏，自己被 Compose 容器清零时退回 window 兜底。放轮询里跟旋转/分屏。
+     * 把「系统安全区 + 页面让位」写进滚动 inset，使网页铺满、内容避让。
+     * 顶部取 webView 自身 `safeAreaInsets.top`（含状态栏+导航栏）；被 Compose 清零时退回 window 值，轮询跟随旋转/分屏。
      */
     private fun applySafeAreaInsets() {
         val window = webView.window ?: IosUiHost.keyWindow() ?: return
@@ -296,18 +285,14 @@ private class IosWebHostController {
         userAgentApplied = true
         desktopMode = enabled
         webView.customUserAgent = if (enabled) desktopUserAgent() else mobileUserAgent()
-        // 切模式时打一次，排查「教务系统判浏览器版本过低」时全靠它
+        // 切模式时打一次，用于排查教务系统判浏览器版本过低
         NexioLog.w(TAG, "UA: ${webView.customUserAgent}")
-        // ⚠ 换 UA 只对新文档生效，必须重新取页（与 Android 的「换 UA 后重载」同一坑）
+        // 换 UA 只对新文档生效，需重新取页（同 Android 换 UA 后重载）
         installScripts(enabled)
         if (webView.URL != null) webView.reload()
     }
 
-    /**
-     * AI 教务导入的网络记录器开关。
-     *
-     * 只影响之后的文档：调用方必须在首轮 `load` 之前打开，否则首屏请求抓不到。
-     */
+    /** AI 教务导入网络记录器开关，只影响之后的文档：调用方需在首轮 `load` 前打开。 */
     fun setNetRecorderEnabled(enabled: Boolean) {
         if (netRecorderEnabled == enabled) return
         netRecorderEnabled = enabled
@@ -351,11 +336,8 @@ private class IosWebHostController {
     }
 
     /**
-     * 执行 JS 并回传结果（AI 教务导入读页面 / 打接口用）。
-     *
-     * WKWebView 的 completion 回到主线程，但结果可能是 NSString / NSNumber / NSArray，
-     * 这里统一 `toString()` —— 调用方拿到的应该是脚本自己 `return` 的字符串，
-     * 真给了对象时至少还能看到内容，不至于静默变 null。
+     * 执行 JS 并回传结果（AI 教务导入读页面/打接口）。WKWebView completion 回主线程，结果可能是 NSString/NSNumber/NSArray，
+     * 统一 `toString()`：正常取脚本 `return` 的字符串，对象也能看到内容而非静默 null。
      */
     fun evalWithResult(js: String, onResult: (String?) -> Unit) {
         webView.evaluateJavaScript(js) { result: Any?, _: NSError? ->
@@ -426,7 +408,7 @@ private class IosWebHostController {
                     parseJsonArray(args.getOrNull(1)?.toString().orEmpty())
                         .map { it.toString().trim('"') }
                 }.getOrDefault(emptyList())
-                // ⚠ JS number 过桥是 NSNumber，不能 as? Number（见 IosWakeUpImport 注释）
+                // JS number 过桥为 NSNumber，不能直接 as? Number（见 IosWakeUpImport）
                 val defaultIndex = args.getOrNull(2)?.toString()?.toIntOrNull() ?: -1
                 val callback = onSingleSelection
                 if (callback == null) {
@@ -531,12 +513,9 @@ private class BridgeHandler(
 }
 
 /**
- * 载入完成时刷一次标题并把进度顶到 1。
- *
- * ⚠ **只能留一个 `webView(_:didXxx:)`**：`didFinishNavigation` 与 `didStartProvisionalNavigation`
- * Kotlin 侧签名完全一样（`(WKWebView, WKNavigation?)`），两个都写报 "Conflicting overloads"
- * （`@ObjCSignatureOverride` 本仓库 Kotlin 版本没有）—— 同 `IosWakeUpImport` 的 didFail 坑。
- * 加载中的进度由 `estimatedProgress` 轮询提供，不需要 start 回调。
+ * 载入完成时刷标题并把进度顶到 1。仅保留一个 `webView(_:didXxx:)`：didFinishNavigation 与
+ * didStartProvisionalNavigation 的 Kotlin 签名相同（`(WKWebView, WKNavigation?)`），同时定义报 "Conflicting overloads"
+ * （本仓库 Kotlin 版本无 `@ObjCSignatureOverride`）；加载中进度由 `estimatedProgress` 轮询提供。
  */
 private class NavDelegate(
     private val onFinish: (String?) -> Unit,
@@ -547,8 +526,7 @@ private class NavDelegate(
         onFinish(webView.title)
     }
 
-    // ⚠ 只留 provisional 这个失败回调：它与 didFailNavigation 签名相同，
-    // 两个都写会报 Conflicting overloads（同 IosWakeUpImport）。
+    // 只留 provisional 失败回调：它与 didFailNavigation 签名相同，同时定义报 Conflicting overloads（同 IosWakeUpImport）。
     override fun webView(
         webView: WKWebView,
         didFailProvisionalNavigation: WKNavigation?,
