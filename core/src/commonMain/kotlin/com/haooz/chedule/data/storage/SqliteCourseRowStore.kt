@@ -153,6 +153,36 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
         q.writeMeta(META_ENTITY_VERSION, ENTITY_MIGRATION_VERSION.toString())
     }
 
+    // ── 升级体检 ──────────────────────────────────────────────────────────────
+
+    override fun allScheduleIds(): List<String> = q.selectAllScheduleIds().executeAsList()
+
+    override fun metaKeys(): List<String> = q.selectMetaKeys().executeAsList()
+
+    override fun deleteMetaKey(key: String) {
+        q.deleteMeta(key)
+    }
+
+    /**
+     * 孤儿行清理。**顺序有讲究**：先删 week / note，再删 course。
+     *
+     * 反过来的话，`deleteOrphanCourses` 删掉的孤儿课表课程要靠级联带走子行 ——
+     * 外键正常时确实会带走，但这几条本来就是给「外键曾经失效」的库补刀的，
+     * 不能依赖级联。
+     */
+    override fun purgeOrphanRows(): Map<String, Int> = database.transactionWithResult {
+        val weeks = q.deleteOrphanCourseWeeks().value.toInt()
+        val notes = q.deleteOrphanCourseWeekNotes().value.toInt()
+        val courses = q.deleteOrphanCourses().value.toInt()
+        val reorgs = q.deleteOrphanReorganizations().value.toInt()
+        mapOf(
+            "course_week" to weeks,
+            "course_week_note" to notes,
+            "course" to courses,
+            "teaching_week_reorganizations" to reorgs,
+        )
+    }
+
     // ── 显示开关 ──────────────────────────────────────────────────────────────
 
     override fun displaySettingsOf(scheduleId: String): ScheduleDisplaySettings? =

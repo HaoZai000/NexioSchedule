@@ -284,6 +284,28 @@ INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?);
 deleteMeta:
 DELETE FROM meta WHERE k = ?;
 
+-- ── 升级体检（StorageHygiene）────────────────────────────────────────────
+-- 外键是 ON 的，正常删除会级联；这几条是给「外键曾经失效 / 历史坏库」补刀用的，
+-- 对健康库是空操作。返回受影响行数，用于决定要不要 VACUUM。
+
+selectAllScheduleIds:
+SELECT id FROM schedule;
+
+deleteOrphanCourseWeeks:
+DELETE FROM course_week WHERE course_id NOT IN (SELECT id FROM course);
+
+deleteOrphanCourseWeekNotes:
+DELETE FROM course_week_note WHERE course_id NOT IN (SELECT id FROM course);
+
+deleteOrphanCourses:
+DELETE FROM course WHERE schedule_id NOT IN (SELECT id FROM schedule);
+
+deleteOrphanReorganizations:
+DELETE FROM teaching_week_reorganizations WHERE schedule_id NOT IN (SELECT id FROM schedule);
+
+selectMetaKeys:
+SELECT k FROM meta;
+
 -- ── 键值层查询 ────────────────────────────────────────────────────────────
 -- 与实体表同库同事务：删课表 + 清课程 + 改当前课表指针可一次提交。
 selectPrefNamespace:

@@ -293,7 +293,7 @@ internal class LegacyEntityMigration(
                     key.removePrefix(TIME_CONFIG_PREFIX).toLongOrNull() != null
                 key.startsWith(SCHEDULE_TIME_CONFIG_PREFIX) -> true
                 // 死键按后缀匹配、不按课表名：已删课表留下的那批同样要清（同样没有读者）
-                key.startsWith(SCHEDULE_KEY_PREFIX) && DEAD_KEY_SUFFIXES.any { key.endsWith("_$it") } -> true
+                key.startsWith(SCHEDULE_KEY_PREFIX) && LEGACY_DEAD_KEY_SUFFIXES.any { key.endsWith("_$it") } -> true
                 else -> prefixes.any { prefix ->
                     key == "${prefix}$KEY_COURSES" ||
                         key == "${prefix}$KEY_CURRENT_WEEK" ||
@@ -311,25 +311,9 @@ internal class LegacyEntityMigration(
     }
 
     /**
-     * 1.6.7 的「课表级作息」键后缀。作息搬进 `time_config` 表后已无读者，
-     * 不清就会跟着备份导出、恢复时再写回来。
-     *
-     * ⚠ `active_routine` 不在表里：`syncRoutineAfterDateChange` 还在读写它。
+     * 1.6.7 的「课表级作息」键后缀 —— 与升级体检共用同一份清单
+     * （[LEGACY_DEAD_KEY_SUFFIXES]，定义在 StorageHygiene.kt）。
      */
-    private val DEAD_KEY_SUFFIXES = setOf(
-        "morning_start", "morning_start_min",
-        "afternoon_start", "afternoon_start_min",
-        "evening_start", "evening_start_min",
-        "morning_sections", "afternoon_sections", "evening_sections",
-        "class_duration", "short_break", "section_times",
-        "long_break_enabled",
-        "long_break_morning", "long_break_morning_section",
-        "long_break_afternoon", "long_break_afternoon_section",
-        "long_break_evening", "long_break_evening_section",
-        "quick_time_enabled",
-        "today_show_wallpaper",
-    )
-
     private companion object {
         const val TAG = "LegacyEntityMigration"
     }

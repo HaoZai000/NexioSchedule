@@ -14,6 +14,7 @@ import com.haooz.chedule.data.model.PeriodTimeSource
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.model.truncateNote
+import com.haooz.chedule.data.platform.AppInfo
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.currentDeviceInfo
 import com.haooz.chedule.data.platform.randomUuidV4
@@ -27,6 +28,7 @@ import com.haooz.chedule.data.storage.LegacyEntityMigration
 import com.haooz.chedule.data.storage.MigrationOutcome
 import com.haooz.chedule.data.storage.ScheduleFolder
 import com.haooz.chedule.data.storage.ScheduleRowSettings
+import com.haooz.chedule.data.storage.StorageHygiene
 import com.haooz.chedule.data.storage.StoredTimeConfig
 import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.data.util.CourseTimeSpan
@@ -468,6 +470,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
         internal const val KEY_CLASS_DND = "class_dnd_enabled"
         /** 0=勿扰 (FILTER_NONE)，1=静音 (RINGER_SILENT)，2=优先 (FILTER_PRIORITY) */
         internal const val KEY_CLASS_DND_MODE = "class_dnd_mode"
+
+        /** 上次跑升级体检的版本号。不匹配就在启动时清一次历史残留（见 runUpgradeHygieneIfNeeded）。 */
+        internal const val KEY_HYGIENE_VERSION = "storage_hygiene_version"
         internal const val KEY_SHIFT_MODE = "shift_mode_enabled"
         internal const val KEY_SHIFT_SELECTED_SCHEDULES = "shift_selected_schedules"
         internal const val KEY_DEFAULT_HOMEPAGE = "default_homepage"
@@ -628,6 +633,44 @@ class CourseRepository private constructor() : PeriodTimeSource {
      * 跑完之后 [loadCourses] 的 blob 导入只会是空操作 —— 那时删掉那条路径才是安全的。
      */
     fun migrateLegacyEntitiesOnce(): MigrationOutcome = newMigration().run()
+
+    /**
+     * 版本升级后的数据体检：只留标准数据，清掉历史残留。
+     *
+     * 「越升级越卡」的根子：历次改版留下的死键、已删课表的残留键、孤儿作息 / 孤儿课程行、
+     * meta 里的导入标记，没人清就一直躺着。而 `prefs.all()` 是**全量复制**，
+     * 备份导出、节假日加载、迁移都要走一遍 —— 键多一倍，这些路径就慢一倍。
+     *
+     * 只在版本号变化时跑（同版本第二次启动直接返回 null）；幂等，判据不足时整轮跳过。
+     * 必须放后台线程：会扫一遍 prefs 全表 + 若干 DELETE。
+     *
+     * @return 清理摘要；null 表示这次不用清（版本没变 / 版本号未知 / 清理失败）
+     */
+    fun runUpgradeHygieneIfNeeded(): String? {
+        val version = AppInfo.version
+        if (version.isBlank() || version == "unknown") return null
+        if (prefs.getString(KEY_HYGIENE_VERSION, "") == version) return null
+
+        val report = runCatching {
+            StorageHygiene(
+                prefs = prefs,
+                rows = CourseStorage.rows,
+                scheduleNames = { getScheduleNames() },
+                scheduleKeyPrefix = { getScheduleKeyPrefix(it) },
+            ).run()
+        }.getOrElse { e ->
+            // 清不掉不算故障：不写版本号，下次启动重试
+            NexioLog.w(TAG, "升级体检失败（不影响使用，下次启动重试）", e)
+            return null
+        }
+
+        prefs.edit { putString(KEY_HYGIENE_VERSION, version) }
+        if (!report.isEmpty) {
+            NexioLog.w(TAG, "升级体检 $version 清理结果：$report")
+            invalidateAllCaches()
+        }
+        return report.toString()
+    }
 
     private fun newMigration() =
         LegacyEntityMigration(prefs, CourseStorage.rows, migrationHost)

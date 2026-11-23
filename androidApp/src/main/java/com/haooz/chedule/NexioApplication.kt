@@ -149,6 +149,12 @@ class NexioApplication : Application() {
      */
     private fun warmUpStorage() {
         CoroutineScope(Dispatchers.IO).launch {
+            // 版本升级后先做一次数据体检（清死键 / 已删课表残留 / 孤儿行），再预热：
+            // 体检内部会作废全部缓存，预热必须排在它后面，否则预热的又是清理前的数据。
+            // 同版本第二次启动直接返回 null，不重复扫。
+            runCatching { CourseRepository().runUpgradeHygieneIfNeeded() }
+                .onFailure { NexioLog.w(TAG, "升级体检异常（忽略，下次启动重试）", it) }
+
             HOT_NAMESPACES.forEach { name -> runCatching { AppStorage.store(name) } }
 
             // 课程读取预热（行表已在迁移里建好，这里只是把首屏要用的数据读进缓存）

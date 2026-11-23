@@ -140,6 +140,21 @@ interface CourseRowStore {
     fun isFullyMigrated(): Boolean
 
     fun markFullyMigrated()
+
+    // ── 升级体检 ──────────────────────────────────────────────────────────────
+    // 只服务 [StorageHygiene]：清掉「没有归属」的行。外键是 ON 的，健康库上这些都是空操作，
+    // 用来兜住历史上外键失效 / 手工改库留下的残渣。
+
+    /** 行表里全部课表 id。与 `schedule_names` 求差集即「已删课表但行还在」。 */
+    fun allScheduleIds(): List<String>
+
+    /** meta 表全部键。`courses_imported:{课表}` 这类标记要按现存课表清理。 */
+    fun metaKeys(): List<String>
+
+    fun deleteMetaKey(key: String)
+
+    /** 清孤儿行，返回各表删除数量（键是表名，值为删除行数）。 */
+    fun purgeOrphanRows(): Map<String, Int>
 }
 
 /**
