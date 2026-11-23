@@ -3,6 +3,38 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
 }
 
+// 手绘 vector 在 composeResources（Compose 用）与 androidApp/res（RemoteViews 用）各存一份，
+// 编译期无法自动同步。比对正文（忽略注释），改一侧忘改另一侧时直接报错。
+// 路径全部用 @Input 属性传入、不用 file()/rootProject：doLast 捕获 script 引用会破坏配置缓存。
+abstract class CheckMirroredDrawablesTask : DefaultTask() {
+    @get:InputFiles
+    abstract val sharedFiles: ConfigurableFileCollection
+
+    @get:InputFiles
+    abstract val androidFiles: ConfigurableFileCollection
+
+    @TaskAction
+    fun check() {
+        val aFiles = sharedFiles.files.toList()
+        val bFiles = androidFiles.files.toList()
+        val mismatches = mutableListOf<String>()
+        for (i in aFiles.indices) {
+            val a = aFiles[i]
+            val b = bFiles[i]
+            // 只比 vector 正文：两侧首行注释各自指向对方，文本必然不同。
+            fun body(f: File) = f.readLines().filterNot { it.trimStart().startsWith("<!--") }
+            when {
+                !a.exists() || !b.exists() -> mismatches += "${a.name}: 文件缺失（shared=${a.exists()}, android=${b.exists()}）"
+                body(a) != body(b) -> mismatches += "${a.name}: 内容已漂移，改一侧后请同步另一侧"
+            }
+        }
+        if (mismatches.isNotEmpty()) {
+            throw GradleException("手绘 vector 副本不一致：\n" + mismatches.joinToString("\n"))
+        }
+        logger.lifecycle("checkMirroredDrawables: ${aFiles.size} 组 vector 副本一致 ✅")
+    }
+}
+
 // commonMain / skikoMain 纯净度检查：正则扫 JVM 专有 API，在 iOS 编译前兜底。
 
 /** 一条禁止规则；[appliesTo] 用于排除已知误报。 */
@@ -138,7 +170,7 @@ abstract class CheckKmpPurityTask : DefaultTask() {
 }
 
 val puritySourceSets = listOf("commonMain", "skikoMain")
-val purityModules = listOf("core", "miuix", "ui-shared")
+val purityModules = listOf("core", "ui-shared")
 
 tasks.register<CheckKmpPurityTask>("checkKmpPurity") {
     group = "verification"
@@ -165,5 +197,19 @@ subprojects {
 subprojects {
     configurations.configureEach {
         resolutionStrategy.force("org.jetbrains.kotlinx:kotlinx-datetime:0.6.2")
+    }
+}
+
+val drawableNames = listOf("ic_widget_clock", "ic_widget_location")
+val checkMirroredDrawables = tasks.register<CheckMirroredDrawablesTask>("checkMirroredDrawables") {
+    group = "verification"
+    description = "校验跨模块手绘 vector 副本未漂移（composeResources ↔ androidApp/res）"
+    sharedFiles.from(drawableNames.map { file("ui-shared/src/commonMain/composeResources/drawable/$it.xml") })
+    androidFiles.from(drawableNames.map { file("androidApp/src/main/res/drawable/$it.xml") })
+}
+
+subprojects {
+    tasks.matching { it.name == "check" }.configureEach {
+        dependsOn(checkMirroredDrawables)
     }
 }

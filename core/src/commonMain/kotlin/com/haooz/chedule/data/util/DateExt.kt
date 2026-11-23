@@ -85,15 +85,23 @@ fun subtractExactOrNull(a: Long, b: Long): Long? {
 fun LocalTime.formatHourMinute(): String =
     "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
 
-/** 解析 `HH:mm`，也接受 `H:mm`。 */
-fun parseHourMinute(value: String): LocalTime? {
+/**
+ * 解析 `HH:mm`（也接受 `H:mm`）为当日分钟数；非法（段数不对、非数字、越界）返回 null。
+ *
+ * 全项目时间字符串→分钟的唯一入口：课表仓库、节次解析、导入、自定义时间判定都走这里
+ */
+fun parseHmMinutes(value: String): Int? {
     val parts = value.trim().split(':')
     if (parts.size != 2) return null
     val hour = parts[0].toIntOrNull() ?: return null
     val minute = parts[1].toIntOrNull() ?: return null
     if (hour !in 0..23 || minute !in 0..59) return null
-    return runCatching { LocalTime(hour, minute) }.getOrNull()
+    return hour * 60 + minute
 }
+
+/** 解析 `HH:mm`，也接受 `H:mm`。 */
+fun parseHourMinute(value: String): LocalTime? =
+    parseHmMinutes(value)?.let { LocalTime(it / 60, it % 60) }
 
 /**
  * 两个 LocalTime 相差的毫秒数（to - from），**不**处理跨午夜：to < from 时为负。

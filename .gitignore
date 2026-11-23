@@ -5,8 +5,6 @@
 androidApp/build
 androidApp/release
 core/build
-backdrop/build
-miuix/build
 ui-shared/build
 desktopApp/build
 local.properties
@@ -73,3 +71,6 @@ harmonyApp/.hvigor/
 harmonyApp/**/build/
 harmonyApp/oh_modules/
 .hvigor/
+# compose resources 由 ohosApp 的 syncComposeResourcesToHarmony 任务从
+# ui-shared/composeResources 生成，非源码，勿提交（提交后改资源会漏同步）
+harmonyApp/entry/src/main/resources/rawfile/composeResources/

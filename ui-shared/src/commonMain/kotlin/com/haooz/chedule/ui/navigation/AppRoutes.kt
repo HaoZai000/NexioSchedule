@@ -41,6 +41,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -2293,7 +2294,8 @@ fun CourseManageRoute(
                             scaleX = shortcutMenuCardScale.value
                             scaleY = shortcutMenuCardScale.value
                         }
-                        .drawWithContent {
+                        // drawWithCache：Path 只在尺寸变化时重建，避免每帧 new 一个 Path
+                        .drawWithCache {
                             val cornerRadius = 16.dp.toPx()
                             val cardPath = Path().apply {
                                 addContinuousRoundRect(
@@ -2302,7 +2304,9 @@ fun CourseManageRoute(
                                     cornerRadius = cornerRadius
                                 )
                             }
-                            clipPath(cardPath) { this@drawWithContent.drawContent() }
+                            onDrawWithContent {
+                                clipPath(cardPath) { this@onDrawWithContent.drawContent() }
+                            }
                         }
                 )
             }

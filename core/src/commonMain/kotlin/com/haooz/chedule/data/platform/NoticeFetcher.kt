@@ -3,12 +3,14 @@ package com.haooz.chedule.data.platform
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.util.optString
 import com.haooz.chedule.data.util.parseJsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 data class Notice(val id: String, val title: String, val content: String)
 
 /** 后端公告拉取与本地已读去重。 */
 object NoticeFetcher {
+    private const val TAG = "NoticeFetcher"
     // 统一走域名 HTTPS；明文 3000 只保留给老版本兼容
     private const val API_URL = ApiEndpoints.NOTICE
     private const val PREFS = "notice_prefs"
@@ -29,7 +31,11 @@ object NoticeFetcher {
             val id = json.optString("id")
             if (id.isBlank()) return@withContext null
             Notice(id, json.optString("title"), json.optString("content"))
-        } catch (_: Exception) {
+        } catch (e: CancellationException) {
+            // 协程取消必须透传：吞掉它会破坏结构化并发
+            throw e
+        } catch (e: Exception) {
+            NexioLog.w(TAG, "公告拉取失败: ${e.message}", e)
             null
         }
     }

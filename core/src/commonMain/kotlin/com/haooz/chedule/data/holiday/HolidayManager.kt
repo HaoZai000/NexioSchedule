@@ -82,6 +82,13 @@ object HolidayManager {
     @Volatile
     private var allByYearSnapshot: EntriesSnapshot? = null
 
+    /**
+     * 已完成分区迁移的 global store 引用。绑定实例而非布尔标志：测试/热重载会换掉 store，
+     * 引用一变就重新读盘，不会把旧库的「已迁移」结论带到新库。
+     */
+    @Volatile
+    private var migratedGlobalStore: KeyValueStore? = null
+
     // 转发到 [HolidayEntry]，调用点 `HolidayManager.TYPE_HOLIDAY` 保持可用
     const val TYPE_HOLIDAY = HolidayEntry.TYPE_HOLIDAY
     const val TYPE_WORKSWAP = HolidayEntry.TYPE_WORKSWAP
@@ -119,9 +126,17 @@ object HolidayManager {
     /** 把 1.6.8 的全局节假日数据一次性搬到课表分区，升级用户不丢配置。 */
     private fun migrateGlobalPartitionOnce() {
         val global = globalStore()
-        if (global.getBoolean(KEY_PARTITION_MIGRATED, false)) return
+        // 热路径：每次节假日访问都会经 partitionStore() 到这里，已迁移后跳过同步读盘。
+        if (migratedGlobalStore === global) return
+        if (global.getBoolean(KEY_PARTITION_MIGRATED, false)) {
+            migratedGlobalStore = global
+            return
+        }
         synchronizedOn(lock) {
-            if (global.getBoolean(KEY_PARTITION_MIGRATED, false)) return@synchronizedOn
+            if (global.getBoolean(KEY_PARTITION_MIGRATED, false)) {
+                migratedGlobalStore = global
+                return@synchronizedOn
+            }
             val legacy = global.all()
             val dataKeys = legacy.keys.filter { it.startsWith(KEY_PREFIX) || it in EXCLUSION_KEYS }
             val target = AppStorage.store(namespaceFor(currentScheduleId()))
@@ -144,6 +159,7 @@ object HolidayManager {
                 remove(KEY_FOLLOW_DATE_MIGRATED)
                 putBoolean(KEY_PARTITION_MIGRATED, true)
             }
+            migratedGlobalStore = global
             allByYearSnapshot = null
         }
     }

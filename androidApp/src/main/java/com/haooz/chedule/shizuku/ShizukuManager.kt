@@ -21,6 +21,9 @@ object ShizukuManager {
     private const val XMSF_PACKAGE = "com.xiaomi.xmsf"
     private const val FIREWALL_CHAIN_OEM_DENY = 9
 
+    /** shell / pm 子进程等待上限，避免命令卡死时永久阻塞调用线程。 */
+    private const val PROCESS_WAIT_TIMEOUT_SECONDS = 60L
+
     private var privilegedService: IPrivilegedService? = null
     private var serviceConnected = false
     private var shizukuAvailable = false
@@ -59,6 +62,8 @@ object ShizukuManager {
         return try {
             Shizuku.pingBinder()
         } catch (e: Exception) {
+            // 探测失败（未装 Shizuku / binder 断开）属预期，debug 级留痕便于排障
+            NexioLog.d(TAG, "Shizuku.pingBinder 失败: ${e.message}", e)
             false
         }
     }
@@ -67,6 +72,7 @@ object ShizukuManager {
         return try {
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         } catch (e: Exception) {
+            NexioLog.d(TAG, "Shizuku.checkSelfPermission 失败: ${e.message}", e)
             false
         }
     }
@@ -208,11 +214,18 @@ object ShizukuManager {
             )
             newProcess.isAccessible = true
             val process = newProcess.invoke(null, arguments, null, null) as java.lang.Process
-            val output = StringBuilder()
-            process.inputStream.bufferedReader().use { output.append(it.readText()) }
-            process.errorStream.bufferedReader().use { output.append(it.readText()) }
-            val exit = process.waitFor()
-            Pair(exit, output.toString().trim())
+            // 先带超时等待：若进程卡死，readText() 也会永久阻塞，所以不能在等待前读流。
+            // 这些命令输出量小，不会填满管道缓冲区导致 waitFor 死锁。
+            if (!process.waitFor(PROCESS_WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroy()
+                NexioLog.e(TAG, "execAsShell timeout after ${PROCESS_WAIT_TIMEOUT_SECONDS}s: ${arguments.joinToString(" ")}")
+                Pair(-1, AndroidMiscStr.execError())
+            } else {
+                val output = StringBuilder()
+                process.inputStream.bufferedReader().use { output.append(it.readText()) }
+                process.errorStream.bufferedReader().use { output.append(it.readText()) }
+                Pair(process.exitValue(), output.toString().trim())
+            }
         } catch (e: Exception) {
             NexioLog.e(TAG, "execAsShell failed", e)
             Pair(-1, e.message ?: AndroidMiscStr.execError())
@@ -251,10 +264,17 @@ object ShizukuManager {
             process.outputStream.use { out ->
                 file.inputStream().use { it.copyTo(out) }
             }
+            // 先带超时等待再读流：进程卡死时 readText() 同样会永久阻塞。
+            // pm install 输出量小，不会填满管道缓冲区导致 waitFor 死锁。
+            if (!process.waitFor(PROCESS_WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroy()
+                NexioLog.e(TAG, "silentInstallApk timeout after ${PROCESS_WAIT_TIMEOUT_SECONDS}s")
+                return Pair(false, AndroidMiscStr.execError())
+            }
             val output = StringBuilder()
             process.inputStream.bufferedReader().use { output.append(it.readText()) }
             process.errorStream.bufferedReader().use { output.append(it.readText()) }
-            val exit = process.waitFor()
+            val exit = process.exitValue()
             val ok = exit == 0 && output.contains("Success", ignoreCase = true)
             return Pair(
                 ok,

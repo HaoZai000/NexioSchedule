@@ -75,16 +75,12 @@ internal class ScheduleCatalog(private val host: Host) {
     fun getScheduleNames(): List<String> {
         namesCache?.let { return it }
         val json = host.prefs.getStringOrNull(KEY_SCHEDULE_NAMES)
-        val names = try {
-            if (json.isNullOrBlank()) {
-                listOf(DEFAULT_SCHEDULE_NAME)
-            } else {
-                runCatching { decodeStringList(json) }.getOrNull()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: listOf(DEFAULT_SCHEDULE_NAME)
-            }
-        } catch (_: Exception) {
+        val names = if (json.isNullOrBlank()) {
             listOf(DEFAULT_SCHEDULE_NAME)
+        } else {
+            runCatching { decodeStringList(json) }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf(DEFAULT_SCHEDULE_NAME)
         }
         namesCache = names
         return names

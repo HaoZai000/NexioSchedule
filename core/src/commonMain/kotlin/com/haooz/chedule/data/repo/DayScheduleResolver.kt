@@ -10,6 +10,7 @@ import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.TeachingWeekReorganization
+import com.haooz.chedule.data.util.parseHmMinutes
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 
@@ -182,12 +183,6 @@ object DayScheduleResolver {
         CourseTimeResolver.getStartTime(course, repository)
 
     /** 解析失败返回 `Int.MAX_VALUE` 而非 0 —— 否则没时间的课会被排到最前面。 */
-    private fun String?.toMinutes(): Int {
-        if (this.isNullOrBlank()) return Int.MAX_VALUE
-        val parts = this.split(":")
-        if (parts.size != 2) return Int.MAX_VALUE
-        val h = parts[0].toIntOrNull() ?: return Int.MAX_VALUE
-        val m = parts[1].toIntOrNull() ?: return Int.MAX_VALUE
-        return h * 60 + m
-    }
+    private fun String?.toMinutes(): Int =
+        this?.let(::parseHmMinutes) ?: Int.MAX_VALUE
 }

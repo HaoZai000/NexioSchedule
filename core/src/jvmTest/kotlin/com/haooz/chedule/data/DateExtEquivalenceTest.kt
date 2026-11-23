@@ -17,6 +17,7 @@ import com.haooz.chedule.data.util.millisBetween
 import com.haooz.chedule.data.util.minusDays
 import com.haooz.chedule.data.util.minusWeeks
 import com.haooz.chedule.data.util.nowLocalTime
+import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.data.util.parseHourMinute
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.plusWeeks
@@ -157,6 +158,22 @@ class DateExtEquivalenceTest {
         // 非法输入：两边都失败
         listOf("", "x", "24:00", "12:60", "12", "12:00:00").forEach { bad ->
             assertNull(parseHourMinute(bad), "parseHourMinute($bad)")
+        }
+    }
+
+    @Test
+    fun `parseHmMinutes 返回当日分钟且与 parseHourMinute 一致`() {
+        for (h in 0..23) {
+            for (m in listOf(0, 1, 5, 9, 10, 30, 59)) {
+                val text = "$h:$m"
+                assertEquals(h * 60 + m, parseHmMinutes(text), "parse $text")
+                val parsed = parseHourMinute(text)!!
+                assertEquals(parsed.hour * 60 + parsed.minute, parseHmMinutes(text))
+            }
+        }
+        // 越界 / 非法与 parseHourMinute 同步返回 null
+        listOf("", "x", "24:00", "12:60", "12", "12:00:00").forEach { bad ->
+            assertNull(parseHmMinutes(bad), "parseHmMinutes($bad)")
         }
     }
 

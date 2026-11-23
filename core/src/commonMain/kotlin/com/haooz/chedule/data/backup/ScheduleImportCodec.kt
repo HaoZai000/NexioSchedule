@@ -1,6 +1,7 @@
 package com.haooz.chedule.data.backup
 
 import com.haooz.chedule.data.util.jsonToPlainValue
+import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.data.util.parseJsonObject
 
 /** 导入课表 JSON 解析：只换 Gson 调用为 JsonSupport，plain 值类型逐类一致，输入格式不变。 */
@@ -49,24 +50,14 @@ private data class ShiguangSlot(
  */
 private const val SHIGUANG_PERIOD_GAP_MINUTES = 30
 
-/** "HH:mm" → 当日分钟数；非法返回 null */
-private fun parseShiguangClock(value: String): Int? {
-    val parts = value.split(":")
-    if (parts.size != 2) return null
-    val hour = parts[0].toIntOrNull() ?: return null
-    val minute = parts[1].toIntOrNull() ?: return null
-    if (hour !in 0..23 || minute !in 0..59) return null
-    return hour * 60 + minute
-}
-
 private fun parseShiguangSlots(raw: List<Map<String, Any>>?): List<ShiguangSlot> {
     if (raw.isNullOrEmpty()) return emptyList()
     return raw.mapNotNull { slot ->
         val number = (slot["number"] as? Number)?.toInt() ?: return@mapNotNull null
         val startTime = (slot["startTime"] as? String)?.trim() ?: return@mapNotNull null
         val endTime = (slot["endTime"] as? String)?.trim() ?: return@mapNotNull null
-        val startMinutes = parseShiguangClock(startTime) ?: return@mapNotNull null
-        val endMinutes = parseShiguangClock(endTime) ?: return@mapNotNull null
+        val startMinutes = parseHmMinutes(startTime) ?: return@mapNotNull null
+        val endMinutes = parseHmMinutes(endTime) ?: return@mapNotNull null
         if (number <= 0) return@mapNotNull null
         ShiguangSlot(number, startTime, endTime, startMinutes, endMinutes)
     }.sortedBy { it.number }

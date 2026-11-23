@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.deriveWeekFields
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
@@ -233,22 +234,9 @@ fun AddEditCourseBottomSheet(
     val onConfirmClick: () -> Unit = {
         hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
         if (selectedWeeks.isNotEmpty()) {
-            val sortedWeeks = selectedWeeks.sorted()
-            val minWeek = sortedWeeks.first()
-            val maxWeek = sortedWeeks.last()
-            val allWeeksInRange = (minWeek..maxWeek).toSet()
-            val oddWeeksInRange = allWeeksInRange.filter { it % 2 == 1 }.toSet()
-            val evenWeeksInRange = allWeeksInRange.filter { it % 2 == 0 }.toSet()
-
-            val weekType = when {
-                selectedWeeks.toSet() == allWeeksInRange -> Course.WEEK_TYPE_ALL
-                selectedWeeks.toSet() == oddWeeksInRange -> Course.WEEK_TYPE_ODD
-                selectedWeeks.toSet() == evenWeeksInRange -> Course.WEEK_TYPE_EVEN
-                else -> Course.WEEK_TYPE_ALL
-            }
-
-            val isContiguous = selectedWeeks.size == (maxWeek - minWeek + 1)
-            val weeksToSave = if (isContiguous) emptyList() else sortedWeeks
+            val minWeek = selectedWeeks.minOrNull()!!
+            val maxWeek = selectedWeeks.maxOrNull()!!
+            val (weekType, weeksToSave) = deriveWeekFields(selectedWeeks.toSet())
 
             // 备注框写的是「所有周」那条。只要文本变了就视为「重设全部周备注」——
             // 详情弹窗里按周写过的单周备注一并清掉，否则改完这里某些周还是旧文案，

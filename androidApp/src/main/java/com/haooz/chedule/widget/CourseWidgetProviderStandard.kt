@@ -6,13 +6,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.graphics.createBitmap
 import com.haooz.chedule.R
 import com.haooz.chedule.data.WidgetWallpaperStore
 import com.haooz.chedule.data.model.Course
@@ -287,7 +283,7 @@ class CourseWidgetProviderStandard : AppWidgetProvider() {
                 views.setTextViewText(infoIds[index], slot.info)
                 // 色条位图只有胶囊本身，四角透明；填底色会在半透明卡片上露出方角
                 views.setBitmap(colorIds[index], "setImageBitmap",
-                    createColorBarBitmap(context, slot.color))
+                    WidgetCourseHelpers.createColorBarBitmap(context, slot.color))
                 views.setViewVisibility(colorIds[index], View.VISIBLE)
                 views.setViewVisibility(nowIds[index], if (slot.remaining != null) View.VISIBLE else View.GONE)
                 if (slot.remaining != null) views.setTextViewText(nowIds[index], AndroidWidgetStr.endsInN(slot.remaining))
@@ -416,27 +412,6 @@ class CourseWidgetProviderStandard : AppWidgetProvider() {
 
     private fun getCourseEndTime(course: Course, repository: CourseRepository): String? =
         CourseTimeResolver.getEndTime(course, repository)
-
-    /**
-     * 色条位图：整张图就是一条胶囊，四角留透明。
-     *
-     * 以前是「整张填不透明卡片底色，再在上面画胶囊」—— 卡片底色现在是半透明的，
-     * 那四个角的纯色就会从胶囊边上戳出来，看着像方尖。
-     */
-    private fun createColorBarBitmap(context: Context, color: Int): Bitmap {
-        val density = WidgetTextSizes.deviceDensity(context)
-        val width = (4 * density).toInt().coerceAtLeast(1)
-        val height = (28 * density).toInt().coerceAtLeast(1)
-        val bitmap = createBitmap(width, height)
-        val canvas = Canvas(bitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-        }
-        // 端头半径取半宽 = 正好一个胶囊
-        val radius = width / 2f
-        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, paint)
-        return bitmap
-    }
 
     /** 拼接课程信息：节次（自定义时间课程跳过）+ 教室 + 教师，非空项间用「｜」分隔 */
     private fun buildCourseInfo(course: Course): String = buildList {

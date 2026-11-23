@@ -1,5 +1,7 @@
 package com.haooz.chedule.data.model
 
+import com.haooz.chedule.data.util.parseHmMinutes
+
 /** 节次→时间字符串的唯一解析器；自定义时间优先，非法节次返回 null。 */
 object CourseTimeResolver {
 
@@ -48,7 +50,7 @@ object CourseTimeResolver {
         val windowStart = sectionStartMinutes(sectionTimes, startSection)
         val windowEnd = if (endSection <= 0) Int.MAX_VALUE
         else sectionEndMinutes(sectionTimes, endSection)
-        val courseStart = getStartTime(course, repository)?.let(::parseMinutes)
+        val courseStart = getStartTime(course, repository)?.let(::parseHmMinutes)
 
         if (windowStart != null && windowEnd != null &&
             courseStart != null && windowStart <= windowEnd
@@ -64,20 +66,10 @@ object CourseTimeResolver {
     }
 
     private fun sectionStartMinutes(sectionTimes: Map<Int, String>, section: Int): Int? =
-        sectionTimes[section]?.substringBefore("-")?.trim()?.let(::parseMinutes)
+        sectionTimes[section]?.substringBefore("-")?.trim()?.let(::parseHmMinutes)
 
     private fun sectionEndMinutes(sectionTimes: Map<Int, String>, section: Int): Int? =
-        sectionTimes[section]?.substringAfter("-", "")?.trim()?.let(::parseMinutes)
-
-    /** "HH:mm" → 当日分钟数；非法返回 null */
-    private fun parseMinutes(value: String): Int? {
-        val parts = value.split(":")
-        if (parts.size != 2) return null
-        val hour = parts[0].toIntOrNull() ?: return null
-        val minute = parts[1].toIntOrNull() ?: return null
-        if (hour !in 0..23 || minute !in 0..59) return null
-        return hour * 60 + minute
-    }
+        sectionTimes[section]?.substringAfter("-", "")?.trim()?.let(::parseHmMinutes)
 }
 
 /**

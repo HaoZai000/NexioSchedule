@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.deriveWeekFields
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
@@ -288,20 +289,7 @@ fun AddCourseDialog(
             val sortedWeeks = form.selectedWeeks.sorted()
             val minWeek = sortedWeeks.first()
             val maxWeek = sortedWeeks.last()
-            val allWeeksInRange = (minWeek..maxWeek).toSet()
-            val oddWeeksInRange = allWeeksInRange.filter { it % 2 == 1 }.toSet()
-            val evenWeeksInRange = allWeeksInRange.filter { it % 2 == 0 }.toSet()
-
-            val selectedWeekSet = form.selectedWeeks.toSet()
-            val weekType = when (selectedWeekSet) {
-                allWeeksInRange -> Course.WEEK_TYPE_ALL
-                oddWeeksInRange -> Course.WEEK_TYPE_ODD
-                evenWeeksInRange -> Course.WEEK_TYPE_EVEN
-                else -> Course.WEEK_TYPE_ALL
-            }
-
-            val isContiguous = sortedWeeks.size == (maxWeek - minWeek + 1)
-            val weeksToSave = if (isContiguous) emptyList() else sortedWeeks
+            val (weekType, weeksToSave) = deriveWeekFields(form.selectedWeeks.toSet())
 
             // 备注框写的是「所有周」那条。文本一改就等于重设全部周备注，
             // 详情弹窗里按周写的单周备注一并清掉；没改则原样保留。

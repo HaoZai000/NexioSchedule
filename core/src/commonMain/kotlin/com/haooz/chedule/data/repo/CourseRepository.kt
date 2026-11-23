@@ -27,6 +27,7 @@ import com.haooz.chedule.data.storage.StoredTimeConfig
 import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.data.util.formatSlashDate
+import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.data.util.todayLocalDate
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -403,7 +404,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
          * 小组件 padding 档位的出厂默认档，仅在用户从未手动选过时生效：
          * 小米系（HyperOS 按 4×6 绘制）默认 4×6，其余机型标准档；用户选过就落盘不再变。
          */
-        private val defaultWidgetPaddingMode: Int = run {
+        // lazy：避免类首次加载就调平台 API（拖慢启动路径）；首次读 padding 档位时才探测机型。
+        private val defaultWidgetPaddingMode: Int by lazy {
             val xiaomiBrands = setOf("xiaomi", "redmi", "poco")
             val device = currentDeviceInfo()
             val isXiaomi = device.brand.lowercase() in xiaomiBrands ||
@@ -1532,14 +1534,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     private fun occupiedWeeksKey(dayOfWeek: Int, startSection: Int, endSection: Int): String =
         "${getCurrentScheduleId()}_${dayOfWeek}_${startSection}_${endSection}"
 
-    private fun timeToMinutes(time: String?): Int? {
-        if (time.isNullOrBlank()) return null
-        val parts = time.split(":")
-        if (parts.size != 2) return null
-        val hour = parts[0].toIntOrNull() ?: return null
-        val minute = parts[1].toIntOrNull() ?: return null
-        return hour * 60 + minute
-    }
+    private fun timeToMinutes(time: String?): Int? = time?.let(::parseHmMinutes)
 
     /** 上午原编号，下午/晚上按节数偏移后的全局绝对节次映射 */
     private fun getGlobalSectionTimes(): Map<Int, String> {
@@ -1778,12 +1773,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun getShiftSelectedSchedules(): List<String> {
         val json = prefs.getStringOrNull(KEY_SHIFT_SELECTED_SCHEDULES)
-        return try {
-            if (json.isNullOrBlank()) emptyList()
-            else runCatching { decodeStringList(json) }.getOrNull() ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
-        }
+        return if (json.isNullOrBlank()) emptyList()
+        else runCatching { decodeStringList(json) }.getOrNull() ?: emptyList()
     }
 
     fun setShiftSelectedSchedules(names: List<String>) {

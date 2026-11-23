@@ -6,6 +6,7 @@ import com.haooz.chedule.data.util.optJsonArray
 import com.haooz.chedule.data.util.optJsonObject
 import com.haooz.chedule.data.util.optString
 import com.haooz.chedule.data.util.parseJsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 
@@ -20,6 +21,7 @@ data class AppreciationsPage(
  * 云端捐赠列表拉取；网络异常或解析失败时返回空数据（App 端不再本地硬编码捐赠样本）。
  */
 object AppreciationFetcher {
+    private const val TAG = "AppreciationFetcher"
     // 统一走域名 HTTPS；
     private const val API_URL = ApiEndpoints.APPRECIATIONS
     private const val TOP_URL = ApiEndpoints.APPRECIATIONS_TOP
@@ -42,7 +44,11 @@ object AppreciationFetcher {
                 val json = parseJsonObject(resp.text)
                 val items = json.optJsonArray("records").toItems()
                 AppreciationsPage(items = items, hasMore = json.optBoolean("has_more"))
-            } catch (_: Exception) {
+            } catch (e: CancellationException) {
+                // 协程取消必须透传：吞掉它会破坏结构化并发
+                throw e
+            } catch (e: Exception) {
+                NexioLog.w(TAG, "捐赠列表拉取失败(offset=$offset): ${e.message}", e)
                 AppreciationsPage(emptyList(), false, failed = true)
             }
         }
@@ -55,7 +61,11 @@ object AppreciationFetcher {
                 if (!resp.isSuccessful) return@withContext emptyList()
                 val json = parseJsonObject(resp.text)
                 json.optJsonArray("records").toItems()
-            } catch (_: Exception) {
+            } catch (e: CancellationException) {
+                // 协程取消必须透传：吞掉它会破坏结构化并发
+                throw e
+            } catch (e: Exception) {
+                NexioLog.w(TAG, "捐赠前三拉取失败(limit=$limit): ${e.message}", e)
                 emptyList()
             }
         }

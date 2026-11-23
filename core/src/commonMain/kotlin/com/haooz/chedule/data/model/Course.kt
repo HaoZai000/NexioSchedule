@@ -2,6 +2,7 @@ package com.haooz.chedule.data.model
 
 import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.util.CourseTimeSpan
+import com.haooz.chedule.data.util.parseHmMinutes
 import kotlin.time.Clock
 
 data class Course(
@@ -158,16 +159,16 @@ data class Course(
     /** 自定义时间是否跨午夜（结束不晚于开始，见 [CourseTimeSpan]）。 */
     fun crossesMidnightCustomTime(): Boolean {
         if (!hasValidCustomTime()) return false
-        val s = parseHmToMinutes(customStartTime!!) ?: return false
-        val e = parseHmToMinutes(customEndTime!!) ?: return false
+        val s = parseHmMinutes(customStartTime!!) ?: return false
+        val e = parseHmMinutes(customEndTime!!) ?: return false
         return CourseTimeSpan.crossesMidnight(s, e)
     }
 
     /** 自定义时间的时长（分钟），跨午夜按次日结束算；非自定义时间返回 null。 */
     fun customDurationMinutes(): Int? {
         if (!hasValidCustomTime()) return null
-        val s = parseHmToMinutes(customStartTime!!) ?: return null
-        val e = parseHmToMinutes(customEndTime!!) ?: return null
+        val s = parseHmMinutes(customStartTime!!) ?: return null
+        val e = parseHmMinutes(customEndTime!!) ?: return null
         return CourseTimeSpan.minutesUntilEnd(s, e)
     }
 
@@ -227,17 +228,17 @@ data class Course(
         afternoonSections: Int
     ): Int {
         if (hasValidCustomTime()) {
-            val startMin = parseHmToMinutes(customStartTime!!)
+            val startMin = parseHmMinutes(customStartTime!!)
                 ?: return sectionPeriodIndex(morningSections, afternoonSections)
             val afternoonStart = sectionTimes[morningSections + 1]
                 ?.substringBefore("-")
                 ?.trim()
-                ?.let { parseHmToMinutes(it) }
+                ?.let { parseHmMinutes(it) }
                 ?: 12 * 60
             val eveningStart = sectionTimes[morningSections + afternoonSections + 1]
                 ?.substringBefore("-")
                 ?.trim()
-                ?.let { parseHmToMinutes(it) }
+                ?.let { parseHmMinutes(it) }
                 ?: 18 * 60 + 30
             return when {
                 startMin < afternoonStart -> PERIOD_MORNING
@@ -252,14 +253,6 @@ data class Course(
         startSection <= morningSections -> PERIOD_MORNING
         startSection <= morningSections + afternoonSections -> PERIOD_AFTERNOON
         else -> PERIOD_EVENING
-    }
-
-    private fun parseHmToMinutes(hm: String): Int? {
-        val parts = hm.split(":")
-        if (parts.size != 2) return null
-        val h = parts[0].trim().toIntOrNull() ?: return null
-        val m = parts[1].trim().toIntOrNull() ?: return null
-        return h * 60 + m
     }
 
     fun getWeekText(): String {
@@ -437,6 +430,28 @@ fun pickNonCurrentWeekCourse(group: List<Course>, week: Int): Course? {
         )?.first
     }
     return group.first()
+}
+
+/**
+ * 由用户选中的周次推导写入 Course 的两个字段：连续区间压成 [startWeek, endWeek] + weekType，
+ * 非连续才把明细存进 selectedWeeks。
+ *
+ * 添加课程对话框与编辑课程底部弹窗共用，保证两处对「全周/单双周/自定义」的判定完全一致。
+ * 调用方须保证 [selectedWeeks] 非空（空集合无 min/max）。
+ */
+fun deriveWeekFields(selectedWeeks: Set<Int>): Pair<Int, List<Int>> {
+    val sorted = selectedWeeks.sorted()
+    val minWeek = sorted.first()
+    val maxWeek = sorted.last()
+    val allWeeksInRange = (minWeek..maxWeek).toSet()
+    val weekType = when (selectedWeeks) {
+        allWeeksInRange -> Course.WEEK_TYPE_ALL
+        allWeeksInRange.filter { it % 2 == 1 }.toSet() -> Course.WEEK_TYPE_ODD
+        allWeeksInRange.filter { it % 2 == 0 }.toSet() -> Course.WEEK_TYPE_EVEN
+        else -> Course.WEEK_TYPE_ALL
+    }
+    val isContiguous = sorted.size == maxWeek - minWeek + 1
+    return weekType to if (isContiguous) emptyList() else sorted
 }
 
 /**
