@@ -35,7 +35,6 @@ import com.haooz.chedule.ui.web.EduImportSelection
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.material.NexioMaterial
-import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.textfield.TextField
 import com.haooz.nexioui.text.NexioText as Text
@@ -161,7 +160,7 @@ fun AiEduUrlEntryScreen(
         AdapterSelectionBottomSheet(
             show = matchedSchool != null,
             school = matchedSchool,
-            liquidGlassBackdrop = LocalOverlayDialogBackdrop.current ?: backdrop,
+            liquidGlassBackdrop = backdrop,
             onDismissRequest = {
                 matchedSchool = null
                 pendingUrl = null

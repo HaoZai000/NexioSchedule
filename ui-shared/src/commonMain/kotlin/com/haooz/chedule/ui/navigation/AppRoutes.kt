@@ -216,6 +216,7 @@ import com.haooz.nexioui.topbarmaterial.LocalTopBarMaterial
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
 
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
@@ -444,10 +445,12 @@ fun AboutRoute(
     // 平板设置右栏是左栏导航切换的页，不需要自己的返回按钮；手机独立路由才要。
     // 右栏栈会 provide paneChrome（hostHandlesHorizontalInsets=true），全局路由用默认值。
     val inTabletPane = LocalTabletSettingsPaneChrome.current.hostHandlesHorizontalInsets
+    val pageBackdrop = rememberLayerBackdrop()
     AboutScreen(
         onBack = { router.popBack() },
         embedded = inTabletPane,
-        liquidGlassBackdrop = rememberLayerBackdrop(),
+        liquidGlassBackdrop = pageBackdrop,
+        dialogBackdrop = overlayDialogBackdrop(pageBackdrop),
         onNavigate = { router.navigate(it) },
         appVersion = appVersion,
         appName = appName,

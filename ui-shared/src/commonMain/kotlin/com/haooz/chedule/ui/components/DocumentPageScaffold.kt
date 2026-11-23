@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
 import com.haooz.chedule.ui.activities.setting.LocalTabletSettingsPaneChrome
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
@@ -135,6 +136,8 @@ fun DocumentPageScaffold(
     }
 
     val liquidGlassBackdrop = rememberLayerBackdrop()
+    // 弹窗采样层统一由 overlayDialogBackdrop 判：分栏宿主提供了整页层就用整页的，
+    val pageBackdrop = overlayDialogBackdrop(liquidGlassBackdrop)
     val scrollBehavior = rememberSharedScrollBehavior()
     // 每页独立的 overscroll 作用域：内容与顶栏必须读同一个实例，否则越界回弹无法驱动顶栏材质。
     val pageOverScrollState = remember { OverScrollState() }
@@ -177,7 +180,7 @@ fun DocumentPageScaffold(
                             )
                     }
                 ) {
-                    content(scrollBehavior, liquidGlassBackdrop)
+                    content(scrollBehavior, pageBackdrop)
                 }
 
                 // 顶栏独立成层：页面级模糊糊不到标题，而整页共用一个模糊层又会把页内浮层一起糊掉。

@@ -165,7 +165,7 @@ import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
-import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
+import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.checkboxpreference.CheckboxLocation
 import com.haooz.nexioui.checkboxpreference.CheckboxPreference
@@ -480,9 +480,8 @@ fun SwitchScheduleScreen(
     // 注意：这里不要再挂一个未被消费的 layerBackdrop —— 它会把整页内容每帧额外离屏录制一遍，
     // 而录制结果没有任何 drawBackdrop 使用，等于白烧一整条渲染管线。
     val liquidGlassBackdrop = com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop()
-    // 平板切换课表 pane 的左栏：页级 backdrop 只录左半栏，弹窗压在两栏上会一半采空。
-    // 外层（TabletSwitchSchedulePane 注入）录整页两侧，优先用它；手机无外层时回退页级。
-    val dialogBackdrop = LocalOverlayDialogBackdrop.current ?: liquidGlassBackdrop
+    // 弹窗采样层统一由 overlayDialogBackdrop 判：平板左栏宿主提供了整页层就用整页的，手机回退本页。
+    val dialogBackdrop = overlayDialogBackdrop(liquidGlassBackdrop)
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
 

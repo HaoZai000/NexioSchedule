@@ -61,7 +61,6 @@ import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.switchpreference.SwitchPreference
@@ -131,9 +130,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
         title = SettingsStr.scheduleSettings(),
         onBack = { router.popBack() },
     ) { scrollBehavior, backdrop ->
-        // 平板设置页右栏：页级 backdrop 只录右半栏，弹窗压在两栏上会一半采空。
-        // 外层（TabletSettingsScreen 注入）录的是整页两侧，优先用它；手机无外层时回退页级。
-        val dialogBackdrop = LocalOverlayDialogBackdrop.current ?: backdrop
+        // 弹窗采样层由 DocumentPageScaffold 统一判定（平板右栏会给整页那份），这里直接用 backdrop。
         Scaffold(topBar = {}) { paddingValues ->
             val listState = rememberLazyListState()
             val scrollBehaviorModifier = remember(scrollBehavior) {
@@ -326,7 +323,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
             OverlayDialog(
                 title = TimeCfgStr.sectionCountDialogTitle(),
                 show = showSectionPicker,
-                liquidGlassBackdrop = dialogBackdrop,
+                liquidGlassBackdrop = backdrop,
                 onDismissRequest = { showSectionPicker = false },
             ) {
                 Column(
@@ -411,7 +408,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
                 title = SettingsStr.enterShiftMode(),
                 summary = SettingsStr.enterShiftModeSummary(),
                 show = showShiftModeConfirmDialog,
-                liquidGlassBackdrop = dialogBackdrop,
+                liquidGlassBackdrop = backdrop,
                 onDismissRequest = { showShiftModeConfirmDialog = false },
             ) {
                 Column(
@@ -454,7 +451,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
                 title = SettingsStr.newSemester(),
                 summary = SettingsStr.newSemesterDialogSummary(),
                 show = showNewSemesterDialog,
-                liquidGlassBackdrop = dialogBackdrop,
+                liquidGlassBackdrop = backdrop,
                 onDismissRequest = {
                     showNewSemesterDialog = false
                     newSemesterName = ""
@@ -513,7 +510,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
             OverlayDialog(
                 title = SettingsStr.startDate(),
                 show = showStartDateDialog,
-                liquidGlassBackdrop = dialogBackdrop,
+                liquidGlassBackdrop = backdrop,
                 onDismissRequest = { showStartDateDialog = false },
             ) {
                 Column(
@@ -599,7 +596,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
             OverlayDialog(
                 title = SettingsStr.selectCurrentWeek(),
                 show = showCurrentWeekDialog,
-                liquidGlassBackdrop = dialogBackdrop,
+                liquidGlassBackdrop = backdrop,
                 onDismissRequest = { showCurrentWeekDialog = false },
             ) {
                 Column(
@@ -645,7 +642,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
             OverlayDialog(
                 title = SettingsStr.selectTotalWeeks(),
                 show = showTotalWeeksDialog,
-                liquidGlassBackdrop = dialogBackdrop,
+                liquidGlassBackdrop = backdrop,
                 onDismissRequest = { showTotalWeeksDialog = false },
             ) {
                 Column(
