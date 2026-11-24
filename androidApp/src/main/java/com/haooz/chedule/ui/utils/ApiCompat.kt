@@ -1,6 +1,5 @@
 package com.haooz.chedule.ui.utils
 
-import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.content.Context
 import android.content.pm.PackageInfo
@@ -42,15 +41,6 @@ object ApiCompat {
                 android.graphics.Shader.TileMode.CLAMP
             ).asComposeRenderEffect()
         }.getOrNull()
-    }
-
-    /** 取窗口圆角半径（像素）。API 31 以下或取不到时返回 0f。 */
-    fun windowCornerRadius(window: Window): Float {
-        if (Build.VERSION.SDK_INT < 31) return 0f
-        return runCatching {
-            @SuppressLint("WrongConstant")
-            window.decorView.rootWindowInsets.getRoundedCorner(0)?.radius?.toFloat() ?: 0f
-        }.getOrDefault(0f)
     }
 
     // ===== 窗口尺寸（API 30+ / 旧版 Display 回退）=====

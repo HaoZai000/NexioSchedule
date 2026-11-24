@@ -1016,7 +1016,7 @@ private class ChangelogRevealShape(
         val scale = (cardWidth + (screenWidth - cardWidth) * grown) / screenWidth
         val height = (cardHeight + (size.height - cardHeight) * grown) / scale
         val cardRadius = with(density) { HeroCardCornerDp.dp.toPx() }
-        // 收尾是屏幕圆角；读不到屏幕圆角（直角屏 / 模拟器）时以卡片圆角兜底，不会收成直角
+        // 收尾是屏幕圆角；缩放后过小时以卡片圆角兜底，不会收成直角
         val corners = screenCorners
             .coerceAtLeast(cardRadius)
             .interpolateFrom(cardRadius, grown)

@@ -12,46 +12,47 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 
 /**
- * Android：自由窗口固定 20dp；Android 12+ 读系统四角真实圆角；更老系统返回 0（不裁切）。
+ * Android：只读实测值，读不到返回 null，统一兜底在 [rememberScreenCornerRadiiPx]。
  *
  * remember key 必须含 containerSize：否则只挂 context/density 时全屏会缓存屏幕物理圆角，
  *   进出小窗不重算，导致「有的页裁、有的页不裁」。
  */
 @Composable
-actual fun rememberScreenCornerRadiiPx(): ScreenCornerRadiiPx {
+internal actual fun rememberMeasuredScreenCornerRadiiPx(): ScreenCornerRadiiPx? {
     val context = LocalContext.current
     val density = LocalDensity.current
     val containerSize = LocalWindowInfo.current.containerSize
     return remember(context, density, containerSize) {
         try {
             if ((context as? Activity)?.isInMultiWindowMode == true) {
-                ScreenCornerRadiiPx.uniform(20f * density.density)
+                null
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
                 val bounds = wm?.currentWindowMetrics?.bounds
                 val maxBounds = wm?.maximumWindowMetrics?.bounds
-                // 小窗兜底：窗口任一维度明显小于屏幕（分屏 / ROM 自家小窗都算）→ 固定 20dp
+                // 小窗兜底：窗口任一维度明显小于屏幕（分屏 / ROM 自家小窗都算）→ 交给公共层兜 20dp
                 val isSmallWindow = bounds != null && maxBounds != null &&
                     (bounds.width() < maxBounds.width() * SMALL_WINDOW_RATIO ||
                         bounds.height() < maxBounds.height() * SMALL_WINDOW_RATIO)
                 if (isSmallWindow) {
-                    ScreenCornerRadiiPx.uniform(20f * density.density)
+                    null
                 } else {
                     val insets = wm?.currentWindowMetrics?.windowInsets
                     fun radius(position: Int): Float =
                         insets?.getRoundedCorner(position)?.radius?.toFloat() ?: 0f
-                    ScreenCornerRadiiPx(
+                    val corners = ScreenCornerRadiiPx(
                         topLeft = radius(RoundedCorner.POSITION_TOP_LEFT),
                         topRight = radius(RoundedCorner.POSITION_TOP_RIGHT),
                         bottomRight = radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
                         bottomLeft = radius(RoundedCorner.POSITION_BOTTOM_LEFT),
                     )
+                    corners.takeIf { it.maxRadius > 0f }
                 }
             } else {
-                ScreenCornerRadiiPx.Zero
+                null
             }
         } catch (_: Exception) {
-            ScreenCornerRadiiPx.Zero
+            null
         }
     }
 }

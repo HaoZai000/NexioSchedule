@@ -43,6 +43,7 @@ import com.haooz.chedule.ui.utils.HostNavigationState
 import com.haooz.chedule.ui.utils.HostOverlayContent
 import com.haooz.chedule.ui.utils.HostOverlayState
 import com.haooz.chedule.ui.utils.LocalHostNavigation
+import com.haooz.chedule.ui.utils.FallbackScreenCornerRadiusDp
 import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.chedule.ui.utils.NativeDocumentAction
@@ -544,11 +545,12 @@ class IosAppHost {
     }
 }
 
+/** 原生转场在 Compose 桥接首次写入前也按统一兜底值处理。 */
 private data class ScreenCornerRadiiPoints(
-    val topLeft: Double = 0.0,
-    val topRight: Double = 0.0,
-    val bottomRight: Double = 0.0,
-    val bottomLeft: Double = 0.0,
+    val topLeft: Double = FallbackScreenCornerRadiusDp.value.toDouble(),
+    val topRight: Double = FallbackScreenCornerRadiusDp.value.toDouble(),
+    val bottomRight: Double = FallbackScreenCornerRadiusDp.value.toDouble(),
+    val bottomLeft: Double = FallbackScreenCornerRadiusDp.value.toDouble(),
 )
 
 private data class NativeHostSnapshot(

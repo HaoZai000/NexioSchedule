@@ -49,7 +49,7 @@ import com.haooz.chedule.ui.screens.CourseEditScreen
 import com.haooz.chedule.ui.activities.eduimport.SchoolSelectionScreen
 import com.haooz.chedule.ui.theme.CourseScheduleTheme
 import com.haooz.chedule.ui.utils.AppMaterialSettings
-import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
+import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import java.io.File
 import com.haooz.nexioui.button.Button
@@ -207,7 +207,7 @@ private fun DesktopShell() {
                             cardHeight = 120f,
                             screenWidth = 1200f,
                             screenHeight = 800f,
-                            screenCornerRadius = ScreenCornerRadiiPx.uniform(20f),
+                            screenCornerRadius = rememberScreenCornerRadiiPx(),
                             cardSnapshot = null,
                             sectionTimes = emptyMap(),
                             classStartTime = "2026/3/2",
@@ -224,7 +224,7 @@ private fun DesktopShell() {
                             cardHeight = 120f,
                             screenWidth = 1200f,
                             screenHeight = 800f,
-                            screenCornerRadius = ScreenCornerRadiiPx.uniform(20f),
+                            screenCornerRadius = rememberScreenCornerRadiiPx(),
                             cardSnapshot = null,
                             onBackStart = { },
                             onBack = { page = DesktopPage.Home },

@@ -1210,7 +1210,7 @@ private class OobeFlipRevealShape(
             .coerceAtLeast(0.0001f)
         val width = oobeFlipWidth(p, cardWidth, screenWidth) / scale
         val height = oobeFlipHeight(p, cardHeight, screenHeight) / scale
-        // 收尾是屏幕圆角；读不到屏幕圆角时以卡片圆角兜底
+        // 收尾是屏幕圆角；缩放后过小时以卡片圆角兜底
         val corners = screenCorners
             .coerceAtLeast(cornerPx)
             .interpolateFrom(cornerPx, oobeFlipGrow(p))

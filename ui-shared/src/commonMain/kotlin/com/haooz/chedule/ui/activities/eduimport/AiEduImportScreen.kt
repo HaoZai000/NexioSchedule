@@ -14,7 +14,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,7 +61,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,17 +85,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.LayoutModifier
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import kotlin.math.roundToInt
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.school.SchoolData
 import com.haooz.chedule.data.school.SchoolRepository
@@ -226,75 +217,12 @@ private val ChatSheetCornerInset = 2.dp
 private const val ChatPanelWidthFraction = 0.32f
 /** 面板距屏幕边缘：与侧栏 SideInset / BottomInset 一致。 */
 private val ChatPanelEdgeInset = 12.dp
-/** 面板圆角 = 屏幕物理圆角 − 10dp；读不到时回落 28dp（同侧栏 FallbackCornerRadius）。 */
-private val ChatPanelFallbackCorner = 28.dp
+/** 面板圆角 = 屏幕物理圆角 − 10dp；屏幕圆角统一入口保证读不到时也有 20dp。 */
 private val ChatPanelCornerInset = 10.dp
 
-/** 面板推入/退出与页面避让共用同一组曲线，保证平移与面板同帧。 */
+/** 面板推入/退出曲线；面板以浮层盖在网页之上，不引起网页重排。 */
 private val ChatEnterEasing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f)
 private val ChatExitEasing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)
-
-/**
- * 平板 AI 对话面板的网页避让：与首页侧栏 [com.haooz.chedule.ui.components.tabletNavRailStartPadding]
- * 同款——布局在展开/收起那一刻按布尔只重排一次，动画期间所有帧只在 place 阶段读进度做水平偏移，
- * 内容树零重组、零重排，玻璃采样层也能跟着窗口坐标重录。
- *
- * @param avoidPx 需要让出的总宽（面板宽 + 边距）
- * @param panelProgress 0→1 的面板进度，在 place 阶段现读，不进组合
- */
-private class ChatPanelAvoidElement(
-    /** 面板在不在（布尔）；只随它重组一次、重排一次 */
-    private val avoiding: Boolean,
-    private val avoidPx: Float,
-    private val panelProgress: () -> Float,
-) : LayoutModifier {
-    override fun MeasureScope.measure(
-        measurable: Measurable,
-        constraints: Constraints,
-    ): MeasureResult {
-        // 布局 pad 只看布尔，目标态一次到位；中间帧 progress 变化不改这里，故零重排
-        val targetPad = if (avoiding) avoidPx.toInt() else 0
-        // 子约束必须自洽：fillMaxSize 下父给的是固定宽（min == max），只减 maxWidth 会让
-        // maxWidth < minWidth，Constraints.copy 直接抛 IllegalArgumentException。min 要跟着夹。
-        val childMaxWidth = if (constraints.maxWidth == Constraints.Infinity) {
-            Constraints.Infinity
-        } else {
-            (constraints.maxWidth - targetPad).coerceAtLeast(0)
-        }
-        val childMinWidth = constraints.minWidth.coerceAtMost(childMaxWidth)
-        val childConstraints = if (
-            childMinWidth == constraints.minWidth && childMaxWidth == constraints.maxWidth
-        ) {
-            constraints
-        } else {
-            Constraints(
-                minWidth = childMinWidth,
-                maxWidth = childMaxWidth,
-                minHeight = constraints.minHeight,
-                maxHeight = constraints.maxHeight,
-            )
-        }
-        val placeable = measurable.measure(childConstraints)
-        val width = (placeable.width + targetPad).coerceIn(constraints.minWidth, constraints.maxWidth)
-        val height = placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight)
-        return layout(width, height) {
-            // 右缘 = 布局右缘 − avoidPx·p：布局已按目标态收窄 targetPad，
-            // 这里补上「目标 pad − 当前进度 pad」的差，让右缘（贴着面板那一侧）首尾相接：
-            //   展开 avoiding=true :  dx = avoidPx·(1−p)，p 0→1 从 avoidPx 滑到 0
-            //   收起 avoiding=false:  dx = −avoidPx·p，p 1→0 从 −avoidPx 滑到 0
-            val dx = (targetPad - avoidPx * panelProgress()).roundToInt()
-            placeable.placeRelative(dx, 0)
-        }
-    }
-
-    override fun equals(other: Any?): Boolean =
-        other is ChatPanelAvoidElement &&
-            avoiding == other.avoiding && avoidPx == other.avoidPx &&
-            panelProgress === other.panelProgress
-
-    override fun hashCode(): Int =
-        31 * (31 * avoiding.hashCode() + avoidPx.hashCode()) + panelProgress.hashCode()
-}
 
 /** 流式思考的展示高度：约 4 行，超出部分靠自动贴底滚上来。 */
 private val StreamingThinkingMaxHeight = 78.dp
@@ -403,32 +331,10 @@ fun AiEduImportScreen(
         val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val blurHeight = PageBlurBaseHeight + (statusBarHeight - nativeBarInset).coerceAtLeast(0.dp)
         val contentTopInset = paddingValues.calculateTopPadding() + nativeBarInset
-        // 平板：对话常驻右侧，网页内容让出面板宽度；手机仍是底部浮层，不让位。
+        // 平板：对话常驻右侧、以浮层盖在网页之上；手机仍是底部浮层。
+        // 侧栏不引起页面避让，网页始终全宽。
         val isPad = isTabletWidth()
         val chatPanelWidth = (screenWidthDp() * ChatPanelWidthFraction).dp
-        val avoidPx = with(LocalDensity.current) {
-            (chatPanelWidth + ChatPanelEdgeInset).toPx()
-        }
-        // 页面避让进度：0=全宽，1=让出面板。LaunchedEffect 里用 animate 驱动 mutableFloat，
-        // 逐帧只改这个状态；下方 LayoutModifier 在 place 阶段现读它平移，不进组合、不重排。
-        var avoidProgress by remember { mutableFloatStateOf(if (isPad && stage == Stage.Chat) 1f else 0f) }
-        LaunchedEffect(isPad, stage) {
-            val target = if (isPad && stage == Stage.Chat) 1f else 0f
-            if (avoidProgress == target) return@LaunchedEffect
-            animate(
-                initialValue = avoidProgress,
-                targetValue = target,
-                animationSpec = tween(
-                    durationMillis = if (target == 1f) 480 else 320,
-                    easing = if (target == 1f) ChatEnterEasing else ChatExitEasing,
-                ),
-            ) { value, _ -> avoidProgress = value }
-        }
-        // 布局层只按布尔切换 pad（一次重排），平移交给 ChatPanelAvoidElement 在 place 阶段读进度
-        val avoiding = isPad && stage == Stage.Chat
-        val avoidElement = if (isPad) {
-            ChatPanelAvoidElement(avoiding, avoidPx) { avoidProgress }
-        } else null
         val panelTop = if (nativeChrome != null) nativeBarInset else statusBarHeight + 2.dp
         // 顶栏与底部悬浮条共用：录的是 WebView 的离屏层
         val webContentBackdrop = rememberLayerBackdrop()
@@ -445,7 +351,6 @@ fun AiEduImportScreen(
                 netRecorderEnabled = true,
                 webContentBackdrop = webContentBackdrop,
                 contentTopPadding = (contentTopInset + topBarHeightDp + 12.dp).coerceAtLeast(0.dp),
-                webAvoidance = avoidElement ?: Modifier,
                 onBack = onBack,
                 // AI 这条路不接原生桥：课程必须过本地预览，直连落库就绕过确认了
                 onImportComplete = {},
@@ -468,7 +373,8 @@ fun AiEduImportScreen(
                 },
             )
 
-            // ── 对话：手机底部浮层（上方露网页）；平板常驻右侧，网页内容避让 ──
+            // ── 对话：手机底部浮层（上方露网页）；平板常驻右侧，浮层盖过网页与顶栏 ──
+            // zIndex 置顶：侧栏不参与页面布局避让，直接盖在网页与顶栏之上。
             AnimatedVisibility(
                 visible = stage == Stage.Chat,
                 // 平板从右侧推入，手机从底部升起，共用同一条错落曲线
@@ -490,25 +396,27 @@ fun AiEduImportScreen(
                         animationSpec = tween(320, easing = ChatExitEasing)
                     ) { it }
                 },
-                modifier = if (isPad) {
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .width(chatPanelWidth)
-                        .fillMaxHeight()
-                        .padding(
-                            top = panelTop,
-                            end = ChatPanelEdgeInset,
-                            bottom = ChatPanelEdgeInset,
-                        )
-                } else {
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(
-                            start = ChatSheetInset,
-                            end = ChatSheetInset,
-                            bottom = ChatSheetInset,
-                        )
-                },
+                modifier = Modifier.zIndex(10f).then(
+                    if (isPad) {
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .width(chatPanelWidth)
+                            .fillMaxHeight()
+                            .padding(
+                                top = panelTop,
+                                end = ChatPanelEdgeInset,
+                                bottom = ChatPanelEdgeInset,
+                            )
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(
+                                start = ChatSheetInset,
+                                end = ChatSheetInset,
+                                bottom = ChatSheetInset,
+                            )
+                    }
+                ),
             ) {
                 ChatSheet(isPad = isPad,
                     state = state,
@@ -554,8 +462,6 @@ fun AiEduImportScreen(
             // iOS 顶栏归系统，Compose 渐变模糊顶栏整条不画（同 WebImportScreen）
             if (nativeChrome == null) ProgressiveBlurTopBar(
                 backdrop = liquidGlassBackdrop,
-                // 顶栏与网页同源避让：布局按布尔一次到位，平移在 place 阶段读进度
-                modifier = avoidElement ?: Modifier,
                 height = blurHeight,
                 blurAlpha = 0f,
             ) {
@@ -635,12 +541,11 @@ private fun ChatSheet(
     val screenCorners = rememberScreenCornerRadiiPx()
     val sheetShape = remember(screenCorners, density, isPad) {
         if (isPad) {
-            // 平板右侧面板：四角同侧栏口径（屏幕物理圆角 − 10dp，读不到回落 28dp），
+            // 平板右侧面板：四角同侧栏口径（屏幕物理圆角 − 10dp），
             // 距屏幕边缘 12dp 已由外层 padding 处理，这里不再收角。
             val radius = with(density) {
-                val screenRadius = screenCorners.maxRadius.toDp()
-                val base = if (screenRadius > 0.dp) screenRadius else ChatPanelFallbackCorner
-                (base - ChatPanelCornerInset).coerceAtLeast(0.dp).toPx()
+                (screenCorners.maxRadius.toDp() - ChatPanelCornerInset)
+                    .coerceAtLeast(0.dp).toPx()
             }
             ContinuousRoundedRectangle(with(density) { radius.toDp() })
         } else {

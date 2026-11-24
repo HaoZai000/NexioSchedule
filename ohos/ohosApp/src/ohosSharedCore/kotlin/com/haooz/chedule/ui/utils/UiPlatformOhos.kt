@@ -45,17 +45,16 @@ actual fun screenHeightDp(): Int {
 }
 
 /**
- * 屏幕物理圆角（px）。
+ * 屏幕物理圆角实测值（px），读不到返回 null（由公共层统一兜 20dp）。
  *
  * 来自 ArkTS `Display.getRoundedCorner()`（API 17+，px，无需权限），经 `setAppEnv` 存入 [OhosEnv.screenCornerRadiusPx]。
  * 该 API 只给一个半径（API 23+ 的 `RoundedCorner[]` 才有分角数据，当前 SDK 拿不到），故四角同值；折叠屏 / 外接屏会有细微差别。
- * 无圆角设备返回 0 = 不裁切，消费方的 `coerceAtLeast` 兜底出最小圆角。
  */
 @Composable
-actual fun rememberScreenCornerRadiiPx(): ScreenCornerRadiiPx {
+internal actual fun rememberMeasuredScreenCornerRadiiPx(): ScreenCornerRadiiPx? {
     val radiusPx = OhosEnv.screenCornerRadiusPx.toFloat()
     return remember(radiusPx) {
-        if (radiusPx > 0f) ScreenCornerRadiiPx.uniform(radiusPx) else ScreenCornerRadiiPx.Zero
+        if (radiusPx > 0f) ScreenCornerRadiiPx.uniform(radiusPx) else null
     }
 }
 

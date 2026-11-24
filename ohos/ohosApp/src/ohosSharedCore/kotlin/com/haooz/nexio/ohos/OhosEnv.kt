@@ -41,8 +41,8 @@ object OhosEnv {
         private set
 
     /**
-     * 屏幕圆角半径（px），来自 ArkTS 的 `Display.getRoundedCorner()`（API 17+）。
-     * 无圆角的设备（外接显示器、部分模拟器）为 0，消费方按「不裁切」处理。
+     * 屏幕圆角半径实测值（px），来自 ArkTS 的 `Display.getRoundedCorner()`（API 17+）。
+     * 读不到为 0，Kotlin 侧统一按 20dp 兜底，不在各消费点各自处理。
      */
     var screenCornerRadiusPx: Int = 0
         private set

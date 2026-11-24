@@ -149,8 +149,6 @@ fun WebViewScreen(
     netRecorderEnabled: Boolean = false,
     webContentBackdrop: LayerBackdrop,
     contentTopPadding: Dp = 0.dp,
-    /** 右侧避让 Modifier：平板 AI 对话面板常驻右侧时给网页 / 顶栏色条 / 底栏统一避让 + 平移 */
-    webAvoidance: Modifier = Modifier,
     scheduleNames: List<String> = emptyList(),
     currentScheduleName: String = "",
     onBack: () -> Unit,
@@ -484,7 +482,6 @@ fun WebViewScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(contentTopPadding)
-                        .then(webAvoidance)
                         .background(animatedColor)
                 )
             }
@@ -492,7 +489,6 @@ fun WebViewScreen(
                 modifier = Modifier
                     // 原生文档页不推：让网页铺到导航栏下面，顶部让位由系统安全区处理
                     .padding(top = if (nativeChrome != null) 0.dp else contentTopPadding)
-                    .then(webAvoidance)
                     .fillMaxSize()
             ) {
                 webHost.Content(
@@ -527,8 +523,6 @@ fun WebViewScreen(
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(horizontal = dockHorizontalPadding)
-                    // 平板 AI 对话面板常驻右侧时，底栏同步避让 + 平移
-                    .then(webAvoidance)
                     // 与首页底栏同一套底部间距算法
                     .padding(bottom = bottomFloatingPadding())
                     .fillMaxWidth()

@@ -27,7 +27,7 @@ fun LiquidNavigationRail(
     onTabSelected: (Int) -> Unit,
     backdrop: GlassBackdrop,
     isShiftMode: Boolean,
-    /** 屏幕圆角（px）；宿主注入，0 = 取不到 */
+    /** 屏幕圆角（px）；宿主从统一入口注入 */
     screenCornerRadiusPx: Float = 0f,
     modifier: Modifier = Modifier,
     onSidebarExpandedChange: ((Boolean) -> Unit)? = null,

@@ -1718,7 +1718,7 @@ fun CourseTimeSettingsRoute(
     // 与课程管理页同口径读 Compose 容器尺寸，跨平台一致
     val screenWidth = windowInfo.containerSize.width.toFloat()
     val screenHeight = windowInfo.containerSize.height.toFloat()
-    // 圆角：Android 读系统真实圆角（自由小窗固定 20dp）；iOS/桌面返回 0 = 不裁切
+    // 圆角：统一从屏幕圆角入口取值，读不到时四角兜底 20dp
     val screenCornerRadius = rememberScreenCornerRadiiPx()
 
     var currentPage by remember { mutableStateOf("select") }
@@ -2035,7 +2035,7 @@ fun CourseManageRoute(
 
     val managePageBlurRadius = remember { Animatable(0f) }
 
-    // 圆角：Android 读系统真实圆角（自由小窗固定 20dp）；iOS/桌面返回 0 = 不裁切
+    // 圆角：统一从屏幕圆角入口取值，读不到时四角兜底 20dp
     val screenCornerRadius = rememberScreenCornerRadiiPx()
 
     // 二级编辑页独立采样源；快捷菜单采课程管理页的内容层（空层渲染不出材质）
