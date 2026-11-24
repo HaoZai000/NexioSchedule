@@ -185,10 +185,11 @@ fun coursePeriodOngoing(start: LocalTime, end: LocalTime, now: LocalTime): Boole
 
 /**
  * 课程时段此刻是否已结束。跨午夜课的结束点在次日，当天内永不结束——
- * 不能拿 `now > end(00:30)` 当"已上完"，否则白天全程误判。
+ * 不能拿 now 与 end(00:30) 比较当"已上完"，否则白天全程误判。
+ * 同日课用 >= 闭合结束点，与 ongoing 的 < end 无缝衔接，消除整点那一秒的空档。
  */
 fun coursePeriodCompleted(start: LocalTime, end: LocalTime, now: LocalTime): Boolean =
-    end > start && now > end
+    end > start && now >= end
 
 private fun pad2(value: Int): String = value.toString().padStart(2, '0')
 

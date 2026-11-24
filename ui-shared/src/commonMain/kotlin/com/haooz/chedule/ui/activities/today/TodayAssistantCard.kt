@@ -221,9 +221,9 @@ private fun rememberCourseStatus(
     courses: List<Course>,
     sectionTimes: Map<Int, String>
 ): CourseStatus {
-    // 时间区间只随 courses/sectionTimes 重算；保持原顺序以兼容 first-match
+    // 与 generateSmartTip 共用按开始时刻排序的区间，避免状态栏与提示语指向不同课程
     val ranges = remember(courses, sectionTimes) {
-        buildCourseTimeRanges(courses, sectionTimes, sortByStart = false)
+        buildCourseTimeRanges(courses, sectionTimes, sortByStart = true)
     }
     fun statusAt(now: LocalTime): CourseStatus {
         // 开始含、结束不含，避免整点卡在「正在上课」；跨午夜课由 coursePeriodOngoing 兜住
@@ -318,6 +318,26 @@ private fun pickTip(variants: List<String>, seed: Int): String {
     return variants[(mixed % variants.size).toInt()]
 }
 
+/** 阶段标识：分钟未变但阶段切换（整点下课等）时也能触发提示重算。 */
+private fun smartTipPhaseKey(
+    courses: List<Course>,
+    sectionTimes: Map<Int, String>,
+    now: LocalTime
+): String {
+    val ranges = buildCourseTimeRanges(courses, sectionTimes)
+    val current = ranges.find { coursePeriodOngoing(it.start, it.end, now) }
+    val next = ranges.find { now < it.start }
+    val prev = ranges.lastOrNull { coursePeriodCompleted(it.start, it.end, now) }
+    return when {
+        current != null -> "ongoing:${current.start}"
+        prev != null && next != null -> "break:${next.start}"
+        prev != null && next == null -> "done"
+        next != null -> "before:${next.start}"
+        ranges.isEmpty() && courses.isNotEmpty() -> "missing:${courses.size}"
+        else -> "free:${now.hour}"
+    }
+}
+
 /** 智能提醒文案：按时段/课间/课前分档轮换；分钟数一律交给顶部倒计时，不在这里重复。 */
 private fun generateSmartTip(
     courses: List<Course>,
@@ -402,6 +422,8 @@ private fun generateSmartTip(
     val prev = ranges.lastOrNull { coursePeriodCompleted(it.start, it.end, now) }
 
     val totalCount = courses.size
+    val validCount = ranges.size
+    val missingTimeCount = (totalCount - validCount).coerceAtLeast(0)
 
     return when {
         // 上课中：按「课上到哪一段」分档，剩余时间交给顶部倒计时
@@ -490,102 +512,124 @@ private fun generateSmartTip(
             pickTip(pool, seed = seedOf(remainToNext / 10))
         }
 
-        // 今天课已上完
+        // 今天课已上完：分母只算填了时间的课，缺时间单独缀一句
         prev != null && next == null -> {
             val completedCount = ranges.count { coursePeriodCompleted(it.start, it.end, now) }
             val pool = when {
-                completedCount >= totalCount -> listOf(
-                    AssistantStr.doneClaimKnowledge(totalCount),
-                    AssistantStr.doneNextLevel(totalCount),
-                    AssistantStr.doneOffClock(totalCount)
+                completedCount >= validCount -> listOf(
+                    AssistantStr.doneClaimKnowledge(completedCount),
+                    AssistantStr.doneNextLevel(completedCount),
+                    AssistantStr.doneOffClock(completedCount)
                 )
                 else -> listOf(
-                    AssistantStr.doneOnPlan(completedCount, totalCount),
-                    AssistantStr.doneProgress(completedCount, totalCount),
+                    AssistantStr.doneOnPlan(completedCount, validCount),
+                    AssistantStr.doneProgress(completedCount, validCount),
                     AssistantStr.doneSteadyFinish()
                 )
             }
-            pickTip(pool, seed = seedOf(0)) + tomorrowNote()
+            val missingSuffix =
+                if (missingTimeCount > 0) AssistantStr.timesMissingSuffix(missingTimeCount) else ""
+            pickTip(pool, seed = seedOf(0)) + tomorrowNote() + missingSuffix
         }
 
-        // 还没上课：按「离上课还有多远」分档
+        // 还没上课：按「离上课还有多远」分档；冲刺用精确毫秒，避免 ceil 把 <1 分钟吞成 1
         next != null -> {
-            val minutes = ceilMinutesUntil(now, next.start)
+            val remainToNextMs = millisBetween(now, next.start, allowRollover = true)
+            val minutes = ceilMinutesOf(remainToNextMs)
             val room = roomOf(next.course)
             val name = next.course.name
             val hour = now.hour
             val dayPlanPool = when {
-                totalCount >= 5 -> listOf(
-                    AssistantStr.planHeavy(totalCount),
-                    AssistantStr.planHeavyRation(totalCount),
-                    AssistantStr.planHeavyBattery(totalCount)
+                validCount >= 5 -> listOf(
+                    AssistantStr.planHeavy(validCount),
+                    AssistantStr.planHeavyRation(validCount),
+                    AssistantStr.planHeavyBattery(validCount)
                 )
-                totalCount >= 3 -> listOf(
-                    AssistantStr.planNormal(totalCount),
-                    AssistantStr.planNormalPace(totalCount),
-                    AssistantStr.planNormalFollow(totalCount)
+                validCount >= 3 -> listOf(
+                    AssistantStr.planNormal(validCount),
+                    AssistantStr.planNormalPace(validCount),
+                    AssistantStr.planNormalFollow(validCount)
                 )
                 else -> listOf(
-                    AssistantStr.planFewDontFloat(totalCount),
-                    AssistantStr.planFewSpendWisely(totalCount),
-                    AssistantStr.planLightDay(totalCount)
+                    AssistantStr.planFewDontFloat(validCount),
+                    AssistantStr.planFewSpendWisely(validCount),
+                    AssistantStr.planLightDay(validCount)
                 )
             }
             val dayPlan = pickTip(dayPlanPool, seed = seedOf(1))
-            val pool = when {
-                minutes > 180 -> listOf(
-                    AssistantStr.firstFarHours(dayPlan),
-                    AssistantStr.firstFarOwnRhythm(dayPlan),
-                    AssistantStr.firstFarDontCrash(dayPlan)
-                )
-                minutes > 90 -> listOf(
-                    AssistantStr.first90Room(dayPlan, room),
-                    AssistantStr.first90Until(dayPlan, name),
-                    AssistantStr.first90NoRush(dayPlan)
-                )
-                minutes > 30 -> listOf(
-                    AssistantStr.first30GetReady(dayPlan, room),
-                    AssistantStr.first30PackUp(name, room),
-                    AssistantStr.first30WarmUp(dayPlan)
-                )
-                minutes > 15 -> listOf(
-                    AssistantStr.first15HeadOut(room),
-                    AssistantStr.first15RouteSet(name),
-                    AssistantStr.first15Buffer(room)
-                )
-                minutes > 5 -> listOf(
-                    AssistantStr.first5NoDawdle(room),
-                    AssistantStr.first5SteadyWalk(room),
-                    AssistantStr.first5LeaveNow(room)
-                )
-                minutes >= 1 -> listOf(
-                    AssistantStr.first1KeepPace(room),
-                    AssistantStr.first1NoSprint(room),
-                    AssistantStr.first1TakeSeat(room)
-                )
-                else -> {
-                    // 只有这一支要统计午/晚节数，别每次调用都全表扫两遍
-                    val afternoonCount = courses.count {
-                        it.periodIndex(sectionTimes, morningSections, afternoonSections) == Course.PERIOD_AFTERNOON
-                    }
-                    val eveningCount = courses.count {
-                        it.periodIndex(sectionTimes, morningSections, afternoonSections) == Course.PERIOD_EVENING
-                    }
-                    val periodHint = when {
-                        afternoonCount > 0 && hour in 12..13 ->
-                            AssistantStr.hintAfternoonMore(afternoonCount)
-                        eveningCount > 0 && hour in 14..17 ->
-                            AssistantStr.hintEveningMore(eveningCount)
-                        else -> ""
-                    }
+            val tip = when {
+                remainToNextMs <= 60_000L -> pickTip(
                     listOf(
-                        AssistantStr.rushHurryIn(room) + periodHint,
-                        AssistantStr.rushBellRinging(room) + periodHint,
-                        AssistantStr.rushStraightIn(name) + periodHint
-                    )
-                }
+                        AssistantStr.rushHurryIn(room),
+                        AssistantStr.rushBellRinging(room),
+                        AssistantStr.rushStraightIn(name)
+                    ),
+                    seed = seedOf(0)
+                )
+                minutes <= 5 -> pickTip(
+                    listOf(
+                        AssistantStr.first1KeepPace(room),
+                        AssistantStr.first1NoSprint(room),
+                        AssistantStr.first1TakeSeat(room)
+                    ),
+                    seed = seedOf(1)
+                )
+                minutes <= 15 -> pickTip(
+                    listOf(
+                        AssistantStr.first5NoDawdle(room),
+                        AssistantStr.first5SteadyWalk(room),
+                        AssistantStr.first5LeaveNow(room)
+                    ),
+                    seed = seedOf(minutes / 5)
+                )
+                minutes <= 30 -> pickTip(
+                    listOf(
+                        AssistantStr.first15HeadOut(room),
+                        AssistantStr.first15RouteSet(name),
+                        AssistantStr.first15Buffer(room)
+                    ),
+                    seed = seedOf(minutes / 15)
+                )
+                minutes <= 90 -> pickTip(
+                    listOf(
+                        AssistantStr.first30GetReady(dayPlan, room),
+                        AssistantStr.first30PackUp(dayPlan, name),
+                        AssistantStr.first30WarmUp(dayPlan)
+                    ),
+                    seed = seedOf(minutes / 15)
+                )
+                minutes <= 180 -> pickTip(
+                    listOf(
+                        AssistantStr.first90Room(dayPlan, room),
+                        AssistantStr.first90Until(dayPlan, name),
+                        AssistantStr.first90NoRush(dayPlan)
+                    ),
+                    seed = seedOf(minutes / 15)
+                )
+                else -> pickTip(
+                    listOf(
+                        AssistantStr.firstFarHours(dayPlan),
+                        AssistantStr.firstFarOwnRhythm(dayPlan),
+                        AssistantStr.firstFarDontCrash(dayPlan)
+                    ),
+                    seed = seedOf(minutes / 15)
+                )
             }
-            pickTip(pool, seed = seedOf(minutes / 15))
+            // 后续时段预告只在候场宽裕 (>20 分钟) 时给，别在冲刺时添乱、拉长文案
+            val periodHint = if (minutes > 20) {
+                val afternoonCount = courses.count {
+                    it.periodIndex(sectionTimes, morningSections, afternoonSections) == Course.PERIOD_AFTERNOON
+                }
+                val eveningCount = courses.count {
+                    it.periodIndex(sectionTimes, morningSections, afternoonSections) == Course.PERIOD_EVENING
+                }
+                when {
+                    afternoonCount > 0 && hour in 12..13 -> AssistantStr.hintAfternoonMore(afternoonCount)
+                    eveningCount > 0 && hour in 14..17 -> AssistantStr.hintEveningMore(eveningCount)
+                    else -> ""
+                }
+            } else ""
+            tip + periodHint
         }
 
         else -> pickTip(
@@ -660,14 +704,15 @@ fun TodayAssistantCard(
     var smartTip by remember { mutableStateOf("") }
     // 盐放 remember：每次进今日页换一次，同一时段重进也能换句；现算会每秒跳
     val tipSalt = remember { kotlin.random.Random.nextInt() }
-    // 每秒唤醒，但文案的分档全按分钟量化 ⇒ 只在分钟变化时重算，省掉 59/60 的重复计算
+    // 分钟变化或阶段切换（整点下课等）任一满足就重算，避免卡在上一阶段 60 秒
     LaunchedEffect(courses, tomorrowCourses, sectionTimes, morningSections, afternoonSections) {
-        var lastMinute = -1
+        var lastKey = ""
         while (true) {
             val now = nowLocalTime()
             val minute = now.hour * 60 + now.minute
-            if (minute != lastMinute) {
-                lastMinute = minute
+            val key = "$minute|${smartTipPhaseKey(courses, sectionTimes, now)}"
+            if (key != lastKey) {
+                lastKey = key
                 val newTip = generateSmartTip(
                     courses, tomorrowCourses, sectionTimes, morningSections, afternoonSections, tipSalt
                 ).orEmpty()
