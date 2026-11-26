@@ -9,6 +9,7 @@ import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekPosition
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.PeriodTimeSource
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.model.TimeConfig
@@ -25,14 +26,14 @@ import com.haooz.chedule.data.storage.ScheduleFolder
 import com.haooz.chedule.data.storage.ScheduleRowSettings
 import com.haooz.chedule.data.storage.StoredTimeConfig
 import com.haooz.chedule.data.storage.getStringOrNull
-import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.data.util.formatSlashDate
-import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.data.util.todayLocalDate
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
+
+data class CourseConflictHint(val courseName: String, val weeks: Set<Int>)
 
 /** 课程数据仓库（单例）：课程读写走行表，设置项走键值存储。 */
 class CourseRepository private constructor() : PeriodTimeSource {
@@ -45,8 +46,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
     @Volatile
     private var courseCache: Map<String, List<Course>> = emptyMap()
 
-    @Volatile
-    private var occupiedWeeksCache: Map<String, Set<Int>> = emptyMap()
     // getPeriodTimes 等高频路径的配置缓存
     @Volatile
     private var timeConfigCache: Map<Long, TimeConfig> = emptyMap()
@@ -239,7 +238,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
     // internal：测试要「清缓存 → 重新解码」来模拟重启（见 NotePersistenceTest）
     internal fun invalidateAllCaches() {
         courseCache = emptyMap()
-        occupiedWeeksCache = emptyMap()
         timeConfigCache = emptyMap()
         timeConfigIdsCache = null
         // 目录的缓存也在这里一起清：仓库是「全库失效」的唯一入口
@@ -256,7 +254,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 节数/节次时间变化会同时影响全局节次映射与分钟级占用判断 */
     private fun invalidateTimeCaches() {
-        occupiedWeeksCache = emptyMap()
         globalSectionTimesCache = null
         effectiveConfigCache = emptyMap()
     }
@@ -493,8 +490,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 行不存在时补建锚点行（新表 / 从没写过课程），返回是否真的建了。 */
     private fun ensureScheduleRow(rows: CourseRowStore, scheduleId: String): Boolean {
-        if (runCatching { rows.settingsOf(scheduleId) }.getOrNull() != null) return false
-        return runCatching { rows.setBinding(courseRowAnchor(scheduleId)) }
+        return runCatching { rows.settingsOf(scheduleId) }.getOrNull() == null && runCatching { rows.setBinding(courseRowAnchor(scheduleId)) }
             .onFailure { NexioLog.w(TAG, "补建课表行失败：$scheduleId", it) }
             .isSuccess
     }
@@ -562,7 +558,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         synchronizedOn(cacheLock) {
             courseCache = courseCache + (scheduleId to normalized)
         }
-        occupiedWeeksCache = emptyMap()
         if (notify) dispatchCourseChanged("bulk", "")
     }
 
@@ -663,7 +658,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return weeks
     }
 
-    /** 同源（名/教室/教师/位置相同）用于调课时合并周次而非新建重复课程 */
+    /** 同源（名/教室/教师/位置相同）：调课时合并周次、交换时判断「换了等于没换」 */
     private fun isSameCourseIdentity(a: Course, b: Course): Boolean {
         return a.name == b.name &&
             a.classroom == b.classroom &&
@@ -674,7 +669,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 调课-移动：仅影响该周。单周直接改位置；多周拆分；目标已有同源则合并。通知由 ViewModel 统一处理。
+     * 调课-移动：仅影响该周。单周直接改位置；多周拆分；
+     * 落点有同源课、且对方**那一周本来没课**时合并周次（否则白并，源课会凭空消失）。
+     * 落点已有别的内容一律留着 —— 允许课程冲突。通知由 ViewModel 统一处理。
      * @param targetWeek 目标位周次；与源周不同时为跨周移动，默认同周
      */
     fun moveCourseForWeek(
@@ -694,58 +691,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return result
     }
 
-    /**
-     * 调课-覆盖：按周删除目标位冲突课后移动。同源课不删，交给 move 合并。
-     * @param targetWeek 目标位周次（冲突课按它删）
-     */
-    fun overwriteCourseForWeek(
-        sourceCourseId: String,
-        week: Int,
-        targetDayOfWeek: Int,
-        targetStartSection: Int,
-        targetEndSection: Int,
-        targetWeek: Int = week
-    ): List<Course> {
-        val courses = getAllCourses().toMutableList()
-        val source = courses.find { it.id == sourceCourseId } ?: return courses
-
-        val targetTemp = source.copy(
-            dayOfWeek = targetDayOfWeek,
-            startSection = targetStartSection,
-            endSection = targetEndSection
-        )
-
-        val conflictIds = courses.asSequence()
-            .filter { existing ->
-                existing.id != sourceCourseId &&
-                !isSameCourseIdentity(existing, targetTemp) &&
-                existing.dayOfWeek == targetDayOfWeek &&
-                existing.startSection <= targetEndSection &&
-                existing.endSection >= targetStartSection
-            }
-            .filter { existing -> targetWeek in resolveSelectedWeeks(existing) }
-            .map { it.id }
-            .toList()
-
-        val result = courses.toMutableList()
-        for (id in conflictIds) {
-            val idx = result.indexOfFirst { it.id == id }
-            if (idx == -1) continue
-            val updated = removeWeekFrom(result[idx], targetWeek, resetWeekType = true)
-            if (updated == null) {
-                result.removeAt(idx)
-            } else {
-                result[idx] = updated
-            }
-        }
-        // 先落盘中间结果，避免 moveCourseForWeek 重读旧数据
-        saveCourses(result, notify = false)
-        return moveCourseForWeek(
-            sourceCourseId, week, targetDayOfWeek, targetStartSection, targetEndSection, targetWeek
-        )
-    }
-
-    /** 调课-交换：双方各拆出该周实例互换；与对方原位同源时同样走合并 */
+    /** 调课-交换：双方各拆出该周实例互换；与对方原位同源时同样走合并。 */
     fun swapCoursesForWeek(
         sourceCourseId: String,
         targetCourseId: String,
@@ -844,8 +790,13 @@ class CourseRepository private constructor() : PeriodTimeSource {
             endSection = targetEndSection
         )
 
+        // 同源课合并的前提是「对方那一周本来没课」。对方已经有这一周时，并进去周次集合
+        // 根本不变（等于白并），源课却被摘掉 —— 用户看到的就是「拖一下这节课没了」。
+        // 这种必须走拆分，让两节课并存成一节重课。
         val mergeTargetIdx = result.indexOfFirst { existing ->
-            existing.id != source.id && isSameCourseIdentity(existing, targetTemp)
+            existing.id != source.id &&
+                isSameCourseIdentity(existing, targetTemp) &&
+                targetWeek !in resolveSelectedWeeks(existing)
         }
 
         if (mergeTargetIdx != -1) {
@@ -888,7 +839,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
                 lastModified = Clock.System.now().toEpochMilliseconds()
             )
         } else {
-            // 拆分
+            // 拆分：源课摘掉这一周，另起一条只覆盖目标周的新记录；落点原有的课不动
             val sourceWeeks = currentSelectedWeeks.filter { it != week }
             result[sourceIdx] = source.copy(
                 selectedWeeks = sourceWeeks,
@@ -917,8 +868,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
         val courses = getAllCourses()
         if (courses.isEmpty()) return 0
         var maxWeek = 0
-        for (c in courses) {
-            val end = if (c.selectedWeeks.isNotEmpty()) c.selectedWeeks.max() else c.endWeek
+        for ((_, _, _, _, _, _, _, _, endWeek, _, _, selectedWeeks) in courses) {
+            val end = if (selectedWeeks.isNotEmpty()) selectedWeeks.max() else endWeek
             if (end > maxWeek) maxWeek = end
         }
         return maxWeek
@@ -1160,8 +1111,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 调休补班日也视为有课，智能周末据此决定是否显示该天 */
     fun hasCoursesOnDayInWeek(dayOfWeek: Int, week: Int): Boolean {
-        if (getAllCourses().any { it.dayOfWeek == dayOfWeek && it.isActiveInWeek(week) }) return true
-        return hasWorkSwapOnDay(dayOfWeek, week)
+        return getAllCourses().any { it.dayOfWeek == dayOfWeek && it.isActiveInWeek(week) } || hasWorkSwapOnDay(dayOfWeek, week)
     }
 
     /** 调休跟随解析结果：绝对日期 + 该日期在**当前课表**下对应的 (周次, 星期) */
@@ -1482,59 +1432,48 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 占用判断为分钟级时间重叠；自定义时间课按实际起止参与，无法确定时回退节次重叠。
-     * @param excludeIds 编辑时排除自身；@param startTime/endTime 自定义时间课传 "HH:mm"
+     * 待录时段与「已选周次」的重叠提示（非阻断）；`weeks` 为空时不提示。
+     * @param weeks 用户当前选中的周次
+     * @param excludeIds 编辑时排除自身
+     * @param startTime 自定义时间课的开始时间 "HH:mm"
+     * @param endTime 自定义时间课的结束时间 "HH:mm"
      */
-    fun getOccupiedWeeks(
+    fun getConflictHints(
         dayOfWeek: Int,
         startSection: Int,
         endSection: Int,
+        weeks: Set<Int>,
         excludeIds: Set<String> = emptySet(),
         startTime: String? = null,
         endTime: String? = null
-    ): Set<Int> {
-        // 无排除条件且非自定义时间时使用缓存
-        if (excludeIds.isEmpty() && startTime == null && endTime == null) {
-            occupiedWeeksCache[occupiedWeeksKey(dayOfWeek, startSection, endSection)]?.let { return it }
-        }
-
+    ): List<CourseConflictHint> {
+        if (weeks.isEmpty()) return emptyList()
         val sectionTimes = getGlobalSectionTimes()
-        val newStartMin = if (startTime != null) {
-            timeToMinutes(startTime)
-        } else {
-            timeToMinutes(sectionTimes[startSection]?.substringBefore("-")?.trim())
-        }
-        val newEndMin = if (endTime != null) {
-            timeToMinutes(endTime)
-        } else {
-            timeToMinutes(sectionTimes[endSection]?.substringAfter("-")?.trim())
-        }
-
-        val occupied = mutableSetOf<Int>()
+        val byName = linkedMapOf<String, MutableSet<Int>>()
         getAllCourses().forEach { course ->
             if (course.id in excludeIds) return@forEach
-            if (course.dayOfWeek == dayOfWeek &&
-                isTimeConflict(newStartMin, newEndMin, startSection, endSection, course, sectionTimes)
+            if (course.dayOfWeek != dayOfWeek) return@forEach
+            // 冲突判定统一走 CourseTimeResolver：实际时间（自定义优先）分钟级重叠。
+            if (!CourseTimeResolver.timeOverlaps(
+                    startSection, endSection, startTime, endTime,
+                    course.startSection, course.endSection,
+                    course.customStartTime.takeIf { course.hasValidCustomTime() },
+                    course.customEndTime.takeIf { course.hasValidCustomTime() },
+                    sectionTimes,
+                )
             ) {
-                addCourseWeeks(occupied, course)
+                return@forEach
             }
+            val courseWeeks = mutableSetOf<Int>()
+            addCourseWeeks(courseWeeks, course)
+            val overlap = courseWeeks.filter { it in weeks }
+            if (overlap.isEmpty()) return@forEach
+            byName.getOrPut(course.name) { mutableSetOf() }.addAll(overlap)
         }
-
-        if (excludeIds.isEmpty() && startTime == null && endTime == null) {
-            val key = occupiedWeeksKey(dayOfWeek, startSection, endSection)
-            synchronizedOn(cacheLock) {
-                occupiedWeeksCache = occupiedWeeksCache + (key to occupied)
-            }
+        return byName.map { (name, conflictWeeks) ->
+            CourseConflictHint(name, conflictWeeks.toSet())
         }
-
-        return occupied
     }
-
-    /** 必须带课表 ID，否则切换课表后会命中另一课表的缓存 */
-    private fun occupiedWeeksKey(dayOfWeek: Int, startSection: Int, endSection: Int): String =
-        "${getCurrentScheduleId()}_${dayOfWeek}_${startSection}_${endSection}"
-
-    private fun timeToMinutes(time: String?): Int? = time?.let(::parseHmMinutes)
 
     /** 上午原编号，下午/晚上按节数偏移后的全局绝对节次映射 */
     private fun getGlobalSectionTimes(): Map<Int, String> {
@@ -1568,40 +1507,30 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 分钟级重叠判断；相邻（end==start）不算冲突。时间无法确定时回退节次重叠。
-     * @param sectionTimes 全局绝对节次号 -> "HH:mm-HH:mm"
+     * 查与指定槽位时间重叠的课程（点击展开 / 拖拽落点 / 粘贴冲突共用）
+     *
+     * @param startTime/endTime 槽位的自定义起止（点击自定义时间课时传入）；
+     *   为 null 时按 startSection/endSection 从节次表换算。
      */
-    private fun isTimeConflict(
-        newStartMin: Int?,
-        newEndMin: Int?,
-        newStartSection: Int,
-        newEndSection: Int,
-        existing: Course,
-        sectionTimes: Map<Int, String>
-    ): Boolean {
-        val existingStart = timeToMinutes(existing.getEffectiveStartTime(sectionTimes))
-        val existingEnd = timeToMinutes(existing.getEffectiveEndTime(sectionTimes))
-        if (newStartMin != null && newEndMin != null && existingStart != null && existingEnd != null) {
-            // 跨午夜时段要先展开再比，否则 `23:00-00:30` 与 `00:00-01:00` 永远判不出冲突
-            return CourseTimeSpan.overlaps(
-                newStartMin, newEndMin,
-                existingStart, existingEnd,
-            )
-        }
-        return existing.startSection <= newEndSection && existing.endSection >= newStartSection
-    }
-
     @Suppress("UNUSED_PARAMETER") // week: 槽位共享所有周次，同槽冲突课程无论周次均需展示
     fun getCoursesAtSlot(
         week: Int,
         dayOfWeek: Int,
         startSection: Int,
-        endSection: Int
+        endSection: Int,
+        startTime: String? = null,
+        endTime: String? = null,
     ): List<Course> {
+        val sectionTimes = getGlobalSectionTimes()
         return getAllCourses().filter { course ->
             course.dayOfWeek == dayOfWeek &&
-            course.startSection <= endSection &&
-            course.endSection >= startSection
+                CourseTimeResolver.timeOverlaps(
+                    startSection, endSection, startTime, endTime,
+                    course.startSection, course.endSection,
+                    course.customStartTime.takeIf { course.hasValidCustomTime() },
+                    course.customEndTime.takeIf { course.hasValidCustomTime() },
+                    sectionTimes,
+                )
         }.sortedBy { it.startSection }
     }
 
@@ -1628,9 +1557,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
         catalog.renameSchedule(oldName, newName)
 
     fun getScheduleFolders(): List<ScheduleFolder> = catalog.getScheduleFolders()
-
-    internal fun saveScheduleFolders(folders: List<ScheduleFolder>) =
-        catalog.saveScheduleFolders(folders)
 
     fun addScheduleFolder(name: String): List<ScheduleFolder> = catalog.addScheduleFolder(name)
 
@@ -1858,7 +1784,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return fallback
     }
 
-    /** 节数与节次时间都来自这里，保存时同步失效占用 / 全局节次缓存 */
+    /** 节数与节次时间都来自这里，保存时同步失效全局节次 / 生效作息缓存 */
     fun saveTimeConfig(config: TimeConfig) {
         val json = encodeTimeConfig(config)
         val rows = CourseStorage.rows
