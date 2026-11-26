@@ -43,9 +43,11 @@ import com.haooz.chedule.data.model.deriveWeekFields
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.data.repo.CourseConflictHint
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.i18n.NoteStr
+import com.haooz.chedule.i18n.SchedStr
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.CardReveal
@@ -89,7 +91,7 @@ fun AddEditCourseBottomSheet(
     onDismissRequest: () -> Unit,
     onConfirm: (Course) -> Unit,
     editCourse: Course? = null,
-    getOccupiedWeeks: (dayOfWeek: Int, startSection: Int, endSection: Int, excludeIds: List<String>, startTime: String?, endTime: String?) -> Set<Int> = { _, _, _, _, _, _ -> emptySet() },
+    getConflictHints: (dayOfWeek: Int, startSection: Int, endSection: Int, weeks: Set<Int>, excludeIds: Set<String>, startTime: String?, endTime: String?) -> List<CourseConflictHint> = { _, _, _, _, _, _, _ -> emptyList() },
     sectionTimes: Map<Int, String> = emptyMap(),
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -165,19 +167,6 @@ fun AddEditCourseBottomSheet(
         }
     }
 
-    var currentOccupiedWeeks by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    // 必须带上 editCourse?.id：按 id 排除自身，编辑对象变化而星期/节次相同时缺此 key 会误判自身周次为占用
-    LaunchedEffect(dayOfWeek, startSection, endSection, isCustomTime, customStartTime, customEndTime, editCourse?.id) {
-        currentOccupiedWeeks = getOccupiedWeeks(
-            dayOfWeek,
-            startSection,
-            endSection,
-            editCourse?.let { listOf(it.id) } ?: emptyList(),
-            if (isCustomTime) customStartTime.ifBlank { null } else null,
-            if (isCustomTime) customEndTime.ifBlank { null } else null
-        )
-    }
-
     val selectedWeeks = remember(openKey) {
         mutableStateSetOf<Int>().apply {
             if (editCourse != null) {
@@ -196,25 +185,39 @@ fun AddEditCourseBottomSheet(
         }
     }
 
-    LaunchedEffect(currentOccupiedWeeks) {
-        selectedWeeks.removeAll(currentOccupiedWeeks)
+    // 提示只在「选中的周次」里找重叠：没选就不提示，选了才逐条写明撞在第几周
+    var conflictHints by remember { mutableStateOf<List<CourseConflictHint>>(emptyList()) }
+    LaunchedEffect(
+        dayOfWeek,
+        startSection,
+        endSection,
+        isCustomTime,
+        customStartTime,
+        customEndTime,
+        editCourse?.id,
+        selectedWeeks.toSet(),
+    ) {
+        conflictHints = getConflictHints(
+            dayOfWeek,
+            startSection,
+            endSection,
+            selectedWeeks.toSet(),
+            editCourse?.let { setOf(it.id) } ?: emptySet(),
+            if (isCustomTime) customStartTime.ifBlank { null } else null,
+            if (isCustomTime) customEndTime.ifBlank { null } else null
+        )
     }
 
     val allWeeks = remember(totalWeeks) { (1..totalWeeks).toList() }
     val oddWeeks = remember(allWeeks) { allWeeks.filter { it % 2 == 1 } }
     val evenWeeks = remember(allWeeks) { allWeeks.filter { it % 2 == 0 } }
 
-    val selectableWeeks =
-        remember(allWeeks, currentOccupiedWeeks) { allWeeks.filter { it !in currentOccupiedWeeks } }
-    val selectableOddWeeks = remember(selectableWeeks) { selectableWeeks.filter { it % 2 == 1 } }
-    val selectableEvenWeeks = remember(selectableWeeks) { selectableWeeks.filter { it % 2 == 0 } }
-
     val allSelectableSelected =
-        selectableWeeks.isNotEmpty() && selectableWeeks.all { it in selectedWeeks }
-    val allSelectableOddSelected = selectableOddWeeks.all { it in selectedWeeks }
-    val allSelectableEvenSelected = selectableEvenWeeks.all { it in selectedWeeks }
-    val someSelectableOddSelected = selectableOddWeeks.any { it in selectedWeeks }
-    val someSelectableEvenSelected = selectableEvenWeeks.any { it in selectedWeeks }
+        allWeeks.isNotEmpty() && allWeeks.all { it in selectedWeeks }
+    val allSelectableOddSelected = oddWeeks.all { it in selectedWeeks }
+    val allSelectableEvenSelected = evenWeeks.all { it in selectedWeeks }
+    val someSelectableOddSelected = oddWeeks.any { it in selectedWeeks }
+    val someSelectableEvenSelected = evenWeeks.any { it in selectedWeeks }
     val isDark = isAppDarkTheme()
     val isTablet = isTabletWidth()
 
@@ -226,10 +229,9 @@ fun AddEditCourseBottomSheet(
         contentColor = NexioTheme.colorScheme.onSurface
     )
 
-    val hasOccupiedOddWeeks =
-        remember(selectableOddWeeks, oddWeeks) { selectableOddWeeks.size != oddWeeks.size }
-    val hasOccupiedEvenWeeks =
-        remember(selectableEvenWeeks, evenWeeks) { selectableEvenWeeks.size != evenWeeks.size }
+    val conflictHintText = conflictHints.joinToString("\n") { hint ->
+        SchedStr.overlapHint(hint.courseName, hint.weeks.sorted().joinToString("、"))
+    }
 
     val onConfirmClick: () -> Unit = {
         hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -534,7 +536,7 @@ fun AddEditCourseBottomSheet(
                                                 selectedWeeks.clear()
                                             } else {
                                                 selectedWeeks.clear()
-                                                selectedWeeks.addAll(selectableWeeks)
+                                                selectedWeeks.addAll(allWeeks)
                                             }
                                         }
                                     },
@@ -553,7 +555,7 @@ fun AddEditCourseBottomSheet(
                                 Checkbox(
                                     state = when {
                                         hasMixedSelection -> ToggleableState.Off
-                                        allSelectableOddSelected && !hasOccupiedOddWeeks -> ToggleableState.On
+                                        allSelectableOddSelected -> ToggleableState.On
                                         someSelectableOddSelected -> ToggleableState.Indeterminate
                                         else -> ToggleableState.Off
                                     },
@@ -561,12 +563,12 @@ fun AddEditCourseBottomSheet(
                                         {
                                             if (hasMixedSelection) {
                                                 selectedWeeks.clear()
-                                                selectedWeeks.addAll(selectableOddWeeks)
+                                                selectedWeeks.addAll(oddWeeks)
                                             } else if (allSelectableOddSelected) {
                                                 selectedWeeks.clear()
                                             } else {
                                                 selectedWeeks.clear()
-                                                selectedWeeks.addAll(selectableOddWeeks)
+                                                selectedWeeks.addAll(oddWeeks)
                                             }
                                         }
                                     },
@@ -585,7 +587,7 @@ fun AddEditCourseBottomSheet(
                                 Checkbox(
                                     state = when {
                                         hasMixedSelection -> ToggleableState.Off
-                                        allSelectableEvenSelected && !hasOccupiedEvenWeeks -> ToggleableState.On
+                                        allSelectableEvenSelected -> ToggleableState.On
                                         someSelectableEvenSelected -> ToggleableState.Indeterminate
                                         else -> ToggleableState.Off
                                     },
@@ -593,12 +595,12 @@ fun AddEditCourseBottomSheet(
                                         {
                                             if (hasMixedSelection) {
                                                 selectedWeeks.clear()
-                                                selectedWeeks.addAll(selectableEvenWeeks)
+                                                selectedWeeks.addAll(evenWeeks)
                                             } else if (allSelectableEvenSelected) {
                                                 selectedWeeks.clear()
                                             } else {
                                                 selectedWeeks.clear()
-                                                selectedWeeks.addAll(selectableEvenWeeks)
+                                                selectedWeeks.addAll(evenWeeks)
                                             }
                                         }
                                     },
@@ -619,7 +621,6 @@ fun AddEditCourseBottomSheet(
                     WeekRangeSelectGrid(
                         totalWeeks = totalWeeks,
                         selectedWeeks = selectedWeeks.toSet(),
-                        occupiedWeeks = currentOccupiedWeeks,
                         enabled = !noDaySelected,
                         isDark = isDark,
                         onToggleWeek = { week ->
@@ -632,6 +633,14 @@ fun AddEditCourseBottomSheet(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (conflictHintText.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = conflictHintText,
+                            fontSize = 12.sp,
+                            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
             }
             }

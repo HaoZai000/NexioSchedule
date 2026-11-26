@@ -241,9 +241,7 @@ internal class ScheduleCatalog(private val host: Host) {
             folders.map { folder ->
                 if (oldName !in folder.schedules) folder
                 else folder.copy(
-                    schedules = folder.schedules
-                        .map { if (it == oldName) newName else it }
-                        .filterNotNull(),
+                    schedules = folder.schedules.mapNotNull { if (it == oldName) newName else it },
                 )
             },
         )
@@ -389,8 +387,8 @@ internal class ScheduleCatalog(private val host: Host) {
 
     /** 课表所属文件夹 id；不在任何文件夹时返回 null。 */
     fun getFolderIdOfSchedule(scheduleName: String): String? {
-        for (folder in getScheduleFolders()) {
-            if (scheduleName in folder.schedules) return folder.id
+        for ((id, _, schedules) in getScheduleFolders()) {
+            if (scheduleName in schedules) return id
         }
         return null
     }

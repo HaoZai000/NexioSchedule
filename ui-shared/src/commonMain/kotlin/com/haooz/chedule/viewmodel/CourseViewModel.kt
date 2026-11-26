@@ -8,6 +8,7 @@ import com.haooz.chedule.data.platform.ScheduleEffects
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.synchronizedOn
+import com.haooz.chedule.data.repo.CourseConflictHint
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.util.formatSlashDate
 import com.haooz.chedule.data.util.minusDays
@@ -352,22 +353,6 @@ class CourseViewModel : ViewModel() {
         }
     }
 
-    // 调课-覆盖：移动到目标位置并删除该周冲突课程
-    fun overwriteCourseForWeek(
-        sourceCourseId: String,
-        week: Int,
-        targetDayOfWeek: Int,
-        targetStartSection: Int,
-        targetEndSection: Int,
-        targetWeek: Int = week
-    ) {
-        mutateCourses {
-            repository.overwriteCourseForWeek(
-                sourceCourseId, week, targetDayOfWeek, targetStartSection, targetEndSection, targetWeek
-            )
-        }
-    }
-
     fun swapCoursesForWeek(
         sourceCourseId: String,
         targetCourseId: String,
@@ -465,31 +450,30 @@ class CourseViewModel : ViewModel() {
         _showJumpWeekDialog.value = false
     }
 
-    fun getOccupiedWeeks(
+    /** @param weeks 用户当前选中的周次：只报这几周里的重叠，空集直接不提示 */
+    fun getConflictHints(
         dayOfWeek: Int,
         startSection: Int,
         endSection: Int,
+        weeks: Set<Int>,
         excludeIds: Set<String> = emptySet(),
         startTime: String? = null,
         endTime: String? = null
-    ): Set<Int> {
-        return repository.getOccupiedWeeks(
-            dayOfWeek,
-            startSection,
-            endSection,
-            excludeIds,
-            startTime,
-            endTime
-        )
-    }
+    ): List<CourseConflictHint> = repository.getConflictHints(
+        dayOfWeek, startSection, endSection, weeks, excludeIds, startTime, endTime
+    )
 
     fun getCoursesAtSlot(
         week: Int,
         dayOfWeek: Int,
         startSection: Int,
-        endSection: Int
+        endSection: Int,
+        startTime: String? = null,
+        endTime: String? = null,
     ): List<Course> {
-        return repository.getCoursesAtSlot(week, dayOfWeek, startSection, endSection)
+        return repository.getCoursesAtSlot(
+            week, dayOfWeek, startSection, endSection, startTime, endTime
+        )
     }
 
     override fun onCleared() {

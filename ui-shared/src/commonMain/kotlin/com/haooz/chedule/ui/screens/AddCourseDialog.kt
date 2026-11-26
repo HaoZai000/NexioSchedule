@@ -52,9 +52,11 @@ import com.haooz.chedule.data.model.deriveWeekFields
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.data.repo.CourseConflictHint
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.i18n.NoteStr
+import com.haooz.chedule.i18n.SchedStr
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.CardReveal
@@ -144,7 +146,7 @@ private class AddCourseFormState(
         }
     }
 
-    /** 切换星期：周次占用随星期变化，已选周次一并清空 */
+    /** 切换星期：已选周次一并清空 */
     fun selectDay(day: Int) {
         dayOfWeek = day
         selectedWeeks.clear()
@@ -166,7 +168,7 @@ fun AddCourseDialog(
     /** 以自定义时间打开并预填起止（时间轴空白处点开时由调用方算好） */
     defaultCustomStartTime: String? = null,
     defaultCustomEndTime: String? = null,
-    getOccupiedWeeks: (dayOfWeek: Int, startSection: Int, endSection: Int, excludeIds: List<String>, startTime: String?, endTime: String?) -> Set<Int> = { _, _, _, _, _, _ -> emptySet() },
+    getConflictHints: (dayOfWeek: Int, startSection: Int, endSection: Int, weeks: Set<Int>, excludeIds: Set<String>, startTime: String?, endTime: String?) -> List<CourseConflictHint> = { _, _, _, _, _, _, _ -> emptyList() },
     onDismiss: () -> Unit,
     onConfirm: (Course) -> Unit,
     onDelete: (String) -> Unit,
@@ -230,10 +232,7 @@ fun AddCourseDialog(
         }
     }
 
-    var currentOccupiedWeeks by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    // 占用计算与剔除合并进同一协程；内容相等时不写状态，避免空 Set 反复重启协程
-    // 必须带上 course?.id：编辑时按 id 排除自身，若切换编辑对象而星期/节次恰好相同
-    // （如周一1-2与默认值一致），缺此 key 会导致协程不重跑，自身周次被误判为占用
+    var conflictHints by remember { mutableStateOf<List<CourseConflictHint>>(emptyList()) }
     LaunchedEffect(
         form.dayOfWeek,
         form.startSection,
@@ -241,35 +240,28 @@ fun AddCourseDialog(
         form.isCustomTime,
         form.customStartTime,
         form.customEndTime,
-        course?.id
+        course?.id,
+        form.selectedWeeks.toSet(),
     ) {
-        val occupied = getOccupiedWeeks(
+        conflictHints = getConflictHints(
             form.dayOfWeek,
             form.startSection,
             form.endSection,
-            listOfNotNull(course?.id),
+            form.selectedWeeks.toSet(),
+            listOfNotNull(course?.id).toSet(),
             if (form.isCustomTime) form.customStartTime.ifBlank { null } else null,
             if (form.isCustomTime) form.customEndTime.ifBlank { null } else null
         )
-        if (occupied != currentOccupiedWeeks) {
-            form.selectedWeeks.removeAll(occupied)
-            currentOccupiedWeeks = occupied
-        }
     }
 
     val allWeeks = remember(totalWeeks) { (1..totalWeeks).toList() }
     val oddWeeks = remember(allWeeks) { allWeeks.filter { it % 2 == 1 } }
     val evenWeeks = remember(allWeeks) { allWeeks.filter { it % 2 == 0 } }
 
-    val selectableWeeks =
-        remember(allWeeks, currentOccupiedWeeks) { allWeeks.filter { it !in currentOccupiedWeeks } }
-    val selectableOddWeeks = remember(selectableWeeks) { selectableWeeks.filter { it % 2 == 1 } }
-    val selectableEvenWeeks = remember(selectableWeeks) { selectableWeeks.filter { it % 2 == 0 } }
-    // 在父级作用域读 form.selectedWeeks 会让点周次格子触发整弹窗重组。
-    val hasOccupiedOddWeeks =
-        remember(selectableOddWeeks, oddWeeks) { selectableOddWeeks.size != oddWeeks.size }
-    val hasOccupiedEvenWeeks =
-        remember(selectableEvenWeeks, evenWeeks) { selectableEvenWeeks.size != evenWeeks.size }
+    // 仓储只返回「已选周次里真正重叠」的那几周；没选就是空集，自然不提示
+    val conflictHintText = conflictHints.joinToString("\n") { hint ->
+        SchedStr.overlapHint(hint.courseName, hint.weeks.sorted().joinToString("、"))
+    }
 
     var showSectionDialog by remember { mutableStateOf(false) }
     var showColorDialog by remember { mutableStateOf(false) }
@@ -365,12 +357,10 @@ fun AddCourseDialog(
                 isDark = isDark,
                 form = form,
                 totalWeeks = totalWeeks,
-                currentOccupiedWeeks = currentOccupiedWeeks,
-                selectableWeeks = selectableWeeks,
-                selectableOddWeeks = selectableOddWeeks,
-                selectableEvenWeeks = selectableEvenWeeks,
-                hasOccupiedOddWeeks = hasOccupiedOddWeeks,
-                hasOccupiedEvenWeeks = hasOccupiedEvenWeeks,
+                selectableWeeks = allWeeks,
+                selectableOddWeeks = oddWeeks,
+                selectableEvenWeeks = evenWeeks,
+                conflictHintText = conflictHintText,
                 onShowSectionDialog = {
                     tempStartSection = form.startSection
                     tempEndSection = form.endSection
@@ -432,12 +422,10 @@ fun AddCourseDialog(
                 isDark = isDark,
                 form = form,
                 totalWeeks = totalWeeks,
-                currentOccupiedWeeks = currentOccupiedWeeks,
-                selectableWeeks = selectableWeeks,
-                selectableOddWeeks = selectableOddWeeks,
-                selectableEvenWeeks = selectableEvenWeeks,
-                hasOccupiedOddWeeks = hasOccupiedOddWeeks,
-                hasOccupiedEvenWeeks = hasOccupiedEvenWeeks,
+                selectableWeeks = allWeeks,
+                selectableOddWeeks = oddWeeks,
+                selectableEvenWeeks = evenWeeks,
+                conflictHintText = conflictHintText,
                 onShowSectionDialog = {
                     tempStartSection = form.startSection
                     tempEndSection = form.endSection
@@ -724,12 +712,10 @@ private fun AddCourseDialogContent(
     isDark: Boolean,
     form: AddCourseFormState,
     totalWeeks: Int,
-    currentOccupiedWeeks: Set<Int>,
     selectableWeeks: List<Int>,
     selectableOddWeeks: List<Int>,
     selectableEvenWeeks: List<Int>,
-    hasOccupiedOddWeeks: Boolean,
-    hasOccupiedEvenWeeks: Boolean,
+    conflictHintText: String,
     onShowSectionDialog: () -> Unit,
     onShowTimeDialog: () -> Unit,
     onShowColorDialog: () -> Unit,
@@ -786,12 +772,10 @@ private fun AddCourseDialogContent(
                 isDark = isDark,
                 form = form,
                 totalWeeks = totalWeeks,
-                currentOccupiedWeeks = currentOccupiedWeeks,
                 selectableWeeks = selectableWeeks,
                 selectableOddWeeks = selectableOddWeeks,
                 selectableEvenWeeks = selectableEvenWeeks,
-                hasOccupiedOddWeeks = hasOccupiedOddWeeks,
-                hasOccupiedEvenWeeks = hasOccupiedEvenWeeks,
+                conflictHintText = conflictHintText,
             )
         }
 
@@ -1103,12 +1087,10 @@ private fun WeekSettingCard(
     isDark: Boolean,
     form: AddCourseFormState,
     totalWeeks: Int,
-    currentOccupiedWeeks: Set<Int>,
     selectableWeeks: List<Int>,
     selectableOddWeeks: List<Int>,
     selectableEvenWeeks: List<Int>,
-    hasOccupiedOddWeeks: Boolean,
-    hasOccupiedEvenWeeks: Boolean,
+    conflictHintText: String,
 ) {
     val noDaySelected = form.dayOfWeek == 0
     Card(
@@ -1189,7 +1171,7 @@ private fun WeekSettingCard(
                         Checkbox(
                             state = when {
                                 hasMixedSelection -> ToggleableState.Off
-                                allSelectableOddSelected && !hasOccupiedOddWeeks -> ToggleableState.On
+                                allSelectableOddSelected -> ToggleableState.On
                                 someSelectableOddSelected -> ToggleableState.Indeterminate
                                 else -> ToggleableState.Off
                             },
@@ -1219,7 +1201,7 @@ private fun WeekSettingCard(
                         Checkbox(
                             state = when {
                                 hasMixedSelection -> ToggleableState.Off
-                                allSelectableEvenSelected && !hasOccupiedEvenWeeks -> ToggleableState.On
+                                allSelectableEvenSelected -> ToggleableState.On
                                 someSelectableEvenSelected -> ToggleableState.Indeterminate
                                 else -> ToggleableState.Off
                             },
@@ -1251,7 +1233,6 @@ private fun WeekSettingCard(
             WeekRangeSelectGrid(
                 totalWeeks = totalWeeks,
                 selectedWeeks = form.selectedWeeks.toSet(),
-                occupiedWeeks = currentOccupiedWeeks,
                 enabled = !noDaySelected,
                 isDark = isDark,
                 onToggleWeek = { week ->
@@ -1264,6 +1245,14 @@ private fun WeekSettingCard(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+            if (conflictHintText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = conflictHintText,
+                    fontSize = 12.sp,
+                    color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
     }
 }

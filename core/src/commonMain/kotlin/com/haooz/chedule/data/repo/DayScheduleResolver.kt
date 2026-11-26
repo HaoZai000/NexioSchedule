@@ -48,14 +48,6 @@ object DayScheduleResolver {
     fun alignedStoredWeekForDate(repository: CourseRepository, date: LocalDate): Int =
         repository.getLiveTeachingWeek(date)
 
-    internal fun liveTeachingWeek(
-        semesterStartDate: LocalDate,
-        date: LocalDate,
-        rules: List<TeachingWeekReorganizationRule>,
-    ): Int = TeachingWeekReorganization.mapDate(semesterStartDate, date, rules)
-        .week.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
-        .toInt()
-
     /** 智能周末：某周里真正有课的周六 / 周日（6=周六，7=周日）。 */
     fun effectiveWeekendDays(
         semesterStartDate: LocalDate,

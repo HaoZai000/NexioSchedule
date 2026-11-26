@@ -1,7 +1,9 @@
 # Nexio课程表 - Git 忽略规则
 
-# --- Android / Gradle 构建输出 ---
-/build
+# --- 编译缓存 / 构建输出 ---
+.kotlin/
+build/
+.gradle/
 androidApp/build
 androidApp/release
 core/build
@@ -13,13 +15,6 @@ local.properties
 .idea/
 *.iml
 *.iws
-
-# --- Kotlin 编译缓存 ---
-.kotlin/
-
-# --- Gradle / 编译产物 ---
-build/
-.gradle/
 
 # --- OS 文件 ---
 .DS_Store
@@ -39,9 +34,6 @@ core/src/accessKeySecret/
 # --- 后端服务（独立部署到 ECS，不进公开仓库） ---
 server/
 
-# --- Gradle 包装器缓存 ---
-.gradle/
-
 # --- 其他 ---
 /captures
 .externalNativeBuild
@@ -55,7 +47,6 @@ androidApp/src/main/assets/eduloader/school_index_ai.json
 # --- 工作助手本地目录 ---
 .workbuddy/
 .workbuddy-ai/
-
 
 # --- iOS 构建输出 ---
 iosApp/build/

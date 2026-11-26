@@ -43,18 +43,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -84,6 +84,7 @@ import com.haooz.chedule.data.holiday.HolidayEntry
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.SpecialItem
 import com.haooz.chedule.data.model.TeachingWeekReorganization
@@ -101,8 +102,6 @@ import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.activities.main.MorePopupMenus
 import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
 import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
-import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.chedule.ui.components.CourseDetailSheet
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.LocalPageStartPadding
@@ -117,7 +116,6 @@ import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.LocalHostNavigation
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -131,6 +129,7 @@ import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.addContinuousRoundRect
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -139,12 +138,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.nexioui.blurbottomsheet.LocalSheetContentBackdrop
-import com.haooz.nexioui.blurbottomsheet.LocalSheetTopBarMaterial
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.overscroll.OverScrollState
@@ -179,10 +174,11 @@ fun MainScheduleScreen(
     pageState: PageSwitchState,
     /** 长距跳转借位页：让相邻页临时显示目标周。 */
     jumpNeighbor: PagerJumpNeighbor? = null,
-    hiddenCourseIds: Set<String> = emptySet(),
     draggingCourseSlots: Set<Pair<String, Int>> = emptySet(),
-    onCourseClick: (courses: List<Course>, cardLeft: Float, cardTop: Float, cardWidth: Float, cardHeight: Float, snapshot: TransitionLayerSnapshot?, courseIdToHide: String, targetWeek: Int) -> Unit = { _, _, _, _, _, _, _, _ -> },
-    onPopupStateChange: (Boolean) -> Unit = {},
+    onCourseExpand: (
+        courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
+    ) -> Unit = { _, _, _, _ -> },
+    expandedCourseIds: Set<String> = emptySet(),
     // 空白格长按：返回 Root 绝对坐标供上层定位快捷菜单
     onEmptyLongPress: (
         day: Int,
@@ -223,9 +219,6 @@ fun MainScheduleScreen(
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit = {},
     scheduleScrollBehavior: SharedScrollBehavior? = null,
     externalScrollState: ScrollState = rememberScrollState(),
-    externalShowCourseDetail: MutableState<Boolean> = mutableStateOf(false),
-    externalSelectedCourse: MutableState<Course?> = mutableStateOf(null),
-    externalSelectedCourses: MutableState<List<Course>> = mutableStateOf(emptyList()),
     overScrollState: OverScrollState = remember { OverScrollState() },
     /** 顶栏宿主数据；null 时本页不画顶栏（独立使用 / 预览）。 */
     chrome: SchedulePageChrome? = null,
@@ -339,20 +332,8 @@ fun MainScheduleScreen(
         }
     }
 
-    val selection = remember(externalShowCourseDetail, externalSelectedCourse, externalSelectedCourses) {
-        CourseDetailState(
-            show = externalShowCourseDetail,
-            course = externalSelectedCourse,
-            courses = externalSelectedCourses,
-        )
-    }
     val specialItemEditor = remember { SpecialItemEditorState() }
     val pendingSlot = remember { PendingSlotState() }
-    // 惰性：只在详情弹窗真的组合时求值，翻页不牵动本页与周页重组
-    val viewingWeek = remember(pageState) {
-        derivedStateOf { pageState.currentPage + 1 }
-    }
-
     LaunchedEffect(showAddDialog) {
         if (showAddDialog && pendingSlot.slot.first != -1) {
             delay(300.milliseconds)
@@ -726,9 +707,9 @@ fun MainScheduleScreen(
                 dropHighlightOrigin = dropHighlightOrigin,
                 onGridGeometryChange = onGridGeometryChange,
                 onCourseLongPress = onCourseLongPress,
+                onCourseExpand = onCourseExpand,
+                expandedCourseIds = expandedCourseIds,
                 onEmptyLongPress = onEmptyLongPress,
-                onPopupStateChange = onPopupStateChange,
-                selection = selection,
                 dateForTeachingPosition = dateForTeachingPosition,
                 specialItemEditor = specialItemEditor,
             )
@@ -748,76 +729,6 @@ fun MainScheduleScreen(
                 onOffsetChange = onWallpaperOffsetChange,
             )
         }
-
-        val detailEditScope = rememberCoroutineScope()
-        CourseDetailSheetHost(
-            viewingWeek = viewingWeek,
-            show = selection.show.value,
-            allCourses = courses,
-            selectedCourses = selection.courses.value.ifEmpty {
-                listOfNotNull(selection.course.value)
-            },
-            isTablet = isTablet,
-            hiddenCourseIds = hiddenCourseIds,
-            onDismiss = {
-                selection.show.value = false
-                onPopupStateChange(false)
-            },
-            onCourseClick = onCourseClick,
-            onNoteSave = { course, week, text ->
-                val updated = if (week == null) {
-                    course.copy(note = text)
-                } else {
-                    val weekNotes = course.weekNotes.toMutableMap()
-                    if (text.isEmpty()) weekNotes.remove(week) else weekNotes[week] = text
-                    course.copy(weekNotes = weekNotes)
-                }
-                viewModel.updateCourse(updated)
-            },
-            onEdit = { course ->
-                selection.show.value = false
-                onPopupStateChange(false)
-                // 等关闭动画后再开编辑弹窗
-                detailEditScope.launch {
-                    delay(100.milliseconds)
-                    viewModel.showEditDialog(course)
-                }
-            },
-            endAction = {
-                val scope = rememberCoroutineScope()
-                val material = LocalSheetTopBarMaterial.current
-                IconButton(
-                    onClick = {
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                        val course = selection.course.value ?: selection.courses.value.firstOrNull()
-                        selection.show.value = false
-                        scope.launch {
-                            delay(100.milliseconds)
-                            if (course != null) {
-                                viewModel.showAddDialog(course.dayOfWeek, course.startSection, course.endSection)
-                            } else {
-                                viewModel.showAddDialog()
-                            }
-                        }
-                    },
-                    backdrop = LocalSheetContentBackdrop.current ?: liquidGlassBackdrop!!,
-                    icon = NexioIcons.Add,
-                    contentDescription = SchedStr.addCourse(),
-                    modifier = Modifier.padding(end = if (isTablet) 16.dp else 18.dp),
-                    iconSize = 24.dp,
-                    containerColor = if (NexioTheme.isDynamicColor) {
-                        NexioTheme.colorScheme.surfaceContainerHigh
-                            .copy(alpha = if (scheduleIsDark) 0.4f else 0.6f)
-                    } else if (scheduleIsDark) {
-                        Color(0xFF363636).copy(0.4f)
-                    } else {
-                        Color(0xFFFFFFFF).copy(0.6f)
-                    },
-                    backdropAlpha = material.backdropAlpha,
-                    shadowAlpha = material.shadowAlpha,
-                )
-            },
-        )
 
         SpecialItemEditDialog(
             show = specialItemEditor.show,
@@ -912,7 +823,6 @@ fun MainScheduleScreen(
                     onOpenSwitchSchedule = c.onOpenSwitchSchedule,
                     onJumpWeek = c.onJumpWeek,
                     onEnterCustomize = c.onEnterCustomize,
-                    onCourseManage = c.onCourseManage,
                     isTablet = isTablet,
                     isShiftMode = c.isShiftMode,
                     liquidGlassBackdrop = chromeBackdrop,
@@ -1140,20 +1050,6 @@ private class WeekDataCache(
     }
 }
 
-/** 详情弹窗选中的课程组；直接代理外层传入的 state。 */
-@Stable
-private class CourseDetailState(
-    val show: MutableState<Boolean>,
-    val course: MutableState<Course?>,
-    val courses: MutableState<List<Course>>,
-) {
-    fun open(atSlot: List<Course>, fallback: Course) {
-        courses.value = atSlot
-        course.value = atSlot.find { it.id == fallback.id } ?: fallback
-        show.value = true
-    }
-}
-
 /** 特殊横带子块编辑弹窗的状态。 */
 @Stable
 private class SpecialItemEditorState {
@@ -1238,9 +1134,9 @@ private fun ScheduleWeekPage(
     dropHighlightOrigin: () -> Pair<Int, IntRange>?,
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
+    onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
+    expandedCourseIds: Set<String>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
-    onPopupStateChange: (Boolean) -> Unit,
-    selection: CourseDetailState,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     specialItemEditor: SpecialItemEditorState,
 ) {
@@ -1284,8 +1180,8 @@ private fun ScheduleWeekPage(
                         scheduleScrollBehavior = scheduleScrollBehavior,
                         dateForTeachingPosition = dateForTeachingPosition,
                         onCourseLongPress = onCourseLongPress,
-                        onPopupStateChange = onPopupStateChange,
-                        selection = selection,
+                        onCourseExpand = onCourseExpand,
+                        expandedCourseIds = expandedCourseIds,
                         draggingSlotsState = draggingSlotsState,
                     )
                 } else {
@@ -1310,9 +1206,9 @@ private fun ScheduleWeekPage(
                         dropHighlightOrigin = dropHighlightOrigin,
                         onGridGeometryChange = onGridGeometryChange,
                         onCourseLongPress = onCourseLongPress,
+                        onCourseExpand = onCourseExpand,
+                        expandedCourseIds = expandedCourseIds,
                         onEmptyLongPress = onEmptyLongPress,
-                        onPopupStateChange = onPopupStateChange,
-                        selection = selection,
                         dateForTeachingPosition = dateForTeachingPosition,
                         specialItemEditor = specialItemEditor,
                     )
@@ -1336,8 +1232,8 @@ private fun TimelineWeekPage(
     scheduleScrollBehavior: SharedScrollBehavior?,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
-    onPopupStateChange: (Boolean) -> Unit,
-    selection: CourseDetailState,
+    onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
+    expandedCourseIds: Set<String>,
     draggingSlotsState: DraggingSlotsState,
 ) {
     // 空白处点出的待添加槽位（只在本页有效）
@@ -1410,16 +1306,21 @@ private fun TimelineWeekPage(
         onCourseLongPress = onCourseLongPress,
         hiddenSlotsState = draggingSlotsState,
         // 与网格卡片同一入口：调休列用该列映射后的周次查槽位
-        onCourseClick = { course, displayWeek ->
+        onCourseClick = { course, anchor, displayWeek ->
             val coursesAtSlot = viewModel.getCoursesAtSlot(
                 displayWeek,
                 course.dayOfWeek,
                 course.startSection,
                 course.endSection,
+                startTime = course.customStartTime.takeIf { course.hasValidCustomTime() },
+                endTime = course.customEndTime.takeIf { course.hasValidCustomTime() },
             )
-            selection.open(coursesAtSlot, course)
-            onPopupStateChange(true)
+            onCourseExpand(
+                coursesAtSlot.orderFrom(course), anchor, displayWeek,
+                coursesAtSlot.sourceLayerOrder(displayWeek, viewModel.courses.value, config.sectionTimes),
+            )
         },
+        expandedCourseIds = expandedCourseIds,
         modifier = Modifier.fillMaxSize(),
         glassBehindCards = { _ ->
             // 柔光玻璃由每张卡自己画
@@ -1450,9 +1351,9 @@ private fun WeekGridPage(
     dropHighlightOrigin: () -> Pair<Int, IntRange>?,
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
+    onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
+    expandedCourseIds: Set<String>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
-    onPopupStateChange: (Boolean) -> Unit,
-    selection: CourseDetailState,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     specialItemEditor: SpecialItemEditorState,
 ) {
@@ -1741,18 +1642,25 @@ private fun WeekGridPage(
                     val addDayForCol = if (isWorkSwap) displayDayForCol else dayOfWeek
                     val addWeekForCol = if (isWorkSwap) displayWeekForDay else -1
 
-                    val stableOnCourseClick: (Course) -> Unit = remember(
-                        viewModel, selection, onPopupStateChange, page, dayOfWeek, week, displayWeekForDay
+                    val stableOnCourseClick: (Course, Rect) -> Unit = remember(
+                        viewModel, onCourseExpand, page, dayOfWeek, week, displayWeekForDay,
+                        config.sectionTimes
                     ) {
-                        { course ->
+                        { course, anchor ->
                             val coursesAtSlot = viewModel.getCoursesAtSlot(
                                 displayWeekForDay,
                                 course.dayOfWeek,
                                 course.startSection,
                                 course.endSection,
+                                startTime = course.customStartTime.takeIf { course.hasValidCustomTime() },
+                                endTime = course.customEndTime.takeIf { course.hasValidCustomTime() },
                             )
-                            selection.open(coursesAtSlot, course)
-                            onPopupStateChange(true)
+                            onCourseExpand(
+                                coursesAtSlot.orderFrom(course), anchor, displayWeekForDay,
+                                coursesAtSlot.sourceLayerOrder(
+                                    displayWeekForDay, viewModel.courses.value, config.sectionTimes
+                                ),
+                            )
                         }
                     }
                     // 休课日列永远渲染为空：键里带 dateForTeachingPosition，改完重组回主页不会沿用旧判断
@@ -1799,6 +1707,7 @@ private fun WeekGridPage(
                         touchState = touchState,
                         courses = dayInfo?.courses.orEmpty(),
                         onCourseClick = stableOnCourseClick,
+                        expandedCourseIds = expandedCourseIds,
                         onCourseLongPress = stableOnCourseLongPress,
                         onEmptyClick = stableOnEmptyClick,
                         onEmptyLongPress = stableOnEmptyLongPress,
@@ -2188,11 +2097,18 @@ private fun AnimatedDropTargetMask(
                     .drawBehind {
                         val value = maskAlpha.value
                         if (value <= 0.01f) return@drawBehind
-                        drawRoundRect(
+                        // G2 连续圆角：path 在原点生成，再平移到落点
+                        val path = Path().apply {
+                            addPath(
+                                Path().addContinuousRoundRect(
+                                    width = width.value, height = height.value, cornerRadius = cornerPx,
+                                ),
+                                Offset(left.value, top.value),
+                            )
+                        }
+                        drawPath(
+                            path = path,
                             color = solidColor.copy(alpha = solidColor.alpha * value),
-                            topLeft = Offset(left.value, top.value),
-                            size = Size(width.value, height.value),
-                            cornerRadius = CornerRadius(cornerPx),
                         )
                     }
             )
@@ -2206,49 +2122,6 @@ private data class DropMaskBox(
     val width: Float,
     val height: Float,
 )
-
-/**
- * 课程详情弹窗宿主。
- *
- * 查看周次只在本作用域读：翻页时只有弹窗自己重组，pager 与已组合的周页不受牵连。
- */
-@Composable
-private fun CourseDetailSheetHost(
-    viewingWeek: State<Int>,
-    show: Boolean,
-    allCourses: List<Course>,
-    selectedCourses: List<Course>,
-    isTablet: Boolean,
-    hiddenCourseIds: Set<String>,
-    onDismiss: () -> Unit,
-    onCourseClick: (
-        courses: List<Course>,
-        cardLeft: Float,
-        cardTop: Float,
-        cardWidth: Float,
-        cardHeight: Float,
-        snapshot: TransitionLayerSnapshot?,
-        courseIdToHide: String,
-        targetWeek: Int,
-    ) -> Unit,
-    onNoteSave: (course: Course, week: Int?, text: String) -> Unit,
-    onEdit: ((Course) -> Unit)?,
-    endAction: @Composable (() -> Unit)?,
-) {
-    CourseDetailSheet(
-        show = show,
-        allCourses = allCourses,
-        selectedCourses = selectedCourses,
-        viewingWeek = viewingWeek.value,
-        isTablet = isTablet,
-        hiddenCourseIds = hiddenCourseIds,
-        onDismiss = onDismiss,
-        onCourseClick = onCourseClick,
-        onNoteSave = onNoteSave,
-        onEdit = onEdit,
-        endAction = endAction,
-    )
-}
 
 /** 周 pager 组合窗口的一次快照。 */
 private data class PagerWindowSnapshot(
@@ -2510,3 +2383,25 @@ private fun dragOwnerRoot(coordinates: Array<LayoutCoordinates?>, local: Offset)
     val coords = coordinates[0]
     return if (coords != null && coords.isAttached) coords.localToRoot(local) else local
 }
+
+private fun List<Course>.orderFrom(course: Course): List<Course> =
+    listOf(course) + filter { it.id != course.id }
+
+/**
+ * 源视图的真实绘制顺序（从底到顶）：非本周先画、本周后画；组内按开始时间倒序，
+ * 即开始越早的越晚画、越在上面。与网格 / 时间轴同一口径，展开时才能「点哪层还是哪层」。
+ */
+private fun List<Course>.sourceLayerOrder(
+    displayWeek: Int,
+    allCourses: List<Course>,
+    sectionTimes: Map<Int, String>,
+): List<String> = sortedWith(
+    compareBy<Course> { if (it.isActiveInWeek(displayWeek)) 1 else 0 }
+        .thenByDescending {
+            CourseTimeResolver.startMinutes(it, sectionTimes) ?: (it.startSection * 60)
+        }
+        .thenBy { course ->
+            val index = allCourses.indexOfFirst { it.id == course.id }
+            if (index >= 0) index else Int.MAX_VALUE
+        }
+).map { it.id }

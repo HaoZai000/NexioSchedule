@@ -96,8 +96,6 @@ fun ShiftScheduleScreen(
     isInFreeformWindow: Boolean = false,
     /** 自由形态窗口的标题栏高度（isInFreeformWindow=true 时用于顶距计算）；默认 56.dp */
     titleBarHeight: androidx.compose.ui.unit.Dp = 56.dp,
-    /** 顶栏玻璃采样源；null 时本页不画顶栏 */
-    liquidGlassBackdrop: GlassBackdrop? = null,
     /** 顶栏宿主数据；null 时本页不画顶栏 */
     chrome: SchedulePageChrome? = null,
 ) {
@@ -171,8 +169,8 @@ fun ShiftScheduleScreen(
                 if (glassLayersEnabled) {
                     Modifier.layerBackdrop(
                         contentBackdrop,
-                        chrome?.contentRecordKey,
-                        chrome?.contentMustRecord,
+                        chrome.contentRecordKey,
+                        chrome.contentMustRecord,
                     )
                 } else {
                     Modifier
@@ -374,7 +372,6 @@ fun ShiftScheduleScreen(
                 onOpenSwitchSchedule = c.onOpenSwitchSchedule,
                 onJumpWeek = c.onJumpWeek,
                 onEnterCustomize = c.onEnterCustomize,
-                onCourseManage = c.onCourseManage,
                 isTablet = isTablet,
                 isShiftMode = c.isShiftMode,
                 liquidGlassBackdrop = chromeBackdrop,

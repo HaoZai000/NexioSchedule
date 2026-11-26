@@ -2243,14 +2243,9 @@ fun CourseManageRoute(
                 onColorChanged = { colorRes ->
                     cardColor = Color(colorRes)
                 },
-                getOccupiedWeeks = { dayOfWeek, startSection, endSection, excludeIds, startTime, endTime ->
-                    courseViewModel.getOccupiedWeeks(
-                        dayOfWeek = dayOfWeek,
-                        startSection = startSection,
-                        endSection = endSection,
-                        excludeIds = excludeIds.toSet(),
-                        startTime = startTime,
-                        endTime = endTime
+                getConflictHints = { dayOfWeek, startSection, endSection, weeks, excludeIds, startTime, endTime ->
+                    courseViewModel.getConflictHints(
+                        dayOfWeek, startSection, endSection, weeks, excludeIds.toSet(), startTime, endTime
                     )
                 },
                 liquidGlassBackdrop = editLiquidGlassBackdrop,

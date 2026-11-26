@@ -27,31 +27,6 @@ object ChromeStr {
     val allWeeks = L("全部周", "All Weeks")
     val currentWeekOption = L("当前周", "Current Week")
 
-    val slotOccupiedTitle = L("该位置已有课程", "Slot Already Occupied")
-    val chooseResolutionSummary = L("请选择课程处理方式", "Choose how to handle the conflict")
-    val overwrite = L("覆盖", "Overwrite")
-    val swap = L("交换", "Swap")
-
-    val confirmOperationSummary = L("确定要执行此操作吗？", "Are you sure you want to proceed?")
-    val overwriteCrossWeekSummary = L(
-        "将删除「%s」第%d周的课程，\n并把「%s」从第%d周调到第%d周的此位置。",
-        "This will delete “%s” in Week %d\nand move “%s” from Week %d into this slot in Week %d."
-    )
-    val overwriteThisWeekSummary = L(
-        "将删除「%s」本周的课程，\n并把「%s」调到此位置。",
-        "This will delete “%s” this week\nand move “%s” into this slot."
-    )
-    val swapCrossWeekSummary = L(
-        "将把「%s」第%d周与「%s」第%d周的两节课互换位置。",
-        "This will swap “%s” in Week %d with “%s” in Week %d."
-    )
-    val swapThisWeekSummary = L(
-        "将把「%s」与「%s」本周的两节课互换位置。",
-        "This will swap “%s” and “%s” this week."
-    )
-    val confirmOverwrite = L("确认覆盖", "Confirm Overwrite")
-    val confirmSwap = L("确认交换", "Confirm Swap")
-
     // ── 顶栏与「更多」菜单 ──
 
     val jumpToWeek = L("跳转周数", "Jump to Week")

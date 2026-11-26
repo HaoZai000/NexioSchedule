@@ -149,7 +149,6 @@ fun ScheduleTopBar(
     onOpenSwitchSchedule: () -> Unit,
     onJumpWeek: () -> Unit = {},
     onEnterCustomize: () -> Unit = {},
-    onCourseManage: () -> Unit = {},
     isTablet: Boolean = false,
     isShiftMode: Boolean = false,
     liquidGlassBackdrop: GlassBackdrop?,

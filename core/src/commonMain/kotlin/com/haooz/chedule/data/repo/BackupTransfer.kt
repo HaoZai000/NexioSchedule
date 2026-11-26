@@ -541,11 +541,8 @@ internal class BackupTransfer(private val host: RepoHost) {
     private fun parseTimeConfigSnapshot(raw: Any): TimeConfig? {
         // 字符串要按「它本身就是 JSON 文本」解析。走 toJsonElement 会被包成字符串字面量，
         // 解析出来是 primitive 而不是对象，于是所有字符串形态的作息都被判成损坏。
-        val json = if (raw is String) {
-            raw
-        } else {
-            runCatching { toJsonElement(raw).toString() }.getOrNull() ?: return null
-        }
+        val json = raw as? String
+            ?: (runCatching { toJsonElement(raw).toString() }.getOrNull() ?: return null)
         val parsed = parseTimeConfigSnapshotOrNull(json) ?: return null
         return TimeConfig.sanitize(0L, parsed)
     }

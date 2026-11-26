@@ -347,7 +347,6 @@ fun AiImportScreen(
             totalSections = effectiveMaxSection,
             defaultStartSection = snapshot.startSection,
             defaultEndSection = snapshot.endSection,
-            getOccupiedWeeks = { _, _, _, _, _, _ -> emptySet() },
             onDismiss = {
                 showEditDialog = false
             },

@@ -272,7 +272,6 @@ fun AiEduPreviewScreen(
             totalSections = maxSection,
             defaultStartSection = snapshot.startSection,
             defaultEndSection = snapshot.endSection,
-            getOccupiedWeeks = { _, _, _, _, _, _ -> emptySet() },
             onDismiss = { showEditDialog = false },
             onConfirm = { updated ->
                 if (editingCourseIndex in courses.indices) {
