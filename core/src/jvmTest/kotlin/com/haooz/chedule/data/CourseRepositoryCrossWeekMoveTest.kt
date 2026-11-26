@@ -14,8 +14,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 跨周调课的拆分/合并语义回归。
- * `moveWeekInPlace` 四分支（同位置跨周只挪周次 / 合并同源 / 单周直接改 / 多周拆分）中跨周用到的三条都在此覆盖；语义为移动：源周少一节、目标周多一节。
+ * 调课语义回归。
+ * `moveWeekInPlace` 的四个分支（同位置跨周 / 合并同源 / 单周改位 / 多周拆分）及无操作路径都在此覆盖；
+ * 语义为移动：源周少一节、目标周多一节；允许课程冲突，落点已有课一律保留。
  */
 class CourseRepositoryCrossWeekMoveTest {
 
@@ -134,12 +135,13 @@ class CourseRepositoryCrossWeekMoveTest {
     }
 
     @Test
-    fun overwriteAcrossWeeks_conflictLosesOnlyTargetWeek() {
+    fun moveIntoOccupiedSlotAcrossWeeks_keepsBothCourses() {
+        // 允许课程冲突：落到已有课的格子只把源课挪过去，目标格那节课一周都不该丢
         val math = course("math", "高数", day = 1, start = 1, end = 2)
         val english = course("english", "英语", day = 3, start = 5, end = 6)
         repository.saveCourses(listOf(math, english), notify = false)
 
-        val result = repository.overwriteCourseForWeek(
+        val result = repository.moveCourseForWeek(
             sourceCourseId = "math",
             week = 3,
             targetDayOfWeek = 3,
@@ -149,15 +151,64 @@ class CourseRepositoryCrossWeekMoveTest {
         )
 
         val atTarget = result.at(week = 8, day = 3, start = 5, end = 6)
-        assertEquals(1, atTarget.size)
-        assertEquals("高数", atTarget.first().name, "目标格应只剩调过来的课")
+        assertEquals(
+            setOf("高数", "英语"),
+            atTarget.map { it.name }.toSet(),
+            "目标格应两节课并存（实际 ${atTarget.map { it.name }}）",
+        )
 
         val englishAfter = result.first { it.id == "english" }
-        assertTrue(
-            8 !in englishAfter.selectedWeeks,
-            "冲突课只该丢第 8 周，其余周次保留（实际剩 ${englishAfter.selectedWeeks.size} 周）",
+        assertEquals(16, englishAfter.selectedWeeks.size, "冲突课一周都不该被删")
+    }
+
+    @Test
+    fun moveIdenticalCourseOntoItsTwin_keepsBothCourses() {
+        // 同名同教室的 twin 已占该周 → 不能合并，必须并存。
+        val thursday = course("thu", "英语", day = 4, start = 4, end = 5, weeks = (1..14).toList())
+        val friday = course("fri", "英语", day = 5, start = 4, end = 5, weeks = (1..14).toList())
+        repository.saveCourses(listOf(thursday, friday), notify = false)
+
+        val result = repository.moveCourseForWeek(
+            sourceCourseId = "thu",
+            week = 10,
+            targetDayOfWeek = 5,
+            targetStartSection = 4,
+            targetEndSection = 5,
+            targetWeek = 10,
         )
-        assertEquals(15, englishAfter.selectedWeeks.size)
+
+        val atTarget = result.at(week = 10, day = 5, start = 4, end = 5)
+        assertEquals(2, atTarget.size, "周五第 10 周应两节课并存（实际 ${atTarget.size} 条）")
+        assertEquals(0, result.at(week = 10, day = 4, start = 4, end = 5).size, "周四第 10 周应清空")
+
+        val source = result.first { it.id == "thu" }
+        assertEquals(13, source.selectedWeeks.size, "源课只该少掉第 10 周")
+        assertTrue(10 !in source.selectedWeeks)
+        // 周五那门课不该被改动
+        assertEquals((1..14).toList(), result.first { it.id == "fri" }.selectedWeeks)
+    }
+
+    @Test
+    fun moveOntoSameIdentityCourseMissingThatWeek_mergesIntoIt() {
+        // 对方那一周没课 → 正常合并周次，不新增重复课程
+        val mathA = course("a", "数学", day = 1, start = 1, end = 2, weeks = (1..5).toList())
+        val mathB = course("b", "数学", day = 1, start = 3, end = 4, weeks = (8..16).toList())
+        repository.saveCourses(listOf(mathA, mathB), notify = false)
+
+        val result = repository.moveCourseForWeek(
+            sourceCourseId = "a",
+            week = 3,
+            targetDayOfWeek = 1,
+            targetStartSection = 3,
+            targetEndSection = 4,
+            targetWeek = 3,
+        )
+
+        val atTarget = result.at(week = 3, day = 1, start = 3, end = 4)
+        assertEquals(1, atTarget.size, "同源课缺那一周时应合并，不该多出一条")
+        assertEquals("b", atTarget.first().id, "合并进已存在的那条")
+        assertTrue(3 in atTarget.first().selectedWeeks)
+        assertEquals(listOf(1, 2, 4, 5), result.first { it.id == "a" }.selectedWeeks)
     }
 
     @Test
@@ -186,8 +237,7 @@ class CourseRepositoryCrossWeekMoveTest {
 
     @Test
     fun moveToSameSlotOfWeekThatAlreadyHasIt_isNoOp() {
-        // 目标周本来就有这节课：挪过去是同一格同一内容，净效果只是源周少一节
-        // （用户视角 = 拖了一下课没了）→ 判为无事可做
+        // 目标周已有同一节课：拖过去等于把源周那节删掉 → 判为无事可做
         val math = course("math", "高数", day = 1, start = 1, end = 2)
         repository.saveCourses(listOf(math), notify = false)
 
