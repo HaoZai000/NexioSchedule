@@ -25,13 +25,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -89,8 +90,12 @@ internal data class TimelineSlot(
     val course: Course,
     val startMinute: Int,
     val endMinute: Int,
-    /** 同槽位还有别的课（卡片上画提示圆点） */
+    /** 其它周同槽还有课（画圆点；本周真冲突由 [conflictCount] 画数字） */
     val hasMultiple: Boolean = false,
+    /** 本周同槽课程数：>=2 表示真冲突，圆点换成数字 */
+    val conflictCount: Int = 0,
+    /** 同槽被折叠的课程及其独立分钟区间，用于原位截图。 */
+    val hiddenSlots: List<TimelineSlot> = emptyList(),
 )
 
 /** 时间轴的一列输入：列位置、该列实际显示的教学周、该列课程与状态标记。 */
@@ -165,25 +170,21 @@ internal fun parseHmMinutes(hm: String?): Int? {
     return (h * 60 + m).coerceIn(0, 24 * 60)
 }
 
-/** [minute] 落在哪一节（落在节间空隙取它前面那节）；作息为空时返回 1。 */
+/** [minute] 落在哪一节：节内取该节，节间空隙取紧接着的后一节 */
 internal fun sectionAtMinute(sectionTimes: Map<Int, String>, minute: Int): Int {
-    var best = 0
-    var bestStart = -1
-    var first = 0
-    var firstStart = Int.MAX_VALUE
-    sectionTimes.forEach { (section, text) ->
-        val start = parseHmMinutes(text.substringBefore('-').trim()) ?: return@forEach
-        if (first == 0 || start < firstStart) {
-            first = section
-            firstStart = start
-        }
-        if (start <= minute && start >= bestStart) {
-            best = section
-            bestStart = start
-        }
-    }
-    if (best != 0) return best
-    return if (first != 0) first else 1
+    val sections = sectionTimes.entries.mapNotNull { (section, text) ->
+        val parts = text.split('-')
+        val start = parseHmMinutes(parts.getOrNull(0)?.trim()) ?: return@mapNotNull null
+        val end = parseHmMinutes(parts.getOrNull(1)?.trim()) ?: return@mapNotNull null
+        Triple(section, start, end)
+    }.sortedBy { it.second }
+    if (sections.isEmpty()) return 1
+    // 节内：返回所在节
+    sections.firstOrNull { minute in it.second..it.third }?.let { return it.first }
+    // 空隙：返回开始时间晚于 minute 的最早一节
+    sections.firstOrNull { it.second > minute }?.let { return it.first }
+    // 晚于末节：归末节
+    return sections.last().first
 }
 
 /** 一节课的分钟数（作息里该节的时长）；解析不出来按 45 分钟。 */
@@ -238,30 +239,46 @@ internal fun buildTimelineWeek(
     days.forEach { day ->
         val representatives = day.courses
             .groupBy { courseSlotKey(it) }
-            .map { (_, group) ->
-                pickRepresentative(group, day.displayWeek, day.cancelledIds) to (group.size > 1)
-            }
-            .mapNotNull { (course, multiple) ->
+            .mapNotNull { (_, group) ->
+                val course = pickRepresentative(group, day.displayWeek, day.cancelledIds)
                 val range = courseMinuteRange(course, sectionTimes) ?: return@mapNotNull null
-                Triple(course, range, multiple)
+                val currentWeekCourses = group.filter { it.isActiveInWeek(day.displayWeek) }
+                TimelineSlot(
+                    course = course,
+                    startMinute = range.first,
+                    endMinute = range.second,
+                    hasMultiple = group.size > 1,
+                    // 只数本周有效的：别周还有课不算冲突
+                    conflictCount = currentWeekCourses.size,
+                    hiddenSlots = if (currentWeekCourses.isEmpty()) {
+                        emptyList()
+                    } else {
+                        HolidayCourseExclusion
+                            .selectDisplayCourses(currentWeekCourses, day.cancelledIds)
+                            .hidden
+                            .mapNotNull { hidden ->
+                                courseMinuteRange(hidden, sectionTimes)?.let { hiddenRange ->
+                                    TimelineSlot(hidden, hiddenRange.first, hiddenRange.second)
+                                }
+                            }
+                    },
+                ) to course.isActiveInWeek(day.displayWeek)
             }
-            // 与网格同序：非本周先画、本周后画（后者压在上面），组内保持输入顺序。
+            // 与网格同序：非本周先画、本周后画（后者压在上面）；
+            // 组内按开始时间倒序渲染——开始越早的越晚画、越在上面。
             // 叠压时谁在上层必须和网格一致，否则两视图露出来的不是同一张
-            .sortedBy { if (it.first.isActiveInWeek(day.displayWeek)) 1 else 0 }
+            .sortedWith(
+                compareBy<Pair<TimelineSlot, Boolean>> { if (it.second) 1 else 0 }
+                    .thenByDescending { it.first.startMinute }
+            )
+            .map { it.first }
 
         if (representatives.isNotEmpty()) {
-            earliest = minOf(earliest, representatives.minOf { it.second.first })
-            latest = maxOf(latest, representatives.maxOf { it.second.second })
+            earliest = minOf(earliest, representatives.minOf { it.startMinute })
+            latest = maxOf(latest, representatives.maxOf { it.endMinute })
         }
 
-        byDay[day.day] = representatives.map { triple ->
-            TimelineSlot(
-                course = triple.first,
-                startMinute = triple.second.first,
-                endMinute = triple.second.second,
-                hasMultiple = triple.third,
-            )
-        }
+        byDay[day.day] = representatives
     }
 
     // 特殊时间块（早读/午自习等）也要占时间轴，否则它们落在窗口外画不出来。
@@ -319,7 +336,8 @@ internal fun TimelineWeekGrid(
     contentBottomPadding: Dp,
     scrollState: ScrollState,
     scrollBehavior: SharedScrollBehavior?,
-    onCourseClick: (Course, Int) -> Unit,
+    onCourseClick: (Course, Rect, Int) -> Unit,
+    expandedCourseIds: Set<String> = emptySet(),
     /** 长按课程（root 坐标的卡片中心与尺寸，见 `CourseCard.onLongPressStart`） */
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit = { _, _, _, _, _, _ -> },
     /** 点空白时段：[TimelineDay] + 落点的当天分钟 */
@@ -350,7 +368,6 @@ internal fun TimelineWeekGrid(
     // 横带与课程卡同处 TimelineAxis 的 fillMaxWidth 坐标系，外层 Column 已扣过屏边距，
     // 这里只需跳过左侧时间列；SpecialBandOverlay 内部自己留了 2dp 横缝。
     val dayRange = remember(days) { days.map { it.displayDay } }
-    val bandStartPadding = sectionColumnWidth
 
     // 进入本页时把「现在」带到顶部下方约一小时处：网格的滚动值按节次算，直接沿用会落在无意义的位置。
     // 等一帧再滚：测量前 maxValue 还是 0，scrollTo 会被钳回顶部。
@@ -409,7 +426,7 @@ internal fun TimelineWeekGrid(
                             .fillMaxWidth()
                             .height(height)
                             .offset(y = top)
-                            .padding(start = bandStartPadding)
+                            .padding(start = sectionColumnWidth)
                     ) {
                         SpecialBandOverlay(
                             name = block.name,
@@ -442,7 +459,7 @@ internal fun TimelineWeekGrid(
                     onCourseLongPress = onCourseLongPress,
                     onEmptyTap = onEmptyTap,
                     onPendingAddClick = onPendingAddClick,
-                    isCourseHidden = { (it.id to day.displayWeek) in activeHiddenSlots },
+                    isCourseHidden = { it.id in expandedCourseIds || (it.id to day.displayWeek) in activeHiddenSlots },
                     pendingAdd = pendingAdd?.takeIf { it.day == day.day },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
@@ -605,7 +622,7 @@ private fun TimelineDayLane(
     day: TimelineDay,
     style: TimelineCardStyle,
     isTablet: Boolean,
-    onCourseClick: (Course, Int) -> Unit,
+    onCourseClick: (Course, Rect, Int) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onEmptyTap: (TimelineDay, Int) -> Unit,
     onPendingAddClick: (TimelineDay, Int, Int) -> Unit,
@@ -621,7 +638,7 @@ private fun TimelineDayLane(
                 .pointerInput(day.day, slots, windowStart, windowEnd) {
                     detectTapGestures { offset ->
                         val minute = windowStart + (offset.y / MinuteHeight.toPx()).toInt()
-                        if (minute < windowStart || minute >= windowEnd) return@detectTapGestures
+                        if (minute !in windowStart..<windowEnd) return@detectTapGestures
                         if (slots.any { minute >= it.startMinute && minute < it.endMinute }) {
                             return@detectTapGestures
                         }
@@ -641,7 +658,7 @@ private fun TimelineDayLane(
             isCourseCancelled = { it.id in day.cancelledIds },
             isWorkSwap = day.isWorkSwap,
             isCourseHidden = isCourseHidden,
-            onCourseClick = { course -> onCourseClick(course, day.displayWeek) },
+            onCourseClick = { course, anchor -> onCourseClick(course, anchor, day.displayWeek) },
             onCourseLongPress = { course, cx, cy, w, h ->
                 onCourseLongPress(course, cx, cy, w, h, day.displayWeek)
             },
@@ -690,9 +707,39 @@ internal fun TimelineCardsLayer(
     isCourseCancelled: (Course) -> Boolean,
     isWorkSwap: Boolean,
     isCourseHidden: (Course) -> Boolean = { false },
-    onCourseClick: (Course) -> Unit,
+    onCourseClick: (Course, Rect) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
 ) {
+    // 隐藏副本保持真实位置与时长，并在代表卡之前绘制。
+    var drawOrder = 0
+    slots.forEach { slot ->
+        slot.hiddenSlots.forEach { hiddenSlot ->
+            val hidden = hiddenSlot.course
+            key("capture-${hidden.id}") {
+                TimelineSlotCard(
+                    course = hidden,
+                    top = MinuteHeight * (hiddenSlot.startMinute - windowStart).toFloat(),
+                    heightDp = (MinuteHeight * (hiddenSlot.endMinute - hiddenSlot.startMinute).toFloat())
+                        .value.coerceAtLeast(MIN_CARD_HEIGHT_DP).dp,
+                    style = style,
+                    isTablet = isTablet,
+                    isActive = true,
+                    isHoliday = isCourseHoliday(hidden),
+                    isCancelled = isCourseCancelled(hidden),
+                    isWorkSwap = isWorkSwap,
+                    hasMultiple = slot.hasMultiple,
+                    conflictCount = slot.conflictCount,
+                    isHidden = false,
+                    revealModifier = Modifier,
+                    captureOnly = true,
+                    sourceOrder = drawOrder++,
+                    onClick = { _ -> },
+                    onLongPress = { _, _, _, _ -> },
+                )
+            }
+        }
+    }
+
     // 身份只按 course.id；状态翻转不算增删，交给 replay
     val cardPresence = rememberRevealPresence(slots) { it.course.id }
     cardPresence.forEach { presence ->
@@ -716,43 +763,89 @@ internal fun TimelineCardsLayer(
                 stateReveal.isAnimating -> Modifier.scheduleRevealLayer(stateReveal)
                 else -> Modifier
             }
-            CourseCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .offset(y = top)
-                    .then(revealModifier),
+            TimelineSlotCard(
                 course = slot.course,
-                // 原位隐形而非摘掉整卡，否则后续卡会串位
-                isDragging = isCourseHidden(slot.course),
-                // 按 customCardHeightDp 定高，与网格自定义时间课同一路径
-                customCardHeightDp = heightDp,
-                isDark = style.isDark,
-                isCurrentWeek = isActive,
-                isHoliday = isCourseHoliday(slot.course),
-                isCourseCancelled = isCourseCancelled(slot.course),
-                isWorkSwap = isWorkSwap,
-                hasMultipleCourses = slot.hasMultiple,
-                softGlassSurface = style.softGlassSurface,
-                cardAlpha = style.cardAlpha,
-                cardSurfaceAlpha = style.cardSurfaceAlpha,
-                solidBackingColor = style.solidBacking,
-                cardHeightPerSection = style.cardHeightPerSection,
-                cardCornerRadius = style.cardCornerRadius,
+                top = top,
+                heightDp = heightDp.dp,
+                style = style,
                 isTablet = isTablet,
-                cardContentAlignment = style.cardContentAlignment,
-                cardTextColor = style.cardTextColor,
-                cardTextScale = style.cardTextScale,
-                showClassroom = style.showClassroom,
-                showTeacher = style.showTeacher,
-                // 阅读视图不做拖拽
-                dragEnabled = false,
-                onClick = { onCourseClick(slot.course) },
-                onLongPressStart = { cx, cy, w, h ->
-                    onCourseLongPress(slot.course, cx, cy, w, h)
-                },
+                isActive = isActive,
+                isHoliday = isCourseHoliday(slot.course),
+                isCancelled = isCourseCancelled(slot.course),
+                isWorkSwap = isWorkSwap,
+                hasMultiple = slot.hasMultiple,
+                conflictCount = slot.conflictCount,
+                isHidden = isCourseHidden(slot.course),
+                revealModifier = revealModifier,
+                captureOnly = false,
+                sourceOrder = drawOrder,
+                onClick = { anchor -> onCourseClick(slot.course, anchor) },
+                onLongPress = { cx, cy, w, h -> onCourseLongPress(slot.course, cx, cy, w, h) },
             )
+            drawOrder++
         }
     }
+}
+
+/** 时间轴上一张卡：代表卡与「只作截图的副本」共用同一套外观参数。 */
+@Composable
+private fun TimelineSlotCard(
+    course: Course,
+    top: Dp,
+    heightDp: Dp,
+    style: TimelineCardStyle,
+    isTablet: Boolean,
+    isActive: Boolean,
+    isHoliday: Boolean,
+    isCancelled: Boolean,
+    isWorkSwap: Boolean,
+    hasMultiple: Boolean,
+    conflictCount: Int,
+    isHidden: Boolean,
+    revealModifier: Modifier,
+    captureOnly: Boolean,
+    /** 本图层的绘制序号，浮层还原遮挡关系用。 */
+    sourceOrder: Int = -1,
+    onClick: (Rect) -> Unit,
+    onLongPress: (Float, Float, Float, Float) -> Unit,
+) {
+    CourseCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset(y = top)
+            .then(revealModifier)
+            // 副本画在代表卡下层、几乎全透明：视觉不可见，但逐卡录制能拿到内容
+            .then(if (captureOnly) Modifier.alpha(0.002f) else Modifier),
+        course = course,
+        // 原位隐形而非摘掉整卡，否则后续卡会串位
+        isDragging = isHidden,
+        // 按 customCardHeightDp 定高，与网格自定义时间课同一路径
+        customCardHeightDp = heightDp.value,
+        isDark = style.isDark,
+        isCurrentWeek = isActive,
+        isHoliday = isHoliday,
+        isCourseCancelled = isCancelled,
+        isWorkSwap = isWorkSwap,
+        hasMultipleCourses = hasMultiple,
+        conflictCourseCount = conflictCount,
+        softGlassSurface = style.softGlassSurface,
+        cardAlpha = style.cardAlpha,
+        cardSurfaceAlpha = style.cardSurfaceAlpha,
+        solidBackingColor = style.solidBacking,
+        cardHeightPerSection = style.cardHeightPerSection,
+        cardCornerRadius = style.cardCornerRadius,
+        isTablet = isTablet,
+        cardContentAlignment = style.cardContentAlignment,
+        cardTextColor = style.cardTextColor,
+        cardTextScale = style.cardTextScale,
+        showClassroom = style.showClassroom,
+        showTeacher = style.showTeacher,
+        // 阅读视图不做拖拽
+        dragEnabled = false,
+        onClick = onClick,
+        onLongPressStart = onLongPress,
+        sourceOrder = sourceOrder,
+    )
 }
 
 // ── 小工具 ───────────────────────────────────────────────────────────

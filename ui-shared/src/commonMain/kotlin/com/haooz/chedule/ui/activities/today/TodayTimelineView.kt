@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,8 +41,6 @@ import com.haooz.chedule.ui.activities.classschedule.rememberAppMinuteClock
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.theme.rememberCourseColors
 import com.haooz.softglass.shape.ContinuousCapsule
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
 import com.haooz.nexioui.theme.NexioTheme
 
 /** 今日页时间轴的刻度列宽：与课表页手机端一致，两页观感对齐。 */
@@ -49,6 +50,11 @@ private val TodayTimelineAxisWidth = 36.dp
 private val AccentBarWidth = 4.dp
 
 /**
+ * 今日页时间轴卡片的圆角。展开形变的缩略图按它裁，才对得上原卡。
+ */
+internal const val TodayTimelineCornerRadius = 16f
+
+/**
  * 今日页时间轴的卡片外观。
  *
  * 不复用课表页的 `CourseCard`：今日页是「大圆角整块 + 左对齐三行」，课表页是「小格子居中课名」。
@@ -56,7 +62,7 @@ private val AccentBarWidth = 4.dp
 internal data class TodayTimelineStyle(
     val isDark: Boolean,
     val surfaceOpacity: Float,
-    val cornerRadius: Float = 16f,
+    val cornerRadius: Float = TodayTimelineCornerRadius,
     val showClassroom: Boolean = true,
     val showTeacher: Boolean = true,
 )
@@ -73,7 +79,9 @@ internal fun TodayTimelineSection(
     pageWeek: Int,
     isToday: Boolean,
     style: TodayTimelineStyle,
-    onCourseClick: (Course) -> Unit,
+    onCourseClick: (Course, Rect) -> Unit,
+    /** 宿主形变期间要隐藏的源卡 id；仍参与布局与锚点测量，只是不绘制 */
+    expandedSourceId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     // 单列的 day key 用 0 占位：buildTimelineWeek 只把 day 当列标识
@@ -104,6 +112,7 @@ internal fun TodayTimelineSection(
                 layout = layout,
                 style = style,
                 onCourseClick = onCourseClick,
+                expandedSourceId = expandedSourceId,
             )
         }
     }
@@ -115,21 +124,32 @@ private fun TodayTimelineCards(
     slots: List<TimelineSlot>,
     layout: TimelineWeek,
     style: TodayTimelineStyle,
-    onCourseClick: (Course) -> Unit,
+    onCourseClick: (Course, Rect) -> Unit,
+    expandedSourceId: String?,
 ) {
-    slots.forEach { slot ->
+    val anchors = remember(slots) { Array(slots.size) { Rect.Zero } }
+    slots.forEachIndexed { index, slot ->
         val top = MinuteHeight * ((slot.startMinute - layout.windowStart).toFloat())
         val heightDp = (MinuteHeight * ((slot.endMinute - slot.startMinute).toFloat()))
             .value.coerceAtLeast(MIN_CARD_HEIGHT_DP)
         TodayTimelineCard(
             slot = slot,
             style = style,
-            onClick = { onCourseClick(slot.course) },
+            captureOrder = index,
+            onClick = { onCourseClick(slot.course, anchors[index]) },
             modifier = Modifier
+                .alpha(if (slot.course.id == expandedSourceId) 0f else 1f)
                 .fillMaxWidth()
                 .offset(y = top)
                 .height(heightDp.dp)
-                .padding(2.dp),
+                .padding(2.dp)
+                .onGloballyPositioned { coords ->
+                    val origin = coords.localToRoot(Offset.Zero)
+                    anchors[index] = Rect(
+                        origin.x, origin.y,
+                        origin.x + coords.size.width, origin.y + coords.size.height,
+                    )
+                },
         )
     }
 }
@@ -144,6 +164,7 @@ private fun TodayTimelineCards(
 private fun TodayTimelineCard(
     slot: TimelineSlot,
     style: TodayTimelineStyle,
+    captureOrder: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -163,6 +184,8 @@ private fun TodayTimelineCard(
     BlurCard(
         cornerRadius = style.cornerRadius.dp,
         surfaceOpacity = style.surfaceOpacity,
+        captureKey = course.id,
+        captureOrder = captureOrder,
         modifier = modifier,
     ) {
         // 点击放在卡片内容层：与今日列表版课程行同一套（默认 indication，即卡面上的按压反馈），

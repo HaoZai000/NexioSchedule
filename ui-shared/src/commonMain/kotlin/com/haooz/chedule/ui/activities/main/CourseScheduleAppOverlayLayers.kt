@@ -60,9 +60,12 @@ import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.basic.ShortcutMenu
 import com.haooz.chedule.ui.basic.ShortcutMenuItem
 import com.haooz.chedule.ui.basic.ShortcutMenuShadowPadding
+import com.haooz.chedule.ui.screens.CourseExpandOverlay
+import com.haooz.chedule.ui.screens.ExpandOverlayBlurDp
 import com.haooz.chedule.ui.components.CrossWeekDropHint
 import com.haooz.chedule.ui.components.EdgeAutoPageIndicator
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
+import com.haooz.chedule.ui.components.withNoteSaved
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.nexioui.motion.CustomizePageEasing
@@ -70,6 +73,7 @@ import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
+import com.haooz.chedule.ui.screens.AddCourseDialog
 import com.haooz.chedule.ui.screens.CombinationThumbnail
 import com.haooz.chedule.ui.screens.CourseDetailScreen
 import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
@@ -101,9 +105,9 @@ import com.haooz.nexioui.icon.extended.Paste
 import com.haooz.nexioui.theme.NexioTheme
 
 /**
- * 课表主界面「浮层组」：浮动卡片 / 交换飞行、快捷菜单、课表外观页、详情页、切换课表、排班 loading。
+ * 课表主界面「浮层组」：浮动卡片 / 交换飞行、快捷菜单、课表外观页、课程展开大卡、详情页、切换课表、排班 loading。
  *
- * 层级顺序固定：详情页必须盖在弹窗层之上。
+ * 层级顺序固定：课程展开大卡、详情页必须盖在弹窗层之上。
  */
 @Composable
 internal fun BoxScope.CourseScheduleAppOverlayLayers(
@@ -116,11 +120,11 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
     with(state) {
         val density = densityProvider
         HostedOverlay(
-            active = floatingCardVisible || swapFlightVisible ||
+            active = floatingCardVisible ||
                     shortcutMenuVisible || shortcutMenuCourse != null || emptyCellMenuTarget != null ||
                     showCustomizePage || isCustomizeExiting || isWindowCutoutActive || customizeCoverActive ||
                     snapshotCoverBitmap != null || showDetail || detailSnapshot != null ||
-                    showShiftLoading || shiftLoadingActive,
+                    expandedCardRequest != null || showShiftLoading || shiftLoadingActive,
         ) {
             // 浮层主题跟壁纸/应用设置
             val overlayEffectiveForcedDark =
@@ -132,18 +136,16 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 isDark = overlayEffectiveDark,
                 hasWallpaper = wallpaperBitmap != null
             )
-            // 浮层玻璃的采样层 = 壁纸 + 所有页面内容（不含顶栏/菜单）。
-            // 浮层画在录制层**之上**，所以只能从外部采，正好能连课程卡片一起录进来。
-            // 无材质档时各页内容层根本没挂录制层，此时喂进去只会采到空像素 —— 直接退回纯色卡片。
-            // 样式与网格卡片同一份，只压暗一档（大模糊底只能采自身矩形，压在亮卡片上会偏亮）。
+            // 浮层玻璃的采样层 = 壁纸 + 所有页面内容（不含顶栏/菜单）
             val overlayGlassStyle = rememberOverlayGlassStyle(scheduleGlassStyle)
-            // 无壁纸时网格卡片是普通半透明表面，浮层同档不挂玻璃。
+            // 无壁纸时网格卡片是普通半透明表面
+            // 有壁纸时用最上方的采样层：页内容（顶栏随页录制）+ 底栏 + 悬浮钮
             val overlayGlassBackdrop = if (
                 AppMaterialSettings.isNoneTier() || wallpaperBitmap == null
             ) {
                 null
             } else {
-                mainContentBackdrop
+                state.overlayGlassBackdrop
             }
             // 拖浮层跟手高光的中心（px，非 state：只在 draw 里写，不触发额外失效）
             val glowCenterPx = remember { FloatArray(2) }
@@ -170,9 +172,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     floatingOffsetX.floatValue
                     floatingOffsetY.floatValue
                     floatingScale.value
-                    swapFlightOffsetX.value
-                    swapFlightOffsetY.value
-                    swapFlightScale.value
                 }
             }
             AppNexioTheme(colors = overlayPageColors) {
@@ -306,42 +305,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                     isTablet = isTablet,
                                     // 浮层 Box 高度原样传给卡片：两者高度不同时按顶部对齐，浮层视觉中心会偏上。
                                     customCardHeightDp = with(density) { heightPx.toDp().value },
-                                )
-                            }
-                        }
-                    }
-                    if (swapFlightVisible) {
-                        val swapCourse = swapFlightCourse
-                        if (swapCourse != null) {
-                            val centerX = swapFlightOriginCenter.x + swapFlightOffsetX.value
-                            val centerY = swapFlightOriginCenter.y + swapFlightOffsetY.value
-                            val widthPx = swapFlightWidth
-                            val sectionCount = swapCourse.endSection - swapCourse.startSection + 1
-                            val sectionH = gridGeometry?.sectionHeightPx
-                                ?: with(density) { displayAppearance.cardHeight.dp.toPx() }
-                            val heightPx = sectionCount * sectionH
-                            val offsetX = with(density) { (centerX - widthPx / 2f).toDp() }
-                            val offsetY = with(density) { (centerY - heightPx / 2f).toDp() }
-                            val width = with(density) { widthPx.toDp() }
-                            val height = with(density) { heightPx.toDp() }
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = offsetX, y = offsetY)
-                                    .size(width = width, height = height)
-                                    .padding(vertical = 2.dp)
-                                    .graphicsLayer {
-                                        scaleX = swapFlightScale.value
-                                        scaleY = swapFlightScale.value
-                                    }
-                            ) {
-                                OverlayCourseCard(
-                                    course = swapCourse,
-                                    isCurrentWeek = true,
-                                    appearance = displayAppearance,
-                                    backdrop = overlayGlassBackdrop,
-                                    style = overlayGlassStyle,
-                                    solidBacking = floatSolidBacking,
-                                    isTablet = isTablet,
                                 )
                             }
                         }
@@ -859,14 +822,64 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     onSystemBarsChanged(false, false)
                 }
             }
+            // 展开卡参数：手动硬编码，不跟随外观设置。要调效果直接改这四个数。
+            val expandCardSurfaceAlphaLight = 0f
+            val expandCardSurfaceAlphaDark = 0.42f
+            val expandCardBlurDpLight = 16f
+            val expandCardBlurDpDark = 16f
+            expandedCardRequest?.let { request ->
+                AppNexioTheme(colors = overlayPageColors) {
+                    val expandCardDark = overlayEffectiveDark
+                    val expandCardSurfaceAlpha =
+                        if (expandCardDark) expandCardSurfaceAlphaDark else expandCardSurfaceAlphaLight
+                    val expandCardBlurPx = with(density) {
+                        (if (expandCardDark) expandCardBlurDpDark else expandCardBlurDpLight).dp.toPx()
+                    }
+                    CourseExpandOverlay(
+                        request = request,
+                        onDismiss = { expandedCardRequest = null },
+                        // 展开卡用局部变量：有壁纸=最上层（顶栏+底栏+页），无壁纸=null 退回纯色。
+                        glassBackdrop = overlayGlassBackdrop,
+                        glassStyle = overlayGlassStyle,
+                        glassBacking = floatSolidBacking,
+                        glassTintAlpha = displayAppearance.cardAlpha,
+                        glassSurfaceAlpha = expandCardSurfaceAlpha,
+                        glassBlurSigmaPx = expandCardBlurPx,
+                        isDark = expandCardDark,
+                        addButtonBackdrop = state.overlayGlassBackdrop,
+                        // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
+                        sectionTimes = settingsViewModel.sectionTimes.value,
+                        // 背景模糊跟形变进度同一条曲线：卡片长多少，底下就糊多少
+                        onProgress = { progress ->
+                            managePageBlurRadius.snapTo(progress * ExpandOverlayBlurDp)
+                        },
+                        onEdit = { course ->
+                            viewModel.showEditDialog(course)
+                        },
+                        onAdd = { course ->
+                            viewModel.showAddDialog(
+                                course.dayOfWeek,
+                                course.startSection,
+                                course.endSection,
+                            )
+                        },
+                        onNoteSave = { course, week, text ->
+                            val updated = course.withNoteSaved(week, text)
+                            viewModel.updateCourse(updated)
+                            expandedCardRequest = expandedCardRequest?.let { current ->
+                                current.copy(courses = current.courses.map {
+                                    if (it.id == updated.id) updated else it
+                                })
+                            }
+                        },
+                    )
+                }
+            }
         }
-        // 课程详情页必须盖在弹窗层之上（见 HostOverlayEntry.abovePopups）：它是在课程表弹出的
-        // 「课程详情」底部弹窗里点卡片长出来的，弹窗得留在它下面（对齐 Android 的层级）。
         HostedOverlay(
             active = showDetail || detailSnapshot != null || detailBackgroundSnapshot != null,
             abovePopups = true,
         ) {
-            // 详情 morph 背景：整屏快照独立缩放，和详情页同层，底部 sheet 一并被背景盖住
             detailBackgroundSnapshot?.let { background ->
                 MirroredSnapshotBackdrop(
                     snapshot = background,
@@ -1185,6 +1198,56 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 onActivityChanged = { shiftLoadingActive = it },
             )
         }
+
+        // 添加 / 编辑课程弹窗：必须在最上层，盖住展开大卡、详情、切换课表等所有浮层
+        val showAddDialog by viewModel.showAddDialog.collectAsState()
+        val addDialogEditingCourse by viewModel.editingCourse.collectAsState()
+        val addDialogSelectedStart by viewModel.selectedStartSection.collectAsState()
+        val addDialogSelectedEnd by viewModel.selectedEndSection.collectAsState()
+        val addDialogSectionTimes by settingsViewModel.sectionTimes.collectAsState()
+        val addDialogDefaultWeeks by viewModel.addDialogDefaultWeeks.collectAsState()
+        val addDialogCustomTime by viewModel.addDialogCustomTime.collectAsState()
+        HostedOverlay(
+            active = showAddDialog,
+            abovePopups = true,
+        ) {
+            AddCourseDialog(
+                show = showAddDialog,
+                course = addDialogEditingCourse,
+                selectedDay = viewModel.selectedDay.collectAsState().value,
+                liquidGlassBackdrop = state.overlayGlassBackdrop,
+                totalWeeks = totalWeeks,
+                totalSections = totalSections,
+                defaultStartSection = addDialogEditingCourse?.startSection ?: addDialogSelectedStart,
+                defaultEndSection = addDialogEditingCourse?.endSection ?: addDialogSelectedEnd,
+                defaultWeeks = addDialogDefaultWeeks,
+                defaultCustomStartTime = addDialogCustomTime?.first,
+                defaultCustomEndTime = addDialogCustomTime?.second,
+                getConflictHints = { dayOfWeek, startSection, endSection, weeks, excludeIds, startTime, endTime ->
+                    viewModel.getConflictHints(
+                        dayOfWeek, startSection, endSection, weeks, excludeIds.toSet(), startTime, endTime
+                    )
+                },
+                onDismiss = { viewModel.hideDialog() },
+                onConfirm = { course ->
+                    if (addDialogEditingCourse != null) {
+                        viewModel.updateCourse(course)
+                        expandedCardRequest = expandedCardRequest?.let { current ->
+                            current.copy(courses = current.courses.map {
+                                if (it.id == course.id) course else it
+                            })
+                        }
+                    } else {
+                        viewModel.addCourse(course)
+                    }
+                },
+                onDelete = { courseId ->
+                    viewModel.deleteCourse(courseId)
+                    expandedCardRequest = null
+                },
+                sectionTimes = addDialogSectionTimes,
+            )
+        }
     }
 }
 
@@ -1226,6 +1289,6 @@ private fun OverlayCourseCard(
         showClassroom = appearance.showClassroom,
         showTeacher = appearance.showTeacher,
         disablePadding = true,
-        onClick = {},
+        onClick = { _ -> },
     )
 }

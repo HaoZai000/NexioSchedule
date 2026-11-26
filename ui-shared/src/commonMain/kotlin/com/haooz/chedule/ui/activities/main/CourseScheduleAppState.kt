@@ -49,6 +49,7 @@ import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
+import com.haooz.chedule.ui.screens.CourseExpandRequest
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.SharedFileIntent
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
@@ -336,12 +337,7 @@ class CourseScheduleAppState {
         dropTargetRevision++
     }
     var animateInCourseIds by mutableStateOf(setOf<String>())
-    var showRescheduleConflictDialog by mutableStateOf(false)
-    var pendingConflictCourse by mutableStateOf<Course?>(null)
-    /** 第一步选了覆盖/交换：等选择弹窗退出动画结束再开第二步确认弹窗 */
-    var pendingConflictResolution by mutableStateOf<ConflictResolution?>(null)
-    /** 第二步确认弹窗展示的操作；null = 不显示 */
-    var conflictConfirmResolution by mutableStateOf<ConflictResolution?>(null)
+    var expandedCardRequest by mutableStateOf<CourseExpandRequest?>(null)
 
     // 退出动画期间保持 true，结束后原卡片 alpha 恢复 1
     var floatingCardVisible by mutableStateOf(false)
@@ -384,18 +380,6 @@ class CourseScheduleAppState {
     var landRippleCenter by mutableStateOf(Offset.Zero)
     var landRippleToken by mutableIntStateOf(0)
 
-    // 冲突悬停：浮层停在目标卡上方等待用户选择
-    var isConflictHover by mutableStateOf(false)
-    var conflictHoverBobJob by mutableStateOf<Job?>(null)
-
-    // 交换时目标课作为第二浮层交叉飞行
-    var swapFlightVisible by mutableStateOf(false)
-    var swapFlightCourse by mutableStateOf<Course?>(null)
-    var swapFlightOriginCenter by mutableStateOf(Offset.Zero)
-    var swapFlightWidth by mutableFloatStateOf(0f)
-    val swapFlightOffsetX = Animatable(0f)
-    val swapFlightOffsetY = Animatable(0f)
-    val swapFlightScale = Animatable(1f)
     var shortcutMenuCourse by mutableStateOf<Course?>(null)
     var shortcutMenuVisible by mutableStateOf(false)
     var shortcutMenuPosition by mutableStateOf(Offset.Zero)
@@ -876,16 +860,6 @@ class CourseScheduleAppState {
         landRippleCenter = center
         landRippleToken++
     }
-    val stopConflictHover: () -> Unit = {
-        conflictHoverBobJob?.cancel()
-        conflictHoverBobJob = null
-        isConflictHover = false
-    }
-    val clearSwapFlight: () -> Unit = {
-        swapFlightVisible = false
-        swapFlightCourse = null
-    }
-
     /**
      * 浮层收尾的统一定额：位置、缩放、拖拽残留全部归零。
      *
@@ -909,17 +883,10 @@ class CourseScheduleAppState {
 
     /** 直接取消浮层（返回键 / 点空白 / 无有效落点）：先弹回 1.0 再收尾，让原卡片的 alpha 平滑恢复。 */
     val dismissFloatingCard: () -> Unit = {
-        stopConflictHover()
-        clearSwapFlight()
         // 浮层可能不走 onCourseDragEnd 就被关掉，自动翻周必须一起停
         stopEdgeAutoPage()
         // 高光 / 提示都看它：不在收尾路径里复位会一直亮着
         isFloatingCardDragging = false
-        // 浮层都没了，冲突选择 / 二次确认不能留在屏幕上
-        showRescheduleConflictDialog = false
-        pendingConflictResolution = null
-        conflictConfirmResolution = null
-        pendingConflictCourse = null
         coroutineScope.launch {
             floatingScale.animateTo(1f, tween(durationMillis = 180))
             settleFloatingCard()
@@ -1319,161 +1286,6 @@ class CourseScheduleAppState {
             }
         } else {
             onFinished()
-        }
-    }
-
-    /** 冲突取消 / 覆盖确认：沿用粘贴节奏从当前悬停位置飞到 [destOffsetX]/[destOffsetY]。 */
-    fun flyFloatingCardWithPasteMotion(destOffsetX: Float, destOffsetY: Float) {
-        stopConflictHover()
-        coroutineScope.launch {
-            isSnapping = true
-            isPasteFlight = true
-            floatingScale.snapTo(1f)
-            runFloatingFlight(
-                startX = floatingOffsetX.floatValue,
-                startY = floatingOffsetY.floatValue,
-                endX = destOffsetX,
-                endY = destOffsetY,
-                rippleCenter = {
-                    Offset(
-                        draggedCardPosition.x + destOffsetX,
-                        draggedCardPosition.y + destOffsetY
-                    )
-                },
-            )
-            clearSwapFlight()
-            settleFloatingCard()
-        }
-    }
-
-    /**
-     * 源课的「回程锚点」：同一张卡的位置，但跨周时只取**相邻页**（偏一屏）。
-     *
-     * 第 7 周拖到第 10 周后取消/交换，真实源周在屏幕外三页远；飞那么远用户也看不见，
-     * 只要往源周方向飞出一屏（第 9 周同位置）就够了。同周时就是本页原格中心。
-     */
-    private fun sourceHomeCenter(source: Course): Offset {
-        val span = source.endSection - source.startSection
-        val base = computeTargetCenter(draggedColumnDay, source.startSection, span)
-            ?: computeTargetCenter(source.dayOfWeek, source.startSection, span)
-            ?: Offset(
-                draggedCardPosition.x + floatingOffsetX.floatValue,
-                draggedCardPosition.y + floatingOffsetY.floatValue
-            )
-        val pageDelta = when {
-            draggedWeek < currentViewingWeek -> -1
-            draggedWeek > currentViewingWeek -> 1
-            else -> 0
-        }
-        return if (pageDelta == 0) base
-        else Offset(base.x + pageDelta * latestScreenWPx, base.y)
-    }
-
-    // 冲突取消：飞到源周方向的相邻页（同周则回原格）
-    val flyFloatingCardHome: () -> Unit = {
-        val source = draggedCardCourse
-        if (source != null) {
-            val home = sourceHomeCenter(source)
-            flyFloatingCardWithPasteMotion(
-                home.x - draggedCardPosition.x,
-                home.y - draggedCardPosition.y
-            )
-        } else {
-            flyFloatingCardWithPasteMotion(0f, 0f)
-        }
-    }
-
-    // 覆盖确认：粘贴节奏飞到目标格
-    val flyFloatingCardToDropTarget: () -> Unit = {
-        val source = draggedCardCourse
-        val target = pendingDropTarget
-        if (source != null && target != null) {
-            val span = source.endSection - source.startSection
-            val targetCenter = computeTargetCenter(target.first, target.second, span)
-            if (targetCenter != null) {
-                flyFloatingCardWithPasteMotion(
-                    targetCenter.x - draggedCardPosition.x,
-                    targetCenter.y - draggedCardPosition.y
-                )
-            } else {
-                dismissFloatingCard()
-            }
-        } else {
-            dismissFloatingCard()
-        }
-    }
-
-    // 交换双浮层交叉飞行（480ms / 1→1.4→1.0）
-    val flySwapCards: (conflictCourse: Course) -> Unit = { conflictCourse ->
-        stopConflictHover()
-        val source = draggedCardCourse
-        val dropTarget = pendingDropTarget
-        if (source == null || dropTarget == null) {
-            clearSwapFlight()
-            dismissFloatingCard()
-        } else {
-            val sourceSpan = source.endSection - source.startSection
-            val targetCenter = computeTargetCenter(dropTarget.first, dropTarget.second, sourceSpan)
-            val occupiedSpan = conflictCourse.endSection - conflictCourse.startSection
-            // 冲突课所在**列**：调课日列的数据星期 ≠ 列星期，几何必须按列取
-            val conflictColumn = columnForDataPosition(
-                conflictCourse.dayOfWeek,
-                dataPositionForColumn(dropTarget.first).second
-            )
-            val occupiedCenter = computeTargetCenter(
-                conflictColumn,
-                conflictCourse.startSection,
-                occupiedSpan
-            )
-            if (targetCenter == null || occupiedCenter == null) {
-                clearSwapFlight()
-                dismissFloatingCard()
-            } else {
-                coroutineScope.launch {
-                    val bounds = gridGeometry?.dayBounds?.get(conflictColumn)
-                    val cardPadPx = with(densityProvider) { 2.dp.toPx() }
-                    swapFlightCourse = conflictCourse
-                    swapFlightOriginCenter = occupiedCenter
-                    swapFlightWidth = if (bounds != null && bounds.size >= 2) {
-                        (bounds[1] - bounds[0] - cardPadPx * 2f).coerceAtLeast(1f)
-                    } else {
-                        draggedCardSize.x
-                    }
-                    swapFlightOffsetX.snapTo(0f)
-                    swapFlightOffsetY.snapTo(0f)
-                    swapFlightScale.snapTo(1f)
-                    swapFlightVisible = true
-
-                    isSnapping = true
-                    isPasteFlight = true
-                    floatingScale.snapTo(1f)
-                    // 冲突课飞向源周：跨周时只到相邻页同位置（屏幕外一屏），
-                    // 不飞回真实源周（可能隔好几页，用户也看不到）
-                    val sourceHome = sourceHomeCenter(source)
-                    val tgtEndX = sourceHome.x - occupiedCenter.x
-                    val tgtEndY = sourceHome.y - occupiedCenter.y
-
-                    // 两张卡片交叉飞行：主卡片各自插值到目标格，冲突卡同步位移与缩放
-                    runFloatingFlight(
-                        startX = floatingOffsetX.floatValue,
-                        startY = floatingOffsetY.floatValue,
-                        endX = targetCenter.x - draggedCardPosition.x,
-                        endY = targetCenter.y - draggedCardPosition.y,
-                        rippleCenter = { targetCenter },
-                        onFrame = { t, scale ->
-                            swapFlightOffsetX.snapTo(tgtEndX * t)
-                            swapFlightOffsetY.snapTo(tgtEndY * t)
-                            swapFlightScale.snapTo(scale)
-                        },
-                    )
-
-                    clearSwapFlight()
-                    settleFloatingCard()
-                    swapFlightOffsetX.snapTo(0f)
-                    swapFlightOffsetY.snapTo(0f)
-                    swapFlightScale.snapTo(1f)
-                }
-            }
         }
     }
 

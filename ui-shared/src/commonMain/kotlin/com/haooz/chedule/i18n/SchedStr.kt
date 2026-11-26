@@ -28,9 +28,14 @@ object SchedStr {
     val dinnerBreak = L("晚休", "Dinner break")
     val addCourse = L("添加课程", "Add Course")
     val nextDayTime = L("次日%s", "Next day %s")
-    val courseDetails = L("课程详情", "Course details")
     val enterName = L("请输入名称", "Please enter a name")
     val selectAtLeastOneDay = L("请选择至少一个星期", "Please select at least one day")
+    val overlapHint = L(
+        "与「%s」在第 %s 周重叠",
+        "Overlaps with \"%s\" in week(s) %s"
+    )
+    /** 重叠展开浮层标题：本周同一处真冲突的课程数量。 */
+    val overlapCoursesN = L("%d门重叠课程", "%d overlapping courses")
 
     // ── 课表外观 ──
     val schedule = L("课程表", "Schedule")

@@ -25,11 +25,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,6 +49,7 @@ import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.holiday.HolidayCourseExclusion
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.SpecialItem
 import com.haooz.chedule.data.model.pickNonCurrentWeekCourse
@@ -64,6 +67,7 @@ import com.haooz.chedule.ui.components.scheduleRevealLayer
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.addContinuousRoundRect
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import com.haooz.nexioui.card.Card
@@ -79,7 +83,14 @@ private data class CourseRenderData(
     val course: Course,
     val isCurrentWeekCourse: Boolean,
     val hasHiddenCourses: Boolean,
+    /** 本周同格课程数：>=2 表示真冲突（不是「只是别的周也有课」） */
+    val conflictCount: Int,
     val segments: List<Pair<Int, Int>>,
+    /**
+     * 同格被折叠掉、没有画出来的课。布局上只显示一张代表卡，但展开浮层要按卡取
+     * 像素，所以这些课会在原位渲染一份不可见的录制副本（见 DayColumn 的渲染循环）。
+     */
+    val hiddenCourses: List<Course> = emptyList(),
 )
 
 /** 待添加槽位的稳定容器：周页只持有不变对象，值变化只让本列重组。 */
@@ -123,7 +134,8 @@ private data class ColumnCardStyle(
 fun DayColumn(
     dayOfWeek: Int,
     courses: List<Course>,
-    onCourseClick: (Course) -> Unit,
+    onCourseClick: (Course, Rect) -> Unit,
+    expandedCourseIds: Set<String> = emptySet(),
     onEmptyClick: (Int) -> Unit,
     onEmptyLongPress: (section: Int, centerX: Float, cellTopY: Float, width: Float, height: Float) -> Unit = { _, _, _, _, _ -> },
     morningSections: Int = 4,
@@ -310,6 +322,7 @@ fun DayColumn(
                     softGlassSurface = softGlassSurface,
                 ),
                 draggingCourseSlots = activeDraggingSlots,
+                expandedCourseIds = expandedCourseIds,
                 touchState = touchState,
                 onCourseClick = onCourseClick,
                 onCourseLongPress = onCourseLongPress,
@@ -377,8 +390,9 @@ private fun CourseCardsLayer(
     grid: SpecialGridLayout,
     style: ColumnCardStyle,
     draggingCourseSlots: Set<Pair<String, Int>>,
+    expandedCourseIds: Set<String>,
     touchState: ScheduleTouchState?,
-    onCourseClick: (Course) -> Unit,
+    onCourseClick: (Course, Rect) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onPendingChange: (Int, Int) -> Unit,
 ) {
@@ -389,6 +403,7 @@ private fun CourseCardsLayer(
         showBreakDividers,
         morningSections,
         afternoonSections,
+        sectionTimes,
     ) {
         buildCourseRenderData(
             courses = courses,
@@ -397,6 +412,7 @@ private fun CourseCardsLayer(
             showBreakDividers = showBreakDividers,
             morningSections = morningSections,
             dinnerBreak = morningSections + afternoonSections,
+            sectionTimes = sectionTimes,
         )
     }
 
@@ -414,10 +430,80 @@ private fun CourseCardsLayer(
         draggedIds.clear()
     }
 
+    // 被折叠的同槽课：原位补一份不可见的录制副本，展开浮层才能截到这张课
+    var drawOrder = 0
+    renderDataList.forEach { renderData ->
+        renderData.hiddenCourses.forEach { hidden ->
+            key("capture-${hidden.id}") {
+                val order = drawOrder++
+                if (hidden.hasValidCustomTime()) {
+                    val layout = computeCustomTimeLayout(
+                        customStart = hidden.customStartTime,
+                        customEnd = hidden.customEndTime,
+                        morningSections = morningSections,
+                        afternoonSections = afternoonSections,
+                        eveningSections = eveningSections,
+                        cardHeightPerSection = style.cardHeightPerSection,
+                        sectionTimes = sectionTimes,
+                        grid = grid,
+                    )
+                    if (layout != null) {
+                        CourseSlotCard(
+                            course = hidden,
+                            style = style,
+                            topDp = layout.topDp,
+                            customCardHeightDp = layout.heightDp,
+                            dragEnabled = false,
+                            hasMultipleCourses = true,
+                            conflictCourseCount = renderData.conflictCount,
+                            isCurrentWeekCourse = true,
+                            isDragging = false,
+                            isHoliday = isHoliday && hidden.id !in holidayExemptCourseIds,
+                            isCourseCancelled = hidden.id in holidayCancelledCourseIds,
+                            isWorkSwap = isWorkSwap,
+                            touchState = touchState,
+                            revealModifier = Modifier,
+                            onClick = {},
+                            onLongPressStart = { _, _, _, _ -> },
+                            captureOnly = true,
+                            sourceOrder = order,
+                        )
+                    }
+                } else {
+                    courseSegments(
+                        hidden, showBreakDividers, morningSections, morningSections + afternoonSections,
+                    ).forEach { (segmentStart, _) ->
+                        CourseSlotCard(
+                            course = hidden,
+                            style = style,
+                            topDp = grid.sectionTop[segmentStart] ?: 0f,
+                            customCardHeightDp = null,
+                            dragEnabled = true,
+                            hasMultipleCourses = true,
+                            conflictCourseCount = renderData.conflictCount,
+                            isCurrentWeekCourse = true,
+                            isDragging = false,
+                            isHoliday = isHoliday && hidden.id !in holidayExemptCourseIds,
+                            isCourseCancelled = hidden.id in holidayCancelledCourseIds,
+                            isWorkSwap = isWorkSwap,
+                            touchState = touchState,
+                            revealModifier = Modifier,
+                            onClick = {},
+                            onLongPressStart = { _, _, _, _ -> },
+                            captureOnly = true,
+                            sourceOrder = order,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     cardPresence.forEach { presence ->
         val renderData = presence.value
         val course = renderData.course
         key(presence.key) {
+            val order = drawOrder++
             val cardReveal = rememberScheduleRevealState(
                 visible = presence.visible,
                 animateEnter = presence.animateEnter,
@@ -433,12 +519,13 @@ private fun CourseCardsLayer(
                 stateReveal.isAnimating -> Modifier.scheduleRevealLayer(stateReveal)
                 else -> Modifier
             }
-            val isDragging = (course.id to currentWeek) in draggingCourseSlots && isCurrentWeekCourse
+            val isDragging = course.id in expandedCourseIds ||
+                    ((course.id to currentWeek) in draggingCourseSlots && isCurrentWeekCourse)
             val cardHoliday = isHoliday && course.id !in holidayExemptCourseIds
             val isCancelled = course.id in holidayCancelledCourseIds
-            val openDetail = {
+            val openDetail = { anchor: Rect ->
                 onPendingChange(-1, -1)
-                onCourseClick(course)
+                onCourseClick(course, anchor)
             }
             val longPress = { left: Float, top: Float, width: Float, height: Float ->
                 if (isCurrentWeekCourse) {
@@ -466,6 +553,7 @@ private fun CourseCardsLayer(
                         customCardHeightDp = layout.heightDp,
                         dragEnabled = false,
                         hasMultipleCourses = renderData.hasHiddenCourses,
+                        conflictCourseCount = renderData.conflictCount,
                         isCurrentWeekCourse = isCurrentWeekCourse,
                         isDragging = isDragging,
                         isHoliday = cardHoliday,
@@ -475,6 +563,7 @@ private fun CourseCardsLayer(
                         revealModifier = revealModifier,
                         onClick = openDetail,
                         onLongPressStart = longPress,
+                        sourceOrder = order,
                     )
                 }
             } else {
@@ -491,6 +580,7 @@ private fun CourseCardsLayer(
                             customCardHeightDp = null,
                             dragEnabled = true,
                             hasMultipleCourses = index == 0 && renderData.hasHiddenCourses,
+                            conflictCourseCount = if (index == 0) renderData.conflictCount else 0,
                             isCurrentWeekCourse = isCurrentWeekCourse,
                             isDragging = isDragging,
                             isHoliday = cardHoliday,
@@ -500,6 +590,7 @@ private fun CourseCardsLayer(
                             revealModifier = revealModifier,
                             onClick = openDetail,
                             onLongPressStart = longPress,
+                            sourceOrder = order,
                         )
                     }
                 }
@@ -516,6 +607,7 @@ private fun CourseSlotCard(
     customCardHeightDp: Float?,
     dragEnabled: Boolean,
     hasMultipleCourses: Boolean,
+    conflictCourseCount: Int,
     isCurrentWeekCourse: Boolean,
     isDragging: Boolean,
     isHoliday: Boolean,
@@ -523,11 +615,19 @@ private fun CourseSlotCard(
     isWorkSwap: Boolean,
     touchState: ScheduleTouchState?,
     revealModifier: Modifier,
-    onClick: () -> Unit,
+    onClick: (Rect) -> Unit,
     onLongPressStart: (Float, Float, Float, Float) -> Unit,
+    /** 只为逐卡截图存在的副本：画出来但不可见，也不吃点击。 */
+    captureOnly: Boolean = false,
+    /** 本列的绘制序号，浮层还原遮挡关系用。 */
+    sourceOrder: Int = -1,
 ) {
     CourseCard(
-        modifier = Modifier.offset(y = topDp.dp).then(revealModifier),
+        modifier = Modifier
+            .offset(y = topDp.dp)
+            .then(revealModifier)
+            // 画在代表卡下面，视觉上完全不可见，但逐卡录制能拿到这张课自己的像素
+            .then(if (captureOnly) Modifier.alpha(0.002f) else Modifier),
         course = course,
         touchState = touchState,
         isDark = style.isDark,
@@ -536,6 +636,7 @@ private fun CourseSlotCard(
         isCourseCancelled = isCourseCancelled,
         isWorkSwap = isWorkSwap,
         hasMultipleCourses = hasMultipleCourses,
+        conflictCourseCount = conflictCourseCount,
         softGlassSurface = style.softGlassSurface,
         cardAlpha = style.cardAlpha,
         cardSurfaceAlpha = style.cardSurfaceAlpha,
@@ -550,9 +651,10 @@ private fun CourseSlotCard(
         showClassroom = style.showClassroom,
         showTeacher = style.showTeacher,
         isDragging = isDragging,
-        dragEnabled = dragEnabled,
-        onClick = onClick,
-        onLongPressStart = onLongPressStart,
+        dragEnabled = dragEnabled && !captureOnly,
+        onClick = if (captureOnly) ({}) else onClick,
+        onLongPressStart = if (captureOnly) { _, _, _, _ -> } else onLongPressStart,
+        sourceOrder = sourceOrder,
     )
 }
 
@@ -560,7 +662,8 @@ private fun CourseSlotCard(
  * 同一格的课程归并成一张代表卡。
  *
  * 本周无课时按「谁下一次更早会上」挑一条；有课时假期排除优先，其余进小圆点。
- * 本周课排在渲染序列末尾，避免被非本周的占位卡压住。
+ * 本周课排在渲染序列末尾，避免被非本周的占位卡压住；组内按开始时间倒序渲染，
+ * 这样开始越早的课越晚画、越在上面（自定义时间与节次课混排时也对得上）。
  */
 private fun buildCourseRenderData(
     courses: List<Course>,
@@ -569,9 +672,12 @@ private fun buildCourseRenderData(
     showBreakDividers: Boolean,
     morningSections: Int,
     dinnerBreak: Int,
+    sectionTimes: Map<Int, String>,
 ): List<CourseRenderData> {
     val displayed = mutableListOf<Course>()
     val hiddenKeys = HashSet<String>()
+    val hiddenBySlot = HashMap<String, List<Course>>()
+    val conflictCounts = HashMap<String, Int>()
 
     courses.groupBy { courseSlotKey(it) }.forEach { (slotKey, slotCourses) ->
         val (currentWeekCourses, otherCourses) = slotCourses.partition { it.isActiveInWeek(currentWeek) }
@@ -579,6 +685,10 @@ private fun buildCourseRenderData(
             val selection = HolidayCourseExclusion.selectDisplayCourses(currentWeekCourses, cancelledIds)
             displayed.add(requireNotNull(selection.representative))
             if (selection.hidden.isNotEmpty() || otherCourses.isNotEmpty()) hiddenKeys.add(slotKey)
+            conflictCounts[slotKey] = currentWeekCourses.size
+            // 只给「本周被折叠」的课补录制副本：它们此刻就在屏幕上这一格里，
+            // 位置和样式都对；别的周的课本来就不在这屏，补了也只会挪到看不见的地方。
+            hiddenBySlot[slotKey] = selection.hidden
         } else {
             val representative = pickNonCurrentWeekCourse(otherCourses, currentWeek) ?: return@forEach
             displayed.add(representative)
@@ -588,28 +698,42 @@ private fun buildCourseRenderData(
 
     return displayed
         .map { course ->
-            val segments = if (!showBreakDividers) {
-                listOf(course.startSection to course.endSection)
-            } else {
-                buildList {
-                    var start = course.startSection
-                    while (start <= course.endSection) {
-                        var end = course.endSection
-                        if (morningSections in start until end) end = morningSections
-                        if (dinnerBreak in start until end) end = dinnerBreak
-                        add(start to end)
-                        start = end + 1
-                    }
-                }
-            }
             CourseRenderData(
                 course = course,
                 isCurrentWeekCourse = course.isActiveInWeek(currentWeek),
                 hasHiddenCourses = courseSlotKey(course) in hiddenKeys,
-                segments = segments,
+                conflictCount = conflictCounts[courseSlotKey(course)] ?: 0,
+                segments = courseSegments(course, showBreakDividers, morningSections, dinnerBreak),
+                hiddenCourses = hiddenBySlot[courseSlotKey(course)].orEmpty(),
             )
         }
-        .sortedBy { if (it.isCurrentWeekCourse) 1 else 0 }
+        .sortedWith(
+            compareBy<CourseRenderData> { if (it.isCurrentWeekCourse) 1 else 0 }
+                .thenByDescending {
+                    CourseTimeResolver.startMinutes(it.course, sectionTimes)
+                        ?: (it.course.startSection * 60)
+                }
+        )
+}
+
+/** 一节多段的课按午休/晚休切开，与网格分段绘制同一口径。 */
+private fun courseSegments(
+    course: Course,
+    showBreakDividers: Boolean,
+    morningSections: Int,
+    dinnerBreak: Int,
+): List<Pair<Int, Int>> {
+    if (!showBreakDividers) return listOf(course.startSection to course.endSection)
+    return buildList {
+        var start = course.startSection
+        while (start <= course.endSection) {
+            var end = course.endSection
+            if (morningSections in start until end) end = morningSections
+            if (dinnerBreak in start until end) end = dinnerBreak
+            add(start to end)
+            start = end + 1
+        }
+    }
 }
 
 /** 加号卡：网格空槽与时间轴空白点击共用同一张，外观只在这里改。 */
@@ -888,9 +1012,12 @@ fun SpecialBandOverlay(
                 .fillMaxSize()
                 .padding(horizontal = 2.dp, vertical = 2.dp)
                 .drawBehind {
-                    drawRoundRect(
+                    drawPath(
+                        path = Path().addContinuousRoundRect(
+                            width = size.width, height = size.height,
+                            cornerRadius = cornerRadius.dp.toPx(),
+                        ),
                         color = backgroundColor,
-                        cornerRadius = CornerRadius(cornerRadius.dp.toPx()),
                     )
                 }
         ) {

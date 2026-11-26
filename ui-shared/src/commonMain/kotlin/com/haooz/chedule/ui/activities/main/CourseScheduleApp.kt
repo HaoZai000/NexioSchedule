@@ -685,7 +685,7 @@ fun CourseScheduleApp(
                 host.tabCount = if (isShiftMode) 2 else 3
                 host.shiftMode = isShiftMode
                 // 引导期间收起原生栏：UIKit 画的 UITabBar/导航栏压在 Compose 之上，不收起会浮在引导页上
-                host.showsNativeTabBar = nativeBottomBar && !showOnboarding
+                host.showsNativeTabBar = nativeBottomBar && !showOnboarding && expandedCardRequest == null
                 host.isTabletLayout = isTablet
                 host.isDark = effectiveIsDark
                 // Swift 侧读这些值自行施加同一套开洞变换
@@ -716,7 +716,7 @@ fun CourseScheduleApp(
         // 宿主底栏画在 Compose 之外、盖不住，只能整条收起
         val nativeBottomBarHost = LocalNativeBottomBarHost.current
         val bottomBarSuppressed = showCustomizePage || showSwitchSchedule || showDetail ||
-                isWindowCutoutActive
+                isWindowCutoutActive || expandedCardRequest != null
         SideEffect { nativeBottomBarHost?.suppressed = bottomBarSuppressed }
 
         // 原生 chrome 纵向位移回调引用固定，避免每帧新建让宿主比对失败

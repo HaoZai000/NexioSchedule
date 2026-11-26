@@ -31,19 +31,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -58,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.chedule.data.appearance.AppearanceStore
 import com.haooz.chedule.data.appearance.CombinationDefaults
 import com.haooz.chedule.data.holiday.HolidayCountdown
 import com.haooz.chedule.data.holiday.HolidayManager
@@ -85,7 +82,10 @@ import com.haooz.chedule.ui.activities.main.PageMoreMenuState
 import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
 import com.haooz.chedule.ui.activities.main.TodayTopBar
 import com.haooz.chedule.ui.activities.main.jumpToPageSmoothly
-import com.haooz.chedule.ui.components.CourseDetailSheet
+import com.haooz.chedule.ui.screens.CourseExpandRequest
+import com.haooz.chedule.ui.screens.CourseExpandOverlay
+import com.haooz.chedule.ui.screens.ExpandAxisMode
+import com.haooz.chedule.ui.components.withNoteSaved
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.PageSwitchState
@@ -96,9 +96,17 @@ import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.CourseCardCaptureRegistry
+import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.chedule.ui.utils.LocalCourseCardCaptures
 import com.haooz.chedule.ui.utils.LocalHostNavigation
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.chedule.ui.utils.captureCourseCards
+import com.haooz.chedule.ui.utils.courseCardCapture
+import com.haooz.chedule.ui.utils.courseCardLayerOrder
+import com.haooz.chedule.ui.utils.courseCardRects
 import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.chedule.ui.utils.rememberCourseCardCapture
+import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.softglass.backdrop.GlassBackdrop
@@ -175,17 +183,30 @@ class TodayPageChrome(
     val contentMustRecord: (() -> Boolean)? = null,
 )
 
+/** 今日页列表卡片的圆角。展开形变的缩略图按它裁，才对得上原卡。 */
+internal val TodayCardCornerRadius = 20.dp
+
 @Composable
 fun BlurCard(
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = TodayCardCornerRadius,
     surfaceOpacity: Float,
     modifier: Modifier = Modifier,
     transitionRecording: Modifier = Modifier,
+    /** 非空时把这张卡注册为逐卡截图源（传课程 id），供展开浮层取自己的完整像素。 */
+    captureKey: String? = null,
+    /** 本页的绘制序（0 = 最底），浮层还原遮挡关系用；-1 表示不参与。 */
+    captureOrder: Int = -1,
     content: @Composable () -> Unit
 ) {
     val softGlass = LocalSoftGlassSurface.current
     val glassRedraw = LocalGlassRedrawSignal.current
     val isDark = isAppDarkTheme()
+    val capture = if (captureKey == null) {
+        null
+    } else {
+        rememberCourseCardCapture(captureKey, CourseCardSource.Today, captureOrder)
+    }
+    val captureModifier = if (capture == null) Modifier else Modifier.courseCardCapture(capture)
 
     if (softGlass != null) {
         val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
@@ -206,6 +227,7 @@ fun BlurCard(
         }
         Box(
             modifier = modifier
+                .then(captureModifier)
                 .clip(shape)
                 // Record inside the source clip so its live subtree cannot replace retained rows.
                 .then(transitionRecording)
@@ -218,7 +240,7 @@ fun BlurCard(
     } else {
         Card(
             cornerRadius = cornerRadius,
-            modifier = modifier,
+            modifier = modifier.then(captureModifier),
             insideMargin = PaddingValues(0.dp)
         ) {
             content()
@@ -377,14 +399,11 @@ private fun CourseItemContent(course: Course, sectionTimes: Map<Int, String>, pa
 fun TodayScreen(
     viewModel: CourseViewModel,
     settingsViewModel: SettingsViewModel,
-    /**
-     * 只在课程详情弹窗里用：点弹窗卡片进全屏详情时，要把那张源卡片藏掉，
-     * 否则整页快照里会留下它，形变里就多出一张原卡。
-     *
-     * 今日页的课程列表**不读**这个值 —— 它不直接进详情。
-     */
-    hiddenCourseIds: Set<String> = emptySet(),
-    onCourseClick: (courses: List<Course>, cardLeft: Float, cardTop: Float, cardWidth: Float, cardHeight: Float, snapshot: TransitionLayerSnapshot?, courseIdToHide: String, targetWeek: Int) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    /** 非空时展开浮层交给宿主绘制（共享背景模糊）；null 时本页自建浮层供独立使用。 */
+    onCourseExpand: ((
+        courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
+    ) -> Unit)? = null,
+    expandedCourseIds: Set<String> = emptySet(),
     /** 翻日位置来源。 */
     pageState: PageSwitchState,
     /** 长距跳日的借位页：让相邻页临时显示目标日期（见 PagerJumpNeighbor） */
@@ -424,8 +443,11 @@ fun TodayScreen(
     overScrollState: OverScrollState = remember { OverScrollState() },
     /** 顶栏宿主数据；null 时本页不画顶栏（独立使用 / 预览） */
     chrome: TodayPageChrome? = null,
+    /** 逐卡截图注册表：宿主传入共享实例，独立使用时自建。 */
+    courseCardCaptures: CourseCardCaptureRegistry? = null,
 ) {
     val todayIsDark = isAppDarkTheme()
+    val captureRegistry = courseCardCaptures ?: rememberCourseCardCaptures()
     // 当前页的列表状态：draw 期直接读，滚动时同步失效；不要用异步 tick（会晚一帧、看起来在跳）
     val currentListState = remember { mutableStateOf<LazyListState?>(null) }
     val baseGlassSignal: () -> Unit = remember(pageState, overScrollState, tabRedraw, settingsScrollBehavior) {
@@ -473,10 +495,58 @@ fun TodayScreen(
     LaunchedEffect(showDatePicker) { onDatePickerShowChanged(showDatePicker) }
     // 页面被销毁时（切排班模式等）要把上报复位，否则宿主的底栏采样层会一直挂着
     DisposableEffect(Unit) { onDispose { onDatePickerShowChanged(false) } }
-    // 点课程先出详情弹窗（与课程表页一致），弹窗里点卡片才进全屏详情
-    var detailSheetCourses by remember { mutableStateOf<List<Course>>(emptyList()) }
-    var detailSheetWeek by remember { mutableIntStateOf(0) }
-    var showDetailSheet by remember { mutableStateOf(false) }
+    var expandedCardRequest by remember { mutableStateOf<CourseExpandRequest?>(null) }
+    var ownExpandedIds by remember { mutableStateOf(emptySet<String>()) }
+    val expandGeneration = remember { intArrayOf(0) }
+    val expandTodayCourse: (Course, Rect, Int) -> Unit = { course, anchor, week ->
+        val courses = listOf(course)
+        val ids = courses.map { it.id }
+        if (onCourseExpand != null) {
+            onCourseExpand(courses, anchor, week, ids)
+        } else {
+            val generation = ++expandGeneration[0]
+            scope.launch {
+                val shots = captureCourseCards(
+                    captureRegistry, ids, anchor, preferredSource = CourseCardSource.Today,
+                )
+                if (generation != expandGeneration[0]) return@launch
+                val sourceAnchors = courseCardRects(
+                    captureRegistry, ids, anchor, preferredSource = CourseCardSource.Today,
+                )
+                ownExpandedIds = sourceAnchors.keys
+                expandedCardRequest = CourseExpandRequest(
+                    courses = courses,
+                    anchor = anchor,
+                    viewingWeek = week,
+                    sourceAnchors = sourceAnchors,
+                    cardShots = shots,
+                    sourceLayerOrder = courseCardLayerOrder(
+                        captureRegistry, ids, anchor, CourseCardSource.Today, ids,
+                    ),
+                    sourceCornerRadius = if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+                        TodayTimelineCornerRadius.dp
+                    } else {
+                        TodayCardCornerRadius
+                    },
+                    // 展开态时间轴跟随来源视图
+                    axisMode = if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+                        ExpandAxisMode.TIMELINE
+                    } else {
+                        ExpandAxisMode.SECTION
+                    },
+                    // 展开窄卡排版跟随原卡片的外观设置
+                    cardContentAlignment = AppearanceStore.getCardContentAlignment(),
+                )
+            }
+        }
+    }
+    // 形变期间藏掉源卡：宿主用宿主上报的 id，自建浮层用自己测量到的那批 id
+    val expandedSourceId = (if (onCourseExpand == null) ownExpandedIds else expandedCourseIds).firstOrNull()
+    LaunchedEffect(pageState.currentPage) {
+        expandGeneration[0]++
+        ownExpandedIds = emptySet()
+        expandedCardRequest = null
+    }
     var datePickerYear by remember { mutableIntStateOf(todayLocalDate().year) }
     var datePickerMonth by remember { mutableIntStateOf(todayLocalDate().month.number - 1) }
     var datePickerDay by remember { mutableIntStateOf(todayLocalDate().day) }
@@ -569,13 +639,6 @@ fun TodayScreen(
         ?.bottomBarInset?.toFloat()?.dp
     val tabletHorizontalPadding = if (isTablet) 24.dp else 16.dp
 
-    // 点课程只开弹窗：卡片位置/图层这些 morph 参数在这里用不上，全屏详情由弹窗里的卡片再触发
-    val openDetailSheet: (List<Course>, Float, Float, Float, Float, TransitionLayerSnapshot?, String, Int) -> Unit =
-        { coursesAtSlot, _, _, _, _, _, _, targetWeek ->
-            detailSheetCourses = coursesAtSlot
-            detailSheetWeek = targetWeek
-            showDetailSheet = true
-        }
     // 内容单独录一层（页面坐标）：顶栏/菜单在层外，采样「壁纸 + 本页内容」，
     // 不会把自己的模糊带/按钮再录进去形成循环采样。
     val contentBackdrop = chrome?.contentBackdrop ?: rememberLayerBackdrop()
@@ -620,6 +683,7 @@ fun TodayScreen(
         LocalSoftGlassSurface provides softGlassSurface,
         LocalOverScrollState provides overScrollState,
         LocalGlassRedrawSignal provides baseGlassSignal,
+        LocalCourseCardCaptures provides captureRegistry,
     ) {
     Scaffold(
         topBar = {},
@@ -931,10 +995,14 @@ fun TodayScreen(
                                     pageCourses, sectionTimes, displayWeek, isPageToday, todayIsDark,
                                     courseCardOpacity,
                                     showClassroom, showTeacher,
-                                ) { course -> openTodayCourse(course, displayWeek, openDetailSheet) }
+                                    expandedSourceId = expandedSourceId,
+                                ) { course, anchor -> expandTodayCourse(course, anchor, displayWeek) }
                             } else {
                                 addCourseSections(morningCourses, afternoonCourses, eveningCourses, pageCourses, isPageToday, pageDate,
-                                    displayWeek, sectionTimes, openDetailSheet, courseCardOpacity, showClassroom, showTeacher, isHolidayDate = pageResolution.isHolidayDate)
+                                    displayWeek, sectionTimes, courseCardOpacity, showClassroom, showTeacher,
+                                    onCourseExpand = expandTodayCourse,
+                                    expandedSourceId = expandedSourceId,
+                                    isHolidayDate = pageResolution.isHolidayDate)
                             }
                         }
                     }
@@ -1012,10 +1080,14 @@ fun TodayScreen(
                                 pageCourses, sectionTimes, displayWeek, isPageToday, todayIsDark,
                                 courseCardOpacity,
                                 showClassroom, showTeacher,
-                            ) { course -> openTodayCourse(course, displayWeek, openDetailSheet) }
+                                expandedSourceId = expandedSourceId,
+                            ) { course, anchor -> expandTodayCourse(course, anchor, displayWeek) }
                         } else {
                             addCourseSections(morningCourses, afternoonCourses, eveningCourses, pageCourses, isPageToday, pageDate,
-                                displayWeek, sectionTimes, openDetailSheet, courseCardOpacity, showClassroom, showTeacher, isHolidayDate = pageResolution.isHolidayDate)
+                                displayWeek, sectionTimes, courseCardOpacity, showClassroom, showTeacher,
+                                onCourseExpand = expandTodayCourse,
+                                expandedSourceId = expandedSourceId,
+                                isHolidayDate = pageResolution.isHolidayDate)
                         }
                     }
                 }
@@ -1024,29 +1096,42 @@ fun TodayScreen(
         }
     }
 
-        // 课程详情弹窗：与课程表页共用同一个组件，备注入口就在卡片底部。
-        // 今日页不传 onEdit —— 编辑走全屏详情，这里没有编辑弹窗。
-        CourseDetailSheet(
-            show = showDetailSheet,
-            allCourses = courses,
-            selectedCourses = detailSheetCourses,
-            viewingWeek = detailSheetWeek,
-            isTablet = isTablet,
-            // 弹窗里的源卡片要先藏掉：进全屏详情时整页快照不能拍进它
-            hiddenCourseIds = hiddenCourseIds,
-            onDismiss = { showDetailSheet = false },
-            onCourseClick = onCourseClick,
-            onNoteSave = { course, week, text ->
-                val updated = if (week == null) {
-                    course.copy(note = text)
-                } else {
-                    val weekNotes = course.weekNotes.toMutableMap()
-                    if (text.isEmpty()) weekNotes.remove(week) else weekNotes[week] = text
-                    course.copy(weekNotes = weekNotes)
-                }
-                viewModel.updateCourse(updated)
-            },
-        )
+
+        if (onCourseExpand == null) expandedCardRequest?.let { request ->
+            CourseExpandOverlay(
+                request = request,
+                onDismiss = {
+                    expandGeneration[0]++
+                    expandedCardRequest = null
+                    ownExpandedIds = emptySet()
+                },
+                // 加号按钮跟设置按钮同源：用恒非空的 chromeBackdrop，无壁纸也有材质
+                addButtonBackdrop = chromeBackdrop,
+                // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
+                sectionTimes = sectionTimes,
+                onEdit = { course ->
+                    expandedCardRequest = null
+                    ownExpandedIds = emptySet()
+                    viewModel.showEditDialog(course)
+                },
+                onAdd = { course ->
+                    viewModel.showAddDialog(
+                        course.dayOfWeek,
+                        course.startSection,
+                        course.endSection,
+                    )
+                },
+                onNoteSave = { course, week, text ->
+                    val updated = course.withNoteSaved(week, text)
+                    viewModel.updateCourse(updated)
+                    expandedCardRequest = expandedCardRequest?.let { current ->
+                        current.copy(courses = current.courses.map {
+                            if (it.id == updated.id) updated else it
+                        })
+                    }
+                },
+            )
+        }
 
         OverlayDialog(
             title = TodayStr.jumpToDate(),
@@ -1499,81 +1584,6 @@ private fun CourseSectionTitle(
     )
 }
 
-private typealias CourseDetailClick = (
-    courses: List<Course>,
-    cardLeft: Float,
-    cardTop: Float,
-    cardWidth: Float,
-    cardHeight: Float,
-    snapshot: TransitionLayerSnapshot?,
-    courseIdToHide: String,
-    targetWeek: Int,
-) -> Unit
-
-/** Retain the shared glass and crop a row only when opening its details. */
-@Composable
-private fun CourseDetailSectionCard(
-    surfaceOpacity: Float,
-    onCourseClick: CourseDetailClick,
-    content: @Composable (CourseDetailClick) -> Unit,
-) {
-    if (LocalSoftGlassSurface.current == null) {
-        // Opaque rows already record their matching surface background locally.
-        BlurCard(surfaceOpacity = surfaceOpacity, modifier = Modifier.fillMaxWidth()) {
-            content(onCourseClick)
-        }
-        return
-    }
-
-    val sectionLayer = rememberGraphicsLayer()
-    val scope = rememberCoroutineScope()
-    val latestOnCourseClick by rememberUpdatedState(onCourseClick)
-    val sectionOrigin = remember { arrayOf(Offset.Zero) }
-    val lastRecordedToken = remember { intArrayOf(0) }
-    val capturePending = remember { booleanArrayOf(false) }
-    var recordToken by remember { mutableIntStateOf(0) }
-    val recording = Modifier.drawWithContent {
-        val token = recordToken
-        if (lastRecordedToken[0] != token) {
-            sectionLayer.record { this@drawWithContent.drawContent() }
-            lastRecordedToken[0] = token
-            drawLayer(sectionLayer)
-        } else {
-            drawContent()
-        }
-    }
-    BlurCard(
-        surfaceOpacity = surfaceOpacity,
-        modifier = Modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { sectionOrigin[0] = it.localToRoot(Offset.Zero) },
-        transitionRecording = recording,
-    ) {
-        content { courses, left, top, width, height, _, courseId, targetWeek ->
-            if (!capturePending[0]) {
-                capturePending[0] = true
-                val origin = sectionOrigin[0]
-                val crop = Rect(left - origin.x, top - origin.y, left + width - origin.x, top + height - origin.y)
-                scope.launch {
-                    try {
-                        val token = ++recordToken
-                        // Publish only after the shared background and visible row are recorded.
-                        while (lastRecordedToken[0] < token) {
-                            withFrameNanos { }
-                        }
-                        latestOnCourseClick(
-                            courses, left, top, width, height,
-                            TransitionLayerSnapshot(sectionLayer, crop), courseId, targetWeek,
-                        )
-                    } finally {
-                        capturePending[0] = false
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** 时间轴版课程区：整页一条时间轴（今日页单列），与列表版二选一 */
 private fun LazyListScope.addTodayTimeline(
     pageCourses: List<Course>,
@@ -1584,7 +1594,8 @@ private fun LazyListScope.addTodayTimeline(
     surfaceOpacity: Float,
     showClassroom: Boolean,
     showTeacher: Boolean,
-    onCourseClick: (Course) -> Unit,
+    expandedSourceId: String? = null,
+    onCourseClick: (Course, Rect) -> Unit,
 ) {
     item(key = "today-timeline") {
         TodayTimelineSection(
@@ -1600,10 +1611,12 @@ private fun LazyListScope.addTodayTimeline(
                 showTeacher = showTeacher,
             ),
             onCourseClick = onCourseClick,
+            expandedSourceId = expandedSourceId,
         )
     }
 }
 
+/** 周视图课程段：每行课程自己调 [BlurCard]，与时间轴卡同一套材质。 */
 private fun LazyListScope.addCourseSections(
     morningCourses: List<Course>,
     afternoonCourses: List<Course>,
@@ -1613,10 +1626,11 @@ private fun LazyListScope.addCourseSections(
     pageDate: LocalDate,
     pageWeek: Int,
     sectionTimes: Map<Int, String>,
-    onCourseClick: (courses: List<Course>, cardLeft: Float, cardTop: Float, cardWidth: Float, cardHeight: Float, snapshot: TransitionLayerSnapshot?, courseIdToHide: String, targetWeek: Int) -> Unit,
     surfaceOpacity: Float,
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
+    onCourseExpand: (Course, Rect, Int) -> Unit = { _, _, _ -> },
+    expandedSourceId: String? = null,
     isHolidayDate: Boolean = false,
 ) {
     if (morningCourses.isNotEmpty()) {
@@ -1626,12 +1640,10 @@ private fun LazyListScope.addCourseSections(
                     text = TodayStr.morningClasses(),
                     surfaceOpacity = surfaceOpacity
                 )
-                CourseDetailSectionCard(surfaceOpacity, onCourseClick) { onCardClick ->
-                    Column {
-                        morningCourses.forEach { course ->
-                            key(course.id) {
-                                CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, onCardClick, showClassroom, showTeacher)
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    morningCourses.forEach { course ->
+                        key(course.id) {
+                            CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId)
                         }
                     }
                 }
@@ -1645,12 +1657,10 @@ private fun LazyListScope.addCourseSections(
                     text = TodayStr.afternoonClasses(),
                     surfaceOpacity = surfaceOpacity
                 )
-                CourseDetailSectionCard(surfaceOpacity, onCourseClick) { onCardClick ->
-                    Column {
-                        afternoonCourses.forEach { course ->
-                            key(course.id) {
-                                CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, onCardClick, showClassroom, showTeacher)
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    afternoonCourses.forEach { course ->
+                        key(course.id) {
+                            CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId)
                         }
                     }
                 }
@@ -1664,12 +1674,10 @@ private fun LazyListScope.addCourseSections(
                     text = TodayStr.eveningClasses(),
                     surfaceOpacity = surfaceOpacity
                 )
-                CourseDetailSectionCard(surfaceOpacity, onCourseClick) { onCardClick ->
-                    Column {
-                        eveningCourses.forEach { course ->
-                            key(course.id) {
-                                CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, onCardClick, showClassroom, showTeacher)
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    eveningCourses.forEach { course ->
+                        key(course.id) {
+                            CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId)
                         }
                     }
                 }
@@ -1702,40 +1710,33 @@ private fun LazyListScope.addCourseSections(
     }
 }
 
-/**
- * 今日页点课程 → 弹详情：只带被点的这一节。
- *
- * 今日页每一行 / 每张卡就是当天的一节课，点谁只看谁；别的周里节次压过来的课不进弹窗。
- */
-private fun openTodayCourse(
-    course: Course,
-    pageWeek: Int,
-    openDetailSheet: (List<Course>, Float, Float, Float, Float, TransitionLayerSnapshot?, String, Int) -> Unit,
-) {
-    // 位置/图层参数供「点卡片直接 morph 进详情」用；今日页先弹详情弹窗，起点由弹窗内卡片提供
-    openDetailSheet(listOf(course), 0f, 0f, 0f, 0f, null, course.id, pageWeek)
-}
-
 @Composable
 private fun CourseItemWithClick(
     course: Course,
     sectionTimes: Map<Int, String>,
     pageDate: LocalDate,
     pageWeek: Int,
-    onCourseClick: (courses: List<Course>, cardLeft: Float, cardTop: Float, cardWidth: Float, cardHeight: Float, snapshot: TransitionLayerSnapshot?, courseIdToHide: String, targetWeek: Int) -> Unit,
+    surfaceOpacity: Float,
     showClassroom: Boolean = true,
-    showTeacher: Boolean = true
+    showTeacher: Boolean = true,
+    onCourseExpand: (Course, Rect, Int) -> Unit = { _, _, _ -> },
+    expandedSourceId: String? = null,
 ) {
-    val hasGlass = LocalSoftGlassSurface.current != null
-    Box(
+    val anchor = remember { arrayOf(Rect.Zero) }
+    BlurCard(
+        surfaceOpacity = surfaceOpacity,
+        captureKey = course.id,
         modifier = Modifier
             .fillMaxWidth()
-            // 无壁纸时用 surfaceContainer：BlurCard 退化为 miuix Card 的卡片色即此值，莫奈主题下与 background 差 4 个明度阶，写错会偏色。
-            .then(if (hasGlass) Modifier else Modifier.background(NexioTheme.colorScheme.surfaceContainer))
-            .clickable {
-                openTodayCourse(course, pageWeek, onCourseClick)
-            }
+            .alpha(if (course.id == expandedSourceId) 0f else 1f)
+            .onGloballyPositioned { coords ->
+                val origin = coords.localToRoot(Offset.Zero)
+                anchor[0] = Rect(origin.x, origin.y, origin.x + coords.size.width, origin.y + coords.size.height)
+            },
     ) {
-        CourseItemContent(course, sectionTimes, pageDate, showClassroom, showTeacher, pageWeek)
+        // 点击放在材质层内：涟漪落在 BlurCard 的圆角裁剪之内，不溢出四角
+        Box(Modifier.fillMaxWidth().clickable { onCourseExpand(course, anchor[0], pageWeek) }) {
+            CourseItemContent(course, sectionTimes, pageDate, showClassroom, showTeacher, pageWeek)
+        }
     }
 }
