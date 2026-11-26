@@ -235,14 +235,9 @@ fun TabletCourseManagePane(
                             onCourseUpdated = { viewModel.updateCourse(it) },
                             onCourseAdded = { viewModel.addCourse(it) },
                             onDeleteCourse = { viewModel.deleteCourse(it) },
-                            getOccupiedWeeks = { day, start, end, exclude, startTime, endTime ->
-                                viewModel.getOccupiedWeeks(
-                                    dayOfWeek = day,
-                                    startSection = start,
-                                    endSection = end,
-                                    excludeIds = exclude.toSet(),
-                                    startTime = startTime,
-                                    endTime = endTime,
+                            getConflictHints = { day, start, end, weeks, exclude, startTime, endTime ->
+                                viewModel.getConflictHints(
+                                    day, start, end, weeks, exclude.toSet(), startTime, endTime
                                 )
                             },
                             liquidGlassBackdrop = editorBackdrop,
