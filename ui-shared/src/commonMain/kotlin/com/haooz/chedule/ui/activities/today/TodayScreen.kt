@@ -844,6 +844,10 @@ fun TodayScreen(
                 val eveningCourses = remember(pageCourses, coursePeriods) {
                     pageCourses.filter { coursePeriods[it] == Course.PERIOD_EVENING }
                 }
+                // 冲突按全天一起判定；上午 / 下午 / 晚上只决定展示顺序，不参与判定
+                val todayConflicts = remember(pageCourses, sectionTimes) {
+                    buildTodayConflictInfo(pageCourses, sectionTimes)
+                }
 
                 val holidayCountdownSnapshot = remember(
                     isPageToday,
@@ -1053,6 +1057,7 @@ fun TodayScreen(
                             } else {
                                 addCourseSections(morningCourses, afternoonCourses, eveningCourses, pageCourses, isPageToday, pageDate,
                                     displayWeek, sectionTimes, courseCardOpacity, showClassroom, showTeacher,
+                                    conflicts = todayConflicts,
                                     onCourseExpand = expandTodayCourse,
                                     expandedSourceId = expandedSourceId,
                                     isHolidayDate = pageResolution.isHolidayDate)
@@ -1147,6 +1152,7 @@ fun TodayScreen(
                         } else {
                             addCourseSections(morningCourses, afternoonCourses, eveningCourses, pageCourses, isPageToday, pageDate,
                                 displayWeek, sectionTimes, courseCardOpacity, showClassroom, showTeacher,
+                                conflicts = todayConflicts,
                                 onCourseExpand = expandTodayCourse,
                                 expandedSourceId = expandedSourceId,
                                 isHolidayDate = pageResolution.isHolidayDate,
@@ -1705,10 +1711,10 @@ private data class TodayCourseRow(
 )
 
 /**
- * 按真实时间区间相交判定同一分区内的冲突，链式合并（A 交 B、B 交 C → 三条一组）。
+ * 按真实时间区间相交判定当天冲突，链式合并（A 交 B、B 交 C → 三条一组）。
  *
- * 只相接不算冲突，解析不出时间的课不参与。按上午 / 下午 / 晚上各自判定：组头数量才始终等于
- * 该组实际渲染的卡数，跨分区（如跨午休）的相交课不会被折进同一组。
+ * 只相接不算冲突，解析不出时间的课不参与。全天一次判定再按上午 / 下午 / 晚上分区展示，
+ * 组头数量取该分区里实际并进这一组的卡数。
  */
 private fun buildTodayConflictInfo(
     courses: List<Course>,
@@ -1782,6 +1788,7 @@ private fun ConflictGroupLabel(count: Int, surfaceOpacity: Float) {
 @Composable
 private fun TodayCourseRows(
     courses: List<Course>,
+    conflicts: Map<String, TodayConflictInfo>,
     sectionTimes: Map<Int, String>,
     pageDate: LocalDate,
     pageWeek: Int,
@@ -1791,9 +1798,7 @@ private fun TodayCourseRows(
     onCourseExpand: (Course, Rect, Int) -> Unit,
     expandedSourceId: String?,
 ) {
-    val rows = remember(courses, sectionTimes) {
-        buildTodayCourseRows(courses, buildTodayConflictInfo(courses, sectionTimes))
-    }
+    val rows = remember(courses, conflicts) { buildTodayCourseRows(courses, conflicts) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { row ->
             key(row.key) {
@@ -1885,6 +1890,8 @@ private fun LazyListScope.addCourseSections(
     surfaceOpacity: Float,
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
+    /** 全天冲突分组结果（[buildTodayConflictInfo]），三个分区共用。 */
+    conflicts: Map<String, TodayConflictInfo> = emptyMap(),
     onCourseExpand: (Course, Rect, Int) -> Unit = { _, _, _ -> },
     expandedSourceId: String? = null,
     isHolidayDate: Boolean = false,
@@ -1899,7 +1906,7 @@ private fun LazyListScope.addCourseSections(
                     surfaceOpacity = surfaceOpacity
                 )
                 TodayCourseRows(
-                    morningCourses, sectionTimes, pageDate, pageWeek,
+                    morningCourses, conflicts, sectionTimes, pageDate, pageWeek,
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
                 )
             }
@@ -1913,7 +1920,7 @@ private fun LazyListScope.addCourseSections(
                     surfaceOpacity = surfaceOpacity
                 )
                 TodayCourseRows(
-                    afternoonCourses, sectionTimes, pageDate, pageWeek,
+                    afternoonCourses, conflicts, sectionTimes, pageDate, pageWeek,
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
                 )
             }
@@ -1927,7 +1934,7 @@ private fun LazyListScope.addCourseSections(
                     surfaceOpacity = surfaceOpacity
                 )
                 TodayCourseRows(
-                    eveningCourses, sectionTimes, pageDate, pageWeek,
+                    eveningCourses, conflicts, sectionTimes, pageDate, pageWeek,
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
                 )
             }
