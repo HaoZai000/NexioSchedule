@@ -846,6 +846,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         glassSurfaceAlpha = expandCardSurfaceAlpha,
                         glassBlurSigmaPx = expandCardBlurPx,
                         isDark = expandCardDark,
+                        // 按钮玻璃在浮层之上再叠页面层，采到浮层下透出的页面内容
                         addButtonBackdrop = state.overlayGlassBackdrop,
                         // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
                         sectionTimes = settingsViewModel.sectionTimes.value,

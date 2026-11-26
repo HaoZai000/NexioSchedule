@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -264,6 +265,24 @@ internal fun CourseScheduleAppMainContent(
                 cardContentAlignment = displayAppearance.cardContentAlignment,
             )
         }
+
+        /** 展开期间要藏起来的源卡 id */
+        val sourceHideIds = expandedCardRequest
+            ?.sourceAnchors
+            ?.filter { (_, rect) -> rect.width > 0f && rect.height > 0f }
+            ?.keys
+            ?: emptySet()
+        var lateHideIds by remember { mutableStateOf(emptySet<String>()) }
+        LaunchedEffect(sourceHideIds) {
+            if (sourceHideIds.isEmpty()) {
+                lateHideIds = emptySet()
+            } else {
+                withFrameNanos { }
+                lateHideIds = sourceHideIds
+            }
+        }
+        /** 展开：比请求晚一帧 关闭：**必须同帧生效**/
+        val hiddenSourceIds = if (sourceHideIds.isEmpty()) emptySet() else lateHideIds
 
 
         // 下层实时模糊半径（dp）：长按菜单优先，其次详情 morph；与宿主口径一致
@@ -820,13 +839,7 @@ internal fun CourseScheduleAppMainContent(
                                                                     )
                                                                 }
                                                             },
-                                                            // 重叠态三张卡的快照都由浮层画，源卡必须全部藏掉避免重影；
-                                                            // 锚点没量到的不藏，免得形变起不来时漏一帧空白。
-                                                            expandedCourseIds = expandedCardRequest
-                                                                ?.sourceAnchors
-                                                                ?.filter { (_, rect) -> rect.width > 0f && rect.height > 0f }
-                                                                ?.keys
-                                                                ?: emptySet(),
+                                                            expandedCourseIds = hiddenSourceIds,
                                                             pageState = todayPageState,
                                                             jumpNeighbor = todayJumpNeighbor,
                                                             navBarStyle = navBarStyle,
@@ -940,12 +953,7 @@ internal fun CourseScheduleAppMainContent(
                                                                         )
                                                                     }
                                                                 },
-                                                                // 重叠态三张卡的快照都由浮层画，源卡全部藏掉避免重影
-                                                                expandedCourseIds = expandedCardRequest
-                                                                    ?.sourceAnchors
-                                                                    ?.filter { (_, rect) -> rect.width > 0f && rect.height > 0f }
-                                                                    ?.keys
-                                                                    ?: emptySet(),
+                                                                expandedCourseIds = hiddenSourceIds,
                                                                 onEmptyLongPress = { day, section, centerX, cellTopY, width, _, addDay, addWeek ->
                                                                     shortcutMenuCourse = null
                                                                     emptyCellMenuTarget =

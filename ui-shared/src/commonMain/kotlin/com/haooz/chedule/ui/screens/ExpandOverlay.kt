@@ -1,5 +1,5 @@
 /**
- * 课程卡展开浮层：从被点的卡片原地展开，冲突课时先并排摊开，再切到整槽列表。
+ * 课程卡展开浮层：从被点的卡片原地展开；组内有本周真冲突时先并排摊开，再切到整槽列表。
  */
 package com.haooz.chedule.ui.screens
 
@@ -9,12 +9,11 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberScrollableState
-import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,31 +21,31 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -70,10 +69,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -108,21 +107,29 @@ import com.haooz.chedule.ui.utils.rememberCourseCardCapture
 import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
+import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.icon.extended.More
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.Continuity
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.toPath
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 // ── 对外接口 ─────────────────────────────────────────────────────────
 
@@ -157,15 +164,28 @@ private const val ExpandOutDurationMs = 280
 /** 逐卡错落：第 index 张晚 index*step 个单卡时长出发。 */
 private const val CardStaggerStep = 0.1f
 
-/** 后续卡片退场时的缩小比例。 */
+/**
+ * 切页由弹簧驱动，没有可逆的 tween 曲线；错落只做线性时间平移，
+ * 单卡仍呈现同一条弹簧曲线，不再套第二层缓动。
+ */
+private val StaggerLinearEasing = Easing { it }
+
+/** 切页弹簧：横向更缓、纵向更快；尾段长，退场由 pageLeaving 单独判定。 */
+private fun morphSpringX() = spring<Float>(dampingRatio = 0.82f, stiffness = 160f)
+private fun morphSpringY() = spring<Float>(dampingRatio = 0.97f, stiffness = 320f)
+
+/** 无像素卡退场时缩到的尺寸比例。 */
 private const val ExitShrinkTo = 0.4f
 
-/** 源卡像素的淡出终点（占整段进度的比例）。 */
+/** 源卡像素淡完的位置（占整段进度的比例）：浮层首帧 0.5，并排卡 0.42。 */
 private const val SnapshotFadeEnd = 0.5f
 private const val StageShotFadeEnd = 0.42f
 
+/** 列表宽卡圆角。 */
 private val TargetCornerRadius = 20.dp
+/** 并排窄卡圆角。 */
 private val OverlapCardCornerRadius = 16.dp
+/** 并排列的最小宽度：课再多也不挤成一条。 */
 private val OverlapCardMinWidth = 84.dp
 
 /** 左侧时间列宽度，与课表网格的节次列同档。 */
@@ -175,32 +195,38 @@ private val OverlapStageStartPad = 18.dp
 private val OverlapStageEndPad = 16.dp
 private val OverlapCardGap = 10.dp
 
-/** 底部按钮占位高度，避免内容压到按钮上。 */
+/** 并排态纵向比例：45 分钟占 100dp，比课表网格（1.2dp/分钟）更松，展开后更好读。 */
+private val OverlapSectionHeight = 100.dp
+private const val OverlapSectionMinutes = 45
+
+/** 每分钟纵向长度（dp/分钟）；刻度与卡片共用它，位置才对得上。 */
+private val OverlapMinuteHeight = OverlapSectionHeight / OverlapSectionMinutes.toFloat()
+
+/** 底部按钮的占位高度，滚动内容不会被它压住。 */
 private val FabReserve = 124.dp
 
-/** 标题区占位，纵向排布时从可用高度里预留。 */
-private val OverlapHeaderReserve = 120.dp
+/** 星期标题距顶部的留白。 */
+private val OverlapHeaderTopSpace = 32.dp
 
 private val AddButtonSize = 56.dp
 private val AddButtonIconSize = 26.dp
+/** 返回按钮与加号之间的空隙，也是绕加号旋转的最终半径增量。 */
+private val ActionButtonGap = 12.dp
 
 /** 无截图卡入场时从上方落位的位移；不能超过卡片间距 12dp，否则会伸进上方卡片的地盘被压出硬边。 */
 private val RevealLiftDp = 12.dp
 
 private const val MinutesPerDay = 24 * 60
 
-/** 切页弹簧：纵向更快、横向更缓。 */
-private fun morphSpringX() = spring<Float>(dampingRatio = 0.82f, stiffness = 160f)
-private fun morphSpringY() = spring<Float>(dampingRatio = 0.97f, stiffness = 420f)
-
 // ── 浮层入口 ─────────────────────────────────────────────────────────
 
 /**
  * 课程卡展开浮层。
  *
- * 同槽存在本周真冲突的课时分两段：先按真实时间并排摊开冲突卡（底部「更多」），
- * 点「更多」后上翻为整槽课程列表（底部加号）。无冲突时直接进入列表态。
+ * 组内存在本周真冲突时分两段：先按真实时间并排摊开冲突卡（底部「更多」），
+ * 点「更多」后上翻为整槽课程列表（底部加号 + 返回）。无冲突时直接进列表段。
  *
+ * @param onNoteSave 保存备注；第二个参数是周次，null 表示不分周的全局备注。
  * @param onProgress 形变进度（0..1），逐帧回调，供宿主同步背景模糊。
  */
 @Composable
@@ -223,7 +249,7 @@ internal fun CourseExpandOverlay(
     glassBlurSigmaPx: Float = 20f,
     /** 深浅色跟随页面/浮层，而非应用主题。 */
     isDark: Boolean = false,
-    /** 底部按钮的玻璃采样层。 */
+    /** 按钮采样用的底层页面层；再与浮层本体层组合，采到页面透出的内容。 */
     addButtonBackdrop: GlassBackdrop,
     /** 节次号 -> "HH:mm-HH:mm"，用于按实际时间判定冲突。 */
     sectionTimes: Map<Int, String> = emptyMap(),
@@ -255,13 +281,23 @@ internal fun CourseExpandOverlay(
     val handedOff by remember(page, hasOverlapPage) {
         derivedStateOf { hasOverlapPage && page.value >= 0.995f }
     }
-    // page 的 spring 尾段很长，退场时卡片需要知道自己正在离场，才能用更快的曲线淡出。
+    // page 的 spring 尾段很长：退场时卡片要知道自己在离场，才能提前走更快的曲线。
     val pageLeaving by remember(page) { derivedStateOf { page.targetValue < page.value - 1e-4f } }
 
     val motion = remember(scale, trans, page, pageY, closing, pageLeaving) {
         ExpandMotion(scale, trans, page, pageY, closing, pageLeaving)
     }
     val handoff = remember(handoffShots, handoffFroms) { OverlapHandoff(handoffShots, handoffFroms) }
+    // 列表段的错落序号沿用并排段的顺序，避免两张卡切页时错落次序对不上。
+    val overlapOrder = remember(overlapEntries) {
+        overlapEntries.withIndex().associate { (index, entry) -> entry.course.id to index }
+    }
+    // 没有并排段时卡片直接进列表：按实际展示的全部课程错落。
+    val directOrder = remember(courses) {
+        courses.withIndex().associate { (index, course) -> course.id to index }
+    }
+    val listStaggerCount = if (hasOverlapPage) overlapEntries.size else courses.size
+    val listStaggerOrder = if (hasOverlapPage) overlapOrder else directOrder
 
     fun closeOverlay() {
         if (!closing) closing = true
@@ -294,6 +330,7 @@ internal fun CourseExpandOverlay(
                 } else {
                     withFrameNanos { }
                 }
+                // 曲线保持原样（弹簧），只由卡片自己按序号做错落平移。
                 coroutineScope {
                     launch { pageY.animateTo(target.toFloat(), morphSpringY()) }
                     launch { page.animateTo(target.toFloat(), morphSpringX()) }
@@ -310,6 +347,7 @@ internal fun CourseExpandOverlay(
 
     fun goBack() {
         if (closing) return
+        // 返回：列表段先回并排段，并排段再退出。
         if (hasOverlapPage && (page.value > 0f || handoffShots.isNotEmpty())) {
             transitionPage(0)
         } else {
@@ -327,7 +365,7 @@ internal fun CourseExpandOverlay(
 
     NavigationBackHandlerFor(enabled = true, onBackCompleted = { goBack() }, onBackCancelled = {})
 
-    // 无并排段时列表态就是第一段，直接置位。
+    // 无并排段时列表段就是首屏，直接置位。
     LaunchedEffect(hasOverlapPage) {
         if (!hasOverlapPage) {
             pageTransition?.cancel()
@@ -348,7 +386,7 @@ internal fun CourseExpandOverlay(
         withFrameNanos { }
         scale.snapTo(0f)
         trans.snapTo(0f)
-        val duration = staggeredDuration(ExpandInDurationMs, overlapEntries.size)
+        val duration = staggeredDuration(ExpandInDurationMs, listStaggerCount)
         coroutineScope {
             launch { scale.animateTo(1f, tween(duration, easing = OobeQuartOutEasing)) }
             launch { trans.animateTo(1f, tween(duration, easing = OobeQuartOutEasing)) }
@@ -360,7 +398,7 @@ internal fun CourseExpandOverlay(
         pageTransition?.cancel()
         handoffShots = emptyMap()
         handoffFroms = emptyMap()
-        val duration = staggeredDuration(ExpandOutDurationMs, overlapEntries.size)
+        val duration = staggeredDuration(ExpandOutDurationMs, listStaggerCount)
         coroutineScope {
             launch { scale.animateTo(0f, tween(duration, easing = OobeCubicOutEasing)) }
             launch { trans.animateTo(0f, tween(duration, easing = OobeCubicOutEasing)) }
@@ -400,92 +438,117 @@ internal fun CourseExpandOverlay(
     }
 
     val dimColor = if (isDark) Color(0xFF2C2C2C) else Color.Black
-    val interactionSource = remember { MutableInteractionSource() }
+    // 浮层画面（含压暗）单独录一层，底部按钮放在层外：玻璃采样才不会采到自己。
+    val overlayRecordLayer = rememberLayerBackdrop()
+    // 页面在下、浮层在上：按钮玻璃采到浮层及其下透出的页面内容。
+    val actionButtonBackdrop = rememberCombinedBackdrop(addButtonBackdrop, overlayRecordLayer)
 
+    // 三层叠放：录制层（压暗 + 并排态 / 列表段）→ 底部按钮。按钮 zIndex 最高，始终可点。
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind {
-                drawRect(dimColor.copy(alpha = (scale.value * 0.5f).coerceIn(0f, 0.5f)))
-            }
-            .clickable(interactionSource = interactionSource, indication = null) { closeOverlay() },
+            .tapToDismiss { closeOverlay() },
     ) {
-        // 首帧还没量到目标位时，由源卡像素顶住画面。
-        if (leadShot != null && !hasOverlapPage && enterRect.width > 0f) {
-            SourceCardShot(
-                shot = leadShot,
-                rect = enterRect,
-                radius = sourceRadius,
-                alpha = { if (snapshotTarget == null) 1f else 0f },
-            )
-        }
-
-        if (hasOverlapPage && !handedOff) {
-            OverlapStage(
-                entries = overlapEntries,
-                viewingWeek = request.viewingWeek,
-                sourceCornerRadius = sourceRadius,
-                motion = motion,
-                overlapRects = overlapRects,
-                captureRegistry = overlapCaptures,
-                morphing = handoff.active,
-                isDark = isDark,
-                axisMode = request.axisMode,
-                cardContentAlignment = request.cardContentAlignment,
-                sectionTimes = sectionTimes,
-                compactGlass = compactGlass,
-                onCardMeasured = { id, rect ->
-                    overlapRects[id] = rect
-                    if (handoff.active) handoffFroms = handoffFroms + (id to rect)
-                    if (id == leadId) snapshotTarget = rect
-                },
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(overlayRecordLayer),
+        ) {
+            // 压暗也属于浮层画面，放进录制层内，按钮采样时才能采到压暗后的效果。
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .inactiveStageShield(active = !showAdd, onBlankTap = { closeOverlay() }),
+                    .drawBehind {
+                        drawRect(dimColor.copy(alpha = (scale.value * 0.5f).coerceIn(0f, 0.5f)))
+                    },
+            )
+
+            // 首帧还没量到目标位时，由源卡像素顶住画面。
+            if (leadShot != null && !hasOverlapPage && enterRect.width > 0f) {
+                SourceCardShot(
+                    shot = leadShot,
+                    rect = enterRect,
+                    radius = sourceRadius,
+                    alpha = { if (snapshotTarget == null) 1f else 0f },
+                )
+            }
+
+            if (hasOverlapPage && !handedOff) {
+                OverlapStage(
+                    entries = overlapEntries,
+                    viewingWeek = request.viewingWeek,
+                    sourceCornerRadius = sourceRadius,
+                    motion = motion,
+                    overlapRects = overlapRects,
+                    captureRegistry = overlapCaptures,
+                    morphing = handoff.active,
+                    isDark = isDark,
+                    axisMode = request.axisMode,
+                    cardContentAlignment = request.cardContentAlignment,
+                    sectionTimes = sectionTimes,
+                    compactGlass = compactGlass,
+                    onCardMeasured = { id, rect ->
+                        overlapRects[id] = rect
+                        if (handoff.active) handoffFroms = handoffFroms + (id to rect)
+                        if (id == leadId) snapshotTarget = rect
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // 并排段期间盖在列表段之上：纵向滚动只这一层收手势。
+                        .zIndex(if (showAdd) 0f else 1f)
+                        .inactiveStageShield(active = !showAdd, onBlankTap = { closeOverlay() }),
+                )
+            }
+
+            CourseListStage(
+                request = request,
+                motion = motion,
+                glass = glass,
+                leadId = leadId,
+                leadSourceRect = sourceRect,
+                leadEnterRect = enterRect,
+                morphable = morphable,
+                handoff = handoff,
+                staggerCount = listStaggerCount,
+                staggerOrder = listStaggerOrder,
+                interactive = showAdd,
+                firstTarget = listTarget,
+                sectionTimes = sectionTimes,
+                onLeadMeasured = { rect ->
+                    listTarget = rect
+                    snapshotTarget = rect
+                },
+                onBlankTap = { closeOverlay() },
+                onNoteSave = onNoteSave,
+                onEdit = onEdit,
+                modifier = Modifier.zIndex(if (showAdd) 1f else 0f),
             )
         }
-
-        CourseListStage(
-            request = request,
-            motion = motion,
-            glass = glass,
-            leadId = leadId,
-            leadSourceRect = sourceRect,
-            leadEnterRect = enterRect,
-            morphable = morphable,
-            handoff = handoff,
-            interactive = showAdd,
-            firstTarget = listTarget,
-            sectionTimes = sectionTimes,
-            onLeadMeasured = { rect ->
-                listTarget = rect
-                snapshotTarget = rect
-            },
-            onBlankTap = { closeOverlay() },
-            onNoteSave = onNoteSave,
-            onEdit = onEdit,
-        )
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .zIndex(2f)
                 .padding(bottom = 56.dp)
+                .imePadding()
                 .graphicsLayer { alpha = scale.value },
             contentAlignment = Alignment.BottomCenter,
         ) {
             ExpandActionButton(
                 motion = motion,
                 showAdd = showAdd,
+                hasOverlapPage = hasOverlapPage,
                 onMore = { transitionPage(1) },
                 onAdd = { requestAdd() },
-                backdrop = addButtonBackdrop,
+                onBack = { goBack() },
+                backdrop = actionButtonBackdrop,
                 iconTint = NexioTheme.colorScheme.onSurfaceContainer.copy(alpha = 0.8f),
             )
         }
     }
 }
 
-// ── 第二段：整槽列表 ─────────────────────────────────────────────────
+// ── 列表段：整槽课程 ─────────────────────────────────────────────────
 
 /** 整槽课程列表：一行一卡，可纵向滚动。 */
 @Composable
@@ -498,6 +561,10 @@ private fun CourseListStage(
     leadEnterRect: Rect,
     morphable: Boolean,
     handoff: OverlapHandoff,
+    /** 错落卡片数，与并排段一致。 */
+    staggerCount: Int,
+    /** 课程 id → 并排段序号。 */
+    staggerOrder: Map<String, Int>,
     interactive: Boolean,
     firstTarget: Rect?,
     sectionTimes: Map<Int, String>,
@@ -505,6 +572,7 @@ private fun CourseListStage(
     onBlankTap: () -> Unit,
     onNoteSave: (Course, Int?, String) -> Unit,
     onEdit: ((Course) -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val layerIndex = remember(request.sourceLayerOrder) {
         request.sourceLayerOrder.withIndex().associate { (index, id) -> id to index }
@@ -529,8 +597,10 @@ private fun CourseListStage(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
+            // 键盘弹出时把整槽列表的可视区收上去，备注输入框由滚动容器自动带入可见区。
+            .imePadding()
             .inactiveStageShield(active = interactive, onBlankTap = onBlankTap),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -539,6 +609,7 @@ private fun CourseListStage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                     .verticalScroll(scrollState),
                 contentAlignment = Alignment.TopCenter,
             ) {
@@ -558,6 +629,9 @@ private fun CourseListStage(
                                 request = request,
                                 index = index,
                                 layerZ = (layerIndex[course.id] ?: -index).toFloat(),
+                                staggerIndex = staggerOrder[course.id]
+                                    ?: (staggerCount - 1).coerceAtLeast(0),
+                                staggerCount = staggerCount,
                                 motion = motion,
                                 leadId = leadId,
                                 leadSourceRect = leadSourceRect,
@@ -593,6 +667,9 @@ private fun ExpandedCourseCard(
     index: Int,
     /** 源界面绘制层级，越大越靠上。 */
     layerZ: Float,
+    /** 在并排段里的序号，决定错落起步。 */
+    staggerIndex: Int,
+    staggerCount: Int,
     motion: ExpandMotion,
     leadId: String,
     leadSourceRect: Rect,
@@ -636,6 +713,78 @@ private fun ExpandedCourseCard(
         enterShot != null -> CardMode.MorphIn
         else -> CardMode.Reveal
     }
+
+    // 每张卡自己的时钟：切页与退出都沿用并排段同一档错落，只延迟起步，单卡时长不变。
+    // 切页沿用弹簧：这里只把它的进度做线性时间平移，不另加缓动。
+    val cardPage = remember(motion.page, staggerIndex, staggerCount, motion.pageLeaving) {
+        derivedStateOf {
+            if (motion.pageLeaving) {
+                staggeredProgress(
+                    p = 1f - motion.page.value,
+                    index = staggerIndex,
+                    cardCount = staggerCount,
+                    easing = StaggerLinearEasing,
+                    reversed = true,
+                )
+            } else {
+                staggeredProgress(
+                    p = motion.page.value,
+                    index = staggerIndex,
+                    cardCount = staggerCount,
+                    easing = StaggerLinearEasing,
+                )
+            }
+        }
+    }
+    val cardPageY = remember(motion.pageY, staggerIndex, staggerCount, motion.pageLeaving) {
+        derivedStateOf {
+            if (motion.pageLeaving) {
+                staggeredProgress(
+                    p = 1f - motion.pageY.value,
+                    index = staggerIndex,
+                    cardCount = staggerCount,
+                    easing = StaggerLinearEasing,
+                    reversed = true,
+                )
+            } else {
+                staggeredProgress(
+                    p = motion.pageY.value,
+                    index = staggerIndex,
+                    cardCount = staggerCount,
+                    easing = StaggerLinearEasing,
+                )
+            }
+        }
+    }
+    val cardScale = remember(motion.scale, staggerIndex, staggerCount, motion.closing) {
+        derivedStateOf {
+            if (motion.closing) {
+                staggeredProgress(
+                    p = 1f - motion.scale.value,
+                    index = staggerIndex,
+                    cardCount = staggerCount,
+                    easing = OobeCubicOutEasing,
+                    reversed = true,
+                )
+            } else {
+                // 卡片直接进列表时也按序错落，曲线与入场 tween（OobeQuartOut）一致。
+                staggeredProgress(
+                    p = motion.scale.value,
+                    index = staggerIndex,
+                    cardCount = staggerCount,
+                    easing = OobeQuartOutEasing,
+                )
+            }
+        }
+    }
+    val cardMotion = CardMotion(
+        closing = motion.closing,
+        pageLeaving = motion.pageLeaving,
+        page = cardPage,
+        pageY = cardPageY,
+        progress = cardScale,
+        trans = cardScale,
+    )
     // 并排态期间列表卡还在后面藏着，切页开始才播入场。
     val listStageOpen by remember(motion.page) {
         derivedStateOf { motion.page.value > 0.001f }
@@ -643,8 +792,8 @@ private fun ExpandedCourseCard(
     val morphingOuter = mode == CardMode.OverlapToList
     val morphClip = if (morphingOuter && handoffFrom != null) {
         ExpandClipShape(
-            progressX = { motion.page.value },
-            progressY = { motion.pageY.value },
+            progressX = { cardMotion.page.value },
+            progressY = { cardMotion.pageY.value },
             anchorWidth = handoffFrom.width,
             anchorHeight = handoffFrom.height,
             sourceRadiusPx = with(density) { OverlapCardCornerRadius.toPx() },
@@ -670,8 +819,8 @@ private fun ExpandedCourseCard(
                                 morphVisualRect(
                                     base = base,
                                     from = handoffFrom,
-                                    progressX = motion.page.value,
-                                    progressY = motion.pageY.value,
+                                    progressX = cardMotion.page.value,
+                                    progressY = cardMotion.pageY.value,
                                 )
                             }
                         },
@@ -679,11 +828,11 @@ private fun ExpandedCourseCard(
                             with(density) {
                                 (OverlapCardCornerRadius +
                                     (TargetCornerRadius - OverlapCardCornerRadius) *
-                                    motion.page.value.coerceIn(0f, 1f)).toPx()
+                                    cardMotion.page.value.coerceIn(0f, 1f)).toPx()
                             }
                         },
                         alpha = {
-                            glass.conflictAlpha() * (1f - snapshotAlphaAt(motion.page.value))
+                            glass.conflictAlpha() * (1f - snapshotAlphaAt(cardMotion.page.value))
                         },
                     )
                 } else {
@@ -705,8 +854,8 @@ private fun ExpandedCourseCard(
                         alpha = 0f
                         return@graphicsLayer
                     }
-                    val px = motion.page.value.coerceIn(0f, 1f)
-                    val py = motion.pageY.value.coerceIn(0f, 1f)
+                    val px = cardMotion.page.value.coerceIn(0f, 1f)
+                    val py = cardMotion.pageY.value.coerceIn(0f, 1f)
                     val geometry = morphGeometry(
                         width = size.width,
                         height = size.height,
@@ -728,7 +877,7 @@ private fun ExpandedCourseCard(
                     alpha = if (mode == CardMode.Reveal && !motion.closing) {
                         1f
                     } else {
-                        motion.page.value.coerceIn(0f, 1f)
+                        cardMotion.page.value.coerceIn(0f, 1f)
                     }
                 }
             }
@@ -742,7 +891,7 @@ private fun ExpandedCourseCard(
                 target = cardRect ?: firstTarget,
                 shot = exitShot,
                 sourceRadius = request.sourceCornerRadius,
-                motion = motion,
+                motion = cardMotion,
                 glass = glass,
                 onNoteSave = onNoteSave,
                 onEdit = onEdit,
@@ -752,7 +901,7 @@ private fun ExpandedCourseCard(
                 course = course,
                 viewingWeek = request.viewingWeek,
                 index = index,
-                motion = motion,
+                motion = cardMotion,
                 visible = false,
                 morphAnchor = leadAnchor,
                 firstTarget = cardRect ?: firstTarget,
@@ -774,8 +923,8 @@ private fun ExpandedCourseCard(
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val shot = handoffShot ?: return@Canvas
                     val from = handoffFrom ?: return@Canvas
-                    val px = motion.page.value.coerceIn(0f, 1f)
-                    val py = motion.pageY.value.coerceIn(0f, 1f)
+                    val px = cardMotion.page.value.coerceIn(0f, 1f)
+                    val py = cardMotion.pageY.value.coerceIn(0f, 1f)
                     val geometry = morphGeometry(
                         width = size.width,
                         height = size.height,
@@ -801,7 +950,7 @@ private fun ExpandedCourseCard(
                 target = cardRect,
                 shot = enterShot,
                 sourceRadius = request.sourceCornerRadius,
-                motion = motion,
+                motion = cardMotion,
                 glass = glass,
                 onNoteSave = onNoteSave,
                 onEdit = onEdit,
@@ -811,7 +960,7 @@ private fun ExpandedCourseCard(
                 course = course,
                 viewingWeek = request.viewingWeek,
                 index = index,
-                motion = motion,
+                motion = cardMotion,
                 visible = listStageOpen,
                 morphAnchor = if (morphable) leadAnchor else null,
                 firstTarget = cardRect ?: firstTarget,
@@ -847,7 +996,7 @@ private fun RevealCard(
     course: Course,
     viewingWeek: Int,
     index: Int,
-    motion: ExpandMotion,
+    motion: CardMotion,
     /** 是否该呈现：切页到列表段才置真，并排态期间保持 0 进度。 */
     visible: Boolean,
     morphAnchor: Rect?,
@@ -859,7 +1008,7 @@ private fun RevealCard(
     val reveal = rememberCardRevealState(visible = visible, index = index - 1)
     val collapsing = motion.closing && morphAnchor != null && firstTarget != null
     val animating = reveal.isAnimating || motion.closing
-    // 在场度 = 入场进度 与 切页进度 取小；退场再平方，抵消切页弹簧的长尾。
+    // 在场度 = 入场进度 与 本卡切页进度 取小；退场再平方，让尾段收得更利落。
     val present: () -> Float = {
         val base = minOf(reveal.value, motion.page.value).coerceIn(0f, 1f)
         if (motion.pageLeaving) base * base else base
@@ -878,7 +1027,7 @@ private fun RevealCard(
             collapseFrame(
                 anchor = morphAnchor,
                 target = firstTarget,
-                progress = motion.scale.value,
+                progress = motion.progress.value,
                 trans = motion.trans.value,
             )
         }
@@ -956,22 +1105,22 @@ private fun MorphCard(
     /** 源卡像素：只在开头一段做遮罩；为空则纯几何形变。 */
     shot: CourseCardShot?,
     sourceRadius: Dp,
-    motion: ExpandMotion,
+    motion: CardMotion,
     glass: CourseInfoGlass?,
     onNoteSave: (Course, Int?, String) -> Unit,
     onEdit: ((Course) -> Unit)?,
 ) {
     val density = LocalDensity.current
     val clipShape = ExpandClipShape(
-        progressX = { motion.scale.value },
-        progressY = { motion.scale.value },
+        progressX = { motion.progress.value },
+        progressY = { motion.progress.value },
         anchorWidth = anchor.width,
         anchorHeight = anchor.height,
         sourceRadiusPx = with(density) { sourceRadius.toPx() },
         targetRadiusPx = with(density) { TargetCornerRadius.toPx() },
     )
     val frame: () -> MorphFrame? = {
-        target?.let { morphFrame(anchor, it, motion.scale.value, motion.trans.value) }
+        target?.let { morphFrame(anchor, it, motion.progress.value, motion.trans.value) }
     }
 
     Box(
@@ -987,7 +1136,7 @@ private fun MorphCard(
                         visualRadiusPx = {
                             with(density) {
                                 (sourceRadius + (TargetCornerRadius - sourceRadius) *
-                                    motion.scale.value.coerceIn(0f, 1f)).toPx()
+                                    motion.progress.value.coerceIn(0f, 1f)).toPx()
                             }
                         },
                         alpha = { glass.conflictAlpha() },
@@ -1020,7 +1169,7 @@ private fun MorphCard(
         )
         Canvas(modifier = Modifier.matchParentSize()) {
             val sourceShot = shot ?: return@Canvas
-            val alpha = snapshotAlphaAt(motion.scale.value)
+            val alpha = snapshotAlphaAt(motion.progress.value)
             if (alpha <= 0.001f) return@Canvas
             val f = frame() ?: return@Canvas
             drawCardShotInto(shot = sourceShot, dst = f.clip, alpha = alpha)
@@ -1028,9 +1177,9 @@ private fun MorphCard(
     }
 }
 
-// ── 第一段：并排重叠态 ─────────────────────────────────────────────────
+// ── 并排段：冲突卡摊开 ───────────────────────────────────────────────
 
-/** 重叠态的一门课：按真实起止分钟定位，[endMinute] 允许越过 24:00。 */
+/** 并排段的一门课：按真实起止分钟定位，[endMinute] 允许越过 24:00。 */
 private data class OverlapEntry(
     val course: Course,
     val startMinute: Int,
@@ -1045,8 +1194,55 @@ private data class OverlapEntry(
 )
 
 /**
- * 第一段：本周真冲突的几门课，从各自原位连贯摊开成按真实时间定位的并排卡。
+ * 挑出该处本周真冲突的课程：本周有课，且与组内另一门课时间重叠。
+ * 任一门时间解析失败则整组不进入并排段。
  */
+private fun buildOverlapEntries(
+    request: CourseExpandRequest,
+    sectionTimes: Map<Int, String>,
+): List<OverlapEntry> {
+    val courses = request.courses
+    val active = courses.filter { it.isActiveInWeek(request.viewingWeek) }
+    if (active.size < 2) return emptyList()
+    val conflicting = active.filter { course ->
+        active.any { other ->
+            other.id != course.id && CourseTimeResolver.timeOverlaps(course, other, sectionTimes)
+        }
+    }
+    if (conflicting.size < 2) return emptyList()
+    val layerOrder = request.sourceLayerOrder.ifEmpty { courses.map { it.id } }
+    val leadId = courses.firstOrNull()?.id
+    val entries = conflicting.mapNotNull { course ->
+        val (start, end) = CourseTimeResolver.minuteRange(course, sectionTimes)
+            ?: return@mapNotNull null
+        val rest = request.cardShots[course.id]?.rect
+            ?: request.sourceAnchors[course.id]?.takeIf { it.width > 0f && it.height > 0f }
+            ?: request.anchor
+        OverlapEntry(
+            course = course,
+            startMinute = start,
+            endMinute = end,
+            sourceRect = rest,
+            enterRect = if (course.id == leadId &&
+                request.anchor.width > 0f && request.anchor.height > 0f
+            ) {
+                request.anchor
+            } else {
+                rest
+            },
+            sourceShot = request.cardShots[course.id],
+            layer = layerOrder.indexOf(course.id).takeIf { it >= 0 } ?: conflicting.indexOf(course),
+        )
+    }
+    if (entries.size != conflicting.size) return emptyList()
+    return entries.sortedWith(
+        compareBy<OverlapEntry> { it.startMinute }
+            .thenByDescending { it.layer }
+            .thenBy { it.course.id }
+    )
+}
+
+/** 并排段：本周真冲突的几门课，从各自原位摊开成按真实时间定位的并排卡。 */
 @Composable
 private fun OverlapStage(
     entries: List<OverlapEntry>,
@@ -1065,66 +1261,67 @@ private fun OverlapStage(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val viewport = maxHeight
-        val statusBarTop = with(density) {
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Top).getTop(density).toDp()
-        }
+        val topInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
         val layout = overlapLayout(
             entries = entries,
             sectionTimes = sectionTimes,
             axisMode = axisMode,
-            availableHeight = (viewport - statusBarTop - FabReserve - OverlapHeaderReserve)
-                .coerceAtLeast(156.dp),
             cardSpanWidth = maxWidth - OverlapStageStartPad - OverlapStageEndPad -
                 OverlapAxisWidth - OverlapCardGap,
         )
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
-        ) {
-            // 高度不足一屏时纵向居中；内容更高时从顶部溢出，标题不会被状态栏吃掉。
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = (viewport - statusBarTop).coerceAtLeast(0.dp))
-                    .padding(start = OverlapStageStartPad, end = OverlapStageEndPad)
-                    .padding(bottom = FabReserve),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Column(modifier = Modifier.stageAlpha(motion)) {
-                    Text(
-                        text = HolidayStr.weekdays.getOrNull(entries.first().course.dayOfWeek - 1)
-                            ?.invoke().orEmpty(),
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.96f),
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = SchedStr.overlapCoursesN(entries.size),
-                        fontSize = 12.5.sp,
-                        color = Color.White.copy(alpha = 0.6f),
-                    )
+        Column(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val viewportHeight = maxHeight
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = viewportHeight)
+                            .padding(start = OverlapStageStartPad),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Spacer(modifier = Modifier.height(topInset + OverlapHeaderTopSpace))
+                        Column(modifier = Modifier.stageAlpha(motion)) {
+                            Text(
+                                text = HolidayStr.weekdays
+                                    .getOrNull(entries.first().course.dayOfWeek - 1)
+                                    ?.invoke().orEmpty(),
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.96f),
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = SchedStr.overlapCoursesN(entries.size),
+                                fontSize = 12.5.sp,
+                                color = Color.White.copy(alpha = 0.6f),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(24.dp))
+                        OverlapBoard(
+                            layout = layout,
+                            entries = entries,
+                            viewingWeek = viewingWeek,
+                            sourceCornerRadius = sourceCornerRadius,
+                            motion = motion,
+                            overlapRects = overlapRects,
+                            captureRegistry = captureRegistry,
+                            morphing = morphing,
+                            isDark = isDark,
+                            axisMode = axisMode,
+                            cardContentAlignment = cardContentAlignment,
+                            compactGlass = compactGlass,
+                            onCardMeasured = onCardMeasured,
+                        )
+                        Spacer(modifier = Modifier.height(FabReserve))
+                    }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
-                OverlapBoard(
-                    layout = layout,
-                    entries = entries,
-                    viewingWeek = viewingWeek,
-                    sourceCornerRadius = sourceCornerRadius,
-                    motion = motion,
-                    overlapRects = overlapRects,
-                    captureRegistry = captureRegistry,
-                    morphing = morphing,
-                    isDark = isDark,
-                    axisMode = axisMode,
-                    cardContentAlignment = cardContentAlignment,
-                    compactGlass = compactGlass,
-                    onCardMeasured = onCardMeasured,
-                )
             }
         }
     }
@@ -1200,11 +1397,7 @@ private fun OverlapBoard(
     }
 }
 
-/**
- * 并排卡列：横向可滚动。
- *
- * 不用 `horizontalScroll`：它给整棵子树套 `clipToBounds`，会把飞入中的卡片切掉一截。
- */
+/** 并排卡列：横向可滚动。 */
 @Composable
 private fun OverlapCardColumns(
     layout: OverlapLayout,
@@ -1221,31 +1414,31 @@ private fun OverlapCardColumns(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
-        val density = LocalDensity.current
-        val viewportWidth = constraints.maxWidth.toFloat()
-        val contentWidth = with(density) {
-            (layout.columnWidth * entries.size + OverlapCardGap * (entries.size - 1)).toPx()
+        // 只有列真的放不下时才启用横向滚动，否则滚动容器的裁剪会把飞入中的卡片切掉。
+        val needsScroll = layout.columnWidth * entries.size +
+            OverlapCardGap * (entries.size - 1) > maxWidth
+        val scrollState = rememberScrollState()
+        // 入场飞行阶段不挂滚动容器，避免飞行中的卡片被时间轴顶端裁切；落位后再启用滚动。
+        val entrySettled by produceState(initialValue = !needsScroll) {
+            if (needsScroll) {
+                snapshotFlow { motion.scale.value >= 1f }.first { it }
+                value = true
+            }
         }
-        val maxScroll = (contentWidth - viewportWidth).coerceAtLeast(0f)
-        var scrollPx by remember { mutableFloatStateOf(0f) }
-
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollable(
-                    state = rememberScrollableState { delta ->
-                        val next = (scrollPx + delta).coerceIn(0f, maxScroll)
-                        val consumed = next - scrollPx
-                        scrollPx = next
-                        consumed
-                    },
-                    orientation = Orientation.Horizontal,
-                ),
+            modifier = if (needsScroll && entrySettled) {
+                Modifier
+                    .scrollEndHaptic(
+                        hapticFeedbackType = HapticFeedbackType.TextHandleMove,
+                        orientation = Orientation.Horizontal,
+                    )
+                    .horizontalScroll(scrollState)
+            } else {
+                Modifier
+            },
         ) {
             Row(
-                modifier = Modifier
-                    .height(layout.contentHeight)
-                    .offset { IntOffset(-scrollPx.roundToInt(), 0) },
+                modifier = Modifier.height(layout.contentHeight),
                 horizontalArrangement = Arrangement.spacedBy(OverlapCardGap),
             ) {
                 entries.forEachIndexed { index, entry ->
@@ -1275,13 +1468,21 @@ private fun OverlapCardColumns(
                         )
                     }
                 }
+                // 滚到最右时保留右边距，滚动过程中则不裁在边距线上。
+                if (needsScroll) {
+                    Spacer(
+                        modifier = Modifier.width(
+                            (OverlapStageEndPad - OverlapCardGap).coerceAtLeast(0.dp),
+                        ),
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * 重叠态的一门课：负责「课表原位 → 并排 slot」的开场形变。
+ * 并排段的一门课：负责「课表原位 → 并排 slot」的开场形变。
  *
  * 并排 → 列表由列表卡本体完成，这里只提供切页那一刻的像素遮罩。
  */
@@ -1405,15 +1606,12 @@ private fun OverlapCourseCard(
     }
 }
 
-/** 一节 = 上一条线和下一条线之间那段；时间直接取节次表，不靠课程猜测。 */
+/** 节次表里的一条刻度：节次号与起止分钟，时间只认节次表。 */
 private data class SectionMark(
     val label: String,
     val startMinute: Int,
     val endMinute: Int,
 )
-
-/** 节次带：`top` 为该节在映射后的纵向起点（分钟）。 */
-private class SectionBand(val start: Int, val end: Int, val top: Int)
 
 /** 并排态的几何：分钟 → 纵向位置，以及每张卡的落位。 */
 private class OverlapLayout(
@@ -1432,58 +1630,21 @@ private class OverlapLayout(
 /**
  * 计算并排态几何。
  *
- * 纵向按节次带排布：带内 1:1，带间空档压成 0，跨度外线性外推，
- * 这样跨节课程不会切出中间线，也不会留空档。
+ * 纵向按真实时间线性排布：时间轴和卡片共用同一坐标，
+ * 跨午休等节次空档不会被压成一条线。
  */
 private fun overlapLayout(
     entries: List<OverlapEntry>,
     sectionTimes: Map<Int, String>,
     axisMode: ExpandAxisMode,
-    availableHeight: Dp,
     cardSpanWidth: Dp,
 ): OverlapLayout {
     val spanStart = entries.minOf { it.startMinute }
     val spanEnd = entries.maxOf { it.endMinute }
     val marks = buildSectionMarks(sectionTimes, spanStart, spanEnd)
 
-    var cursor = 0
-    val bands = marks.map { mark ->
-        val band = SectionBand(mark.startMinute, mark.endMinute, cursor)
-        cursor += (mark.endMinute - mark.startMinute).coerceAtLeast(0)
-        band
-    }
-    val total = cursor
-    val mappedMinutes = if (bands.isEmpty()) {
-        (spanEnd - spanStart).coerceAtLeast(30)
-    } else {
-        total + (bands.first().start - spanStart).coerceAtLeast(0) +
-            (spanEnd - bands.last().end).coerceAtLeast(0)
-    }
-    val perMinute = (availableHeight * 0.86f / mappedMinutes.coerceAtLeast(30))
-        .coerceIn(0.8.dp, 2.2.dp)
-
-    fun rawTop(minute: Int): Dp {
-        if (bands.isEmpty()) return perMinute * (minute - spanStart).toFloat()
-        if (minute < bands.first().start) {
-            return -perMinute * (bands.first().start - minute).toFloat()
-        }
-        if (minute > bands.last().end) {
-            return perMinute * total.toFloat() + perMinute * (minute - bands.last().end).toFloat()
-        }
-        bands.forEach { band ->
-            if (minute < band.start) return perMinute * band.top.toFloat()
-            if (minute <= band.end) {
-                return perMinute * band.top.toFloat() + perMinute * (minute - band.start).toFloat()
-            }
-        }
-        return perMinute * total.toFloat()
-    }
-
-    // 上移使最高点贴住容器顶部。
-    val minTop = entries.minOf { rawTop(it.startMinute) }.coerceAtMost(0.dp)
-    val minuteTop: (Int) -> Dp = { rawTop(it) - minTop }
-    val contentHeight = maxOf(minuteTop(spanEnd), entries.maxOf { minuteTop(it.endMinute) })
-        .coerceAtLeast(0.dp)
+    val minuteTop: (Int) -> Dp = { OverlapMinuteHeight * (it - spanStart).toFloat() }
+    val contentHeight = minuteTop(spanEnd)
     val axisMinutes = if (axisMode == ExpandAxisMode.TIMELINE) {
         hourMarks(spanStart, spanEnd)
     } else {
@@ -1505,7 +1666,7 @@ private fun overlapLayout(
     )
 }
 
-/** 按课程实际时段生成节次带，跨节课程不切中间线，也不会留出空档。 */
+/** 生成落在 [spanStart, spanEnd] 内的节次刻度；跨节课程用整段起止，不拆中间线。 */
 private fun buildSectionMarks(
     sectionTimes: Map<Int, String>,
     spanStart: Int,
@@ -1519,6 +1680,23 @@ private fun buildSectionMarks(
     val end = if (rawEnd <= start) rawEnd + MinutesPerDay else rawEnd
     if (end > spanStart && start < spanEnd) SectionMark(section.toString(), start, end) else null
 }.sortedBy { it.startMinute }
+
+/** 分钟数 →「HH:mm」，跨天余数按当天时间显示。 */
+private fun minuteLabel(minutes: Int): String {
+    val dayMinutes = ((minutes % MinutesPerDay) + MinutesPerDay) % MinutesPerDay
+    val hour = dayMinutes / 60
+    val minute = dayMinutes % 60
+    return "${if (hour < 10) "0$hour" else hour}:${if (minute < 10) "0$minute" else minute}"
+}
+
+/** 时间轴视图的整点刻度（含起点所在整点）。 */
+private fun hourMarks(spanStart: Int, spanEnd: Int): List<Int> = buildList {
+    var hour = ((spanStart + 59) / 60) * 60
+    while (hour <= spanEnd) {
+        add(hour)
+        hour += 60
+    }
+}
 
 /**
  * 左侧时间列：节次视图标节次号与起止时刻，时间轴视图标整点刻度。
@@ -1540,7 +1718,7 @@ private fun OverlapTimeAxis(
             hourMarks(spanStart, spanEnd).forEach { hour ->
                 Text(
                     text = minuteLabel(hour),
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -1572,7 +1750,7 @@ private fun OverlapTimeAxis(
                     )
                     Text(
                         text = minuteLabel(mark.startMinute),
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
@@ -1580,7 +1758,7 @@ private fun OverlapTimeAxis(
                     )
                     Text(
                         text = minuteLabel(mark.endMinute),
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
@@ -1595,43 +1773,92 @@ private fun OverlapTimeAxis(
 // ── 底部按钮 ─────────────────────────────────────────────────────────
 
 /**
- * 底部动作按钮：重叠态为「更多」，列表态为「加号」。
+ * 底部动作按钮：并排段为「更多」，列表段为「加号」，左侧「返回」只在由并排段进入列表段时出现。
  *
- * 两个图标沿同一旋转进度交接，切换发生在半途，整段不回跳。
- * 图标必须走内容槽：拖动拉伸加在按钮自己的图层上，画在外面的图标跟不上。
+ * 「更多 / 加号」沿同一进度旋转 90° 交接（图标走内容槽，才跟得上按钮自身的图层变换）；
+ * 「返回」从加号正下方（6 点）绕到正左方（9 点），半径同时变大，淡入并放大。
  */
 @Composable
 private fun ExpandActionButton(
     motion: ExpandMotion,
     showAdd: Boolean,
+    hasOverlapPage: Boolean,
     onMore: () -> Unit,
     onAdd: () -> Unit,
+    onBack: () -> Unit,
     backdrop: GlassBackdrop,
     iconTint: Color,
     modifier: Modifier = Modifier,
 ) {
-    IconButton(
-        onClick = if (showAdd) onAdd else onMore,
-        backdrop = backdrop,
-        contentDescription = if (showAdd) SchedStr.addCourse() else CommonStr.more(),
-        buttonHeight = AddButtonSize,
-        modifier = modifier,
+    // 无并排段时页面直接就是列表，不显示返回；有并排段时直接取切页进度，与图标旋转同源。
+    val backProgress = if (hasOverlapPage) motion.page.value.coerceIn(0f, 1f) else 0f
+    val radius = AddButtonSize + ActionButtonGap
+    Box(
+        modifier = modifier
+            .width(AddButtonSize * 2 + ActionButtonGap)
+            .height(AddButtonSize)
+            // 单按钮时左移，让加号/更多留在屏幕正中；返回按钮转出时整组归位居中。
+            .offset(x = -(radius / 2) * (1f - backProgress)),
+        contentAlignment = Alignment.Center,
     ) {
-        HandoffIcon(
-            icon = NexioIcons.More,
-            tint = iconTint,
-            motion = motion,
-            alpha = { (1f - (it - 0.38f) / 0.24f).coerceIn(0f, 1f) },
-        )
-        HandoffIcon(
-            icon = NexioIcons.Add,
-            tint = iconTint,
-            motion = motion,
-            alpha = { ((it - 0.38f) / 0.24f).coerceIn(0f, 1f) },
-        )
+        IconButton(
+            onClick = if (showAdd) onAdd else onMore,
+            backdrop = backdrop,
+            contentDescription = if (showAdd) SchedStr.addCourse() else CommonStr.more(),
+            buttonHeight = AddButtonSize,
+            // 加号/更多在上层，旋转贴过来时不会被返回按钮压住。
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .zIndex(1f),
+        ) {
+            HandoffIcon(
+                icon = NexioIcons.More,
+                tint = iconTint,
+                motion = motion,
+                alpha = { (1f - (it - 0.38f) / 0.24f).coerceIn(0f, 1f) },
+            )
+            HandoffIcon(
+                icon = NexioIcons.Add,
+                tint = iconTint,
+                motion = motion,
+                alpha = { ((it - 0.38f) / 0.24f).coerceIn(0f, 1f) },
+            )
+        }
+        if (backProgress > 0.001f) {
+            // 与 HandoffIcon 同一个 page：90° 是加号正下方（6 点），180° 是正左方（9 点）。
+            val radians = Math.toRadians(90.0 + 90.0 * backProgress)
+            // 半径随进度增长：起步小且贴着加号，越旋越外。
+            val currentRadius = radius * (0.2f + 0.8f * backProgress)
+            val dx = (currentRadius.value.toDouble() * cos(radians)).toFloat().dp
+            val dy = (currentRadius.value.toDouble() * sin(radians)).toFloat().dp
+            IconButton(
+                onClick = onBack,
+                backdrop = backdrop,
+                contentDescription = CommonStr.back(),
+                buttonHeight = AddButtonSize,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = radius / 2 + dx, y = dy)
+                    .graphicsLayer {
+                        alpha = backProgress
+                        scaleX = 0.6f + 0.4f * backProgress
+                        scaleY = 0.6f + 0.4f * backProgress
+                    },
+            ) {
+                Icon(
+                    imageVector = NexioIcons.ChevronBackward,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(AddButtonIconSize)
+                        .offset(x = (-2).dp),
+                )
+            }
+        }
     }
 }
 
+/** 交接图标：随切页进度旋转 90°，透明度由调用方按同一进度切分。 */
 @Composable
 private fun HandoffIcon(
     icon: ImageVector,
@@ -1653,87 +1880,31 @@ private fun HandoffIcon(
     )
 }
 
-// ── 重叠分组 ─────────────────────────────────────────────────────────
-
-/**
- * 挑出该处本周真冲突的课程：本周有课，且与组内另一门课时间重叠。
- * 任一门时间解析失败则整组不进入重叠态。
- */
-private fun buildOverlapEntries(
-    request: CourseExpandRequest,
-    sectionTimes: Map<Int, String>,
-): List<OverlapEntry> {
-    val courses = request.courses
-    val active = courses.filter { it.isActiveInWeek(request.viewingWeek) }
-    if (active.size < 2) return emptyList()
-    val conflicting = active.filter { course ->
-        active.any { other ->
-            other.id != course.id && CourseTimeResolver.timeOverlaps(course, other, sectionTimes)
-        }
-    }
-    if (conflicting.size < 2) return emptyList()
-    val layerOrder = request.sourceLayerOrder.ifEmpty { courses.map { it.id } }
-    val leadId = courses.firstOrNull()?.id
-    val entries = conflicting.mapNotNull { course ->
-        val (start, end) = CourseTimeResolver.minuteRange(course, sectionTimes)
-            ?: return@mapNotNull null
-        val rest = request.cardShots[course.id]?.rect
-            ?: request.sourceAnchors[course.id]?.takeIf { it.width > 0f && it.height > 0f }
-            ?: request.anchor
-        OverlapEntry(
-            course = course,
-            startMinute = start,
-            endMinute = end,
-            sourceRect = rest,
-            enterRect = if (course.id == leadId &&
-                request.anchor.width > 0f && request.anchor.height > 0f
-            ) {
-                request.anchor
-            } else {
-                rest
-            },
-            sourceShot = request.cardShots[course.id],
-            layer = layerOrder.indexOf(course.id).takeIf { it >= 0 } ?: conflicting.indexOf(course),
-        )
-    }
-    if (entries.size != conflicting.size) return emptyList()
-    return entries.sortedWith(
-        compareBy<OverlapEntry> { it.startMinute }
-            .thenByDescending { it.layer }
-            .thenBy { it.course.id }
-    )
-}
-
-/** 分钟数 →「HH:mm」，跨天余数按当天时间显示。 */
-private fun minuteLabel(minutes: Int): String {
-    val dayMinutes = ((minutes % MinutesPerDay) + MinutesPerDay) % MinutesPerDay
-    val hour = dayMinutes / 60
-    val minute = dayMinutes % 60
-    return "${if (hour < 10) "0$hour" else hour}:${if (minute < 10) "0$minute" else minute}"
-}
-
-/** 时间轴视图的整点刻度（含起点所在整点）。 */
-private fun hourMarks(spanStart: Int, spanEnd: Int): List<Int> = buildList {
-    var hour = ((spanStart + 59) / 60) * 60
-    while (hour <= spanEnd) {
-        add(hour)
-        hour += 60
-    }
-}
-
 // ── 动画时钟 ─────────────────────────────────────────────────────────
 
 /** 浮层动画时钟，各段卡片在绘制期读取。 */
 @Stable
 private class ExpandMotion(
     val scale: Animatable<Float, AnimationVector1D>,
+    /** 位移进度：与 [scale] 同曲线推进，让位移可以与缩放解耦。 */
     val trans: Animatable<Float, AnimationVector1D>,
-    /** 0 = 并排态，1 = 列表态。 */
+    /** 0 = 并排段，1 = 列表段。 */
     val page: Animatable<Float, AnimationVector1D>,
     val pageY: Animatable<Float, AnimationVector1D>,
     val closing: Boolean,
     /** 正在返回并排：退场曲线要更利落。 */
     val pageLeaving: Boolean,
+)
+
+/** 单卡读到的时钟：由整段时钟按序号错落换算，切页与退出都走它。 */
+private class CardMotion(
+    val closing: Boolean,
+    val pageLeaving: Boolean,
+    val page: State<Float>,
+    val pageY: State<Float>,
+    /** 入场/退场的展开度；退场时已按本卡错落。 */
+    val progress: State<Float>,
+    val trans: State<Float>,
 )
 
 /** 并排卡 → 列表卡的交接：像素与落位按课程 id 索引。 */
@@ -1783,13 +1954,35 @@ private fun inverseEasing(value: Float, easing: Easing): Float {
     return (lo + hi) * 0.5f
 }
 
-/** 源卡像素的淡出进度。 */
+/** 源卡像素剩余不透明度：进度到 [SnapshotFadeEnd] 即淡完。 */
 private fun snapshotAlphaAt(progress: Float): Float =
     (1f - progress / SnapshotFadeEnd).coerceIn(0f, 1f)
 
 /** 并排态整体在场度：形变与切页共同决定。 */
 private fun Modifier.stageAlpha(motion: ExpandMotion): Modifier = graphicsLayer {
     alpha = snapshotAlphaAt(motion.page.value) * motion.scale.value.coerceIn(0f, 1f)
+}
+
+/**
+ * 点空白关闭：只认真正落在空白处的点击 —— 位移超过 touchSlop、
+ * 或按下已被卡片 / 列表消费的，都不算。
+ */
+private fun Modifier.tapToDismiss(onTap: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var moved = down.isConsumed
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change != null &&
+                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+            ) {
+                moved = true
+            }
+            if (event.changes.none { it.pressed }) break
+        }
+        if (!moved) onTap()
+    }
 }
 
 /**
@@ -1810,8 +2003,9 @@ private fun Modifier.inactiveStageShield(
                 var moved = false
                 while (true) {
                     val next = awaitPointerEvent(PointerEventPass.Initial)
+                    // 先判位移再消费：positionChanged() 被消费后恒为 false，滑动会误判成点击。
+                    if (next.changes.any { it.position != it.previousPosition }) moved = true
                     next.changes.forEach { it.consume() }
-                    if (next.changes.any { it.positionChanged() }) moved = true
                     if (next.changes.none { it.pressed }) break
                 }
                 if (!moved) onBlankTap()
@@ -1888,6 +2082,7 @@ private fun morphFrame(anchor: Rect, target: Rect, progress: Float, trans: Float
 }
 
 /** 形变几何：等比缩放 + 居中裁切，宽高可分别按进度推进。 */
+/** 形变几何：等比缩放 + 居中裁切。 */
 private class MorphGeometry(val scale: Float, val clip: ClipRect)
 
 private fun morphGeometry(
@@ -2114,7 +2309,7 @@ private fun Modifier.conflictOutline(
     }
 }
 
-/** 玻璃参数在浮层内固定，只有圆角随段位不同。 */
+/** 玻璃参数在浮层内共用，只有圆角随并排 / 列表两种卡不同。 */
 private fun courseGlass(
     cornerRadius: Float,
     backdrop: GlassBackdrop?,
@@ -2139,6 +2334,7 @@ private fun courseGlass(
     )
 }
 
+/** 相对根布局的矩形；形变的起点与终点都用它。 */
 private fun LayoutCoordinates.rootRect(): Rect {
     val origin = localToRoot(Offset.Zero)
     return Rect(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
