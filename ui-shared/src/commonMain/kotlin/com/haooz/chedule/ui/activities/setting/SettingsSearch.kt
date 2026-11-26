@@ -280,7 +280,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         )
     )
     add(entry(personalization, PreferenceStr.appMaterialEffect(), AppRoute.PreferenceSettings))
-    add(entry(personalization, PreferenceStr.trueProgressiveBlur(), AppRoute.PreferenceSettings))
+    add(entry(personalization, PreferenceStr.progressiveBlurStyle(), AppRoute.PreferenceSettings))
     add(
         entry(
             personalization, PreferenceStr.superIslandGlow(), AppRoute.PreferenceSettings,

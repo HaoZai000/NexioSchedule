@@ -19,13 +19,15 @@ import com.haooz.softglass.platform.isRenderEffectSupported
 /**
  * 应用材质质量档（柔光 / 液态 / 清透磨砂 / 无材质），玻璃模糊、折射、边光都读它；默认柔光。
  *
- * 顶栏「真·渐进模糊」是独立开关 [trueProgressiveBlur]。液态档共用几何与边光，折射换位移场、调色走 liquidClear，模糊降一档（见 [GlassMaterialLevel.LIQUID]）。
- * RenderEffect 不可用（Android API < 31）锁无材质档（见 [normalize]），降级分支不在此出现。
+ * 顶栏「渐进模糊样式」是独立开关 [trueProgressiveBlur]：默认样式（true）走 AGSL 逐像素渐变，
+ * COUI 样式（false）走两遍可变半径高斯。液态档共用几何与边光，折射换位移场、调色走 liquidClear，
+ * 模糊降一档（见 [GlassMaterialLevel.LIQUID]）。RenderEffect 不可用（Android API < 31）锁无材质档
+ * （见 [normalize]），降级分支不在此出现。
  */
 object AppMaterialSettings {
 
     const val KEY_APP_MATERIAL = "app_material"
-    /** 顶栏「真·渐进模糊」开关的持久化键（默认开启）。 */
+    /** 顶栏「渐进模糊样式」的持久化键（默认样式 true / COUI 样式 false）；键名沿用旧名，兼容已存数据。 */
     const val KEY_TRUE_PROGRESSIVE_BLUR = "true_progressive_blur"
     private const val PREFS_NAME = "app_preferences"
 
@@ -57,7 +59,8 @@ object AppMaterialSettings {
     var level: String by mutableStateOf(BEST)
 
     /**
-     * 顶栏「真·渐进模糊」开关（默认开）：开为 AGSL 逐像素渐变，关为 blur+alpha 淡出。
+     * 顶栏「渐进模糊样式」（默认样式为 true）：true = 默认样式（AGSL 逐像素渐变），
+     * false = COUI 样式（COUI 两遍可变半径高斯）。
      *
      * 无材质档无效（设置页置灰）；Theme 下发 `progressiveBlurUseFake()` 时读取。
      */
@@ -146,18 +149,20 @@ object AppMaterialSettings {
         return if (isLight) tuning.surfaceAlphaDropLight else tuning.surfaceAlphaDropDark
     }
 
-    /** 顶栏是否走假渐进模糊（等值 blur + alpha 淡出）；与材质档无关，无材质档另有遮罩优先。 */
+    /** 顶栏是否走 COUI 样式（两遍可变半径高斯）；默认样式为 AGSL 真渐进。与材质档无关，无材质档另有遮罩优先。 */
     fun progressiveBlurUseFake(): Boolean = !trueProgressiveBlur
-
-
 
     fun apply(level: String) {
         this.level = normalize(level)
     }
 
-    /** 切换「真·渐进模糊」：全局状态立即更新，Theme 的 CompositionLocal 随重组下发。 */
-    fun applyTrueProgressiveBlur(enabled: Boolean) {
-        trueProgressiveBlur = enabled
+    /**
+     * 切换「渐进模糊样式」：全局状态立即更新，Theme 的 CompositionLocal 随重组下发。
+     *
+     * [defaultStyle] 为 true 是默认样式（AGSL 逐像素渐变），false 是 COUI 样式。
+     */
+    fun applyProgressiveBlurStyle(defaultStyle: Boolean) {
+        trueProgressiveBlur = defaultStyle
     }
 
     /**

@@ -152,8 +152,9 @@ fun PreferenceSettingsScreen(
             )
         )
     }
-    // 「真·渐进模糊」默认开；与档位同存 app_preferences，切换时同步全局状态
-    var trueProgressiveBlurEnabled by remember {
+    // 「渐进模糊样式」：true = 默认样式（AGSL 真渐进），false = COUI 样式。
+    // 与材质档同存 app_preferences，切换时同步全局状态。
+    var progressiveBlurDefaultStyle by remember {
         mutableStateOf(
             appPrefs.getBoolean(AppMaterialSettings.KEY_TRUE_PROGRESSIVE_BLUR, true)
         )
@@ -169,7 +170,7 @@ fun PreferenceSettingsScreen(
     // 渐进模糊开关也在这里兜一次（未调 load() 的入口靠它对齐）。
     LaunchedEffect(Unit) {
         AppMaterialSettings.apply(effectiveMaterialLevel)
-        AppMaterialSettings.applyTrueProgressiveBlur(trueProgressiveBlurEnabled)
+        AppMaterialSettings.applyProgressiveBlurStyle(progressiveBlurDefaultStyle)
     }
 
     val isTablet = isTabletWidth()
@@ -278,7 +279,7 @@ fun PreferenceSettingsScreen(
                         }
                     }
                 }
-                // 材质卡片：档位行在平台锁定时隐藏，真·渐进模糊与岛光开关按各自条件显示
+                // 材质卡片：档位行在平台锁定时隐藏，渐进模糊样式与岛光开关按各自条件显示
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -321,22 +322,45 @@ fun PreferenceSettingsScreen(
                                     dropdownColors = liquidGlassDropdownColors,
                                 )
                             }
-                            // 与「应用材质效果」同一张卡片：默认开启，无材质档（含能力锁定）时禁用
-                            SwitchPreference(
-                                title = PreferenceStr.trueProgressiveBlur(),
-                                summary = if (effectiveMaterialLevel == AppMaterialSettings.NONE) {
-                                    PreferenceStr.trueProgressiveBlurDisabled()
-                                } else { null },
-                                checked = trueProgressiveBlurEnabled,
-                                enabled = effectiveMaterialLevel != AppMaterialSettings.NONE,
-                                onCheckedChange = { enabled ->
-                                    FeatureLog.preference("true_progressive_blur=$enabled")
-                                    trueProgressiveBlurEnabled = enabled
-                                    AppMaterialSettings.applyTrueProgressiveBlur(enabled)
-                                    appPrefs.edit {
-                                        putBoolean(AppMaterialSettings.KEY_TRUE_PROGRESSIVE_BLUR, enabled)
-                                    }
+                            // 与「应用材质效果」同一张卡片：默认样式 / COUI 样式，无材质档（含能力锁定）时禁用
+                            // 两种样式只差一个布尔值，日志 / 全局状态 / 落盘一次写清
+                            fun selectProgressiveBlurStyle(defaultStyle: Boolean) {
+                                FeatureLog.preference(
+                                    "progressive_blur_style=" + if (defaultStyle) "default" else "coui"
+                                )
+                                progressiveBlurDefaultStyle = defaultStyle
+                                AppMaterialSettings.applyProgressiveBlurStyle(defaultStyle)
+                                appPrefs.edit {
+                                    putBoolean(
+                                        AppMaterialSettings.KEY_TRUE_PROGRESSIVE_BLUR,
+                                        defaultStyle,
+                                    )
                                 }
+                            }
+                            val progressiveBlurEntry = DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = PreferenceStr.progressiveBlurStyleDefault(),
+                                        selected = progressiveBlurDefaultStyle,
+                                        onClick = { selectProgressiveBlurStyle(true) },
+                                    ),
+                                    DropdownItem(
+                                        text = PreferenceStr.progressiveBlurStyleCoui(),
+                                        selected = !progressiveBlurDefaultStyle,
+                                        onClick = { selectProgressiveBlurStyle(false) },
+                                    ),
+                                )
+                            )
+                            OverlayDropdownMenu(
+                                title = PreferenceStr.progressiveBlurStyle(),
+                                summary = if (effectiveMaterialLevel == AppMaterialSettings.NONE) {
+                                    PreferenceStr.progressiveBlurStyleDisabled()
+                                } else { null },
+                                enabled = effectiveMaterialLevel != AppMaterialSettings.NONE,
+                                entry = progressiveBlurEntry,
+                                collapseOnSelection = true,
+                                liquidGlassBackdrop = liquidGlassBackdrop,
+                                dropdownColors = liquidGlassDropdownColors,
                             )
                             CardExpand(visible = islandNotification) {
                                 SwitchPreference(
