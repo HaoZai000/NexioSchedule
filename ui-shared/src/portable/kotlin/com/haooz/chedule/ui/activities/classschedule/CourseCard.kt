@@ -47,8 +47,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -156,6 +154,14 @@ fun CourseCard(
     cardContentAlignment: CardContentAlignment = CardContentAlignment.CENTER_CENTER,
     cardTextColor: CardTextColor = CardTextColor.COLORFUL,
     cardTextScale: Float = 1f,
+    /**
+     * 时间轴视图传卡片真实起止分钟：这张卡的顶部/底部时间角标会始终显示。
+     * null 时只有自定义时间课显示自己的起止时间（不再受卡片高度限制）。
+     */
+    timeStartMinute: Int? = null,
+    timeEndMinute: Int? = null,
+    /** 顶部/底部时间胶囊字号；课表页 8sp，今日页时间轴传 9sp。 */
+    timeCapsuleFontSizeSp: Float = 8f,
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
     isDragging: Boolean = false,
@@ -172,10 +178,12 @@ fun CourseCard(
      * 同槽完全重合时展开浮层按它还原源界面的遮挡关系。
      */
     sourceOrder: Int = -1,
+    /** 截图来源：课表页 Schedule，今日页复用这张卡时传 Today，避免跨来源抓错快照。 */
+    captureSource: CourseCardSource = CourseCardSource.Schedule,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val capture = rememberCourseCardCapture(course.id, CourseCardSource.Schedule, sourceOrder)
+    val capture = rememberCourseCardCapture(course.id, captureSource, sourceOrder)
     val sectionCount = course.endSection - course.startSection + 1
     val cardHeight = (customCardHeightDp ?: (sectionCount * cardHeightPerSection)).dp
     val glassSourceReady = softGlassSurface != null || (glassBackdrop != null && glassStyle != null)
@@ -418,13 +426,15 @@ fun CourseCard(
                 isTablet = isTablet,
                 cardContentAlignment = cardContentAlignment,
                 cardHeightDp = cardHeight.value,
-                cardHeightPerSection = cardHeightPerSection,
                 isHoliday = isHoliday,
                 isWorkSwap = isWorkSwap,
                 isCurrentWeek = isCurrentWeek,
                 showClassroom = showClassroom,
                 showTeacher = showTeacher,
                 cardTextScale = cardTextScale,
+                timeStartMinute = timeStartMinute,
+                timeEndMinute = timeEndMinute,
+                timeCapsuleFontSizeSp = timeCapsuleFontSizeSp,
                 isDark = isDark,
                 isCourseCancelled = isCourseCancelled,
                 courseTint = courseColors.tint,
@@ -684,13 +694,15 @@ private fun BoxScope.CardContent(
     isTablet: Boolean,
     cardContentAlignment: CardContentAlignment,
     cardHeightDp: Float,
-    cardHeightPerSection: Float,
     isHoliday: Boolean,
     isWorkSwap: Boolean,
     isCurrentWeek: Boolean,
     showClassroom: Boolean,
     showTeacher: Boolean,
     cardTextScale: Float,
+    timeStartMinute: Int?,
+    timeEndMinute: Int?,
+    timeCapsuleFontSizeSp: Float,
     isDark: Boolean,
     isCourseCancelled: Boolean,
     courseTint: Color,
@@ -859,39 +871,54 @@ private fun BoxScope.CardContent(
         )
     }
 
-    if (course.hasValidCustomTime() && cardHeightDp >= 2 * cardHeightPerSection) {
-        Text(
-            text = course.customStartTime ?: "",
-            fontSize = 8.sp,
-            color = textColor,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(if (isTablet) 6.dp else 5.dp)
-                .clip(ContinuousRoundedRectangle(4.dp))
-                .background(textColor.copy(alpha = 0.1f))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            // 跨午夜标注「次日」，否则两个角标看着像两节课
-            text = if (course.crossesMidnightCustomTime()) {
-                SchedStr.nextDayTime(course.customEndTime ?: "")
-            } else {
-                course.customEndTime ?: ""
-            },
-            fontSize = 8.sp,
-            color = textColor,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(if (isTablet) 6.dp else 5.dp)
-                .clip(ContinuousRoundedRectangle(4.dp))
-                .background(textColor.copy(alpha = 0.1f))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
+    // 自定义时间课用自己的起止时间；时间轴视图会给所有卡传真实分钟，也一并在上下显示。
+    // 不再有「卡片够高才显示」的限制。
+    val hasCustomTime = course.hasValidCustomTime()
+    val topTimeText = if (hasCustomTime) {
+        course.customStartTime
+    } else {
+        timeStartMinute?.let(::minuteText)
     }
+    val bottomTimeText = if (hasCustomTime) {
+        // 跨午夜标注「次日」，否则两个角标看着像两节课
+        if (course.crossesMidnightCustomTime()) {
+            SchedStr.nextDayTime(course.customEndTime ?: "")
+        } else {
+            course.customEndTime
+        }
+    } else {
+        timeEndMinute?.let(::minuteText)
+    }
+    if (!topTimeText.isNullOrBlank()) {
+        TimeCapsule(topTimeText, Alignment.TopCenter, isTablet, textColor, timeCapsuleFontSizeSp)
+    }
+    if (!bottomTimeText.isNullOrBlank()) {
+        TimeCapsule(bottomTimeText, Alignment.BottomCenter, isTablet, textColor, timeCapsuleFontSizeSp)
+    }
+}
+
+/** 卡片顶部/底部的时间胶囊：时间轴视图所有卡都显示，自定义时间课不受高度限制。 */
+@Composable
+private fun BoxScope.TimeCapsule(
+    text: String,
+    alignment: Alignment,
+    isTablet: Boolean,
+    textColor: Color,
+    fontSizeSp: Float,
+) {
+    Text(
+        text = text,
+        fontSize = fontSizeSp.sp,
+        color = textColor,
+        modifier = Modifier
+            .align(alignment)
+            .padding(if (isTablet) 6.dp else 5.dp)
+            .clip(ContinuousRoundedRectangle(4.dp))
+            .background(textColor.copy(alpha = 0.1f))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+    )
 }
 
 /** 把「底下一层纯色 + 上面一层纯色」的两次 SrcOver 叠加压成一次 drawRect。 */

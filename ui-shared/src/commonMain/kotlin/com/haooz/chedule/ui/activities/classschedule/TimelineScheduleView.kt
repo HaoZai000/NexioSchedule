@@ -552,7 +552,7 @@ internal fun TimelineAxis(
                     if (y < gridHeight) {
                         Text(
                             text = minuteText(hour * 60),
-                            fontSize = 9.5.sp,
+                            fontSize = 11.sp,
                             color = tickColor,
                             maxLines = 1,
                             textAlign = TextAlign.End,
@@ -592,7 +592,7 @@ internal fun TimelineAxis(
             ) {
                 Text(
                     text = minuteText(minute),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = Color.White,
                     maxLines = 1,
                     textAlign = TextAlign.Center,
@@ -721,6 +721,8 @@ internal fun TimelineCardsLayer(
                     top = MinuteHeight * (hiddenSlot.startMinute - windowStart).toFloat(),
                     heightDp = (MinuteHeight * (hiddenSlot.endMinute - hiddenSlot.startMinute).toFloat())
                         .value.coerceAtLeast(MIN_CARD_HEIGHT_DP).dp,
+                    startMinute = hiddenSlot.startMinute,
+                    endMinute = hiddenSlot.endMinute,
                     style = style,
                     isTablet = isTablet,
                     isActive = true,
@@ -767,6 +769,8 @@ internal fun TimelineCardsLayer(
                 course = slot.course,
                 top = top,
                 heightDp = heightDp.dp,
+                startMinute = slot.startMinute,
+                endMinute = slot.endMinute,
                 style = style,
                 isTablet = isTablet,
                 isActive = isActive,
@@ -793,6 +797,8 @@ private fun TimelineSlotCard(
     course: Course,
     top: Dp,
     heightDp: Dp,
+    startMinute: Int,
+    endMinute: Int,
     style: TimelineCardStyle,
     isTablet: Boolean,
     isActive: Boolean,
@@ -838,6 +844,9 @@ private fun TimelineSlotCard(
         cardContentAlignment = style.cardContentAlignment,
         cardTextColor = style.cardTextColor,
         cardTextScale = style.cardTextScale,
+        // 时间轴视图所有卡都显示顶部/底部时间
+        timeStartMinute = startMinute,
+        timeEndMinute = endMinute,
         showClassroom = style.showClassroom,
         showTeacher = style.showTeacher,
         // 阅读视图不做拖拽

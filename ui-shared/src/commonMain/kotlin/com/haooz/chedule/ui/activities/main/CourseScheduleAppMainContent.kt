@@ -99,7 +99,6 @@ import com.haooz.chedule.ui.activities.classschedule.nowMinuteOfDay
 import com.haooz.chedule.ui.activities.today.TodayCardCornerRadius
 import com.haooz.chedule.ui.activities.today.TodayPageChrome
 import com.haooz.chedule.ui.activities.today.TodayScreen
-import com.haooz.chedule.ui.activities.today.TodayTimelineCornerRadius
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.WALLPAPER_BRIGHTNESS_SETTLE_MS
@@ -804,10 +803,11 @@ internal fun CourseScheduleAppMainContent(
                                                                 coroutineScope.launch {
                                                                     expandCourseCards(
                                                                         courses, anchor, week, sourceLayerOrder,
-                                                                        // 今日页用自己那套圆角，跟课表网格的 cardCornerRadius 不是一回事
+                                                                        // 今日页时间轴已复用课表页 CourseCard，圆角跟着同一份外观设置
+                                                                        // （含平板 ×1.3），形变起点才对得上卡面。
                                                                         sourceCornerRadius =
                                                                             if (todayViewMode == TodayViewMode.TIMELINE) {
-                                                                                TodayTimelineCornerRadius.dp
+                                                                                cardCornerRadiusDp
                                                                             } else {
                                                                                 TodayCardCornerRadius
                                                                             },
@@ -849,6 +849,7 @@ internal fun CourseScheduleAppMainContent(
                                                             useSharedWallpaper = !isShiftMode && wallpaperBitmap != null,
                                                             softGlassSurface = softGlassSurface,
                                                             tabRedraw = tabGlassRedraw,
+                                                            appearance = displayAppearance,
                                                             cardSurfaceAlpha = displayAppearance.cardSurfaceAlpha,
                                                             // 这个参数只给「跳转日期」弹窗用：弹窗要采到底栏，
                                                             // 必须用含底栏的组合层，而不是本页内容层。

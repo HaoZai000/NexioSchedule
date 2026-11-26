@@ -2,6 +2,7 @@ package com.haooz.chedule.ui.activities.today
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +13,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -54,7 +58,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.chedule.data.appearance.AppearanceConfig
 import com.haooz.chedule.data.appearance.AppearanceStore
+import com.haooz.chedule.data.appearance.scheduleSurfaceAlpha
 import com.haooz.chedule.data.appearance.CombinationDefaults
 import com.haooz.chedule.data.holiday.HolidayCountdown
 import com.haooz.chedule.data.holiday.HolidayManager
@@ -102,6 +108,7 @@ import com.haooz.chedule.ui.utils.LocalCourseCardCaptures
 import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.captureCourseCards
 import com.haooz.chedule.ui.utils.courseCardCapture
+import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.courseCardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardRects
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -185,6 +192,16 @@ class TodayPageChrome(
 
 /** 今日页列表卡片的圆角。展开形变的缩略图按它裁，才对得上原卡。 */
 internal val TodayCardCornerRadius = 20.dp
+
+// 冲突组的竖脊 / 圆点共用同一条 6dp 槽位，中心严格对齐
+private val TodayConflictSpineWidth = 3.dp
+private val TodayConflictDotSize = 6.dp
+// 文字起点距竖脊中心
+private val TodayConflictGap = 4.dp
+// 圆点中心与组头文字中心对齐：顶部留白 + 行高 16sp/2 - 圆点半径
+private val TodayConflictDotTop = 9.dp
+// 竖脊从圆点中心往下画，别在圆球上方多露一截
+private val TodayConflictSpineTop = TodayConflictDotTop + TodayConflictDotSize / 2f
 
 @Composable
 fun BlurCard(
@@ -417,6 +434,11 @@ fun TodayScreen(
     scrollToTodayTrigger: Int = 0,
     jumpToDateTrigger: Int = 0,
     onJumpToDateProcessed: () -> Unit = {},
+    /**
+     * 课表外观快照：宿主传响应式的 `displayAppearance`，独立使用时回退到存储快照。
+     * 今日页时间轴卡片复用课表页 `CourseCard`，必须读同一份配置才会跟着设置变。
+     */
+    appearance: AppearanceConfig? = null,
     /** 有壁纸时白/黑底不透明度（卡片不透明度） */
     cardSurfaceAlpha: Float = 0.34f,
     /** 柔光玻璃采样源（主内容层算一次，课表 / 今日共用；null = 无玻璃，卡片退回实色） */
@@ -476,6 +498,14 @@ fun TodayScreen(
     val smartWeekend by settingsViewModel.smartWeekend.collectAsState()
     val holidayDataRevision by HolidayManager.dataRevision.collectAsState()
 
+    // 时间轴卡片复用课表页 CourseCard，外观必须读宿主给的响应式快照。
+    // 原来直接读 AppearanceStore 的静态缓存：设置页改完不会触发本页重组，参数看着「不响应」。
+    val effectiveAppearance = appearance ?: AppearanceStore.cachedConfig
+    val isTablet = navBarStyle == "rail"
+    // 与课表页 CourseCard 的圆角算法一致（平板 ×1.3）：展开形变起点才对得上卡面。
+    val timelineCardCornerRadiusDp =
+        (effectiveAppearance.cardCornerRadius * if (isTablet) 1.3f else 1f).dp
+
     // 当日/次日课表解析用（原提醒侧解析内部 new 的就是 CourseRepository()，
     // 而 CourseRepository() 返回单例，语义等价）
     val resolveRepository = remember { CourseRepository() }
@@ -524,7 +554,7 @@ fun TodayScreen(
                         captureRegistry, ids, anchor, CourseCardSource.Today, ids,
                     ),
                     sourceCornerRadius = if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
-                        TodayTimelineCornerRadius.dp
+                        timelineCardCornerRadiusDp
                     } else {
                         TodayCardCornerRadius
                     },
@@ -535,7 +565,7 @@ fun TodayScreen(
                         ExpandAxisMode.SECTION
                     },
                     // 展开窄卡排版跟随原卡片的外观设置
-                    cardContentAlignment = AppearanceStore.getCardContentAlignment(),
+                    cardContentAlignment = effectiveAppearance.cardContentAlignment,
                 )
             }
         }
@@ -633,7 +663,27 @@ fun TodayScreen(
     val highlightCardOpacity = (p + CombinationDefaults.HIGHLIGHT_SURFACE_ALPHA_BONUS)
         .coerceIn(0f, 1f)
 
-    val isTablet = navBarStyle == "rail"
+    // 时间轴卡片走课表页那张 CourseCard：外观参数与课表页一一对应，字号额外 ×1.2。
+    val timelineCardStyle = TodayTimelineStyle(
+        isDark = todayIsDark,
+        isTablet = isTablet,
+        cornerRadius = effectiveAppearance.cardCornerRadius,
+        showClassroom = showClassroom,
+        showTeacher = showTeacher,
+        softGlassSurface = softGlassSurface,
+        cardAlpha = effectiveAppearance.cardAlpha,
+        cardSurfaceAlpha = AppMaterialSettings.cardSurfaceAlpha(
+            effectiveAppearance.scheduleSurfaceAlpha(todayIsDark)
+        ),
+        solidBackingColor = courseCardSolidBacking(
+            isDark = todayIsDark,
+            hasWallpaper = useSharedWallpaper || chrome?.wallpaperBackdrop != null,
+        ),
+        cardContentAlignment = effectiveAppearance.cardContentAlignment,
+        cardTextColor = effectiveAppearance.cardTextColor,
+        cardTextScale = effectiveAppearance.cardTextScale * 1.2f,
+    )
+
     val nativeChromeInset = LocalHostNavigation.current
         ?.takeIf { it.showsNativeTabBar && !isTablet }
         ?.bottomBarInset?.toFloat()?.dp
@@ -674,7 +724,8 @@ fun TodayScreen(
     ) {
     Box(Modifier.fillMaxSize().then(
         if (glassLayersEnabled) {
-            Modifier.layerBackdrop(contentBackdrop, chrome?.contentRecordKey, chrome?.contentMustRecord)
+            // glassLayersEnabled 已经保证 chrome 非空，这里不用再判一次
+            Modifier.layerBackdrop(contentBackdrop, chrome.contentRecordKey, chrome.contentMustRecord)
         } else {
             Modifier
         }
@@ -992,9 +1043,11 @@ fun TodayScreen(
                         ) {
                             if (scheduleViewMode == ScheduleViewMode.TIMELINE && pageCourses.isNotEmpty()) {
                                 addTodayTimeline(
-                                    pageCourses, sectionTimes, displayWeek, isPageToday, todayIsDark,
-                                    courseCardOpacity,
-                                    showClassroom, showTeacher,
+                                    pageCourses, sectionTimes, isPageToday,
+                                    style = timelineCardStyle.copy(
+                                        isHoliday = pageResolution.isHolidayDate,
+                                        isWorkSwap = pageResolution.isWorkSwap,
+                                    ),
                                     expandedSourceId = expandedSourceId,
                                 ) { course, anchor -> expandTodayCourse(course, anchor, displayWeek) }
                             } else {
@@ -1020,11 +1073,12 @@ fun TodayScreen(
                             .then(
                                 if (settingsScrollBehavior != null) Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection) else Modifier
                             ),
+                        // 左右内边距下沉到各个普通 item：时间轴那一项要占满列表宽度，
+                        // 刻度列才不受页面内边距影响； LazyColumn 会裁掉超出自身边界的绘制，
+                        // 所以不能靠负 offset 把时间轴推出去。
                         contentPadding = PaddingValues(
-                            start = tabletHorizontalPadding,
                             top = paddingValues.calculateTopPadding() +
                                 CollapsibleTopAppBarDefaults.CollapsedHeight,
-                            end = tabletHorizontalPadding,
                             bottom = nativeChromeInset?.plus(80.dp) ?: 175.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1032,6 +1086,7 @@ fun TodayScreen(
                         item {
                             Column(
                                 modifier = Modifier
+                                    .padding(horizontal = tabletHorizontalPadding)
                                     .offset(x = (-15).dp)
                                     .padding(start = 28.dp, top = 8.dp)
                             ) {
@@ -1052,42 +1107,50 @@ fun TodayScreen(
                             }
                         }
                         item {
-                            QuoteCard(
-                                pageDate = pageDate,
-                                todayCourses = if (isPageToday) pageCourses else emptyList(),
-                                sectionTimes = sectionTimes,
-                                surfaceOpacity = highlightCardOpacity
-                            )
+                            Box(modifier = Modifier.padding(horizontal = tabletHorizontalPadding)) {
+                                QuoteCard(
+                                    pageDate = pageDate,
+                                    todayCourses = if (isPageToday) pageCourses else emptyList(),
+                                    sectionTimes = sectionTimes,
+                                    surfaceOpacity = highlightCardOpacity
+                                )
+                            }
                         }
                         if (isPageToday) {
                             item {
-                                todayAssistantCard?.invoke(
-                                    TodayAssistantCardData(
-                                        courses = pageCourses,
-                                        tomorrowCourses = tomorrowCourses,
-                                        sectionTimes = sectionTimes,
-                                        morningSections = morningSections,
-                                        afternoonSections = afternoonSections,
-                                        showClassroom = showClassroom,
-                                        showTeacher = showTeacher,
-                                        surfaceOpacity = highlightCardOpacity,
+                                Box(modifier = Modifier.padding(horizontal = tabletHorizontalPadding)) {
+                                    todayAssistantCard?.invoke(
+                                        TodayAssistantCardData(
+                                            courses = pageCourses,
+                                            tomorrowCourses = tomorrowCourses,
+                                            sectionTimes = sectionTimes,
+                                            morningSections = morningSections,
+                                            afternoonSections = afternoonSections,
+                                            showClassroom = showClassroom,
+                                            showTeacher = showTeacher,
+                                            surfaceOpacity = highlightCardOpacity,
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                         if (scheduleViewMode == ScheduleViewMode.TIMELINE && pageCourses.isNotEmpty()) {
                             addTodayTimeline(
-                                pageCourses, sectionTimes, displayWeek, isPageToday, todayIsDark,
-                                courseCardOpacity,
-                                showClassroom, showTeacher,
+                                pageCourses, sectionTimes, isPageToday,
+                                style = timelineCardStyle.copy(
+                                    isHoliday = pageResolution.isHolidayDate,
+                                    isWorkSwap = pageResolution.isWorkSwap,
+                                ),
                                 expandedSourceId = expandedSourceId,
+                                endPadding = tabletHorizontalPadding,
                             ) { course, anchor -> expandTodayCourse(course, anchor, displayWeek) }
                         } else {
                             addCourseSections(morningCourses, afternoonCourses, eveningCourses, pageCourses, isPageToday, pageDate,
                                 displayWeek, sectionTimes, courseCardOpacity, showClassroom, showTeacher,
                                 onCourseExpand = expandTodayCourse,
                                 expandedSourceId = expandedSourceId,
-                                isHolidayDate = pageResolution.isHolidayDate)
+                                isHolidayDate = pageResolution.isHolidayDate,
+                                horizontalPadding = tabletHorizontalPadding)
                         }
                     }
                 }
@@ -1105,7 +1168,7 @@ fun TodayScreen(
                     expandedCardRequest = null
                     ownExpandedIds = emptySet()
                 },
-                // 加号按钮跟设置按钮同源：用恒非空的 chromeBackdrop，无壁纸也有材质
+                // 按钮玻璃在浮层之上再叠页面层，采到浮层下透出的页面内容
                 addButtonBackdrop = chromeBackdrop,
                 // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
                 sectionTimes = sectionTimes,
@@ -1509,7 +1572,7 @@ private fun QuoteCard(
 }
 
 
-// 今日页分组标题：始终套椭圆（胶囊）底；有壁纸时走与卡片相同的 blur/透明度
+// 今日页分组标题：默认套椭圆（胶囊）底；冲突组头传 capsule=false 只留文字。
 // textAlign：节标题默认起始对齐；空态等居中场景由调用方传 Center
 @Composable
 private fun CourseSectionTitle(
@@ -1519,6 +1582,7 @@ private fun CourseSectionTitle(
     style: TextStyle =
         NexioTheme.textStyles.subtitle.copy(fontWeight = FontWeight.Medium),
     textAlign: TextAlign? = null,
+    capsule: Boolean = true,
 ) {
     val isDark = isAppDarkTheme()
     val softGlass = LocalSoftGlassSurface.current
@@ -1528,6 +1592,21 @@ private fun CourseSectionTitle(
         if (isDark) Color.White.copy(alpha = 0.6f) else Color.Black.copy(alpha = 0.5f)
     } else {
         Color(0xFF8F9CAE)
+    }
+
+    if (!capsule) {
+        // 冲突组头只显示文字，不去胶囊底；上下留白比原胶囊口径收紧一半。
+        Text(
+            text = text,
+            style = style,
+            // 冲突提示用 summary 色，不再沿用胶囊标题的固定灰。
+            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = textAlign,
+            modifier = modifier
+                .padding(vertical = 2.dp)
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+        )
+        return
     }
 
     if (softGlass != null) {
@@ -1588,31 +1667,208 @@ private fun CourseSectionTitle(
 private fun LazyListScope.addTodayTimeline(
     pageCourses: List<Course>,
     sectionTimes: Map<Int, String>,
-    pageWeek: Int,
     isPageToday: Boolean,
-    isDark: Boolean,
-    surfaceOpacity: Float,
-    showClassroom: Boolean,
-    showTeacher: Boolean,
+    /** 卡片外观与课表页 CourseCard 同一套参数，字号已按 1.2 倍放大。 */
+    style: TodayTimelineStyle,
     expandedSourceId: String? = null,
+    /** 右侧页面间距：左侧刻度贴边不动，只给卡片区右边留出边距 */
+    endPadding: Dp = 0.dp,
     onCourseClick: (Course, Rect) -> Unit,
 ) {
     item(key = "today-timeline") {
+        // 列表会裁掉内容区以外的绘制：这里不能靠负 offset / 超出 maxWidth 去「吃掉」页面内边距，
+        // 否则左侧刻度列会被裁到屏幕外。时间轴老老实实待在列表内容区内。
         TodayTimelineSection(
             courses = pageCourses,
             sectionTimes = sectionTimes,
-            pageWeek = pageWeek,
             isToday = isPageToday,
-            style = TodayTimelineStyle(
-                isDark = isDark,
-                // 与今日列表行同一档表面不透明度（不是课表页的课程色着色度）
-                surfaceOpacity = surfaceOpacity,
-                showClassroom = showClassroom,
-                showTeacher = showTeacher,
-            ),
+            style = style,
             onCourseClick = onCourseClick,
             expandedSourceId = expandedSourceId,
+            modifier = Modifier.padding(end = endPadding),
         )
+    }
+}
+
+/** 今日页冲突课程的一门在组内的位置；groupId 用来把连续几行并成一组。 */
+private data class TodayConflictInfo(
+    val groupId: Int,
+    val count: Int,
+    val isFirst: Boolean,
+)
+
+/** 列表的一行：普通课只有一门；冲突组是一整块（组头 + 竖脊 + 若干完整课卡）。 */
+private data class TodayCourseRow(
+    val key: String,
+    val courses: List<Course>,
+    val conflictCount: Int = 0,
+)
+
+/**
+ * 按真实时间区间相交判定同一分区内的冲突，链式合并（A 交 B、B 交 C → 三条一组）。
+ *
+ * 只相接不算冲突，解析不出时间的课不参与。按上午 / 下午 / 晚上各自判定：组头数量才始终等于
+ * 该组实际渲染的卡数，跨分区（如跨午休）的相交课不会被折进同一组。
+ */
+private fun buildTodayConflictInfo(
+    courses: List<Course>,
+    sectionTimes: Map<Int, String>,
+): Map<String, TodayConflictInfo> {
+    val result = mutableMapOf<String, TodayConflictInfo>()
+    var groupId = 0
+    overlapChains(timedCourses(courses, sectionTimes)).forEach { chain ->
+        // 单门课不构成冲突，也不占用组 id
+        if (chain.size < 2) return@forEach
+        val id = groupId++
+        chain.forEachIndexed { index, item ->
+            result[item.course.id] = TodayConflictInfo(
+                groupId = id,
+                count = chain.size,
+                isFirst = index == 0,
+            )
+        }
+    }
+    return result
+}
+
+/** 把当天课按冲突分类成行；组内课程保持原顺序，组头只挂在该组第一行之前。 */
+private fun buildTodayCourseRows(
+    courses: List<Course>,
+    conflicts: Map<String, TodayConflictInfo>,
+): List<TodayCourseRow> {
+    val rows = ArrayList<TodayCourseRow>(courses.size)
+    var index = 0
+    while (index < courses.size) {
+        val course = courses[index]
+        val info = conflicts[course.id]
+        if (info == null || !info.isFirst) {
+            rows += TodayCourseRow(course.id, listOf(course))
+            index++
+            continue
+        }
+        val grouped = ArrayList<Course>(info.count)
+        grouped += course
+        var next = index + 1
+        while (next < courses.size && conflicts[courses[next].id]?.groupId == info.groupId) {
+            grouped += courses[next]
+            next++
+        }
+        rows += TodayCourseRow("today-conflict-${info.groupId}", grouped, grouped.size)
+        index = next
+    }
+    return rows
+}
+
+/** 冲突组头：只有「时间冲突 · N 门」文字，不加胶囊底；圆点仍由外层竖脊槽位统一画。 */
+@Composable
+private fun ConflictGroupLabel(count: Int, surfaceOpacity: Float) {
+    CourseSectionTitle(
+        text = TodayStr.conflictHeader(count),
+        surfaceOpacity = surfaceOpacity,
+        style = NexioTheme.textStyles.footnote2.copy(
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        capsule = false,
+    )
+}
+
+/**
+ * 一个分区（上午 / 下午 / 晚上）的课程行：单门课一行，相交的几门并成一组。
+ *
+ * 冲突课仍逐张完整渲染，点击与展开行为不变。
+ */
+@Composable
+private fun TodayCourseRows(
+    courses: List<Course>,
+    sectionTimes: Map<Int, String>,
+    pageDate: LocalDate,
+    pageWeek: Int,
+    surfaceOpacity: Float,
+    showClassroom: Boolean,
+    showTeacher: Boolean,
+    onCourseExpand: (Course, Rect, Int) -> Unit,
+    expandedSourceId: String?,
+) {
+    val rows = remember(courses, sectionTimes) {
+        buildTodayCourseRows(courses, buildTodayConflictInfo(courses, sectionTimes))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { row ->
+            key(row.key) {
+                if (row.conflictCount >= 2) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                    ) {
+                        // 圆点与竖脊共用 6dp 槽位：竖脊居中 3dp，圆点 TopCenter 居中，
+                        // 它们的中心线就是同一个 x，不再各画各的。
+                        Box(
+                            modifier = Modifier
+                                .width(TodayConflictDotSize)
+                                .fillMaxHeight(),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = TodayConflictSpineTop)
+                                    .width(TodayConflictSpineWidth)
+                                    .fillMaxHeight()
+                                    .clip(ContinuousCapsule())
+                                    .background(NexioTheme.colorScheme.error.copy(alpha = 0.5f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(TodayConflictDotSize)
+                                    .align(Alignment.TopCenter)
+                                    .offset(y = TodayConflictDotTop)
+                                    .clip(CircleShape)
+                                    .background(NexioTheme.colorScheme.error)
+                            )
+                        }
+                        // 槽位 6dp；文字起点落在竖脊中心右侧 TodayConflictGap 处
+                        Spacer(
+                            modifier = Modifier.width(
+                                TodayConflictGap + TodayConflictSpineWidth - TodayConflictDotSize
+                            )
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            ConflictGroupLabel(row.conflictCount, surfaceOpacity)
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                row.courses.forEach { course ->
+                                    CourseItemWithClick(
+                                        course,
+                                        sectionTimes,
+                                        pageDate,
+                                        pageWeek,
+                                        surfaceOpacity,
+                                        showClassroom,
+                                        showTeacher,
+                                        onCourseExpand,
+                                        expandedSourceId,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    CourseItemWithClick(
+                        row.courses.first(),
+                        sectionTimes,
+                        pageDate,
+                        pageWeek,
+                        surfaceOpacity,
+                        showClassroom,
+                        showTeacher,
+                        onCourseExpand,
+                        expandedSourceId,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1632,62 +1888,55 @@ private fun LazyListScope.addCourseSections(
     onCourseExpand: (Course, Rect, Int) -> Unit = { _, _, _ -> },
     expandedSourceId: String? = null,
     isHolidayDate: Boolean = false,
+    /** 列表本身无水平 contentPadding 时，由各课程区段自己补页面内边距 */
+    horizontalPadding: Dp = 0.dp,
 ) {
     if (morningCourses.isNotEmpty()) {
         item(key = "today-course-section-morning") {
-            Column {
+            Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                 CourseSectionTitle(
                     text = TodayStr.morningClasses(),
                     surfaceOpacity = surfaceOpacity
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    morningCourses.forEach { course ->
-                        key(course.id) {
-                            CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId)
-                        }
-                    }
-                }
+                TodayCourseRows(
+                    morningCourses, sectionTimes, pageDate, pageWeek,
+                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                )
             }
         }
     }
     if (afternoonCourses.isNotEmpty()) {
         item(key = "today-course-section-afternoon") {
-            Column {
+            Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                 CourseSectionTitle(
                     text = TodayStr.afternoonClasses(),
                     surfaceOpacity = surfaceOpacity
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    afternoonCourses.forEach { course ->
-                        key(course.id) {
-                            CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId)
-                        }
-                    }
-                }
+                TodayCourseRows(
+                    afternoonCourses, sectionTimes, pageDate, pageWeek,
+                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                )
             }
         }
     }
     if (eveningCourses.isNotEmpty()) {
         item(key = "today-course-section-evening") {
-            Column {
+            Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                 CourseSectionTitle(
                     text = TodayStr.eveningClasses(),
                     surfaceOpacity = surfaceOpacity
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    eveningCourses.forEach { course ->
-                        key(course.id) {
-                            CourseItemWithClick(course, sectionTimes, pageDate, pageWeek, surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId)
-                        }
-                    }
-                }
+                TodayCourseRows(
+                    eveningCourses, sectionTimes, pageDate, pageWeek,
+                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                )
             }
         }
     }
     if (pageCourses.isEmpty()) {
         item {
             Box(
-                modifier = Modifier.fillMaxWidth().height(250.dp),
+                modifier = Modifier.fillMaxWidth().height(250.dp).padding(horizontal = horizontalPadding),
                 contentAlignment = Alignment.Center
             ) {
                 CourseSectionTitle(

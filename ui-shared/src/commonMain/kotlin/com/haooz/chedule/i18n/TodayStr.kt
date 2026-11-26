@@ -9,8 +9,15 @@ object TodayStr {
 
     // ── 课程行状态 ──
     val notStarted = L("未开始", "Not started")
-    val inClass = L("正在上课", "In class")
+    val inClass = L("正在进行", "In progress")
     val ended = L("已结束", "Ended")
+
+    // ── 冲突课程组头（今日页完整列出冲突课，只在组前标一次） ──
+    val conflictHeader = Lp(
+        "时间冲突 · %d 门",
+        "Time conflict · %d course",
+        "Time conflict · %d courses",
+    )
 
     // ── 节次时间缺省时的兜底显示 ──
     val sectionRange = L("第%d-%d节", "Periods %d-%d")
