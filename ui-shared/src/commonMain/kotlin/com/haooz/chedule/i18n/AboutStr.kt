@@ -144,6 +144,17 @@ object AboutStr {
     val later = L("稍后", "Later")
     val installingSummary = L("正在安装应用，请稍候…", "Installing the app, please wait…")
     val versionInfoNotFound = L("未找到版本信息", "Version info not found")
+
+    // ---- 应用商店更新（与 Release 下载并存） ----
+
+    /** 设置页入口：跳转应用商店更新。 */
+    val updateViaStore = L("前往应用商店更新", "Update in App Store")
+
+    /** 更新弹窗里的次要按钮：改用商店更新。 */
+    val openAppStore = L("应用商店更新", "Store Update")
+
+    /** 商店调起失败提示。 */
+    val openAppStoreFailed = L("无法打开应用商店，请检查是否安装应用商店", "Could not open the app store")
     val getDownloadUrlFailedRetry = L(
         "获取下载地址失败，请稍后重试",
         "Failed to get the download link. Try again later"

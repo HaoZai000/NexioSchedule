@@ -333,6 +333,23 @@ fun UpdateDialog(
                     )
                 }
             }
+            // 应用商店更新作为次要入口：不打断现有的下载/安装主链路，仅 Android 显示。
+            if (updateController.canOpenAppStore && !isDownloading) {
+                Spacer(modifier = Modifier.height(12.dp))
+                FlatTextButton(
+                    text = AboutStr.openAppStore(),
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                        // 真正调起商店（StoreOpener 按品牌拼协议）；失败时留在弹窗并提示
+                        if (!updateController.openAppStore()) {
+                            showToast(AboutStr.openAppStoreFailed(), longDuration = true)
+                        } else {
+                            showUpdateDialog = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

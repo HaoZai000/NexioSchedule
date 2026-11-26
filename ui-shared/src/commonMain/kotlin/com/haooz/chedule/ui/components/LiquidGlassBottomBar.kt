@@ -149,20 +149,23 @@ fun LiquidGlassBottomBar(
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
+        val maxTabIndex = (tabsCount - 1).coerceAtLeast(0)
         // selectedTabIndex 不能作 remember key：调用方每次重组传新 lambda，会冲掉 currentIndex 并使 snapshotFlow 盯旧对象。
         val latestSelectedIndex by rememberUpdatedState(selectedTabIndex)
-        var currentIndex by remember { mutableIntStateOf(latestSelectedIndex()) }
-        val dampedDragAnimation = remember(animationScope) {
+        var currentIndex by remember(tabsCount) {
+            mutableIntStateOf(latestSelectedIndex().coerceIn(0, maxTabIndex))
+        }
+        val dampedDragAnimation = remember(animationScope, tabsCount) {
             DampedDragAnimation(
                 animationScope = animationScope,
-                initialValue = selectedTabIndex().toFloat(),
-                valueRange = 0f..(tabsCount - 1).toFloat(),
+                initialValue = latestSelectedIndex().coerceIn(0, maxTabIndex).toFloat(),
+                valueRange = 0f..maxTabIndex.toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
                 pressedScale = 78f / 56f,
                 onDragStarted = {},
                 onDragStopped = {
-                    val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                    val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, maxTabIndex)
                     currentIndex = targetIndex
                     animateToValue(targetIndex.toFloat())
                     animationScope.launch {
@@ -172,7 +175,7 @@ fun LiquidGlassBottomBar(
                 onDrag = { _, dragAmount ->
                     updateValue(
                         (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
-                            .fastCoerceIn(0f, (tabsCount - 1).toFloat())
+                            .fastCoerceIn(0f, maxTabIndex.toFloat())
                     )
                     animationScope.launch {
                         offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
@@ -180,9 +183,9 @@ fun LiquidGlassBottomBar(
                 }
             )
         }
-        LaunchedEffect(Unit) {
+        LaunchedEffect(tabsCount) {
             snapshotFlow { latestSelectedIndex() }
-                .collectLatest { index -> currentIndex = index }
+                .collectLatest { index -> currentIndex = index.coerceIn(0, maxTabIndex) }
         }
         LaunchedEffect(dampedDragAnimation) {
             snapshotFlow { currentIndex }

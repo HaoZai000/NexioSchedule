@@ -164,7 +164,6 @@ fun ShiftScheduleScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(wallpaperBackdropColor)
             .then(
                 if (glassLayersEnabled) {
                     Modifier.layerBackdrop(
@@ -176,6 +175,7 @@ fun ShiftScheduleScreen(
                     Modifier
                 }
             )
+            .background(wallpaperBackdropColor)
             .onGloballyPositioned { pageRootCoords[0] = it }
     ) {
 

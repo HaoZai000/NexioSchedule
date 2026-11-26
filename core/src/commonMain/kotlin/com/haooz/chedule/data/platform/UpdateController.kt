@@ -58,6 +58,21 @@ interface UpdateController {
         onInstallingChanged: (Boolean) -> Unit,
         onFinished: (() -> Unit)? = null,
     )
+
+    // ---- 应用商店更新（与上面的 Release APK 链路并存，均为默认实现，非 Android 端无需覆写） ----
+
+    /** 当前平台是否支持「跳转应用商店更新」。仅 Android 端为 true。 */
+    val canOpenAppStore: Boolean get() = false
+
+    /**
+     * 按当前机型调起对应应用商店的详情页，触发自动/手动更新。
+     *
+     * 实现按品牌选择 market 协议（vivo/小米/OPPO/荣耀/华为/魅族/三星/通用），
+     * 无法调起时回退浏览器打开包名页面。调用方须在主线程调用（内部 startActivity）。
+     *
+     * @return 是否已成功发出调起（商店或浏览器）；false 表示彻底失败
+     */
+    fun openAppStore(): Boolean = false
 }
 
 /** 一次检查到的 Release 元数据。 */

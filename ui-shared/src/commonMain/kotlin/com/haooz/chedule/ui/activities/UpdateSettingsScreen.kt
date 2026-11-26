@@ -598,6 +598,19 @@ fun UpdateSettingsScreen(
                                         }
                                     }
                                 )
+                                // 应用商店更新：仅 Android 支持（其余端 canOpenAppStore=false，自动隐藏）。
+                                // 与上面的 Release 下载链路并存，用户可自行选择。
+                                if (updateController.canOpenAppStore) {
+                                    ArrowPreference(
+                                        title = AboutStr.updateViaStore(),
+                                        onClick = {
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                            if (!updateController.openAppStore()) {
+                                                showToast(AboutStr.openAppStoreFailed(), longDuration = true)
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

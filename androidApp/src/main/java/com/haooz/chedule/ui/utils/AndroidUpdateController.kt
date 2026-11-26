@@ -75,6 +75,12 @@ class AndroidUpdateController(private val context: Context) : UpdateController {
         )
     }
 
+    // 仅当用户设备品牌在已上架商店白名单内才显示入口（OPPO/vivo/华为）。
+    override val canOpenAppStore: Boolean get() = StoreOpener.isStoreListed()
+
+    override fun openAppStore(): Boolean =
+        if (StoreOpener.isStoreListed()) StoreOpener.open(context) else false
+
     private fun UpdateRelease.toChecker() = UpdateChecker.GiteeRelease(
         tagName, name, body, htmlUrl, apkUrl, createdAt, apkSha256, apkSize
     )
