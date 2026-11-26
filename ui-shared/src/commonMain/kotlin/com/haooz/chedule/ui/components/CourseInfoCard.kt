@@ -6,7 +6,6 @@ package com.haooz.chedule.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,12 +13,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -68,6 +72,7 @@ import com.haooz.chedule.ui.activities.classschedule.rememberCourseCardSurface
 import com.haooz.chedule.ui.activities.classschedule.rememberGlassModifier
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.theme.courseCardTextColor
+import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.chedule.ui.theme.rememberCourseColors
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.card.Card
@@ -280,8 +285,13 @@ internal fun CourseInfoCard(
             Box(modifier = Modifier.fillMaxSize()) {
                 OverlapCompactContent(
                     course = course,
-                    // 窄卡直接用课程色本体，玻璃提亮那档在浅色壁纸上读不清
-                    accent = if (isCurrentWeek) courseColors.tint else inactiveColor.copy(alpha = 0.55f),
+                    // 与课表卡片同一套卡面对比色：有玻璃时要提亮、降饱和（courseCardTextColor），
+                    // 直接拿课程色本体明显偏深偏艳，跟源卡对不上；形变到列表卡时颜色也会跳。
+                    accent = when {
+                        glass != null -> cardAccent
+                        isCurrentWeek -> courseColors.tint
+                        else -> inactiveColor.copy(alpha = 0.55f)
+                    },
                     alignment = compactContentAlignment,
                 )
             }
@@ -505,10 +515,13 @@ private fun WeekBadge(
     }
 }
 
+/** 空态提示与编辑输入框共用的行高，切换时高度不跳。 */
+private val NoteFieldHeight = 24.dp
+
 /**
- * 卡片底部的备注块：点击就地编辑。
+ * 卡片底部的备注块：点击就地编辑，保存一律写入当前查看的这一周。
  *
- * 默认保存范围：本周存在单周备注时取「仅本周」，只有全局备注时取「所有周」。
+ * 「仅第 X 周 / 所有周」的范围选择已去掉，输入框右侧只挂当前周的徽标。
  */
 @Composable
 private fun CourseNoteBlock(
@@ -518,18 +531,14 @@ private fun CourseNoteBlock(
 ) {
     var editing by remember(course.id) { mutableStateOf(false) }
     var draft by remember(course.id) { mutableStateOf("") }
-    var scopeAllWeeks by remember(course.id) {
-        mutableStateOf(course.weekNotes[week].isNullOrBlank() && course.note.isNotBlank())
-    }
     val haptic = LocalHapticFeedback.current
     val shown = course.noteForWeek(week)
 
-    fun commit(force: Boolean = false) {
-        // 失焦与 chip 点击可能先后触发，已退出编辑就不再重复落盘
-        if (!editing && !force) return
+    fun commit() {
+        if (!editing) return
         val text = draft.trim()
-        if (force || text != shown) {
-            onSave(if (scopeAllWeeks) null else week, text)
+        if (text != shown) {
+            onSave(week, text)
         }
         editing = false
     }
@@ -537,14 +546,12 @@ private fun CourseNoteBlock(
     fun startEdit() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         draft = shown
-        scopeAllWeeks = course.weekNotes[week].isNullOrBlank() && course.note.isNotBlank()
         editing = true
     }
 
     // 浮层关闭等场景不走失焦回调，草稿在这里兜底保存
     val latestEditing by rememberUpdatedState(editing)
     val latestDraft by rememberUpdatedState(draft)
-    val latestScopeAllWeeks by rememberUpdatedState(scopeAllWeeks)
     val latestShown by rememberUpdatedState(shown)
     val latestWeek by rememberUpdatedState(week)
     val latestSave by rememberUpdatedState(onSave)
@@ -553,14 +560,24 @@ private fun CourseNoteBlock(
             if (!latestEditing) return@onDispose
             val text = latestDraft.trim()
             if (text != latestShown) {
-                latestSave(if (latestScopeAllWeeks) null else latestWeek, text)
+                latestSave(latestWeek, text)
             }
+        }
+    }
+
+    // 键盘 inset 通常晚于聚焦到达；撑开后把备注块再滚进可见区，避免只留白却不滚动。
+    val noteBringIntoView = remember { BringIntoViewRequester() }
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    LaunchedEffect(editing, imeBottom) {
+        if (editing && imeBottom > 0.dp) {
+            noteBringIntoView.bringIntoView()
         }
     }
 
     val accent = NexioTheme.colorScheme.primary
     Column(
         modifier = Modifier
+            .bringIntoViewRequester(noteBringIntoView)
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .padding(bottom = 14.dp)
@@ -579,43 +596,32 @@ private fun CourseNoteBlock(
                     }
                 )
             }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {
-        if (editing) {
-            NoteDraftField(
-                draft = draft,
-                // 与导入、服务端同一上限，入口处直接截断
-                onDraftChange = { draft = it.truncateNote() },
-                onDone = { commit() },
-                onFocusLost = { commit() },
-            )
-            Row(
-                modifier = Modifier.padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (editing || shown.isBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(NoteFieldHeight),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                NoteScopeChip(
-                    text = NoteStr.scopeThisWeek(week),
-                    selected = !scopeAllWeeks,
-                    onClick = {
-                        scopeAllWeeks = false
-                        commit(force = true)
-                    },
-                )
-                NoteScopeChip(
-                    text = NoteStr.scopeAllWeeks(),
-                    selected = scopeAllWeeks,
-                    onClick = {
-                        scopeAllWeeks = true
-                        commit(force = true)
-                    },
-                )
+                if (editing) {
+                    NoteDraftField(
+                        draft = draft,
+                        week = week,
+                        // 与导入、服务端同一上限，入口处直接截断
+                        onDraftChange = { draft = it.truncateNote() },
+                        onDone = { commit() },
+                        onFocusLost = { commit() },
+                    )
+                } else {
+                    Text(
+                        text = NoteStr.addNote(),
+                        fontSize = 14.sp,
+                        color = NexioTheme.colorScheme.onSurfaceVariantActions,
+                    )
+                }
             }
-        } else if (shown.isBlank()) {
-            Text(
-                text = NoteStr.addNote(),
-                fontSize = 13.sp,
-                color = NexioTheme.colorScheme.onSurfaceVariantActions,
-            )
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -638,10 +644,11 @@ private fun CourseNoteBlock(
     }
 }
 
-/** 备注输入框：进入即聚焦，回车或失焦保存。 */
+/** 备注输入框：进入即聚焦，回车或失焦保存；最右侧徽标标明只写入当前周。 */
 @Composable
 private fun NoteDraftField(
     draft: String,
+    week: Int,
     onDraftChange: (String) -> Unit,
     onDone: () -> Unit,
     onFocusLost: () -> Unit,
@@ -664,6 +671,8 @@ private fun NoteDraftField(
             },
         textStyle = NexioTheme.textStyles.body2.copy(
             fontSize = 14.sp,
+            // 固定行高，避免 body2 默认行高比外层 28dp 容器还高、把输入框撑起来
+            lineHeight = 18.sp,
             color = NexioTheme.colorScheme.onSurface,
         ),
         singleLine = true,
@@ -671,43 +680,35 @@ private fun NoteDraftField(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         decorationBox = { inner ->
-            Box {
-                if (draft.isEmpty()) {
-                    Text(
-                        text = NoteStr.notePlaceholder(),
-                        fontSize = 14.sp,
-                        color = NexioTheme.colorScheme.onSurfaceVariantActions,
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (draft.isEmpty()) {
+                        Text(
+                            text = NoteStr.notePlaceholder(),
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            color = NexioTheme.colorScheme.onSurfaceVariantActions,
+                        )
+                    }
+                    inner()
                 }
-                inner()
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = NoteStr.scopeThisWeek(week),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = NexioTheme.colorScheme.primary,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(ContinuousCapsule())
+                        .background(NexioTheme.colorScheme.primary.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                )
             }
         },
     )
-}
-
-@Composable
-private fun NoteScopeChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val accent = NexioTheme.colorScheme.primary
-    Box(
-        modifier = Modifier
-            .clip(ContinuousRoundedRectangle(9.dp))
-            .background(
-                if (selected) accent.copy(alpha = 0.14f)
-                else NexioTheme.colorScheme.onSurfaceVariantActions.copy(alpha = 0.06f)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            color = if (selected) accent else NexioTheme.colorScheme.onSurfaceVariantActions,
-        )
-    }
 }

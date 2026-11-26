@@ -15,9 +15,6 @@ object NoteStr {
 
     val notePlaceholder = L("临时通知、要带的东西…", "Notice, things to bring…")
 
-    /** 范围 chip：只写当前这一周 */
-    val scopeThisWeek = L("仅第 %d 周", "Week %d only")
-
-    /** 范围 chip：这条课的所有周 */
-    val scopeAllWeeks = L("所有周", "All weeks")
+    /** 备注输入框右侧徽标：这条备注只写当前这一周 */
+    val scopeThisWeek = L("仅第%d周", "Week%d only")
 }
