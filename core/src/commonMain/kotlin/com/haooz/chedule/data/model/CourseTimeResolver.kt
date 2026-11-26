@@ -1,9 +1,87 @@
 package com.haooz.chedule.data.model
 
+import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.data.util.parseHmMinutes
 
 /** 节次→时间字符串的唯一解析器；自定义时间优先，非法节次返回 null。 */
 object CourseTimeResolver {
+
+    /**
+     * 两门课（或「待录时段 vs 现有课」）是否在时间上重叠——全项目唯一的冲突时间判定。
+     *
+     * 用实际生效时间做分钟级比较：自定义起止时间优先，否则用节次表换算；任一方
+     * 时间无法确定时回退节次区间比较。相邻（end == start）不算冲突。
+     *
+     * @param sectionTimes 全局绝对节次号 -> "HH:mm-HH:mm"
+     * @param aStart/aEnd 第一组自定义时间；为空时使用对应节次表
+     * @param bStart/bEnd 第二组自定义时间；为空时使用对应节次表
+     */
+    fun timeOverlaps(
+        aStartSection: Int, aEndSection: Int, aStart: String?, aEnd: String?,
+        bStartSection: Int, bEndSection: Int, bStart: String?, bEnd: String?,
+        sectionTimes: Map<Int, String>,
+    ): Boolean {
+        val aS = effectiveMinutes(aStart, sectionTimes[aStartSection], isEnd = false)
+        val aE = effectiveMinutes(aEnd, sectionTimes[aEndSection], isEnd = true)
+        val bS = effectiveMinutes(bStart, sectionTimes[bStartSection], isEnd = false)
+        val bE = effectiveMinutes(bEnd, sectionTimes[bEndSection], isEnd = true)
+        return if (aS != null && aE != null && bS != null && bE != null) {
+            CourseTimeSpan.overlaps(aS, aE, bS, bE)
+        } else {
+            aStartSection <= bEndSection && aEndSection >= bStartSection
+        }
+    }
+
+    /** 两门课程对象的时间是否重叠（从 Course 取自定义时间/节次）。 */
+    fun timeOverlaps(a: Course, b: Course, sectionTimes: Map<Int, String>): Boolean = timeOverlaps(
+        a.startSection, a.endSection,
+        a.customStartTime.takeIf { a.hasValidCustomTime() },
+        a.customEndTime.takeIf { a.hasValidCustomTime() },
+        b.startSection, b.endSection,
+        b.customStartTime.takeIf { b.hasValidCustomTime() },
+        b.customEndTime.takeIf { b.hasValidCustomTime() },
+        sectionTimes,
+    )
+
+    /** 实际起止分钟；跨午夜的结束时间补到次日。 */
+    fun minuteRange(course: Course, sectionTimes: Map<Int, String>): Pair<Int, Int>? {
+        val start = effectiveMinutes(
+            course.customStartTime.takeIf { course.hasValidCustomTime() },
+            sectionTimes[course.startSection],
+            isEnd = false,
+        ) ?: return null
+        val end = effectiveMinutes(
+            course.customEndTime.takeIf { course.hasValidCustomTime() },
+            sectionTimes[course.endSection],
+            isEnd = true,
+        ) ?: return null
+        return start to if (end <= start) end + 24 * 60 else end
+    }
+
+    fun startMinutes(course: Course, sectionTimes: Map<Int, String>): Int? =
+        minuteRange(course, sectionTimes)?.first
+
+    /** 两门课的活跃周次是否有交集（统一用 Course.isActiveInWeek 口径）。 */
+    fun weeksIntersect(a: Course, b: Course): Boolean {
+        val candidates = buildSet {
+            addAll(a.selectedWeeks)
+            addAll(b.selectedWeeks)
+            for (w in a.startWeek..a.endWeek) add(w)
+            for (w in b.startWeek..b.endWeek) add(w)
+        }
+        return candidates.any { a.isActiveInWeek(it) && b.isActiveInWeek(it) }
+    }
+
+    /** 自定义时间非空优先，否则取节次表时间段的一端（isEnd 决定取左/右）；都拿不到返回 null。 */
+    private fun effectiveMinutes(custom: String?, sectionRange: String?, isEnd: Boolean): Int? {
+        val fromSection = if (isEnd) {
+            sectionRange?.substringAfter("-", "")
+        } else {
+            sectionRange?.substringBefore("-")
+        }
+        val raw = custom?.takeIf { it.isNotBlank() } ?: fromSection?.trim()
+        return raw?.takeIf { it.isNotBlank() }?.let(::parseHmMinutes)
+    }
 
     /** 课程开始时间（如 "08:00"）；自定义时间优先 */
     fun getStartTime(course: Course, repository: PeriodTimeSource): String? {
