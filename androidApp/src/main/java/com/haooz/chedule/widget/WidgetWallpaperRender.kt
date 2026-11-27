@@ -16,11 +16,13 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.asImageBitmap
 import com.haooz.chedule.R
+import com.haooz.chedule.data.NativePixels
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.data.WidgetWallpaperStore
 import com.haooz.chedule.data.appearance.ThemeMode
 import com.haooz.chedule.data.calculateWidgetCropRect
 import com.haooz.chedule.data.platform.AppFiles
+import com.haooz.chedule.data.platform.NexioLog
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -393,49 +395,17 @@ object WidgetWallpaperRender {
         return output
     }
 
-    /** 就地做两遍可分离盒式模糊（近似高斯），避免马赛克感。 */
+    /** 就地做两遍可分离盒式模糊（近似高斯），避免马赛克感。Rust 算子缺失属于构建事故，只报错不静默。 */
     private fun blurInPlace(bitmap: Bitmap, radius: Int) {
         if (radius < 2 || bitmap.width <= 0 || bitmap.height <= 0) return
         val w = bitmap.width
         val h = bitmap.height
         val pixels = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        repeat(2) {
-            boxBlurPass(pixels, w, h, radius, horizontal = true)
-            boxBlurPass(pixels, w, h, radius, horizontal = false)
+        if (!NativePixels.blur(pixels, w, h, radius)) {
+            NexioLog.e("WidgetWallpaper", "libnexio_native 模糊失败，壁纸保持原样")
         }
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
-    }
-
-    /** 一维滑动窗口盒式模糊；alpha 统一补 255（壁纸本身不透明）。 */
-    private fun boxBlurPass(pixels: IntArray, w: Int, h: Int, radius: Int, horizontal: Boolean) {
-        val length = if (horizontal) w else h
-        val lines = if (horizontal) h else w
-        val div = radius * 2 + 1
-        val line = IntArray(length)
-        for (i in 0 until lines) {
-            for (j in 0 until length) {
-                line[j] = if (horizontal) pixels[i * w + j] else pixels[j * w + i]
-            }
-            var r = 0
-            var g = 0
-            var b = 0
-            for (k in -radius..radius) {
-                val c = line[k.coerceIn(0, length - 1)]
-                r += (c shr 16) and 0xFF
-                g += (c shr 8) and 0xFF
-                b += c and 0xFF
-            }
-            for (j in 0 until length) {
-                val out = (0xFF shl 24) or ((r / div) shl 16) or ((g / div) shl 8) or (b / div)
-                if (horizontal) pixels[i * w + j] = out else pixels[j * w + i] = out
-                val remove = line[(j - radius).coerceIn(0, length - 1)]
-                val add = line[(j + radius + 1).coerceIn(0, length - 1)]
-                r += ((add shr 16) and 0xFF) - ((remove shr 16) and 0xFF)
-                g += ((add shr 8) and 0xFF) - ((remove shr 8) and 0xFF)
-                b += (add and 0xFF) - (remove and 0xFF)
-            }
-        }
     }
 
     /** 解码并缓存壁纸位图；壁纸换过一次（revision 变）就整体作废。 */

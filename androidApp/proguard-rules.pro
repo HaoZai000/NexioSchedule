@@ -89,6 +89,9 @@
 -keep class com.haooz.chedule.ui.utils.ThirdPartySharePayload { <fields>; }
 -keep class com.haooz.chedule.ui.utils.ThirdPartyTimeSlot { <fields>; }
 
+# Rust JNI 入口：native 方法名参与符号查找，混淆后绑定会失败
+-keep class com.haooz.chedule.data.NativePixels { *; }
+
 # ============================================================
 # 已删除的死规则（匹配不到任何类，删除后 APK 字节数不变，仅作记录避免被"补"回来）：
 #   -keep class org.eclipse.jgit.**              JGit 已不在依赖里，代码 0 引用

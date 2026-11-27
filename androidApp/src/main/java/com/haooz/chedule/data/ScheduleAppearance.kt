@@ -13,6 +13,7 @@ import com.haooz.chedule.data.appearance.AppearancePrefs
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardRefractionLevel
 import com.haooz.chedule.data.appearance.CardTextColor
+import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.storage.getStringOrNull
@@ -289,23 +290,14 @@ object ScheduleAppearance {
     }
 
     // ── 原始像素缓存 ────────────────────────────────────────────
-    /** 写原始像素缓存；失败静默（只影响下次启动速度，不影响正确性） */
+    /** 写原始像素缓存；Rust 直接读位图内存，省掉 Kotlin 侧整图 ByteArray 与二次拷贝 */
     private fun saveRawCache(bitmap: Bitmap) {
         val w = bitmap.width
         val h = bitmap.height
         if (w <= 0 || h <= 0 || bitmap.byteCount != w * h * 4) return
-        runCatching {
-            val buffer = java.nio.ByteBuffer.allocate(bitmap.byteCount)
-            bitmap.copyPixelsToBuffer(buffer)
-            java.io.DataOutputStream(
-                java.io.BufferedOutputStream(
-                    FileOutputStream(File(appContext.filesDir, WALLPAPER_RAW_CACHE))
-                )
-            ).use { out ->
-                out.writeInt(w)
-                out.writeInt(h)
-                out.write(buffer.array())
-            }
+        val path = File(appContext.filesDir, WALLPAPER_RAW_CACHE).absolutePath
+        if (!NativePixels.writeRawFrom(path, bitmap)) {
+            NexioLog.e("ScheduleAppearance", "原始像素缓存写入失败（只影响下次启动速度）")
         }
     }
 
@@ -313,22 +305,24 @@ object ScheduleAppearance {
     private fun loadRawCache(): Bitmap? = runCatching {
         val file = File(appContext.filesDir, WALLPAPER_RAW_CACHE)
         if (!file.exists()) return@runCatching null
-        java.io.DataInputStream(
+        val (w, h) = java.io.DataInputStream(
             java.io.BufferedInputStream(java.io.FileInputStream(file))
         ).use { input ->
-            val w = input.readInt()
-            val h = input.readInt()
-            val size = w * h * 4
-            if (w <= 0 || h <= 0 || size / 4 != w * h) return@runCatching null
-            val bytes = ByteArray(size)
-            input.readFully(bytes)
-            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            if (bitmap.byteCount != size) {
-                bitmap.recycle()
-                return@runCatching null
-            }
-            bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(bytes))
-            bitmap
+            input.readInt() to input.readInt()
         }
+        // 尺寸上限按屏幕级缓存设，顺带挡住 w*h 溢出
+        if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return@runCatching null
+        val expected = w.toLong() * h.toLong() * 4L
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        if (bitmap.byteCount.toLong() != expected) {
+            bitmap.recycle()
+            return@runCatching null
+        }
+        // 文件格式：大端宽高 + 位图原生像素；Rust 直接读进锁定的位图内存
+        if (!NativePixels.readRawInto(file.absolutePath, bitmap)) {
+            bitmap.recycle()
+            return@runCatching null
+        }
+        bitmap
     }.getOrNull()
 }

@@ -1,6 +1,7 @@
 package com.haooz.chedule
 
 import android.app.Application
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.haooz.chedule.data.appearance.AppearanceStore
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.platform.AppFiles
@@ -59,6 +60,23 @@ class NexioApplication : Application() {
         )
         // 尽早初始化，主界面首帧可读取壁纸与卡片参数。
         com.haooz.chedule.data.ScheduleAppearance.init(this)
+        // 柔光玻璃壁纸金字塔的本地加速：缺 so 或调用失败时库内部自动回退到 Kotlin 实现。
+        com.haooz.softglass.glass.SoftGlassBackdropAccelerator.pyramidBuilder =
+            { pixels, width, height, levelCount, blurRadius ->
+                com.haooz.chedule.data.NativePixels.buildBackdropPyramid(
+                    pixels, width, height, levelCount, blurRadius,
+                )
+            }
+        com.haooz.softglass.glass.SoftGlassBackdropAccelerator.verify = BuildConfig.DEBUG
+        // 壁纸测光同样走 Rust：直接采样位图内存，省掉整图 toPixelMap 拷贝。
+        com.haooz.chedule.data.WallpaperStore.lightnessSampler = { image ->
+            com.haooz.chedule.data.NativePixels.measureLightness(image.asAndroidBitmap())
+        }
+        com.haooz.chedule.data.WallpaperStore.verifyLightness = BuildConfig.DEBUG
+        if (!com.haooz.chedule.data.NativePixels.available) {
+            // release 包缺 so 属于构建事故；这里吵一点，避免静默回退到 Kotlin 白丢性能
+            NexioLog.e("NativePixels", "libnexio_native 未加载，柔光玻璃金字塔回退 Kotlin（性能下降）")
+        }
         // WallpaperStore 走「接口 + 启动注入」，Android 原样委托 ScheduleAppearance（降采样/LruCache/WebP 80 口径不变）。必须在 ScheduleAppearance.init 之后。
         val wallpaperBackend = com.haooz.chedule.data.AndroidWallpaperBackend()
         com.haooz.chedule.data.WallpaperStore.backend = wallpaperBackend

@@ -58,6 +58,9 @@
         android:theme="@style/Theme.课程表"
         tools:ignore="UnusedAttribute">
 
+        <!-- 允许 release 包用 am profile 采样 / simpleperf 采样，无运行时开销 -->
+        <profileable android:shell="true" />
+
         <!-- 本地 MCP 服务保活（联调验证）：仅监听 127.0.0.1，见 McpForegroundService -->
         <service
             android:name=".mcp.McpForegroundService"

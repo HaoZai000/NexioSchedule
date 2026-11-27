@@ -202,4 +202,72 @@ tasks.configureEach {
     }
 }
 
+// ── Rust 本机库 ───────────────────────────────────────────────────────────────
+// 有 cargo + NDK 时随构建产出 libnexio_native.so；缺工具链直接跳过。
+// App 内置 Kotlin 回退路径，所以没有本地库也能正常出包。
+
+val rustCargoDir = rootProject.layout.projectDirectory.dir("native/nexio-native")
+
+val rustCargoBinary: String? = sequenceOf(
+    System.getenv("CARGO_HOME")?.let { File(it, "bin/cargo") },
+    File(System.getProperty("user.home"), ".cargo/bin/cargo"),
+).filterNotNull().firstOrNull { it.canExecute() }?.absolutePath
+
+val rustNdkDir: File? = sequenceOf(
+    System.getenv("ANDROID_NDK_HOME"),
+    System.getenv("ANDROID_NDK_ROOT"),
+).filterNotNull().map(::File).firstOrNull { it.isDirectory }
+    ?: File(
+        System.getenv("ANDROID_HOME")
+            ?: File(System.getProperty("user.home"), "Library/Android/sdk").absolutePath,
+        "ndk",
+    ).listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+
+val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
+
+val buildRustJniLibs = tasks.register<Exec>("buildRustJniLibs") {
+    group = "rust"
+    description = "用 cargo-ndk 编译 libnexio_native.so（arm64-v8a）"
+
+    workingDir = rustCargoDir.asFile
+    inputs.dir(rustCargoDir.dir("src"))
+    inputs.file(rustCargoDir.file("Cargo.toml"))
+    outputs.dir(rustJniLibsDir)
+
+    environment("ANDROID_NDK_HOME", rustNdkDir?.absolutePath ?: "")
+    commandLine(
+        rustCargoBinary ?: "cargo",
+        "ndk", "-t", "arm64-v8a", "--platform", "26",
+        "-o", rustJniLibsDir.get().asFile.absolutePath,
+        "build", "--release",
+    )
+}
+
+// Rust 本地库是运行时必需项：缺工具链直接卡住任何构建（debug / release 都算）。
+// 只在配置阶段关掉任务，真正拦截放在 preBuild —— `gradlew tasks` / IDE 同步不受影响。
+if (rustCargoBinary == null || rustNdkDir == null) {
+    buildRustJniLibs.configure { enabled = false }
+    tasks.configureEach {
+        if (name == "preBuild") {
+            doFirst {
+                throw GradleException(
+                    "缺少 cargo 或 Android NDK，无法编译 libnexio_native.so。" +
+                        "Rust 算子是运行时必需项，请安装 Rust + cargo-ndk + Android NDK 后重试。"
+                )
+            }
+        }
+    }
+}
+
+android {
+    // 本机库从构建目录并入，不往源码树里放 .so（AGP 9 不接受 Provider，这里取静态路径）
+    sourceSets["main"].jniLibs.srcDir(rustJniLibsDir.get().asFile)
+}
+
+tasks.configureEach {
+    if (name == "preBuild") {
+        dependsOn(buildRustJniLibs)
+    }
+}
+
 
