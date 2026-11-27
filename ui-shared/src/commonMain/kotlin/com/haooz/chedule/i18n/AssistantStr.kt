@@ -5,6 +5,7 @@ object AssistantStr {
 
     // ── 卡片主行、时间口径、教室与天气定位 ──
     val inClass = L("正在上课", "In class")
+    val inClassPage = L("正在上课 · %d/%d", "In class · %d/%d")
     val nextClass = L("下节课", "Next class")
     val noCourseTodayRest = L("今日无课，批准躺平", "No classes today — enjoy the blank space")
     val noCourseNow = L("当前无课", "No class right now")

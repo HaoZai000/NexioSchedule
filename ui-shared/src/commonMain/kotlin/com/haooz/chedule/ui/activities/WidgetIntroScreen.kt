@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -40,19 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -81,6 +75,7 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.basic.OverlayDropdownMenu
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
+import com.haooz.chedule.ui.components.PagerPageIndicator
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.rememberPageSwitchState
@@ -171,6 +166,7 @@ fun WidgetIntroScreen(
     showPaddingSelector: Boolean = true,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+    val pagerScope = rememberCoroutineScope()
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
     // 今明课程是 Android 桌面专属组件，iOS 端不展示该预览页
@@ -317,7 +313,11 @@ fun WidgetIntroScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 // 页面指示器（会跟手跑的胶囊，点一下也能跳页）
-                WidgetPagerIndicator(pageCount = pageCount, pageState = pageState)
+                PagerPageIndicator(
+                    pageCount = pageCount,
+                    position = { pagerPosition(pageState, pageCount) },
+                    onSelect = { pagerScope.launch { pageState.animateTo(it) } },
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -382,107 +382,10 @@ fun WidgetIntroScreen(
     }
 }
 
-/**
- * 翻页指示器：位置取 `currentPage + currentPageOffsetFraction`，跟手并由 pager 吸附动画带回整点，
- * 宽度与颜色按重合度逐帧插值。全程在 draw 阶段读 pager 状态，拖动只脏这条 Canvas，不重组整页。
- */
-@Composable
-private fun WidgetPagerIndicator(
-    pageCount: Int,
-    pageState: PageSwitchState,
-    modifier: Modifier = Modifier,
-) {
-    val hapticFeedback = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val activeColor = NexioTheme.colorScheme.primary
-    val inactiveColor = NexioTheme.colorScheme.onSurfaceVariantActions.copy(alpha = 0.12f)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .pointerInput(pageCount) {
-                detectTapGestures { offset ->
-                    val dotPx = IndicatorDot.toPx()
-                    val gapPx = IndicatorGap.toPx()
-                    val stretchPx = IndicatorStretch.toPx()
-                    val position = pagerPosition(pageState, pageCount)
-                    var left = (size.width - indicatorWidth(pageCount, position, dotPx, gapPx, stretchPx)) / 2f
-                    for (index in 0 until pageCount) {
-                        val width = indicatorSlotWidth(index, position, dotPx, stretchPx)
-                        if (offset.x >= left && offset.x <= left + width) {
-                            if (index != pageState.currentPage) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                scope.launch { pageState.animateTo(index) }
-                            }
-                            break
-                        }
-                        left += width + gapPx
-                    }
-                }
-            }
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val dotPx = IndicatorDot.toPx()
-            val gapPx = IndicatorGap.toPx()
-            val stretchPx = IndicatorStretch.toPx()
-            val position = pagerPosition(pageState, pageCount)
-            var left = (size.width - indicatorWidth(pageCount, position, dotPx, gapPx, stretchPx)) / 2f
-            val centerY = size.height / 2f
-            for (index in 0 until pageCount) {
-                val weight = indicatorSlotWeight(index, position)
-                val width = dotPx + stretchPx * weight
-                drawRoundRect(
-                    // 只跟「离它多近」有关：路过时颜色一路染过去，停下时正好整颗点亮
-                    color = lerp(inactiveColor, activeColor, weight),
-                    topLeft = Offset(left, centerY - dotPx / 2f),
-                    size = Size(width, dotPx),
-                    cornerRadius = CornerRadius(dotPx / 2f),
-                )
-                left += width + gapPx
-            }
-        }
-    }
-}
-
-/** 未选中时的圆点直径 */
-private val IndicatorDot = 6.dp
-
-/** 相邻两颗的间隙 */
-private val IndicatorGap = 6.dp
-
-/** 选中时额外抻出的长度（加上 [IndicatorDot] 就是胶囊长度） */
-private val IndicatorStretch = 12.dp
-
 /** 跟手位置：整页为整数，拖动过程中是小数 */
 private fun pagerPosition(pageState: PageSwitchState, pageCount: Int): Float =
     (pageState.currentPage + pageState.offsetFraction)
         .coerceIn(0f, (pageCount - 1).coerceAtLeast(0).toFloat())
-
-/** 第 index 颗与当前位置的「重合度」：0 = 完全没挨着，1 = 正好停在它上面 */
-private fun indicatorSlotWeight(index: Int, position: Float): Float =
-    (1f - abs(position - index)).coerceIn(0f, 1f)
-
-private fun indicatorSlotWidth(
-    index: Int,
-    position: Float,
-    dotPx: Float,
-    stretchPx: Float,
-): Float = dotPx + stretchPx * indicatorSlotWeight(index, position)
-
-/** 所有圆点 + 间隙的总宽（用来把整排居中） */
-private fun indicatorWidth(
-    pageCount: Int,
-    position: Float,
-    dotPx: Float,
-    gapPx: Float,
-    stretchPx: Float,
-): Float {
-    if (pageCount <= 0) return 0f
-    var total = gapPx * (pageCount - 1)
-    for (index in 0 until pageCount) {
-        total += indicatorSlotWidth(index, position, dotPx, stretchPx)
-    }
-    return total
-}
 
 @Composable
 private fun WidgetCustomizeEntry(onClick: () -> Unit) {

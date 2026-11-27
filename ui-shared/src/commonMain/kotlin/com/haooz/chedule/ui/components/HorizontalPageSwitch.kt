@@ -7,20 +7,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.abs
 
@@ -31,6 +41,14 @@ import kotlin.math.abs
  * 一定在屏外的页挂——相邻页随时可能被拖进视野，必须一次组合完。
  */
 internal val LocalPageMountStage = staticCompositionLocalOf<State<Int>?> { null }
+
+/** 内层横向 Pager 的可滑动区域（root 坐标）；外层翻日手势要跳过这块区域。 */
+class NestedHorizontalPagerBoundsState {
+    var bounds by mutableStateOf<Rect?>(null)
+        internal set
+}
+
+val LocalNestedHorizontalPagerBounds = compositionLocalOf { NestedHorizontalPagerBoundsState() }
 
 /** 新页组合摊开的帧数：骨架之外的分批次数。 */
 internal const val PageMountStages = 3
@@ -69,24 +87,30 @@ fun HorizontalPageSwitch(
     content: @Composable (Int) -> Unit,
 ) {
     state.pageCount = pageCount.coerceAtLeast(1)
+    val nestedBounds = LocalNestedHorizontalPagerBounds.current
 
     // 页数收口
     LaunchedEffect(state.pageCount) {
         if (!state.dragging && state.position.value > state.last) state.snapTo(state.lastPage)
     }
 
-    BoxWithConstraints(modifier.clipToBounds()) {
+    val switchCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    BoxWithConstraints(
+        modifier.clipToBounds().onGloballyPositioned { switchCoords[0] = it }
+    ) {
         val pageWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val pos: () -> Float = { state.visual }
         // 回调每帧取最新：pointerInput 的 key 只有 state / pageWidthPx，不能把 lambda 塞进 key
         val latestVerticalScroll = rememberUpdatedState(onVerticalScroll)
-    val dragModifier = if (!swipeEnabled) {
+        val dragModifier = if (!swipeEnabled) {
         Modifier
     } else {
         Modifier.horizontalPageDragGesture(
             state = state,
             pageWidthPx = pageWidthPx,
             blockedPointerId = blockedPointerId,
+            nestedBounds = nestedBounds,
+            switchCoords = switchCoords,
             verticalScrollSink = latestVerticalScroll,
             onGestureStart = onGestureStart,
             onGestureEnd = onGestureEnd,
@@ -115,6 +139,8 @@ private fun Modifier.horizontalPageDragGesture(
     state: PageSwitchState,
     pageWidthPx: Float,
     blockedPointerId: () -> PointerId?,
+    nestedBounds: NestedHorizontalPagerBoundsState,
+    switchCoords: Array<LayoutCoordinates?>,
     verticalScrollSink: State<((Float) -> Unit)?>,
     onGestureStart: () -> Unit,
     onGestureEnd: (Int) -> Unit,
@@ -141,21 +167,34 @@ private fun Modifier.horizontalPageDragGesture(
             verticalClaimed = false
         }
 
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val blocked = blockedPointerId()
-            // 还没起拖时，新按下的手指优先：按住卡片那只手不动、另一只手翻周。
-            if (!dragging && event.changes.any {
-                    it.changedToDown() && it.id != blocked && !it.isConsumed && it.id != pointer
-                }
-            ) {
-                pointer = null
+    // 助手卡里的横向 Pager 区域交给内层自己处理，外层不抢这根手指
+    fun PointerInputChange.inNestedPager(): Boolean {
+        val bounds = nestedBounds.bounds ?: return false
+        val origin = switchCoords[0]?.positionInRoot() ?: return false
+        val rootX = position.x + origin.x
+        val rootY = position.y + origin.y
+        return rootX >= bounds.left && rootX <= bounds.right &&
+            rootY >= bounds.top && rootY <= bounds.bottom
+    }
+
+    while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val blocked = blockedPointerId()
+        // 还没起拖时，新按下的手指优先：按住卡片那只手不动、另一只手翻周。
+        if (!dragging && event.changes.any {
+                it.changedToDown() && it.id != blocked && !it.isConsumed && it.id != pointer &&
+                    !it.inNestedPager()
             }
-            val change = if (pointer == null) {
-                event.changes.firstOrNull { it.id != blocked && it.pressed && !it.isConsumed }
-            } else {
-                event.changes.firstOrNull { it.id == pointer }
+        ) {
+            pointer = null
+        }
+        val change = if (pointer == null) {
+            event.changes.firstOrNull {
+                it.id != blocked && it.pressed && !it.isConsumed && !it.inNestedPager()
             }
+        } else {
+            event.changes.firstOrNull { it.id == pointer }
+        }
             // 已跟的那根被别的交互接管（长按拖课）或被消费：放手，下一帧改挑另一根手指
             if (change != null && (change.id == blocked || change.isConsumed)) {
                 finish()

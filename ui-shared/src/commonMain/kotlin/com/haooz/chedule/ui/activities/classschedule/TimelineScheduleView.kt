@@ -580,7 +580,7 @@ internal fun TimelineAxis(
             // .intValue 只在这个小作用域读，tick 不重组整条时间轴
             val minute = nowMinuteState.intValue
             val nowTop = MinuteHeight * ((minute - layout.windowStart).toFloat())
-            val bubbleInset = 3.dp
+            val bubbleInset = 2.dp
             Box(
                 modifier = Modifier
                     .offset(x = bubbleInset, y = nowTop - 8.dp)

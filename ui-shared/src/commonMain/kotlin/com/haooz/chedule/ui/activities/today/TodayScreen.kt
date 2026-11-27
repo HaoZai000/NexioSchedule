@@ -93,6 +93,8 @@ import com.haooz.chedule.ui.screens.CourseExpandOverlay
 import com.haooz.chedule.ui.screens.ExpandAxisMode
 import com.haooz.chedule.ui.components.withNoteSaved
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
+import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
+import com.haooz.chedule.ui.components.NestedHorizontalPagerBoundsState
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.tabletNavSamplingSignal
@@ -703,6 +705,7 @@ fun TodayScreen(
     val moreSlotTopPx = remember { mutableFloatStateOf(0f) }
     val moreMaterialAlpha = remember { mutableFloatStateOf(0f) }
     val pageRootCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val nestedPagerBounds = remember { NestedHorizontalPagerBoundsState() }
     // 顶栏单独录一层：展开的「更多」菜单采「本页内容 + 本页顶栏」，不会采到自己
     val topBarBackdrop = rememberLayerBackdrop()
     val menuBackdrop = if (wallpaperBackdrop != null) {
@@ -735,6 +738,7 @@ fun TodayScreen(
         LocalOverScrollState provides overScrollState,
         LocalGlassRedrawSignal provides baseGlassSignal,
         LocalCourseCardCaptures provides captureRegistry,
+        LocalNestedHorizontalPagerBounds provides nestedPagerBounds,
     ) {
     Scaffold(
         topBar = {},
