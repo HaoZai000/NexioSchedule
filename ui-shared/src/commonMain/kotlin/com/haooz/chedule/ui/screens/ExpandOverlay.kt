@@ -1440,23 +1440,25 @@ private fun OverlapCardColumns(
         val needsScroll = layout.columnWidth * entries.size +
             OverlapCardGap * (entries.size - 1) > maxWidth
         val scrollState = rememberScrollState()
-        // 入场飞行阶段不挂滚动容器，避免飞行中的卡片被时间轴顶端裁切；落位后再启用滚动。
+        // 入场落位前、退场飞回时都不挂滚动容器，避免飞行中的卡片被滚动边界裁切。
         val entrySettled by produceState(initialValue = !needsScroll) {
             if (needsScroll) {
                 snapshotFlow { motion.scale.value >= 1f }.first { it }
                 value = true
             }
         }
+        val scrolled = needsScroll && entrySettled
         Box(
-            modifier = if (needsScroll && entrySettled) {
-                Modifier
+            modifier = when {
+                !scrolled -> Modifier
+                // 退场改挂等量偏移承接当前滚动位置：视觉不变，但不再有滚动边界裁切飞回的卡片。
+                motion.closing -> Modifier.offset { IntOffset(-scrollState.value, 0) }
+                else -> Modifier
                     .scrollEndHaptic(
                         hapticFeedbackType = HapticFeedbackType.TextHandleMove,
                         orientation = Orientation.Horizontal,
                     )
                     .horizontalScroll(scrollState)
-            } else {
-                Modifier
             },
         ) {
             Row(
