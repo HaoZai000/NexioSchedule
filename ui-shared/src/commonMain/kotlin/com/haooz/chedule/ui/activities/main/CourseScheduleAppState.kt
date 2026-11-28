@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -290,6 +291,21 @@ class CourseScheduleAppState {
     var showDetail by mutableStateOf(false)
     /** 详情页是否已放行播放展开动画（见 openCourseDetail：先上屏卡态，再藏源卡拍快照） */
     var detailMorphStarted by mutableStateOf(false)
+
+    // 进设置页不走路由滑动，改为从底栏设置圆钮 morph 长出来（临时方案）。
+    var settingsMorphActive by mutableStateOf(false)
+    /** 底栏设置圆钮在根坐标系的矩形，morph 起点。 */
+    var settingsButtonRect by mutableStateOf<Rect?>(null)
+    /** 是否已放行播放展开动画（先上屏卡态，再藏源钮拍背景快照）。 */
+    var settingsMorphStarted by mutableStateOf(false)
+    /** 形变期间藏掉底栏设置圆钮，背景快照里才不会留下它。 */
+    var settingsButtonHidden by mutableStateOf(false)
+    /** 设置圆钮的卡片快照（从整屏录制里裁出圆钮那一块）。 */
+    var settingsCardSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
+    /** 形变期间的整屏背景快照：独立缩放 + 模糊，复刻详情页那套。 */
+    var settingsBackgroundSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
+    val settingsBackgroundScale = Animatable(1f)
+    val settingsPageBlurRadius = Animatable(0f)
 
     // 详情页退出中：主内容提前恢复绘制（快照垫底），画出来后再撤快照。见 onBackStart。
     var detailExiting by mutableStateOf(false)
@@ -1437,6 +1453,60 @@ class CourseScheduleAppState {
                 detailBackgroundScale.animateTo(
                     MORPH_BACKGROUND_SHRINK,
                     animationSpec = tween(580, easing = OobeQuartOutEasing)
+                )
+            }
+        }
+    }
+
+    /**
+     * 设置页 morph：与 [openCourseDetail] 同一套流程。
+     *
+     * 1. 录一帧含设置圆钮的整屏，把圆钮那一块保留成卡片快照；
+     * 2. 藏掉圆钮后再录一帧，得到不含源钮的整屏背景快照；
+     * 3. 浮层先停在起点卡态，两帧后放行，背景同步缩小 + 模糊。
+     */
+    fun openSettingsMorph() {
+        val rect = settingsButtonRect ?: return
+        if (rect.width <= 0f || rect.height <= 0f || settingsMorphActive) return
+        settingsMorphStarted = false
+        coroutineScope.launch {
+            // 源钮还在屏上：整屏录制里包含它，只截它那一块当卡片快照
+            prepareMainContentLayer()
+            retainedDetailLayer.record(
+                densityProvider,
+                detailLayerLayoutDirection,
+                IntSize(rect.width.toInt(), rect.height.toInt()),
+            ) {
+                translate(-rect.left, -rect.top) { drawLayer(screenGraphicsLayer) }
+            }
+            val card = TransitionLayerSnapshot(retainedDetailLayer)
+            runCatching { retainedDetailLayer.toImageBitmap() }.getOrNull()
+                ?.let { card.frozen = it }
+            settingsCardSnapshot = card
+            // 浮层先按起点卡态上屏，替身卡接住圆钮位置后才藏源钮，看不出闪
+            settingsMorphActive = true
+            settingsButtonHidden = true
+            // 藏源钮后再录背景，快照里不会留下它
+            prepareMainContentLayer()
+            val background = TransitionLayerSnapshot(screenGraphicsLayer)
+            background.freezeSource()
+            settingsBackgroundSnapshot = background
+            settingsBackgroundScale.snapTo(1f)
+            settingsPageBlurRadius.snapTo(0f)
+            // 快照层上屏后再放行动画
+            withFrameNanos { }
+            withFrameNanos { }
+            settingsMorphStarted = true
+            launch {
+                settingsPageBlurRadius.animateTo(
+                    12f,
+                    animationSpec = tween(580, easing = OobeQuartOutEasing),
+                )
+            }
+            launch {
+                settingsBackgroundScale.animateTo(
+                    MORPH_BACKGROUND_SHRINK,
+                    animationSpec = tween(580, easing = OobeQuartOutEasing),
                 )
             }
         }

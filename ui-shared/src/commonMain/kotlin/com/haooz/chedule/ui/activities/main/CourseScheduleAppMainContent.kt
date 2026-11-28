@@ -411,9 +411,13 @@ internal fun CourseScheduleAppMainContent(
                 .then(
                     Modifier.drawWithContent {
                         // 逐帧把模糊半径推给宿主（iOS 原生 chrome 与弹窗层不在本层内）
-                        hostNavigation?.updateDetailBackgroundBlur(managePageBlurRadius.value)
+                        hostNavigation?.updateDetailBackgroundBlur(
+                            maxOf(managePageBlurRadius.value, settingsPageBlurRadius.value)
+                        )
                         // 快照层已盖住主内容，动画期间跳过整棵树的重绘与玻璃重采样
-                        if (detailBackgroundSnapshot != null) return@drawWithContent
+                        if (detailBackgroundSnapshot != null || settingsBackgroundSnapshot != null) {
+                            return@drawWithContent
+                        }
                         if (showSwitchSchedule &&
                             !switchPreparingLayer &&
                             mainSnapshotRequester.lastRecordedToken == mainSnapshotToken
@@ -546,8 +550,10 @@ internal fun CourseScheduleAppMainContent(
                                         isShiftMode = isShiftMode,
                                         selectedTab = selectedTab,
                                         onTabSelected = onMainTabSelected,
-                                        // 设置是二级页：只压栈，不切 pager
-                                        onOpenSettings = { router.navigate(AppRoute.Settings) },
+                                        // 设置临时改为从圆钮 morph 进全屏页，不再走路由滑动
+                                        onOpenSettings = { openSettingsMorph() },
+                                        onSettingsBounds = { settingsButtonRect = it },
+                                        hideSettingsButton = settingsButtonHidden,
                                         liquidGlassBackdrop = chromeBackdrop,
                                     )
                                 }

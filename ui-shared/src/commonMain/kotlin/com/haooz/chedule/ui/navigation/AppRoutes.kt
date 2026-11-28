@@ -705,6 +705,8 @@ fun SettingsRoute(
     showUpdateSettings: Boolean = true,
     showWidgetEntry: Boolean = true,
     settingsPane: (@Composable (SettingsPaneArgs) -> Unit)? = null,
+    /** 覆盖返回动作：morph 浮层里返回要缩回按钮，不能直接出路由栈。 */
+    onBack: (() -> Unit)? = null,
 ) {
     val shiftViewModel = shiftViewModel()
     val settingsViewModel = settingsViewModel()
@@ -725,7 +727,7 @@ fun SettingsRoute(
         CompositionLocalProvider(LocalForcedDarkTheme provides null) {
             DocumentPageScaffold(
                 title = CommonStr.settings(),
-                onBack = { router.popBack() },
+                onBack = { onBack?.invoke() ?: router.popBack() },
                 // 主题 / 排班模式 / 搜索态 / 设置值任一变才重录；null 会每帧录整页
                 recordKey = remember(settingsVersion, settingsDark, isShiftMode, searchState.query, searchState.expanded) {
                     listOf(settingsVersion, settingsDark, isShiftMode, searchState.query, searchState.expanded)

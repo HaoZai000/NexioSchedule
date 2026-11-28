@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -71,12 +74,17 @@ import com.haooz.softglass.GlassEnvironment
 import com.haooz.nexioui.motion.CustomizePageEasing
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.chedule.ui.screens.AddCourseDialog
 import com.haooz.chedule.ui.screens.CombinationThumbnail
 import com.haooz.chedule.ui.screens.CourseDetailScreen
 import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
+import com.haooz.chedule.ui.navigation.LocalAppRouter
+import com.haooz.chedule.ui.navigation.SettingsRoute
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.FeatureLog
@@ -85,6 +93,11 @@ import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.chedule.ui.utils.MirroredSnapshotBackdrop
+import com.haooz.chedule.ui.utils.PredictiveBackSettings
+import com.haooz.chedule.ui.utils.TransitionLayerImage
+import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.chedule.ui.utils.blockTouchPassThrough
+import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
 import com.haooz.chedule.ui.utils.buildShareScheduleMap
@@ -1249,6 +1262,50 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 sectionTimes = addDialogSectionTimes,
             )
         }
+
+        // 设置页 morph 浮层：从底栏设置圆钮长成整页（临时进入动画验证）
+        if (settingsMorphActive && settingsButtonRect != null) {
+            HostedOverlay(active = true, abovePopups = true) {
+                // 与详情页同一套背景：整屏快照独立缩小 + 模糊，露出部分由镜像补齐
+                settingsBackgroundSnapshot?.let { background ->
+                    MirroredSnapshotBackdrop(
+                        snapshot = background,
+                        shrink = { settingsBackgroundScale.value },
+                        modifier = Modifier.fillMaxSize(),
+                        backgroundColor = NexioTheme.colorScheme.surface,
+                        blurRadiusPx = { settingsPageBlurRadius.value * densityProvider.density },
+                    )
+                }
+                SettingsMorphOverlay(
+                    source = settingsButtonRect!!,
+                    cardSnapshot = settingsCardSnapshot,
+                    started = settingsMorphStarted,
+                    settingsPane = settingsPane,
+                    showUpdateSettings = showUpdateSettings,
+                    onBackStart = {
+                        coroutineScope.launch {
+                            settingsPageBlurRadius.animateTo(
+                                0f,
+                                animationSpec = tween(340, easing = OobeCubicOutEasing),
+                            )
+                        }
+                        coroutineScope.launch {
+                            settingsBackgroundScale.animateTo(
+                                1f,
+                                animationSpec = tween(340, easing = OobeCubicOutEasing),
+                            )
+                        }
+                    },
+                    onClosed = {
+                        settingsButtonHidden = false
+                        settingsMorphActive = false
+                        settingsButtonRect = null
+                        settingsCardSnapshot = null
+                        settingsBackgroundSnapshot = null
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -1292,4 +1349,100 @@ private fun OverlayCourseCard(
         disablePadding = true,
         onClick = { _ -> },
     )
+}
+
+/**
+ * 设置页 morph 浮层：沿用公共 [rememberMorphTransition]，从底栏设置圆钮长成整屏设置页。
+ *
+ * 只改进入/退出动画，页面本体仍是同一条 [SettingsRoute]；返回时缩回圆钮再撤浮层。
+ */
+@Composable
+private fun SettingsMorphOverlay(
+    source: Rect,
+    cardSnapshot: TransitionLayerSnapshot?,
+    /** 先停在起点卡态，宿主把源钮藏掉、背景快照上屏后再放行。 */
+    started: Boolean,
+    settingsPane: (@Composable (SettingsPaneArgs) -> Unit)?,
+    showUpdateSettings: Boolean,
+    onBackStart: () -> Unit,
+    onClosed: () -> Unit,
+) {
+    val router = LocalAppRouter.current
+    val windowInfo = LocalWindowInfo.current
+    val screenWidth = windowInfo.containerSize.width.toFloat()
+    val screenHeight = windowInfo.containerSize.height.toFloat()
+    val screenCorners = rememberScreenCornerRadiiPx()
+    val isDark = isAppDarkTheme()
+    // 设置页上又压了二级/三级路由时，返回必须交给 AppNavHost 逐层出栈；
+    // 这里切到 embedded 关掉 morph 自己的返回处理器与跟手，否则会被它抢走穿透到设置页。
+    val overlaidByRoute = router.hasOverlay
+    val morph = rememberMorphTransition(
+        cardLeft = source.left,
+        cardTop = source.top,
+        cardWidth = source.width,
+        cardHeight = source.height,
+        screenWidth = screenWidth,
+        screenHeight = screenHeight,
+        screenCornerRadius = screenCorners,
+        startCornerRadiusDp = 28f,
+        onBackStart = onBackStart,
+        onBack = onClosed,
+        embedded = overlaidByRoute,
+        autoStart = started,
+        predictiveBackEnabled = { PredictiveBackSettings.enabled },
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                drawRect(
+                    if (isDark) Color(0xFF2C2C2C).copy(alpha = morph.state.value.bgAlpha)
+                    else Color.Black.copy(alpha = morph.state.value.bgAlpha),
+                )
+            }
+            .blockTouchPassThrough(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = morph.state.value
+                    clip = false
+                    transformOrigin = TransformOrigin(s.anchorX, 0.5f)
+                    scaleX = s.scale
+                    scaleY = s.scale
+                    translationX = s.translationX
+                    translationY = s.translationY
+                }
+                .morphClip(morph)
+                .background(NexioTheme.colorScheme.background),
+        ) {
+            // 源卡片快照：铺满页面宽，整页缩小后正好落在圆钮矩形上，随展开淡出
+            if (cardSnapshot != null) {
+                TransitionLayerImage(
+                    snapshot = cardSnapshot,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .clip(ContinuousRoundedRectangle(28.dp))
+                        .graphicsLayer { alpha = morph.state.value.snapshotAlpha },
+                    contentScale = ContentScale.FillWidth,
+                    alignment = Alignment.TopStart,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = morph.state.value.contentAlpha },
+            ) {
+                SettingsRoute(
+                    router = router,
+                    showUpdateSettings = showUpdateSettings,
+                    settingsPane = settingsPane,
+                    onBack = { morph.close() },
+                )
+            }
+        }
+    }
 }

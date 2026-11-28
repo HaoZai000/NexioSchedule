@@ -13,6 +13,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.unit.Dp
@@ -64,6 +69,10 @@ fun ScheduleBottomBar(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
     onOpenSettings: () -> Unit = {},
+    /** 设置圆钮在根坐标系的矩形：进入设置页的 morph 从这里长出来。 */
+    onSettingsBounds: (Rect) -> Unit = {},
+    /** 形变期间藏掉设置圆钮（背景快照里不能留下源）。 */
+    hideSettingsButton: Boolean = false,
     liquidGlassBackdrop: GlassBackdrop? = null,
 ) {
     if (navBarStyle == "rail") return
@@ -79,6 +88,7 @@ fun ScheduleBottomBar(
     val tabsWidthFraction = TAB_WIDTH_FRACTION * tabCount
 
     val openSettings = remember(onOpenSettings) { onOpenSettings }
+    val density = LocalDensity.current
     // 液态玻璃档整条换成参考库的底栏（原库没有右侧圆钮，设置按钮单独用一颗玻璃圆按钮）
     val liquidTier = AppMaterialSettings.isLiquidTier()
 
@@ -86,7 +96,18 @@ fun ScheduleBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = bottomPadding)
-            .height(BOTTOM_BAR_CIRCLE),
+            .height(BOTTOM_BAR_CIRCLE)
+            // 设置圆钮的几何与库内布局一致：居中的「胶囊 + 间距 + 圆钮」组最右一格。
+            // 两套底栏都是同一套几何，这里一次算出根坐标矩形即可。
+            .onGloballyPositioned { coords ->
+                val bar = coords.boundsInRoot()
+                val circlePx = with(density) { BOTTOM_BAR_CIRCLE.toPx() }
+                val gapPx = with(density) { BOTTOM_BAR_GAP.toPx() }
+                val pillPx = bar.width * TAB_WIDTH_FRACTION * tabCount
+                val startX = (bar.width - (pillPx + gapPx + circlePx)) / 2f
+                val left = bar.left + startX + pillPx + gapPx
+                onSettingsBounds(Rect(left, bar.top, left + circlePx, bar.top + circlePx))
+            },
     ) {
         val pillWidth = maxWidth * tabsWidthFraction
         // 居中按「胶囊 + 间距 + 圆钮」算；两块独立玻璃，不需要额外拖动余量
@@ -147,7 +168,8 @@ fun ScheduleBottomBar(
                 contentDescription = CommonStr.settings(),
                 modifier = Modifier
                     .offset(x = nodeLeft + pillWidth + BOTTOM_BAR_GAP)
-                    .size(BOTTOM_BAR_CIRCLE),
+                    .size(BOTTOM_BAR_CIRCLE)
+                    .graphicsLayer { alpha = if (hideSettingsButton) 0f else 1f },
                 buttonHeight = BOTTOM_BAR_CIRCLE,
                 iconSize = 28.dp,
                 iconTint = iconTint,
@@ -172,18 +194,31 @@ fun ScheduleBottomBar(
                     ),
                 )
             }
+            // 藏圆钮时 action=null 会让胶囊重新居中；按「间距 + 直径」的一半反向偏移，
+            // 把胶囊放回原位置，背景快照里几何不跳。
+            val hideShift = if (hideSettingsButton) {
+                -((BOTTOM_BAR_GAP + BOTTOM_BAR_CIRCLE) / 2)
+            } else {
+                0.dp
+            }
             BottomBar(
                 items = items,
                 selectedIndex = selectedTab,
                 onSelect = onTabSelected,
                 backdrop = liquidGlassBackdrop,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset(x = hideShift),
                 height = BOTTOM_BAR_CIRCLE,
-                action = BottomBarAction(
-                    icon = NexioIcons.Settings,
-                    contentDescription = CommonStr.settings(),
-                    onClick = openSettings,
-                ),
+                action = if (hideSettingsButton) {
+                    null
+                } else {
+                    BottomBarAction(
+                        icon = NexioIcons.Settings,
+                        contentDescription = CommonStr.settings(),
+                        onClick = openSettings,
+                    )
+                },
             )
         }
     }
