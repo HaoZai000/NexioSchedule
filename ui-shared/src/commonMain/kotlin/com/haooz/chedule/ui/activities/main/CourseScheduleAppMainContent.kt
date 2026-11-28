@@ -1548,14 +1548,18 @@ internal fun CourseScheduleAppMainContent(
                             ) { if (it == EnterExitState.Visible) 1f else 0f }
 
                             // 与底栏同属底部 chrome：单独录一层进组合，弹窗采底栏时连带采到它；
-
-                            // 按钮自身采样源是 chromeBackdrop，不含本层，不会自采样。
+                            // 按钮自身采样源是 chromeBackdrop，不含本层。
+                            // 只在按钮自身变化时重录，否则 contentVersion 逐帧自增会让整页永不静止；
+                            // 出场进度按 1% 量化，避免弹簧尾段浮点抖动把 key 一直顶成“变了”。
+                            val backToNowRecordKey = remember(appear, backToNowLabel) {
+                                listOf((appear * 100f).toInt(), backToNowLabel)
+                            }
                             Box(
                                 modifier = Modifier.then(
                                     if (AppMaterialSettings.isNoneTier()) {
                                         Modifier
                                     } else {
-                                        Modifier.layerBackdrop(backToNowSampleBackdrop)
+                                        Modifier.layerBackdrop(backToNowSampleBackdrop, recordKey = backToNowRecordKey)
                                     }
                                 )
                             ) {

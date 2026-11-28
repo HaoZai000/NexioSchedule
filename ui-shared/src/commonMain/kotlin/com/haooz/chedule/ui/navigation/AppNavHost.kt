@@ -207,7 +207,7 @@ fun AppNavHost(
     )
 }
 
-/** 入场收尾：按当前进度续播到 1；跨过首层时同步推主界面（常驻底座的视差只能由宿主施加）。 */
+/** 入场收尾：按当前进度续播到 1；推主界面到底（常驻底座的视差只能由宿主施加）。 */
 private suspend fun playEnter(
     progress: NavTransitionState,
     mainTransition: NavTransitionState,
@@ -216,7 +216,7 @@ private suspend fun playEnter(
     easing: Easing,
 ) = coroutineScope {
     launch { progress.animateTo(1f, tween(dur, easing = easing)) }
-    if (depth == 1) launch { mainTransition.animateTo(1f, tween(dur, easing = easing)) }
+    if (depth >= 1) launch { mainTransition.animateTo(1f, tween(dur, easing = easing)) }
 }
 
 /** 入场段：从 [from] 续播到 1 需要的剩余时长与局部 easing。 */

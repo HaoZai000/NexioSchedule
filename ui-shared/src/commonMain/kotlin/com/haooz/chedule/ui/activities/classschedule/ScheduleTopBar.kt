@@ -418,8 +418,7 @@ private fun Modifier.dayOfWeekTopPadding(
     } else {
         CollapsedHeight.roundToPx() + statusBarPx
     }
-    val noTopStatusBar = verticalBarEdge
-    val gapPx = if (noTopStatusBar || statusBarPx > 0) 0 else 40.dp.roundToPx()
+    val gapPx = if (verticalBarEdge || statusBarPx > 0) 0 else 40.dp.roundToPx()
     val top = statusBarPx + measuredBarPx + gapPx
     val placeable = measurable.measure(constraints)
     layout(placeable.width, placeable.height + top) {

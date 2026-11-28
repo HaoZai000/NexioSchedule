@@ -213,6 +213,26 @@ fun LiquidGlassBottomBar(
             )
         }
 
+        // ② 录制副本的录制时机：静止时绝不重录。无 key 逐帧重录会让 contentVersion 自增，
+        // 采样它的滑块玻璃每帧失效，整条底栏逐帧重绘。
+        val recordKey = remember(currentIndex, isLightTheme, glassBlur, glassEffectsOn) {
+            listOf(currentIndex, isLightTheme, glassBlur, glassEffectsOn)
+        }
+        val recordProbe = remember { FloatArray(4) }
+        val mustRecord: () -> Boolean = {
+            val p = recordProbe
+            val value = dampedDragAnimation.value
+            val press = dampedDragAnimation.pressProgress
+            val highlight = interactiveHighlight.pressProgress
+            val offset = panelOffset
+            val changed = value != p[0] || press != p[1] || highlight != p[2] || offset != p[3]
+            p[0] = value
+            p[1] = press
+            p[2] = highlight
+            p[3] = offset
+            changed
+        }
+
         // ① 录制副本：与可见底栏同一位置，`tabsBackdrop` 只给他用。
         // 玻璃四边各减 [CAPTURE_GLASS_INSET_X] / [CAPTURE_GLASS_INSET_Y] 画小一圈
         // （减高减宽，不是缩放——缩放会把两端胶囊拉成椭圆）；图标几何不动，只放大。
@@ -222,7 +242,7 @@ fun LiquidGlassBottomBar(
                 .clearAndSetSemantics {}
                 // 拖动位移留在录制层外面，否则内容会在录制缓冲里被自己截掉一条边
                 .graphicsLayer { translationX = panelOffset }
-                .layerBackdrop(tabsBackdrop)
+                .layerBackdrop(tabsBackdrop, recordKey, mustRecord)
                 .height(barHeight)
                 .fillMaxWidth()
         ) {

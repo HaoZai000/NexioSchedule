@@ -848,7 +848,6 @@ fun CourseScheduleApp(
                             epochBumped ||
                             (latestShowCustomize && latestIsCustomizeExiting) ||
                             shortcutMenuBlurRadius.value > 0.01f ||
-                            managePageBlurRadius.value > 0.01f ||
                             // 非静止端点视为动画进行中
                             (cutoutMainScale.value != 1f && cutoutMainScale.value != 0.75f) ||
                             sheetOffsetY.value != 0f ||

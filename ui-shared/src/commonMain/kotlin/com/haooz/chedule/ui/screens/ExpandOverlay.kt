@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -285,7 +286,7 @@ internal fun CourseExpandOverlay(
     val pageLeaving by remember(page) { derivedStateOf { page.targetValue < page.value - 1e-4f } }
 
     val motion = remember(scale, trans, page, pageY, closing, pageLeaving) {
-        ExpandMotion(scale, trans, page, pageY, closing, pageLeaving)
+        ExpandMotion(scale, page, pageY, closing, pageLeaving)
     }
     val handoff = remember(handoffShots, handoffFroms) { OverlapHandoff(handoffShots, handoffFroms) }
     // 列表段的错落序号沿用并排段的顺序，避免两张卡切页时错落次序对不上。
@@ -442,6 +443,24 @@ internal fun CourseExpandOverlay(
     val overlayRecordLayer = rememberLayerBackdrop()
     // 页面在下、浮层在上：按钮玻璃采到浮层及其下透出的页面内容。
     val actionButtonBackdrop = rememberCombinedBackdrop(addButtonBackdrop, overlayRecordLayer)
+    val listScroll = rememberScrollState()
+    // 整层按量化后的可见量做 key：动画/滚动时逐帧重录，静止后不再重录。
+    // 用 mustRecord 读动画值不行——弹簧尾段浮点抖动会让它每帧都“变了”，浮层因此永不停歇。
+    val overlayRecordKey = remember(
+        (scale.value * 100f).toInt(),
+        (page.value * 100f).toInt(),
+        (pageY.value * 100f).toInt(),
+        (trans.value * 100f).toInt(),
+        listScroll.value,
+    ) {
+        listOf(
+            (scale.value * 100f).toInt(),
+            (page.value * 100f).toInt(),
+            (pageY.value * 100f).toInt(),
+            (trans.value * 100f).toInt(),
+            listScroll.value,
+        )
+    }
 
     // 三层叠放：录制层（压暗 + 并排态 / 列表段）→ 底部按钮。按钮 zIndex 最高，始终可点。
     Box(
@@ -452,7 +471,7 @@ internal fun CourseExpandOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(overlayRecordLayer),
+                .layerBackdrop(overlayRecordLayer, recordKey = overlayRecordKey),
         ) {
             // 压暗也属于浮层画面，放进录制层内，按钮采样时才能采到压暗后的效果。
             Box(
@@ -514,6 +533,7 @@ internal fun CourseExpandOverlay(
                 interactive = showAdd,
                 firstTarget = listTarget,
                 sectionTimes = sectionTimes,
+                scrollState = listScroll,
                 onLeadMeasured = { rect ->
                     listTarget = rect
                     snapshotTarget = rect
@@ -568,6 +588,8 @@ private fun CourseListStage(
     interactive: Boolean,
     firstTarget: Rect?,
     sectionTimes: Map<Int, String>,
+    /** 由浮层持有：滚动时整层录制要跟着重录，按钮玻璃才不会采到旧帧。 */
+    scrollState: ScrollState,
     onLeadMeasured: (Rect) -> Unit,
     onBlankTap: () -> Unit,
     onNoteSave: (Course, Int?, String) -> Unit,
@@ -605,7 +627,6 @@ private fun CourseListStage(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val viewportHeight = maxHeight
-            val scrollState = rememberScrollState()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1886,8 +1907,6 @@ private fun HandoffIcon(
 @Stable
 private class ExpandMotion(
     val scale: Animatable<Float, AnimationVector1D>,
-    /** 位移进度：与 [scale] 同曲线推进，让位移可以与缩放解耦。 */
-    val trans: Animatable<Float, AnimationVector1D>,
     /** 0 = 并排段，1 = 列表段。 */
     val page: Animatable<Float, AnimationVector1D>,
     val pageY: Animatable<Float, AnimationVector1D>,
