@@ -470,7 +470,7 @@ object ClassDndHelper {
         val repository = CourseRepository()
         val base = CourseReminderHelper.parseTimeToTodayMillis("00:00")
         var end = 0L
-        for (course in CourseReminderHelper.getTodayCourses(context)) {
+        for (course in CourseReminderHelper.getTodayCourses()) {
             val start = CourseReminderHelper.getCourseStartTime(course, repository)?.toMinutes() ?: continue
             val stop = CourseReminderHelper.getCourseEndTime(course, repository)?.toMinutes() ?: continue
             val offset = DndSessionPolicy.windowEndOffset(start, stop, currentMinutes) ?: continue
@@ -587,7 +587,7 @@ object ClassDndHelper {
         }
 
         val rcs = mutableSetOf<Int>()
-        for (course in CourseReminderHelper.getTodayCourses(context)) {
+        for (course in CourseReminderHelper.getTodayCourses()) {
             // 与岛/课前提醒共用时间戳，避免两边上课时刻错开
             val startMillis = CourseReminderHelper.parseTimeToTodayMillis(
                 CourseReminderHelper.getCourseStartTime(course, repository)

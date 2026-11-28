@@ -111,7 +111,7 @@ class CourseWidgetProviderStandard : AppWidgetProvider() {
         val monet = WidgetMonetColors.palette(context, dark)
 
         val currentWeek = repository.getLiveTeachingWeek()
-        val todayCourses = CourseReminderHelper.getTodayCourses(context)
+        val todayCourses = CourseReminderHelper.getTodayCourses()
 
         val calendar = Calendar.getInstance()
         val currentMinutes = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
@@ -136,7 +136,7 @@ class CourseWidgetProviderStandard : AppWidgetProvider() {
             CommonStr.weekdaySun()
         )
         // 今日/明日统一走 resolveDaySchedule：节假日末日例外按节次保留课程、调休按映射查课
-        val resolution = CourseReminderHelper.resolveDaySchedule(context, forTomorrow = showTomorrow)
+        val resolution = CourseReminderHelper.resolveDaySchedule(forTomorrow = showTomorrow)
         val targetWeek = resolution.displayWeek
         val targetCourses = resolution.courses
 

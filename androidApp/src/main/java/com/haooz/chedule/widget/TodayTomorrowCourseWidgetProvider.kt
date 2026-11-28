@@ -120,8 +120,8 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
         // 今天/明天两套日程：getTodayCourses 即 resolveDaySchedule(false).courses；
         // 明天列走 resolveDaySchedule(forTomorrow=true)（含调休/节假日映射），
         // 且不受「次日提醒」开关拦截——本组件左右两列固定同时显示
-        val todayResolution = CourseReminderHelper.resolveDaySchedule(context, forTomorrow = false)
-        val tomorrowResolution = CourseReminderHelper.resolveDaySchedule(context, forTomorrow = true)
+        val todayResolution = CourseReminderHelper.resolveDaySchedule(forTomorrow = false)
+        val tomorrowResolution = CourseReminderHelper.resolveDaySchedule(forTomorrow = true)
         val todayCourses = todayResolution.courses
 
         val calendar = Calendar.getInstance()

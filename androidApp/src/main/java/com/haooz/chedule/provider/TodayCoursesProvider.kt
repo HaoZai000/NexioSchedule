@@ -52,8 +52,8 @@ class TodayCoursesProvider : ContentProvider() {
                 require(columns.all { it in COURSE_COLUMNS }) { "Unsupported column requested: $columns" }
                 val displayState = if (match == DISPLAY_COURSES) resolveState(appContext, repository) else null
                 val courses = when (match) {
-                    TODAY_COURSES -> CourseReminderHelper.getTodayCourses(appContext)
-                    TOMORROW_COURSES -> CourseReminderHelper.getTomorrowCourses(appContext)
+                    TODAY_COURSES -> CourseReminderHelper.getTodayCourses()
+                    TOMORROW_COURSES -> CourseReminderHelper.getTomorrowCourses()
                     else -> displayState!!.courses
                 }
                 MatrixCursor(columns.toTypedArray()).apply {
@@ -120,7 +120,7 @@ class TodayCoursesProvider : ContentProvider() {
     // 接口（URI/列名）不变；内部课程解析与小部件/次日提醒同口径（含调休、节假日末日例外）。
     private fun resolveState(context: android.content.Context, repository: CourseRepository): DisplayState {
         val currentWeek = repository.getLiveTeachingWeek()
-        val todayResolution = CourseReminderHelper.resolveDaySchedule(context, forTomorrow = false)
+        val todayResolution = CourseReminderHelper.resolveDaySchedule(forTomorrow = false)
         val todayCourses = todayResolution.courses
 
         val calendar = Calendar.getInstance()
@@ -135,7 +135,7 @@ class TodayCoursesProvider : ContentProvider() {
         val showTomorrow = nextDayEnabled && currentMinutes >= reminderMinutes && todayFinished
 
         val resolution = if (showTomorrow) {
-            CourseReminderHelper.resolveDaySchedule(context, forTomorrow = true)
+            CourseReminderHelper.resolveDaySchedule(forTomorrow = true)
         } else {
             todayResolution
         }

@@ -65,11 +65,11 @@ class AndroidReminderController(private val context: Context) : ReminderControll
 
     // ————————————————————————— 课中提醒（读 course_reminder_prefs） —————————————————————————
 
-    override fun isInClassEnabled(): Boolean = CourseReminderHelper.isInClassEnabled(context)
+    override fun isInClassEnabled(): Boolean = CourseReminderHelper.isInClassEnabled()
 
-    override fun getInClassTimingMode(): Int = CourseReminderHelper.getInClassTimingMode(context)
+    override fun getInClassTimingMode(): Int = CourseReminderHelper.getInClassTimingMode()
 
-    override fun getInClassLeadMinutes(): Int = CourseReminderHelper.getInClassLeadMinutes(context)
+    override fun getInClassLeadMinutes(): Int = CourseReminderHelper.getInClassLeadMinutes()
 
     // ————————————————————————— 通知权限能力 —————————————————————————
 

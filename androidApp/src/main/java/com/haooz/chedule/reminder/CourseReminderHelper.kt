@@ -129,9 +129,8 @@ object CourseReminderHelper {
     const val KEY_IN_CLASS_TIMING_MODE = "in_class_timing_mode"
     const val KEY_IN_CLASS_LEAD_MINUTES = "in_class_lead_minutes"
     const val IN_CLASS_TIMING_FULL = 0
-    const val IN_CLASS_TIMING_BEFORE_END = 1
 
-    fun isInClassEnabled(context: Context): Boolean {
+    fun isInClassEnabled(): Boolean {
         val prefs = AppStorage.store("course_reminder_prefs")
         if (prefs.contains(KEY_IN_CLASS)) {
             return prefs.getBoolean(KEY_IN_CLASS, false)
@@ -141,14 +140,14 @@ object CourseReminderHelper {
             prefs.getBoolean("live_in_class_enabled", false)
     }
 
-    fun isInClassLiveEnabled(context: Context): Boolean = isInClassEnabled(context)
+    fun isInClassLiveEnabled(): Boolean = isInClassEnabled()
 
-    fun getInClassTimingMode(context: Context): Int {
+    fun getInClassTimingMode(): Int {
         return AppStorage.store("course_reminder_prefs")
             .getInt(KEY_IN_CLASS_TIMING_MODE, IN_CLASS_TIMING_FULL)
     }
 
-    fun getInClassLeadMinutes(context: Context): Int {
+    fun getInClassLeadMinutes(): Int {
         return AppStorage.store("course_reminder_prefs")
             .getInt(KEY_IN_CLASS_LEAD_MINUTES, 10).coerceIn(0, 60)
     }
@@ -158,20 +157,18 @@ object CourseReminderHelper {
      * 距下课模式：剩余时长 <= N 分钟才展示；N 不小于本节课总时长时按全程，避免「设 60 分钟却比课还长」的溢出。
      */
     fun shouldShowInClassNow(
-        context: Context,
         startMillis: Long,
         endMillis: Long,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
-        if (!isInClassEnabled(context)) return false
+        if (!isInClassEnabled()) return false
         if (endMillis <= startMillis) return false
-        if (nowMillis < startMillis || nowMillis >= endMillis) return false
-        if (getInClassTimingMode(context) == IN_CLASS_TIMING_FULL) return true
-        val leadMs = getInClassLeadMinutes(context) * 60_000L
+        if (nowMillis !in startMillis..<endMillis) return false
+        if (getInClassTimingMode() == IN_CLASS_TIMING_FULL) return true
+        val leadMs = getInClassLeadMinutes() * 60_000L
         val totalMs = endMillis - startMillis
         // 课总时长不足 lead → 等价全程
-        if (leadMs >= totalMs) return true
-        return (endMillis - nowMillis) <= leadMs
+        return leadMs >= totalMs || (endMillis - nowMillis) <= leadMs
     }
 
     const val CHANNEL_REMINDER_ID = "course_reminder_alert"
@@ -202,12 +199,12 @@ object CourseReminderHelper {
     // 丢掉 pre-class 的 RC 就留下孤儿闹钟（到点弹旧课），丢掉 expand 的 RC 就收不回旧岛。
     private val registryLock = Any()
 
-    private fun readRcSet(context: Context, key: String): Set<Int> = synchronized(registryLock) {
+    private fun readRcSet(key: String): Set<Int> = synchronized(registryLock) {
         val prefs = AppStorage.store(PREF_ALARM_REGISTRY)
         prefs.getStringSet(key, emptySet()).mapNotNull { it.toIntOrNull() }.toSet()
     }
 
-    private fun writeRcSet(context: Context, key: String, rcs: Set<Int>) {
+    private fun writeRcSet(key: String, rcs: Set<Int>) {
         synchronized(registryLock) {
             AppStorage.store(PREF_ALARM_REGISTRY).edit {
                 putStringSet(key, rcs.map { it.toString() }.toSet())
@@ -216,9 +213,9 @@ object CourseReminderHelper {
     }
 
     /** 追加登记（读改写整体加锁，别拆成 readRcSet + writeRcSet 两步调用）。 */
-    private fun addRc(context: Context, key: String, rc: Int) {
+    private fun addRc(key: String, rc: Int) {
         // read/write 各自也拿 registryLock：同一线程可重入，这里是「整体原子」而不是重复加锁
-        synchronized(registryLock) { writeRcSet(context, key, readRcSet(context, key) + rc) }
+        synchronized(registryLock) { writeRcSet(key, readRcSet(key) + rc) }
     }
 
     // 跨日后整份记录失效，保证次日可重新提醒
@@ -226,7 +223,7 @@ object CourseReminderHelper {
     // 无锁时可能丢掉其中一条，表现为同一节课发两次（超级岛会因此重新弹出一次）。
     private val sentLock = Any()
 
-    fun recordPreClassSent(context: Context, courseId: String) {
+    fun recordPreClassSent(courseId: String) {
         synchronized(sentLock) {
             val prefs = AppStorage.store(PREF_SENT_HISTORY)
             val today = getTodayDateString()
@@ -250,7 +247,7 @@ object CourseReminderHelper {
     }
 
     // 按 courseId 精确匹配 60 分钟窗口；跨日整份重置以便次日重发
-    fun isPreClassSentRecently(context: Context, courseId: String): Boolean = synchronized(sentLock) {
+    fun isPreClassSentRecently(courseId: String): Boolean = synchronized(sentLock) {
         val prefs = AppStorage.store(PREF_SENT_HISTORY)
         if (prefs.getStringOrNull(KEY_SENT_DAY) != getTodayDateString()) return@synchronized false
         val mapStr = prefs.getStringOrNull(KEY_SENT_MAP) ?: return@synchronized false
@@ -264,7 +261,7 @@ object CourseReminderHelper {
     }
 
     // 岛倒计时是原生 ChronometerCountDown，当天发一次即可；重发会触发岛重新弹出
-    fun hasIslandPreClassSentToday(context: Context, courseId: String): Boolean = synchronized(sentLock) {
+    fun hasIslandPreClassSentToday(courseId: String): Boolean = synchronized(sentLock) {
         val prefs = AppStorage.store(PREF_SENT_HISTORY)
         if (prefs.getStringOrNull(KEY_SENT_DAY) != getTodayDateString()) return@synchronized false
         val mapStr = prefs.getStringOrNull(KEY_SENT_MAP) ?: return@synchronized false
@@ -279,11 +276,11 @@ object CourseReminderHelper {
      * 原子占位：返回 true 表示这一节课现在可以发（此前没发过），false 表示已发过该跳过。
      * 「查重 + 记录」必须在同一把锁里完成，分开做就还有双发窗口。
      */
-    private fun claimPreClassSend(context: Context, dedupId: String, useIsland: Boolean): Boolean =
+    private fun claimPreClassSend(dedupId: String, useIsland: Boolean): Boolean =
         synchronized(sentLock) {
-            if (isPreClassSentRecently(context, dedupId)) return@synchronized false
-            if (useIsland && hasIslandPreClassSentToday(context, dedupId)) return@synchronized false
-            recordPreClassSent(context, dedupId)
+            if (isPreClassSentRecently(dedupId)) return@synchronized false
+            if (useIsland && hasIslandPreClassSentToday(dedupId)) return@synchronized false
+            recordPreClassSent(dedupId)
             true
         }
 
@@ -607,7 +604,7 @@ object CourseReminderHelper {
         scheduleAllAlarms(context, repository, alarmManager)
         scheduleWidgetRefresh(context, alarmManager)
         // 显示方式切换（岛 ↔ 实况）当场生效，别等最多一分钟的刷新链：
-        // 先让岛对账决定「要不要搬给实况」，再让实况对账决定「要不要搬给岛」
+        // 先按当前开关对账岛状态，再收掉不该存在的实况残卡
         reconcileIslandCountdown(context)
         updateActiveCountdown(context)
         // 开关切换后立即对账，不必等闹钟
@@ -651,131 +648,6 @@ object CourseReminderHelper {
     }
 
     /**
-     * 实况 → 超级岛：把实况正在展示的那一段（课前倒计时 / 课中进度）按岛重发一次。
-     *
-     * 用户改显示方式后，原来那张实况卡会被收起；闹钟早已触发、去重也拦着，没人会再发一遍，
-     * 结果就是这节课的提醒凭空消失。这里补上重发，并把到点切换/下课收起的岛闹钟一并排好。
-     */
-    private fun handOverActiveCountdownToIsland(context: Context, repository: CourseRepository) {
-        val prefs = AppStorage.store("countdown_state")
-        // 测试链路自己维护状态（独立 ID + 独立 PREF），别在这里串台
-        if (prefs.getBoolean("test_mode", false)) return
-        val startMillis = prefs.getLong("startMillis", 0L)
-        if (startMillis <= 0L) return
-        val now = System.currentTimeMillis()
-        val inClass = prefs.getBoolean("in_class_active", false)
-        // 岛上已经在显示这一节（上一轮已重发过）就不重复弹；别的课的残留状态交给发送路径收，
-        // 不能因为「岛上有别的东西」就把这节课的提醒一起丢掉
-        val existing = IslandNotificationHelper.IslandState.snapshot(context, testMode = false)
-        if (existing != null && existing.startMillis == startMillis) return
-        val courseName = prefs.getString("courseName", "").orEmpty()
-        if (courseName.isBlank()) return
-
-        val endMillis = prefs.getLong("endMillis", 0L)
-        // 还没上课又没有有效下课时间：实况那边也是按「已上课」处理的，没有可搬运的内容
-        if (!inClass && startMillis <= now) return
-        val fallbackClassroom = prefs.getString("classroom", "").orEmpty()
-        val fallbackSection = prefs.getString("section", "").orEmpty()
-        val fallbackStartTime = prefs.getString("startTime", "").orEmpty()
-        val fallbackCustom = prefs.getBoolean("custom_time", false)
-        // 尽量从当前课表取回教师/地点/自定义时间标记，让重发出来的岛与正常路径一致
-        val course = runCatching { getTodayCourses(context) }.getOrDefault(emptyList())
-            .firstOrNull { candidate ->
-                candidate.name == courseName &&
-                    hasSameLocalMinute(getCourseStartTime(candidate, repository), startMillis)
-            }
-        val classroom = course?.classroom ?: fallbackClassroom
-        val section = course?.getTimeDisplayText() ?: fallbackSection
-        val startTime = course?.let { getCourseStartTime(it, repository) } ?: fallbackStartTime
-        val isCustomTime = course?.hasValidCustomTime() ?: fallbackCustom
-        val endTime = if (endMillis > 0L) formatClock(endMillis) else ""
-
-        if (inClass && endMillis > now) {
-            // 课中进度：先把状态按岛的口径落盘（岛模板从 state 里取起止），再交给岛渲染；
-            // 下课收起的闹钟由 sendInClassIslandNotification 自己排
-            IslandNotificationHelper.IslandState.save(
-                context = context,
-                notificationId = ISLAND_NOTIFICATION_ID,
-                courseName = courseName,
-                classroom = classroom,
-                section = section,
-                startTime = startTime,
-                endTime = endTime,
-                startMillis = startMillis,
-                endMillis = endMillis,
-                testMode = false,
-                isCustomTime = isCustomTime
-            )
-            IslandNotificationHelper.sendInClassIslandNotification(
-                context = context,
-                courseName = courseName,
-                classroom = classroom,
-                section = section,
-                startTime = startTime,
-                endTime = endTime,
-                notificationId = ISLAND_NOTIFICATION_ID,
-                testMode = false,
-                isCustomTime = isCustomTime
-            )
-            return
-        }
-
-        IslandNotificationHelper.sendPreClassIslandNotification(
-            context = context,
-            courseName = courseName,
-            classroom = classroom,
-            section = section,
-            startTime = startTime,
-            endTime = endTime,
-            teacher = course?.teacher.orEmpty(),
-            courseStartMillis = startMillis,
-            courseEndMillis = endMillis.coerceAtLeast(0L),
-            notificationId = ISLAND_NOTIFICATION_ID,
-            isCustomTime = isCustomTime
-        )
-        scheduleIslandExpandAlarm(
-            context = context,
-            alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager,
-            courseName = courseName,
-            classroom = classroom,
-            section = section,
-            startTime = startTime,
-            endTime = endTime,
-            courseStartMillis = startMillis,
-            isCustomTime = isCustomTime
-        )
-    }
-
-    /**
-     * 岛 → 实况：把岛上正在展示的那一节搬进 countdown_state，交给 [updateActiveCountdown]
-     * 按当前时刻重新渲染（课前→倒计时卡，已上课→课中/已上课卡），后续每分钟刷新照常接管。
-     *
-     * 只搬「这节课还没结束」的状态；昨夜残留（end/start 都过去了）不搬，直接让调用方清掉。
-     */
-    private fun adoptIslandStateAsCountdown(
-        context: Context,
-        state: IslandNotificationHelper.IslandState.Snapshot
-    ) {
-        AppStorage.store("countdown_state").edit {
-            putBoolean("active", true)
-            putBoolean("test_mode", false)
-            putString("courseName", state.courseName)
-            putString("classroom", state.classroom)
-            putString("section", state.section)
-            putString("startTime", state.startTime)
-            putLong("startMillis", state.startMillis)
-            putLong("endMillis", state.endMillis)
-            putBoolean("custom_time", state.isCustomTime)
-            // 全新一轮实况：课中标记与「上次下发」全部重来，否则第一帧会被判成「无变化」跳过
-            putBoolean("in_class_active", false)
-            remove("last_displayed_minutes")
-            remove("last_in_class_minutes")
-            remove("last_in_class_progress")
-        }
-        updateActiveCountdown(context)
-    }
-
-    /**
      * 闹钟触发后的轻量收尾：只保 widget 刷新链与勿扰对账。
      * 今日课程闹钟在调度时已一次性注册，无需每次触发都 cancel+全量重装。
      * 课表变更仍由设置页 / ViewModel / 开机 / 跨日路径调用 startReminderService。
@@ -807,14 +679,14 @@ object CourseReminderHelper {
      * 学期未开始（放长假）：仅当明天确有课才排，避免整个假期每天弹「明日无课」。
      * 「明天有课」直接问 resolveDaySchedule，调休映射与节假日末日例外一并生效。
      */
-    fun shouldScheduleNextDayReminder(context: Context, repository: CourseRepository): Boolean {
+    fun shouldScheduleNextDayReminder(repository: CourseRepository): Boolean {
         if (isSemesterStarted(repository)) {
             val currentWeek = repository.getLiveTeachingWeek()
             return currentWeek >= 1 &&
                 currentWeek <= repository.getTotalWeeks() &&
                 currentWeek <= repository.getLastWeekWithCourses()
         }
-        return resolveDaySchedule(context, todayLocalDate().plusDays(1), repository).courses.isNotEmpty()
+        return resolveDaySchedule(todayLocalDate().plusDays(1), repository).courses.isNotEmpty()
     }
 
     // 开学日期所在周的周一之后才算已开始；解析失败时保守放行，避免误屏蔽
@@ -860,13 +732,13 @@ object CourseReminderHelper {
 
     private fun cancelAllAlarms(context: Context, alarmManager: AlarmManager) {
         // 先按登记表取消，覆盖已删除/已换 ID 的孤儿闹钟
-        for (rc in readRcSet(context, KEY_PRE_CLASS_RCS)) {
+        for (rc in readRcSet(KEY_PRE_CLASS_RCS)) {
             val pendingIntent = PendingIntent.getBroadcast(
                 context, rc, Intent(context, AlarmReceiver::class.java), PI_FLAGS
             )
             alarmManager.cancel(pendingIntent)
         }
-        writeRcSet(context, KEY_PRE_CLASS_RCS, emptySet())
+        writeRcSet(KEY_PRE_CLASS_RCS, emptySet())
 
         val allCourses = CourseRepository().getAllCourses()
         for (course in allCourses) {
@@ -893,13 +765,13 @@ object CourseReminderHelper {
         // 「读表 → 逐个 cancel → 清表」必须整体原子：期间并发 addRc 登记的那条会被
         // writeRcSet(empty) 一起抹掉，留下再也收不回的 expand 闹钟（正是这次要修的那类孤儿）
         synchronized(registryLock) {
-            for (rc in readRcSet(context, KEY_EXPAND_RCS)) {
+            for (rc in readRcSet(KEY_EXPAND_RCS)) {
                 val pendingIntent = PendingIntent.getBroadcast(
                     context, rc, Intent(context, IslandExpandReceiver::class.java), PI_FLAGS
                 )
                 alarmManager.cancel(pendingIntent)
             }
-            writeRcSet(context, KEY_EXPAND_RCS, emptySet())
+            writeRcSet(KEY_EXPAND_RCS, emptySet())
         }
 
         // 历史版本固定 ID 兜底清理
@@ -936,7 +808,7 @@ object CourseReminderHelper {
         alarmManager: AlarmManager
     ) {
         if (!isSemesterStarted(repository)) {
-            writeRcSet(context, KEY_PRE_CLASS_RCS, emptySet())
+            writeRcSet(KEY_PRE_CLASS_RCS, emptySet())
             return
         }
 
@@ -945,10 +817,10 @@ object CourseReminderHelper {
         logD(context, "schedulePre: semesterStarted=true minuteBefore=$minutesBefore")
 
         // 复用 getTodayCourses，勿再内联 workSwap/周次/节假日过滤
-        val todayCourses = getTodayCourses(context)
+        val todayCourses = getTodayCourses()
         if (todayCourses.isEmpty()) {
             logD(context, "schedulePre: noCoursesForToday")
-            writeRcSet(context, KEY_PRE_CLASS_RCS, emptySet())
+            writeRcSet(KEY_PRE_CLASS_RCS, emptySet())
             return
         }
         logD(context, "schedulePre: todayCourses=${todayCourses.size}")
@@ -968,7 +840,7 @@ object CourseReminderHelper {
         }
         if (rangeLimited && reminderIds.isEmpty()) {
             logD(context, "schedulePre: noCourseInReminderSections")
-            writeRcSet(context, KEY_PRE_CLASS_RCS, emptySet())
+            writeRcSet(KEY_PRE_CLASS_RCS, emptySet())
             return
         }
 
@@ -1032,8 +904,8 @@ object CourseReminderHelper {
                 logD(context, "schedulePre: immediate ${course.name} cur=$currentMinutes trigger=$triggerMinutes")
                 if (currentMinutes < startTotalMinutes) {
                     val dedupId = "${course.name}|${course.getTimeDisplayText()}|$startTime"
-                    val alreadySent = isPreClassSentRecently(context, dedupId) ||
-                        (useIsland && hasIslandPreClassSentToday(context, dedupId))
+                    val alreadySent = isPreClassSentRecently(dedupId) ||
+                        (useIsland && hasIslandPreClassSentToday(dedupId))
                     if (!alreadySent) {
                         val startMillis = todayMillis(startHour, startMinute)
                         val endMillis = courseEndMillis(startTime, getCourseEndTime(course, repository))
@@ -1068,7 +940,7 @@ object CourseReminderHelper {
             scheduledRcs.add(course.id.hashCode())
         }
 
-        writeRcSet(context, KEY_PRE_CLASS_RCS, scheduledRcs)
+        writeRcSet(KEY_PRE_CLASS_RCS, scheduledRcs)
     }
 
     private fun scheduleNextDayAlarm(
@@ -1076,7 +948,7 @@ object CourseReminderHelper {
         repository: CourseRepository,
         alarmManager: AlarmManager
     ) {
-        if (!shouldScheduleNextDayReminder(context, repository)) return
+        if (!shouldScheduleNextDayReminder(repository)) return
 
         val hour = repository.getNextDayReminderHour()
         val minute = repository.getNextDayReminderMinute()
@@ -1120,7 +992,7 @@ object CourseReminderHelper {
         val cal = Calendar.getInstance()
         val currentMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val repository = CourseRepository()
-        val todayCourses = getTodayCourses(context)
+        val todayCourses = getTodayCourses()
 
         // 倒计时/岛激活时需每分钟刷新，便于更新文案与对账补切
         val countdownPrefs = AppStorage.store("countdown_state")
@@ -1165,7 +1037,7 @@ object CourseReminderHelper {
             }
 
             val minutesToStart = startMin - currentMinutes
-            if (minutesToStart >= 0 && minutesToStart <= minutesBefore) {
+            if (minutesToStart in 0..minutesBefore) {
                 hasActiveCourse = true
                 imminentStartMillis = parseTimeToTodayMillis(startTime).takeIf { it > 0 }
                 break
@@ -1254,11 +1126,6 @@ object CourseReminderHelper {
         endSection: Int
     ): Boolean = CourseTimeResolver.isInReminderSections(course, repository, startSection, endSection)
 
-    fun getTodayOfWeek(): Int {
-        val calendar = Calendar.getInstance()
-        return (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
-    }
-
     // 新代码直接用 CourseTimeResolver
     fun getCourseStartTime(course: Course, repository: CourseRepository): String? =
         CourseTimeResolver.getStartTime(course, repository)
@@ -1286,24 +1153,22 @@ object CourseReminderHelper {
      * 某日课表解析已下沉到 :core 的 [DayScheduleResolver]（平台中立，iOS 也用），此处改为委托，行为不变。
      */
 
-    fun resolveDaySchedule(context: Context, forTomorrow: Boolean): DayScheduleResolution {
+    fun resolveDaySchedule(forTomorrow: Boolean): DayScheduleResolution {
         val today = todayLocalDate()
-        return resolveDaySchedule(context, if (forTomorrow) today.plusDays(1) else today)
+        return resolveDaySchedule(if (forTomorrow) today.plusDays(1) else today)
     }
 
-    fun resolveDaySchedule(context: Context, date: LocalDate): DayScheduleResolution =
-        resolveDaySchedule(context, date, CourseRepository())
+    fun resolveDaySchedule(date: LocalDate): DayScheduleResolution =
+        resolveDaySchedule(date, CourseRepository())
 
     /** Same day resolution with a reusable repository for multi-date calculations. */
     fun resolveDaySchedule(
-        context: Context,
         date: LocalDate,
         repository: CourseRepository,
-    ): DayScheduleResolution = resolveDaySchedule(context, date, repository, null)
+    ): DayScheduleResolution = resolveDaySchedule(date, repository, null)
 
     /** Same day resolution with cached entries indexed by year for multi-date calculations. */
     fun resolveDaySchedule(
-        context: Context,
         date: LocalDate,
         repository: CourseRepository,
         holidayEntriesByYear: Map<Int, List<HolidayEntry>>?,
@@ -1338,7 +1203,6 @@ object CourseReminderHelper {
         val countdownIsReal = !countdownPrefs.getBoolean("test_mode", false)
         if (countdownIsReal && countdownEnd > now && (countdownStart > 0L)) {
             val stillScheduled = isResolvedCourse(
-                context = context,
                 repository = repository,
                 startMillis = countdownStart,
                 endMillis = countdownEnd,
@@ -1363,7 +1227,6 @@ object CourseReminderHelper {
 
         val islandState = IslandNotificationHelper.IslandState.snapshot(context, testMode = false)
         if (islandState != null && islandState.endMillis > now && !isResolvedCourse(
-                context = context,
                 repository = repository,
                 startMillis = islandState.startMillis,
                 endMillis = islandState.endMillis,
@@ -1378,7 +1241,6 @@ object CourseReminderHelper {
     }
 
     private fun isResolvedCourse(
-        context: Context,
         repository: CourseRepository,
         startMillis: Long,
         endMillis: Long,
@@ -1389,7 +1251,7 @@ object CourseReminderHelper {
         val date = runCatching {
             localDateTimeAt(startMillis).date
         }.getOrNull() ?: return false
-        val resolution = resolveDaySchedule(context, date, repository)
+        val resolution = resolveDaySchedule(date, repository)
         return resolution.courses.any { course ->
             course.name == courseName &&
                 course.classroom == classroom &&
@@ -1399,11 +1261,11 @@ object CourseReminderHelper {
         }
     }
 
-    fun getTomorrowCourses(context: Context): List<Course> =
-        resolveDaySchedule(context, forTomorrow = true).courses
+    fun getTomorrowCourses(): List<Course> =
+        resolveDaySchedule(forTomorrow = true).courses
 
-    fun getTodayCourses(context: Context): List<Course> =
-        resolveDaySchedule(context, forTomorrow = false).courses
+    fun getTodayCourses(): List<Course> =
+        resolveDaySchedule(forTomorrow = false).courses
 
     fun canPostPromotedNotifications(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 36) return false
@@ -1430,11 +1292,10 @@ object CourseReminderHelper {
      * ColorOS（OPPO/realme/OnePlus）会优化进度条标头导致偏移，课中进度用系统默认 tracker。
      */
     private fun isColorOs(): Boolean {
-        val manufacturer = android.os.Build.MANUFACTURER.lowercase(java.util.Locale.ROOT)
-        val brand = android.os.Build.BRAND.lowercase(java.util.Locale.ROOT)
+        val manufacturer = Build.MANUFACTURER.lowercase(java.util.Locale.ROOT)
+        val brand = Build.BRAND.lowercase(java.util.Locale.ROOT)
         val colorOsBrands = setOf("oppo", "realme", "oneplus")
-        if (manufacturer in colorOsBrands || brand in colorOsBrands) return true
-        return runCatching {
+        return manufacturer in colorOsBrands || brand in colorOsBrands || runCatching {
             val clazz = Class.forName("android.os.SystemProperties")
             val get = clazz.getMethod("get", String::class.java)
             val rom = (get.invoke(null, "ro.build.version.oplusrom") as? String).orEmpty()
@@ -1868,10 +1729,6 @@ object CourseReminderHelper {
         val repository = CourseRepository()
         if (repository.getIslandNotification() && IslandNotificationHelper.isIslandSupported(context)) {
             if (prefs.getBoolean("active", false)) {
-                // 用户刚把显示方式从「实况通知」切到「超级岛」：这份倒计时是上一套状态发出去的，
-                // 直接收起就等于这节课的课前提醒凭空消失（闹钟已触发、去重也拦着不会再发）。
-                // 先按岛重发一次，再收实况卡片。只处理「还没上课」的那份，课中态归课中提醒管。
-                handOverActiveCountdownToIsland(context, repository)
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 manager.cancel(LIVE_COUNTDOWN_ID)
                 manager.cancel(LIVE_STARTED_ID)
@@ -1912,8 +1769,8 @@ object CourseReminderHelper {
         // 到点：优先课中进度，否则发 15 秒「已上课」
         if (now >= startMillis) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val inClassOn = isInClassLiveEnabled(context) && endMillis > now
-            val inClassNow = inClassOn && shouldShowInClassNow(context, startMillis, endMillis, now)
+            val inClassOn = isInClassLiveEnabled() && endMillis > now
+            val inClassNow = inClassOn && shouldShowInClassNow(startMillis, endMillis, now)
 
             if (inClassNow) {
                 // 课中：保持 countdown_state active，挂到下课由每分钟刷新驱动
@@ -1939,7 +1796,7 @@ object CourseReminderHelper {
                 return
             }
 
-            if (inClassOn && !inClassNow) {
+            if (inClassOn) {
                 // 课中已开但「距下课」未进窗：不发「已上课」，保持 active 等进窗再切课中。
                 // 但上课时刻已过，倒计时卡失去意义，必须收起，否则会一直停在 00:00。
                 manager.cancel(liveCountdownId(testMode))
@@ -2050,7 +1907,7 @@ object CourseReminderHelper {
         val dedupId = "${course.name}|${course.getTimeDisplayText()}|$startTime"
         // 查重与记录原子化：调用方各自查过一次，但「查」和「记」之间仍有窗口，
         // 闹钟与合并补跑线程同时命中时会双发（超级岛会重新弹一次）
-        if (!claimPreClassSend(context, dedupId, useIsland)) {
+        if (!claimPreClassSend(dedupId, useIsland)) {
             logD(context, "sendPreClass: ${course.name} already sent, skip")
             return
         }
@@ -2154,7 +2011,7 @@ object CourseReminderHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         setCourseBoundaryAlarm(alarmManager, courseStartMillis, expandPending)
-        addRc(context, KEY_EXPAND_RCS, rc)
+        addRc(KEY_EXPAND_RCS, rc)
     }
 
     // 每分钟对账：兜底切换闹钟丢失/Doze 延迟、岛残留、开关关闭后的清理
@@ -2166,18 +2023,10 @@ object CourseReminderHelper {
 
         if (!islandEnabled) {
             if (IslandNotificationHelper.IslandState.isActiveAny(context)) {
-                // 岛 → 实况（与 handOverActiveCountdownToIsland 对称）：关闭超级岛时原来只做
-                // 「收岛 + 清状态」，实况那边因为 active=false 一直 return、补发又被去重挡住，
-                // 这节课的提醒会凭空消失。先把岛状态搬进 countdown_state 让实况接手，再收岛。
-                val pending = IslandNotificationHelper.IslandState.snapshot(context, testMode = false)
-                val now = System.currentTimeMillis()
-                if (pending != null && (pending.startMillis > now || pending.endMillis > now)) {
-                    adoptIslandStateAsCountdown(context, pending)
-                }
                 IslandNotificationHelper.cancelIslandNotifications(context)
                 IslandNotificationHelper.IslandState.clear(context)
                 IslandNotificationHelper.IslandState.clear(context, testMode = true)
-                NexioLog.d(TAG, "reconcileIsland: island disabled, handed over to live")
+                NexioLog.d(TAG, "reconcileIsland: island disabled, dismissed")
             }
             return
         }
@@ -2194,9 +2043,9 @@ object CourseReminderHelper {
         // 课中开启：不按 15 秒「已上课」收起；对账只负责进课中/刷进度/下课收起
         val keepForInClass = inClassEnabled && state.endMillis > now
         val shouldShowInClass = keepForInClass &&
-            shouldShowInClassNow(context, state.startMillis, state.endMillis, now)
+            shouldShowInClassNow(state.startMillis, state.endMillis, now)
 
-        val expiredByEnd = state.endMillis > 0 && now >= state.endMillis
+        val expiredByEnd = state.endMillis in 1..now
         val expiredByShow = !inClassEnabled && state.switched &&
             now - state.switchedAt >= IslandNotificationHelper.ISLAND_STARTED_VISIBLE_MS
         // 已切过「上课」但下课时间不可用（end<=start）：课中态永远进不去，也不会命中 expiredByEnd，
@@ -2302,7 +2151,7 @@ object CourseReminderHelper {
         }
 
         // 复用 getTodayCourses，勿再内联过滤逻辑
-        val allCourses = getTodayCourses(context)
+        val allCourses = getTodayCourses()
         // 与 schedulePreClassAlarms 一致：只处理落在用户设定节次范围内的课
         val reminderStartSection = repository.getPreClassReminderStartSection()
         val reminderEndSection = repository.getPreClassReminderEndSection()
@@ -2344,9 +2193,9 @@ object CourseReminderHelper {
             }
             val inWindow = currentMinutes in windowStart until startTotal
             val dedupId11 = "${course.name}|${course.getTimeDisplayText()}|$startTime"
-            val dedupHit = isPreClassSentRecently(context, dedupId11)
+            val dedupHit = isPreClassSentRecently(dedupId11)
             // 岛当天已发过则不重发（重发会触发岛重新弹出）
-            val islandHit = useIsland && hasIslandPreClassSentToday(context, dedupId11)
+            val islandHit = useIsland && hasIslandPreClassSentToday(dedupId11)
             if (!inWindow || dedupHit || islandHit) continue
             val startMillis = parseTimeToTodayMillis(startTime)
             val endMillis = courseEndMillis(startTime, getCourseEndTime(course, repository))
