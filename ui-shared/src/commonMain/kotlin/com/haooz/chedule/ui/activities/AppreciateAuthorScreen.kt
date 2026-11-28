@@ -47,6 +47,7 @@ import com.haooz.chedule.data.platform.AppreciationItem
 import com.haooz.chedule.i18n.AboutStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.components.LoadMoreFooter
+import com.haooz.chedule.ui.components.PageRecordOnChange
 import com.haooz.chedule.ui.components.awaitLoadMoreMinVisible
 import com.haooz.chedule.ui.components.markLoadMoreStart
 import com.haooz.chedule.ui.components.pageTopExtra
@@ -129,6 +130,8 @@ fun AppreciateAuthorScreen(
         podium = AppreciationFetcher.fetchTop(limit = 3)
         loadFirstPage()
     }
+    // 云端捐赠明细、前三与加载态都是异步到位的页面内容
+    PageRecordOnChange(donations.size, hasMore, loadingMore, loadMoreFailed, loadState, podium.size)
 
     val isTablet = isTabletWidth()
     val horizontalPadding = if (isTablet) 20.dp else 16.dp

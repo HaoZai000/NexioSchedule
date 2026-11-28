@@ -51,12 +51,14 @@ import com.haooz.chedule.i18n.SchedStr
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.CardReveal
+import com.haooz.chedule.ui.components.CardRevealSpec
 import com.haooz.chedule.ui.components.WeekRangeSelectGrid
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberImeDismiss
 import com.haooz.chedule.ui.utils.rememberOpenKey
 import com.haooz.softglass.backdrop.GlassBackdrop
+import kotlinx.coroutines.delay
 import kotlin.time.Clock
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
@@ -221,6 +223,20 @@ fun AddEditCourseBottomSheet(
     val isDark = isAppDarkTheme()
     val isTablet = isTabletWidth()
 
+    // CardReveal 入场只改透明度/模糊、不改尺寸，采样层尺寸检查兜不住，入场期间必须逐帧补录
+    var contentRevealing by remember(openKey) { mutableStateOf(false) }
+    LaunchedEffect(show, openKey) {
+        contentRevealing = false
+        if (!show) return@LaunchedEffect
+        contentRevealing = true
+        delay(
+            CardRevealSpec.START_DELAY_MILLIS +
+                3 * CardRevealSpec.STEP_DELAY_MILLIS +
+                CardRevealSpec.ENTER_MILLIS
+        )
+        contentRevealing = false
+    }
+
     // 4 张卡共用一套配色，别各建一次。卡底色莫奈下取 surfaceContainerHigh（比 sheet 底亮一档，
     // 与 DayColumn 待放格同一套）；非莫奈保持原硬编码。
     val sheetCardColors = CardDefaults.defaultColors(
@@ -315,6 +331,7 @@ fun AddEditCourseBottomSheet(
         )
     }
 
+    val contentScroll = rememberScrollState()
     val sheetContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
@@ -327,7 +344,7 @@ fun AddEditCourseBottomSheet(
                 .scrollEndHaptic(
                     hapticFeedbackType = HapticFeedbackType.TextHandleMove
                 )
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(contentScroll)
                 .padding(start = 16.dp, end = 16.dp)
                 .sheetContentBottomInset(isTablet),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -647,6 +664,34 @@ fun AddEditCourseBottomSheet(
         }
     }
 
+    // 影响内容的表单状态（输入框除外：组合期读会让整张表逐字重组，改在绘制期比对）
+    val selectedWeekSet = selectedWeeks.toSet()
+    val contentRecordKey = remember(
+        dayOfWeek, startSection, endSection, isCustomTime, customStartTime, customEndTime,
+        selectedWeekSet, conflictHintText, isDark,
+    ) {
+        listOf(
+            dayOfWeek, startSection, endSection, isCustomTime, customStartTime, customEndTime,
+            selectedWeekSet, conflictHintText, isDark,
+        )
+    }
+    val lastInputs = remember(openKey) { arrayOf("", "", "") }
+    val contentMustRecord: () -> Boolean = remember(contentScroll, lastInputs) {
+        {
+            val classroom = classroomState.value
+            val teacher = teacherState.value
+            val note = noteState.value
+            val inputsChanged = classroom != lastInputs[0] ||
+                teacher != lastInputs[1] || note != lastInputs[2]
+            if (inputsChanged) {
+                lastInputs[0] = classroom
+                lastInputs[1] = teacher
+                lastInputs[2] = note
+            }
+            inputsChanged || contentRevealing || contentScroll.isScrollInProgress
+        }
+    }
+
     if (isTablet) {
         BlurBottomSheetTablet(
             show = show,
@@ -668,6 +713,8 @@ fun AddEditCourseBottomSheet(
             onSheetContentBackdropCreated = { sheetContentBackdropHolder.value = it },
             startAction = startAction,
             endAction = endAction,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
         ) {
             sheetContent()
         }

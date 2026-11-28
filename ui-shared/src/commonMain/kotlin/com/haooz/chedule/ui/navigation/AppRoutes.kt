@@ -8,6 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -705,19 +707,30 @@ fun SettingsRoute(
     settingsPane: (@Composable (SettingsPaneArgs) -> Unit)? = null,
 ) {
     val shiftViewModel = shiftViewModel()
+    val settingsViewModel = settingsViewModel()
     // 本页可能从普通模式进、也可能从排班模式进，状态直接读 VM
     val isShiftMode by shiftViewModel.isShiftMode.collectAsState()
     // 设置页始终跟应用主题、不被壁纸锁深色。主题必须包住整个 DocumentPageScaffold：
     // 顶栏材质、玻璃返回按钮、页面底色都在脚手架里取色，包在内容层里会继续用外层主题。
     val settingsThemeColors =
         rememberAppThemeColors(isDark = isAppDarkTheme())
+    val settingsDark = isAppDarkTheme()
     // 搜索框挂在 headerOverlay（页面采样层之外），否则它自己会被录进采样层，玻璃折射到自己。
     val searchState = rememberSettingsSearchState()
+    // 列表状态提到外壳：滚动中要给顶栏采样层补录，静止后不再录
+    val settingsListState = rememberLazyListState()
+    // 设置项没有统一的数据指纹，用 SettingsViewModel 的全量重读版本兜住所有开关
+    val settingsVersion by settingsViewModel.dataVersion.collectAsState()
     AppNexioTheme(colors = settingsThemeColors) {
         CompositionLocalProvider(LocalForcedDarkTheme provides null) {
             DocumentPageScaffold(
                 title = CommonStr.settings(),
                 onBack = { router.popBack() },
+                // 主题 / 排班模式 / 搜索态 / 设置值任一变才重录；null 会每帧录整页
+                recordKey = remember(settingsVersion, settingsDark, isShiftMode, searchState.query, searchState.expanded) {
+                    listOf(settingsVersion, settingsDark, isShiftMode, searchState.query, searchState.expanded)
+                },
+                mustRecord = remember(settingsListState) { { settingsListState.isScrollInProgress } },
                 headerOverlay = if (isShiftMode) null else { backdrop, _ ->
                     SettingsSearchHeader(state = searchState, backdrop = backdrop)
                 },
@@ -727,9 +740,10 @@ fun SettingsRoute(
                     SettingsPaneArgs(
                         viewModel = courseViewModel(),
                         scheduleViewModel = scheduleViewModel(),
-                        settingsViewModel = settingsViewModel(),
+                        settingsViewModel = settingsViewModel,
                         shiftViewModel = shiftViewModel,
                         isShiftMode = isShiftMode,
+                        settingsListState = settingsListState,
                         // loading 转场与 pager 重排只能由主界面执行，这里只投递请求并退回主界面
                         onExitShiftMode = {
                             ShiftModeRequest.exit()
@@ -1723,6 +1737,8 @@ fun CourseTimeSettingsRoute(
 
     var currentPage by remember { mutableStateOf("select") }
     NativeDocumentOverlayEffect(currentPage == "edit")
+    // 列表状态提到外壳：滚动中要给顶栏采样层补录，静止后不再录
+    val timeListState = rememberLazyListState()
     val nativeBarInset = (LocalNativeDocumentChrome.current?.barInset ?: 0.0).dp
     var editingExitStarted by remember { mutableStateOf(false) }
     var editingConfig by remember { mutableStateOf<TimeConfig?>(null) }
@@ -1796,6 +1812,11 @@ fun CourseTimeSettingsRoute(
             DocumentPageScaffold(
                 title = ChromeStr.classTimeSettings(),
                 onBack = { router.popBack() },
+                // 作息配置、编辑态变化才重录（recordKey 为 null 会每帧重录整页）
+                recordKey = remember(listRefreshTrigger, currentPage, editingRoutineId) {
+                    listOf(listRefreshTrigger, currentPage, editingRoutineId)
+                },
+                mustRecord = remember(timeListState) { { timeListState.isScrollInProgress } },
             ) { scrollBehavior, liquidGlassBackdrop ->
                 CourseTimeSettingsScreen(
                     onEditRoutine = { routine, baseConfig, bounds ->
@@ -1837,6 +1858,7 @@ fun CourseTimeSettingsRoute(
                     scrollBehavior = scrollBehavior,
                     liquidGlassBackdrop = liquidGlassBackdrop,
                     morphActive = currentPage == "edit",
+                    listState = timeListState,
                 )
             }
         }
@@ -1947,6 +1969,10 @@ fun CourseManageRoute(
     val courseViewModel = courseViewModel()
     val settingsViewModel = settingsViewModel()
     val sectionTimes by settingsViewModel.sectionTimes.collectAsState()
+    // 采样层指纹：课程增删改 / 选中与形变态变了才重录（recordKey 为 null 会每帧重录整页）
+    val coursesVersion by courseViewModel.dataVersion.collectAsState()
+    // 列表状态提到外壳：滚动中要给顶栏采样层补录，静止后不再录
+    val manageGridState = rememberLazyStaggeredGridState()
 
     var showEditScreen by remember { mutableStateOf(false) }
     var selectedCourses by remember { mutableStateOf<List<Course>>(emptyList()) }
@@ -2077,10 +2103,23 @@ fun CourseManageRoute(
             DocumentPageScaffold(
                 title = ChromeStr.courseManage(),
                 onBack = { router.popBack() },
+                recordKey = remember(
+                    coursesVersion, hiddenCourseIds, shrinkingCourseIds,
+                    showEditScreen, showShortcutMenu, showDeleteConfirmDialog,
+                    courseDialogVisible, editingCourse?.id,
+                ) {
+                    listOf(
+                        coursesVersion, hiddenCourseIds, shrinkingCourseIds,
+                        showEditScreen, showShortcutMenu, showDeleteConfirmDialog,
+                        courseDialogVisible, editingCourse?.id,
+                    )
+                },
+                mustRecord = remember(manageGridState) { { manageGridState.isScrollInProgress } },
             ) { scrollBehavior, liquidGlassBackdrop ->
                 SideEffect { managePageBackdrop = liquidGlassBackdrop }
                 CourseManageScreen(
                     scrollBehavior = scrollBehavior,
+                    gridState = manageGridState,
                     hiddenCourseIds = hiddenCourseIds,
                     shrinkingCourseIds = shrinkingCourseIds,
                     sectionTimes = sectionTimes,

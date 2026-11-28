@@ -186,7 +186,8 @@ fun EducationalImportScreen(
         // 本页两层采样源（backdrop / liquidGlassBackdrop）录的是同一棵子树，
         // 变化因素一致，共用一份指纹与谓词。
         // 指纹：结构/内容变更（搜索词、tab、数据版本、更新中、主题底色）。
-        // 谓词：顶栏折叠 offset 与搜索框淡入淡出在 draw 阶段读，不进组合；
+        // 谓词：顶栏折叠位移、列表滚动位移与搜索框淡入淡出在 draw 阶段读，不进组合；
+        // 折叠后继续滚动只改 contentOffset，漏掉它玻璃会停在上一次录制的内容上。
         // 帧差检测，只有真在动的那几帧才重录。
         val eduRecordKey = remember(
             searchQuery, searchExpanded, selectedTab, dataVersion, isUpdating, backgroundColor
@@ -196,17 +197,21 @@ fun EducationalImportScreen(
             )
         }
         val eduMustRecord = remember(scrollBehavior) {
-            var lastOffset = Float.NaN
+            var lastHeightOffset = Float.NaN
+            var lastContentOffset = Float.NaN
             var lastSearchAlpha = Float.NaN
             var lastShadowAlpha = Float.NaN
             {
-                val offset = scrollBehavior.state.heightOffset
+                val heightOffset = scrollBehavior.state.heightOffset
+                val contentOffset = scrollBehavior.state.contentOffset
                 val searchAlpha = searchBackdropAlpha
                 val shadowAlpha = searchShadowAlpha
-                val moving = offset != lastOffset ||
+                val moving = heightOffset != lastHeightOffset ||
+                    contentOffset != lastContentOffset ||
                     searchAlpha != lastSearchAlpha ||
                     shadowAlpha != lastShadowAlpha
-                lastOffset = offset
+                lastHeightOffset = heightOffset
+                lastContentOffset = contentOffset
                 lastSearchAlpha = searchAlpha
                 lastShadowAlpha = shadowAlpha
                 moving

@@ -312,15 +312,8 @@ fun CourseScheduleApp(
         smartWeekend = settingsViewModel.smartWeekend.collectAsState().value
         dataVersion = viewModel.dataVersion.collectAsState().value
         isShiftMode = shiftViewModel.isShiftMode.collectAsState().value
-        courses = viewModel.courses.collectAsState().value
 
-        teachingWeekRules = remember(teachingWeekRepository, dataVersion, classStartTime) {
-            teachingWeekRepository.getTeachingWeekReorganizations()
-        }
-        // 节假日/调休变动会影响跳周，resume 或数据版本变化时重算
-        holidayVersion = remember(resumeCount, holidayDataRevision) {
-            HolidayManager.getVersion()
-        }
+        teachingWeekRules = viewModel.teachingWeekReorganizations.collectAsState().value
 
         // 首帧同步装好壁纸 + 卡片参数：首帧就是用户设定，不等下一帧、不做过渡
         ensureInitialCombination()
@@ -379,7 +372,8 @@ fun CourseScheduleApp(
             val version = HolidayManager.getVersion()
             if (version != seenHolidayVersion.longValue) {
                 seenHolidayVersion.longValue = version
-                viewModel.bumpDataVersion()
+                // 切课表时数据重载自己会 bump；提前 bump 会让界面拿旧 courses 白重组一次
+                if (!showSwitchSchedule) viewModel.bumpDataVersion()
             }
         }
 
@@ -529,7 +523,6 @@ fun CourseScheduleApp(
             totalWeeks,
             currentDayOfWeek,
             smartWeekend,
-            holidayVersion,
             dataVersion,
             teachingWeekRules,
         ) {
@@ -574,13 +567,11 @@ fun CourseScheduleApp(
             }
         }
 
-        // dataVersion 和 courses 引用都进 key：调课可能只改内容不改 size
+        // 课程增删/调课都会 bump dataVersion，不必再单独按 courses 引用失效
         dayRange = remember(
             currentViewingWeek,
             smartWeekend,
-            courses,
             dataVersion,
-            holidayVersion,
             configuredSectionTimes,
             morningSections,
             afternoonSections,

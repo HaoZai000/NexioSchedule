@@ -124,6 +124,7 @@ fun WatchSyncSheet(
         applyScanResult(runCatching { controller.scan() })
     }
 
+    val contentScroll = rememberScrollState()
     val content: @Composable () -> Unit = {
         Column(
             modifier = Modifier
@@ -187,7 +188,7 @@ fun WatchSyncSheet(
                                     .fillMaxSize()
                                     .overScrollVertical()
                                     .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                                    .verticalScroll(rememberScrollState())
+                                    .verticalScroll(contentScroll)
                                     .padding(vertical = 4.dp),
                             ) {
                                 if (lastSentName.isNotBlank()) {
@@ -254,6 +255,19 @@ fun WatchSyncSheet(
         }
     }
 
+    // 扫描结果、发送状态与错误文案都会改像素
+    val contentRecordKey = remember(
+        scanning, targets, sendingTarget, error, sentAddresses, lastSentName, scheduleName,
+    ) {
+        listOf(
+            scanning, targets, sendingTarget, error, sentAddresses, lastSentName, scheduleName,
+        )
+    }
+    // 扫描/发送中的圆环一直在转，状态不变也会逐帧改像素
+    val contentMustRecord: () -> Boolean = remember(contentScroll) {
+        { scanning || sendingTarget != null || contentScroll.isScrollInProgress }
+    }
+
     if (isTablet) {
         BlurBottomSheetTablet(
             show = show,
@@ -269,6 +283,8 @@ fun WatchSyncSheet(
             title = BackupStr.watchSyncTitle(),
             dimBackground = true,
             onDismissRequest = dismiss,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
         ) {
             content()
         }

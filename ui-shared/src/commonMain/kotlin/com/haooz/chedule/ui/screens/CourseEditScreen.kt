@@ -409,6 +409,35 @@ fun CourseEditScreen(
 
                     },
                 ) { paddingValues ->
+                    // 列表滚动、顶栏折叠与删除收拢会逐帧改采样像素：绘制期按帧差补录，静止即停；
+                    // 课程数据/颜色/删除态进指纹，改动补录一帧。
+                    val gridState = rememberLazyStaggeredGridState()
+                    val recordKey = remember(
+                        courses, sectionTimes, selectedColor, deletingGroupId, isDark,
+                    ) {
+                        listOf(courses, sectionTimes, selectedColor, deletingGroupId, isDark)
+                    }
+                    val mustRecord: () -> Boolean = remember(gridState, scrollBehavior) {
+                        var lastIndex = -1
+                        var lastOffset = -1
+                        var lastHeightOffset = Float.NaN
+                        var lastContentOffset = Float.NaN
+                        {
+                            val index = gridState.firstVisibleItemIndex
+                            val offset = gridState.firstVisibleItemScrollOffset
+                            val heightOffset = scrollBehavior.state.heightOffset
+                            val contentOffset = scrollBehavior.state.contentOffset
+                            val moved = index != lastIndex || offset != lastOffset ||
+                                heightOffset != lastHeightOffset || contentOffset != lastContentOffset
+                            lastIndex = index
+                            lastOffset = offset
+                            lastHeightOffset = heightOffset
+                            lastContentOffset = contentOffset
+                            // 收拢动画在 AnimatedVisibility 内部，读不到进度值，只能在删除窗口内持续补录；
+                            // isScrollInProgress 兜住越界回弹这类不改位移值的滚动帧。
+                            moved || gridState.isScrollInProgress || deletingGroupId != null
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -417,7 +446,11 @@ fun CourseEditScreen(
                                 if (com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier()) {
                                     Modifier
                                 } else {
-                                    Modifier.liquidGlassLayerBackdrop(liquidGlassBackdrop!!)
+                                    Modifier.liquidGlassLayerBackdrop(
+                                        liquidGlassBackdrop!!,
+                                        recordKey = recordKey,
+                                        mustRecord = mustRecord,
+                                    )
                                 }
                             )
                     ) {
@@ -462,7 +495,6 @@ fun CourseEditScreen(
                             )
                         }
 
-                            val gridState = rememberLazyStaggeredGridState()
                             LaunchedEffect(gridState) {
                                 snapshotFlow { gridState.firstVisibleItemScrollOffset }
                                     .collect { offset ->

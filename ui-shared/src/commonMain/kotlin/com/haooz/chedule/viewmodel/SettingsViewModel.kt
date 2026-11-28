@@ -43,6 +43,11 @@ class SettingsViewModel : ViewModel() {
     private val _smartWeekend = MutableStateFlow(repository.getSmartWeekend())
     val smartWeekend: StateFlow<Boolean> = _smartWeekend.asStateFlow()
 
+    // 设置项内容版本：每次全量重读后自增。页面采样层按它判断要不要重录，
+    // 否则静止时也会逐帧录整页；设置项种类太多，逐个做指纹不现实。
+    private val _dataVersion = MutableStateFlow(0)
+    val dataVersion: StateFlow<Int> = _dataVersion.asStateFlow()
+
     fun getWeekendDaysForWeek(week: Int): Set<Int> {
         return if (_smartWeekend.value) {
             val rules = repository.getTeachingWeekReorganizations()
@@ -295,6 +300,8 @@ class SettingsViewModel : ViewModel() {
 
         val newDefaultHomepage = repository.getDefaultHomepage()
         if (_defaultHomepage.value != newDefaultHomepage) _defaultHomepage.value = newDefaultHomepage
+
+        _dataVersion.value++
     }
 
     fun setSmartWeekend(smart: Boolean) {

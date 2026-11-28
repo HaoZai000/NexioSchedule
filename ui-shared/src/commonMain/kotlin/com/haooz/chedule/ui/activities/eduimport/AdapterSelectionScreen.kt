@@ -35,6 +35,7 @@ import com.haooz.chedule.data.school.SchoolRepository
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.ui.components.CardReveal
+import com.haooz.chedule.ui.components.CardRevealSpec
 import com.haooz.chedule.ui.components.sheetContentBottomInset
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.utils.ExtractedShareTools
@@ -58,6 +59,7 @@ import com.haooz.nexioui.textfield.TextField
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.coroutines.delay
 
 /**
  * 适配器选择底部弹窗。
@@ -114,6 +116,7 @@ fun AdapterSelectionBottomSheet(
         )
     }
 
+    val contentScroll = rememberScrollState()
     val sheetContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
@@ -144,7 +147,7 @@ fun AdapterSelectionBottomSheet(
                         .scrollEndHaptic(
                             hapticFeedbackType = HapticFeedbackType.TextHandleMove
                         )
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(contentScroll)
                         .padding(start = 16.dp, end = 16.dp)
                         .sheetContentBottomInset(isTablet),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -181,6 +184,26 @@ fun AdapterSelectionBottomSheet(
         }
     }
 
+    // 学校与其适配器列表决定内容；列表入场动画只改透明度/模糊，需在入场期间逐帧补录
+    var contentRevealing by remember { mutableStateOf(false) }
+    LaunchedEffect(show, adapters.size) {
+        contentRevealing = false
+        if (!show || adapters.isEmpty()) return@LaunchedEffect
+        contentRevealing = true
+        delay(
+            CardRevealSpec.START_DELAY_MILLIS +
+                (adapters.size - 1) * CardRevealSpec.STEP_DELAY_MILLIS +
+                CardRevealSpec.ENTER_MILLIS
+        )
+        contentRevealing = false
+    }
+    val contentRecordKey = remember(currentSchool, adapters) {
+        listOf(currentSchool, adapters)
+    }
+    val contentMustRecord: () -> Boolean = remember(contentScroll) {
+        { contentRevealing || contentScroll.isScrollInProgress }
+    }
+
     if (isTablet) {
         BlurBottomSheetTablet(
             show = show,
@@ -198,6 +221,8 @@ fun AdapterSelectionBottomSheet(
             dimBackground = true,
             onDismissRequest = onDismissRequest,
             startAction = startAction,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
         ) {
             sheetContent()
         }

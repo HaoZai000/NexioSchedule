@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +105,8 @@ fun CourseTimeSettingsScreen(
      * 把它置 false 才放开；传 null = 本入口没有二级页（桌面预览），不启用隐藏
      */
     morphActive: Boolean? = null,
+    /** 由外壳持有，滚动中给采样层补录用 */
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val hapticFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val repository = remember { CourseRepository() }
@@ -165,7 +169,6 @@ fun CourseTimeSettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
             ) {
-                val listState = rememberLazyListState()
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize()
@@ -203,6 +206,9 @@ fun CourseTimeSettingsScreen(
                                     val cardCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
                                     val isActive = config.effectiveRoutineId() == routine.id
                                     val isMorphing = morphActive == true && hiddenRoutineId == routine.id
+                                    // 行内容变了才重录：逐帧离屏录制在滚动/形变期间会把每行多画一遍
+                                    val recordDirty = remember { booleanArrayOf(true) }
+                                    SideEffect { recordDirty[0] = true }
                                     ArrowPreference(
                                         title = routine.name.orDefaultName(TimeCfgStr.defaultRoutineName, TimeCfgStr.seededRoutineName, ImportStr.defaultRoutineName),
                                         // 只有一套作息时没有切换对象，显示「始终生效」而不是日期
@@ -263,11 +269,17 @@ fun CourseTimeSettingsScreen(
                                             .drawWithContent {
                                                 // 源行整笔不画（不只是 alpha=0）：连带 drawRect 底色都不留
                                                 if (isMorphing) return@drawWithContent
-                                                routineLayer.record {
-                                                    drawRect(routineBackground)
-                                                    this@drawWithContent.drawContent()
+                                                if (recordDirty[0]) {
+                                                    routineLayer.record {
+                                                        drawRect(routineBackground)
+                                                        this@drawWithContent.drawContent()
+                                                    }
+                                                    recordDirty[0] = false
+                                                    drawLayer(routineLayer)
+                                                } else {
+                                                    // 没变就直画：省掉一次整行离屏录制，像素等价
+                                                    drawContent()
                                                 }
-                                                drawLayer(routineLayer)
                                             }
                                             .onGloballyPositioned { cardCoords[0] = it }
                                     )

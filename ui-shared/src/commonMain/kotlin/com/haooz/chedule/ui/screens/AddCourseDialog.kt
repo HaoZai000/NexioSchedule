@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.deriveWeekFields
+import com.haooz.chedule.ui.components.CardRevealSpec
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
@@ -57,6 +59,7 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.i18n.NoteStr
 import com.haooz.chedule.i18n.SchedStr
+import kotlinx.coroutines.delay
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.CardReveal
@@ -191,6 +194,22 @@ fun AddCourseDialog(
     // 二级弹窗在弹窗作用域外读不到 LocalSheetContentBackdrop，用非快照 holder 接收
     val sheetContentBackdropHolder = remember { BackdropHolder() }
 
+    // 内容采样层：表单字段在绘制期比对——父级组合期解引用 form 会让整张表逐字重组。
+    // 输入框、选周、配色都会改内容，滚动与卡片入场只改绘制，尺寸检查兜不住，需逐帧补录。
+    val contentScroll = rememberScrollState()
+    var contentRevealing by remember(openKey) { mutableStateOf(false) }
+    LaunchedEffect(show, openKey) {
+        contentRevealing = false
+        if (!show) return@LaunchedEffect
+        contentRevealing = true
+        delay(
+            CardRevealSpec.START_DELAY_MILLIS +
+                5 * CardRevealSpec.STEP_DELAY_MILLIS +
+                CardRevealSpec.ENTER_MILLIS
+        )
+        contentRevealing = false
+    }
+
     // 卡片入场错开交给 CardReveal 的 index，页面不再自己维护 reveal 步进。
 
     // 父级组合期不解引用 form 字段，读取下沉到各卡片内部
@@ -263,6 +282,21 @@ fun AddCourseDialog(
         SchedStr.overlapHint(hint.courseName, hint.weeks.sorted().joinToString("、"))
     }
 
+    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(14) }
+    val contentMustRecord: () -> Boolean = remember(contentScroll, contentSnapshot) {
+        {
+            val now = arrayOf<Any?>(
+                form.name, form.classroom, form.teacher, form.note,
+                form.dayOfWeek, form.startSection, form.endSection, form.selectedColor,
+                form.isCustomTime, form.customStartTime, form.customEndTime,
+                form.selectedWeeks.hashCode(), conflictHintText, isDark,
+            )
+            val changed = !now.contentEquals(contentSnapshot)
+            if (changed) now.copyInto(contentSnapshot)
+            changed || contentRevealing || contentScroll.isScrollInProgress
+        }
+    }
+
     var showSectionDialog by remember { mutableStateOf(false) }
     var showColorDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -323,6 +357,8 @@ fun AddCourseDialog(
             dimBackground = true,
             onDismissRequest = dismissSheet,
             onSheetContentBackdropCreated = { sheetContentBackdropHolder.value = it },
+            contentRecordKey = true,
+            contentMustRecord = contentMustRecord,
             startAction = {
                 val material = LocalSheetTopBarMaterial.current
                 IconButton(
@@ -356,6 +392,7 @@ fun AddCourseDialog(
                 isEdit = isEdit,
                 isDark = isDark,
                 form = form,
+                contentScroll = contentScroll,
                 totalWeeks = totalWeeks,
                 selectableWeeks = allWeeks,
                 selectableOddWeeks = oddWeeks,
@@ -388,6 +425,8 @@ fun AddCourseDialog(
             dimBackground = true,
             onDismissRequest = dismissSheet,
             onSheetContentBackdropCreated = { sheetContentBackdropHolder.value = it },
+            contentRecordKey = true,
+            contentMustRecord = contentMustRecord,
             startAction = {
                 val material = LocalSheetTopBarMaterial.current
                 IconButton(
@@ -421,6 +460,7 @@ fun AddCourseDialog(
                 isEdit = isEdit,
                 isDark = isDark,
                 form = form,
+                contentScroll = contentScroll,
                 totalWeeks = totalWeeks,
                 selectableWeeks = allWeeks,
                 selectableOddWeeks = oddWeeks,
@@ -711,6 +751,7 @@ private fun AddCourseDialogContent(
     isEdit: Boolean,
     isDark: Boolean,
     form: AddCourseFormState,
+    contentScroll: ScrollState,
     totalWeeks: Int,
     selectableWeeks: List<Int>,
     selectableOddWeeks: List<Int>,
@@ -737,7 +778,7 @@ private fun AddCourseDialogContent(
             .scrollEndHaptic(
                 hapticFeedbackType = HapticFeedbackType.TextHandleMove
             )
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(contentScroll)
             .padding(start = 16.dp, end = 16.dp)
             .sheetContentBottomInset(isTablet, phoneExtra = 65.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

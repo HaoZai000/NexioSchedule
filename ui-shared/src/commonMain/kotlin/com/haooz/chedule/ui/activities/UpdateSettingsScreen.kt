@@ -1185,7 +1185,6 @@ internal fun UpdateChangelogMorphLayer(
                     DocumentPageScaffold(
                         title = ChromeStr.changelog(),
                         onBack = onClose,
-                        recordKey = if (settled) null else Unit,
                     ) { scrollBehavior, _ ->
                         ChangelogScreen(scrollBehavior = scrollBehavior, settled = settled)
                     }

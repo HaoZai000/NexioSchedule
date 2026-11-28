@@ -246,7 +246,6 @@ fun MainScheduleScreen(
     val totalWeeks by viewModel.totalWeeks.collectAsState()
     val classStartTime by viewModel.classStartTime.collectAsState()
     val dataVersion by viewModel.dataVersion.collectAsState()
-    val holidayDataRevision by HolidayManager.dataRevision.collectAsState()
     val showAddDialog by viewModel.showAddDialog.collectAsState()
     val showNonCurrentWeek by settingsViewModel.showNonCurrentWeek.collectAsState()
     val smartWeekend by settingsViewModel.smartWeekend.collectAsState()
@@ -411,20 +410,13 @@ fun MainScheduleScreen(
     val currentScheduleId = remember(scheduleRepository, dataVersion) {
         scheduleRepository.getCurrentScheduleId()
     }
-    val semesterStartDate = remember(dataVersion, classStartTime) {
+    val semesterStartDate = remember(classStartTime) {
         runCatching { LocalDate.parse(classStartTime.replace("/", "-")) }.getOrNull()
             ?: todayLocalDate()
     }
     val semesterStartMonday =
         semesterStartDate.minusDays((semesterStartDate.dayOfWeek.isoDayNumber - 1).toLong())
-    val teachingWeekReorganizations = remember(
-        scheduleRepository,
-        currentScheduleId,
-        dataVersion,
-        classStartTime,
-    ) {
-        scheduleRepository.getTeachingWeekReorganizations(currentScheduleId)
-    }
+    val teachingWeekReorganizations by viewModel.teachingWeekReorganizations.collectAsState()
     val dateForTeachingPosition: (Int, Int) -> LocalDate? = remember(
         semesterStartDate,
         teachingWeekReorganizations,
@@ -450,8 +442,9 @@ fun MainScheduleScreen(
         { swap -> scheduleRepository.resolveWorkSwapFollow(swap, currentScheduleId)?.let { it.week to it.weekday } }
     }
 
-    val holidayVersion = remember(dataVersion, holidayDataRevision) { HolidayManager.getVersion() }
-    val holidayEntriesByYear = remember(dataVersion, holidayDataRevision, holidayVersion) {
+    // 节假日变动同样由 dataVersion 驱动，避免 dataRevision 先到、旧 courses 白重建一次
+    val holidayVersion = remember(dataVersion) { HolidayManager.getVersion() }
+    val holidayEntriesByYear = remember(dataVersion, holidayVersion) {
         HolidayManager.loadAllByYear()
     }
     val holidayEntriesByDate = remember(holidayEntriesByYear, semesterStartMonday, semesterLastDate) {

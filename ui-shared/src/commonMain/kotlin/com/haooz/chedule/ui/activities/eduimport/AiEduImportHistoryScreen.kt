@@ -36,6 +36,7 @@ import com.haooz.chedule.data.ai.AiEduScriptRecord
 import com.haooz.chedule.data.ai.AiEduScriptStore
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.ui.activities.FeedbackPlaceholder
+import com.haooz.chedule.ui.components.PageRecordOnChange
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.softglass.shape.ContinuousCapsule
@@ -67,6 +68,8 @@ fun AiEduImportHistoryScreen(
     LaunchedEffect(Unit) {
         records = AiEduScriptStore.load().sortedByDescending { it.createdAtMs }
     }
+    // 读完才知道是空态还是列表：两种版式都要重录采样层
+    PageRecordOnChange(records?.size)
 
     Scaffold(topBar = {}) { paddingValues ->
         LazyColumn(
@@ -117,6 +120,8 @@ fun AiEduImportHistoryScreen(
 private fun AiEduScriptCard(record: AiEduScriptRecord) {
     val theme = NexioTheme.colorScheme
     var expanded by remember(record.id) { mutableStateOf(false) }
+    // 展开/收起改卡片高度，采样层要跟着重录
+    PageRecordOnChange(expanded)
     val statusColor = if (record.ok) theme.primary else theme.error
     val statusText = if (record.ok) {
         ImportStr.aiEduHistorySuccess(record.courseCount)

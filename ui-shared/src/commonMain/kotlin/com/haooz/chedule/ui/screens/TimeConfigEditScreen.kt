@@ -625,6 +625,64 @@ fun TimeConfigEditScreen(
                         }
                     },
                 ) { paddingValues ->
+                    // 滚动与顶栏折叠逐帧改采样像素：绘制期按帧差补录，静止即停。
+                    val listState = rememberLazyListState()
+                    // 表单值、展开态、弹窗按压高亮与特殊时段块都会改页内文字/几何，进指纹，改动补录一帧。
+                    val recordKey = remember(
+                        timeConfig, routineName,
+                        morningSections, afternoonSections, eveningSections,
+                        quickExpanded, classDuration, shortBreak, longBreakEnabled,
+                        longBreakMorning, longBreakAfternoon, longBreakEvening,
+                        longBreakMorningSection, longBreakAfternoonSection, longBreakEveningSection,
+                        morningStartHour, morningStartMinute,
+                        afternoonStartHour, afternoonStartMinute,
+                        eveningStartHour, eveningStartMinute,
+                        morningTimes, afternoonTimes, eveningTimes,
+                        sectionNames, specialBlocks,
+                        routineEffectiveMonth, routineEffectiveDay,
+                        showRoutineDateDialog, showQuickItemDialog, quickEditType,
+                        showTimeDialog, editingPeriod, editingSection,
+                        showSpecialDialog, editingSpecialIndex,
+                        isDark,
+                    ) {
+                        listOf(
+                            timeConfig, routineName,
+                            morningSections, afternoonSections, eveningSections,
+                            quickExpanded, classDuration, shortBreak, longBreakEnabled,
+                            longBreakMorning, longBreakAfternoon, longBreakEvening,
+                            longBreakMorningSection, longBreakAfternoonSection, longBreakEveningSection,
+                            morningStartHour, morningStartMinute,
+                            afternoonStartHour, afternoonStartMinute,
+                            eveningStartHour, eveningStartMinute,
+                            morningTimes, afternoonTimes, eveningTimes,
+                            sectionNames, specialBlocks,
+                            routineEffectiveMonth, routineEffectiveDay,
+                            showRoutineDateDialog, showQuickItemDialog, quickEditType,
+                            showTimeDialog, editingPeriod, editingSection,
+                            showSpecialDialog, editingSpecialIndex,
+                            isDark,
+                        )
+                    }
+                    val mustRecord: () -> Boolean = remember(listState, scrollBehavior) {
+                        var lastIndex = -1
+                        var lastOffset = -1
+                        var lastHeightOffset = Float.NaN
+                        var lastContentOffset = Float.NaN
+                        {
+                            val index = listState.firstVisibleItemIndex
+                            val offset = listState.firstVisibleItemScrollOffset
+                            val heightOffset = scrollBehavior.state.heightOffset
+                            val contentOffset = scrollBehavior.state.contentOffset
+                            val moved = index != lastIndex || offset != lastOffset ||
+                                heightOffset != lastHeightOffset || contentOffset != lastContentOffset
+                            lastIndex = index
+                            lastOffset = offset
+                            lastHeightOffset = heightOffset
+                            lastContentOffset = contentOffset
+                            // 越界回弹未必改位移值，靠滚动中的标记补录
+                            moved || listState.isScrollInProgress
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -634,12 +692,13 @@ fun TimeConfigEditScreen(
                                     !com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier()
                                 ) {
                                     Modifier.liquidGlassLayerBackdrop(
-                                        liquidGlassBackdrop
+                                        liquidGlassBackdrop,
+                                        recordKey = recordKey,
+                                        mustRecord = mustRecord,
                                     )
                                 } else Modifier
                             )
                     ) {
-                        val listState = rememberLazyListState()
                         LaunchedEffect(listState) {
                             snapshotFlow { listState.firstVisibleItemScrollOffset }
                                 .collect { offset ->

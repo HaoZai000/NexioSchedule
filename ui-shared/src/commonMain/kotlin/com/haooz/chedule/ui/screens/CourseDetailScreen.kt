@@ -250,6 +250,37 @@ fun CourseDetailScreen(
                         }
                     },
                     ) { paddingValues ->
+                        // 滚动（含程序化定位）与顶栏折叠逐帧改采样像素：绘制期按帧差补录，静止即停；
+                        // 周分组、节次时间、学期起点与调课规则决定文案，进指纹，数据变化补录一帧。
+                        val listState = rememberLazyListState()
+                        val recordKey = remember(
+                            courses, sectionTimes, classStartTime, teachingWeekReorganizations, isDark,
+                        ) {
+                            listOf(
+                                courses, sectionTimes, classStartTime, teachingWeekReorganizations,
+                                isDark,
+                            )
+                        }
+                        val mustRecord: () -> Boolean = remember(listState, scrollBehavior) {
+                            var lastIndex = -1
+                            var lastOffset = -1
+                            var lastHeightOffset = Float.NaN
+                            var lastContentOffset = Float.NaN
+                            {
+                                val index = listState.firstVisibleItemIndex
+                                val offset = listState.firstVisibleItemScrollOffset
+                                val heightOffset = scrollBehavior.state.heightOffset
+                                val contentOffset = scrollBehavior.state.contentOffset
+                                val moved = index != lastIndex || offset != lastOffset ||
+                                    heightOffset != lastHeightOffset || contentOffset != lastContentOffset
+                                lastIndex = index
+                                lastOffset = offset
+                                lastHeightOffset = heightOffset
+                                lastContentOffset = contentOffset
+                                // 越界回弹未必改位移值，靠滚动中的标记补录
+                                moved || listState.isScrollInProgress
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -259,12 +290,13 @@ fun CourseDetailScreen(
                                         Modifier
                                     } else {
                                         Modifier.liquidGlassLayerBackdrop(
-                                            liquidGlassBackdrop
+                                            liquidGlassBackdrop,
+                                            recordKey = recordKey,
+                                            mustRecord = mustRecord,
                                         )
                                     }
                                 )
                         ) {
-                            val listState = rememberLazyListState()
                             // 程序化滚动不走 nestedScroll：监听 listState 同步 contentOffset 与标题栏
                             var isProgrammaticScroll by remember { mutableStateOf(false) }
                             var lastCollapsed by remember { mutableStateOf(false) }

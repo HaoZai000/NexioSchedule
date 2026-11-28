@@ -1307,7 +1307,9 @@ fun TodayScreen(
         chrome?.let { c ->
             PageLockedTopBarTheme(c.forcedDarkTheme) {
                 Box(Modifier.then(
-                    if (glassLayersEnabled && topBarLayerWanted) Modifier.layerBackdrop(topBarBackdrop) else Modifier
+                    if (glassLayersEnabled && topBarLayerWanted) {
+                        Modifier.layerBackdrop(topBarBackdrop)
+                    } else Modifier
                 )) {
                 TodayTopBar(
                     liquidGlassBackdrop = chromeBackdrop,

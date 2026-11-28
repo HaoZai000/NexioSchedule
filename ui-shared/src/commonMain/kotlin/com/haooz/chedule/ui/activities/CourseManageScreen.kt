@@ -25,11 +25,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -137,6 +139,8 @@ fun CourseManageScreen(
     /** 全局绝对节次号 -> "HH:mm-HH:mm"，用于把同一天内的时段按真实时刻排序 */
     sectionTimes: Map<Int, String> = emptyMap(),
     onDialogVisibilityChanged: (Boolean) -> Unit = {},
+    /** 由外壳持有，滚动中给采样层补录用 */
+    gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val courses by viewModel.courses.collectAsState()
@@ -208,7 +212,6 @@ fun CourseManageScreen(
                 modifier = Modifier
                     .fillMaxSize()
             ) {
-                val gridState = rememberLazyStaggeredGridState()
                 val currentOnScrollYChanged by rememberUpdatedState(onScrollYChanged)
                 LaunchedEffect(gridState) {
                     snapshotFlow { gridState.firstVisibleItemScrollOffset }
@@ -780,6 +783,10 @@ private fun CourseManageCard(
     var cardHeight by remember { mutableFloatStateOf(0f) }
     val interactionSource = remember { MutableInteractionSource() }
     val cardBackground = NexioTheme.colorScheme.surface
+    // 内容变了才重录：逐帧离屏录制在滚动/进场动画里会把每张卡多画一遍，
+    // 卡内容只随参数与主题变，组合跑过一轮就说明像素可能变了
+    val recordDirty = remember { booleanArrayOf(true) }
+    SideEffect { recordDirty[0] = true }
 
     Box(
         modifier = Modifier
@@ -805,11 +812,17 @@ private fun CourseManageCard(
             // 隐藏只乘透明度、且留在录制之外：编辑页要重放这张卡的图层，内容不能被抹掉
             .graphicsLayer { alpha = if (isHidden) 0f else 1f }
             .drawWithContent {
-                cardLayer.record {
-                    drawRect(cardBackground)
-                    this@drawWithContent.drawContent()
+                if (recordDirty[0]) {
+                    cardLayer.record {
+                        drawRect(cardBackground)
+                        this@drawWithContent.drawContent()
+                    }
+                    recordDirty[0] = false
+                    drawLayer(cardLayer)
+                } else {
+                    // 没变就直画：省掉一次整卡离屏录制，像素等价
+                    drawContent()
                 }
-                drawLayer(cardLayer)
             }
     ) {
         Card(

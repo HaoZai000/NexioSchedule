@@ -2,6 +2,8 @@ package com.haooz.chedule.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.haooz.chedule.data.holiday.HolidayManager
+import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.platform.ScheduleEffects
@@ -34,6 +36,12 @@ class CourseViewModel : ViewModel() {
 
     private val _courses = MutableStateFlow<List<Course>>(emptyList())
     val courses: StateFlow<List<Course>> = _courses.asStateFlow()
+
+    // 教学周重组规则在 IO 读好再发出去，避免根组合/课表页在主线程重复查库
+    private val _teachingWeekReorganizations =
+        MutableStateFlow(loadedTeachingWeekReorganizations)
+    val teachingWeekReorganizations: StateFlow<List<TeachingWeekReorganizationRule>> =
+        _teachingWeekReorganizations.asStateFlow()
 
     // 每次重新加载数据时递增，用于强制 UI 重组
     private val _dataVersion = MutableStateFlow(0)
@@ -94,15 +102,13 @@ class CourseViewModel : ViewModel() {
             changeId == "teaching_week_reorganizations"
         val currentScheduleChanged = action == "settings" && changeId == "current_schedule"
         val restoreChanged = action == "restore"
-        if (reorganizationChanged || currentScheduleChanged || restoreChanged) {
-            _dataVersion.value++
-        }
+        val essentialChanged = reorganizationChanged || currentScheduleChanged || restoreChanged
         viewModelScope.launch(ioDispatcher) {
             synchronizedOn(courseRefreshLock) {
-                if (reorganizationChanged || currentScheduleChanged || restoreChanged) {
-                    loadEssentialData()
-                }
-                loadCourses()
+                // 读完再统一 bump：先 bump 会让界面用旧 courses 配新 dataVersion 白重组一次
+                var changed = essentialChanged && loadEssentialData()
+                if (loadCourses()) changed = true
+                if (changed) _dataVersion.value++
                 // 课程变更后重排闹钟并驱动 widget 刷新链，否则新课程在提醒窗口内无驱动源
                 rescheduleReminders()
             }
@@ -131,10 +137,15 @@ class CourseViewModel : ViewModel() {
     private fun loadEssentialData(): Boolean {
         val currentScheduleId = repository.getCurrentScheduleId()
         val currentRules = repository.getTeachingWeekReorganizations(currentScheduleId)
-        var changed = currentScheduleId != loadedScheduleId ||
-            currentRules != loadedTeachingWeekReorganizations
+        val scheduleChanged = currentScheduleId != loadedScheduleId
+        var changed = scheduleChanged || currentRules != loadedTeachingWeekReorganizations
         loadedScheduleId = currentScheduleId
         loadedTeachingWeekReorganizations = currentRules
+        if (_teachingWeekReorganizations.value != currentRules) {
+            _teachingWeekReorganizations.value = currentRules
+        }
+        // 切表后节假日分区变了：在 IO 先把快照解析好，UI 重组时不再主线程解析 JSON
+        if (scheduleChanged) HolidayManager.loadAllByYear()
         val newTotalWeeks = repository.getTotalWeeks()
         val newClassStartTime = repository.getClassStartTime()
         if (_totalWeeks.value != newTotalWeeks || _classStartTime.value != newClassStartTime) {

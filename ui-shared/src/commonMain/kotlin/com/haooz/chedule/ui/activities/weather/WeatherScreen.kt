@@ -73,6 +73,7 @@ import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.nexioui.background.BgEffectBackgroundWithPreset
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.LocalPageVisible
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.weather.LifeIndex
 import com.haooz.chedule.weather.RainNowcast
@@ -161,7 +162,9 @@ fun WeatherScreen(
             CompositionLocalProvider(LocalCardDropletRects provides dropletRects) {
             WeatherBackdropHost(backdrop = weatherBackdrop.takeIf { needsShaderPass }) {
                 BgEffectBackgroundWithPreset(
-                    dynamicBackground = true,
+                    // 天空流光本身就是常驻动效，可见时一直跑；被上层盖住后停掉，
+                    // 否则动画循环会在后台继续每帧请求绘制
+                    dynamicBackground = LocalPageVisible.current,
                     presetOverride = flowSpec.config,
                     timeScale = flowSpec.timeScale,
                     isFullSize = true,
@@ -315,9 +318,16 @@ private fun WeatherBackdropHost(
     backdrop: LayerBackdrop?,
     content: @Composable () -> Unit,
 ) {
+    // 层内是常驻逐帧的天气动效（流光背景 + 雨丝/柔光），可见时每帧都在改采样像素，
+    // 只能逐帧录制；被上层盖住后这层不再绘制，录制也随之停下
+    val pageVisible = LocalPageVisible.current
     Box(
         modifier = if (backdrop != null) {
-            Modifier.fillMaxSize().layerBackdrop(backdrop, recordKey = null)
+            Modifier.fillMaxSize().layerBackdrop(
+                backdrop,
+                recordKey = true,
+                mustRecord = { pageVisible },
+            )
         } else {
             Modifier.fillMaxSize()
         },

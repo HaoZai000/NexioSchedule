@@ -79,6 +79,7 @@ import com.haooz.nexioui.background.BgEffectBackground
 import com.haooz.chedule.ui.effects.miuix.rememberBlurBackdrop
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.LocalPageVisible
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -213,9 +214,9 @@ fun AboutScreen(
         }
     }
     
-    // 背景动效常开（没有任何入口会关它）。用 mutableStateOf 只会让 BgEffectBackground 的
-    // LaunchedEffect key 与每次读取都多一层快照开销
-    val dynamicBackground = true
+    // 背景动效常开（没有任何入口会关它），但被上层页面盖住时必须停：动画循环不受 skipDrawWhen 约束。
+    // 用 mutableStateOf 只会让 BgEffectBackground 的 LaunchedEffect key 与每次读取都多一层快照开销
+    val dynamicBackground = LocalPageVisible.current
     var showRepoDialog by remember { mutableStateOf(false) }
     var showRevokeDialog by remember { mutableStateOf(false) }
 
@@ -293,9 +294,15 @@ fun AboutScreen(
                 .fillMaxSize()
                 .background(NexioTheme.colorScheme.background)
                 .then(
-                    // 无材质档：玻璃全关，采样录屏层不挂
+                    // 无材质档：玻璃全关，采样录屏层不挂。
+                    // 背景动效逐帧改像素，可见时照旧逐帧重录；被盖住时动效已停，
+                    // 必须停止重录——内容版本一变就触发它自己的玻璃重画，整页会被带着空转。
                     if (noneTier) Modifier
-                    else Modifier.liquidGlassLayerBackdrop(liquidGlassBackdrop)
+                    else Modifier.liquidGlassLayerBackdrop(
+                        liquidGlassBackdrop,
+                        recordKey = true,
+                        mustRecord = { dynamicBackground },
+                    )
                 )
         ) {
             BgEffectBackground(

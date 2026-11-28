@@ -360,6 +360,30 @@ fun WidgetCustomizeOverlay(
     val primaryColor = NexioTheme.colorScheme.primary
     // 顶栏胶囊采它下面的 scrim + 预览；录制层必须在胶囊之外，避免采到自己
     val glassBackdrop = rememberLayerBackdrop()
+    // 位图、主题、外观参数的改动不经过绘制期动画，靠指纹补录那一帧
+    val overlayRecordKey = remember(request.page, wallpaper, themeMode, appearance) {
+        listOf(request.page, wallpaper, themeMode, appearance)
+    }
+    // 入场/退场、面板升降与取景手势都在 draw 阶段推进，不进组合，
+    // 只能在 draw 阶段按上一帧的取值判断变化；落到最后一帧也一定补录，停住后不再重录
+    val overlayMustRecord: () -> Boolean = remember(move, scrim, sheetShift) {
+        var lastMove = Float.NaN
+        var lastScrim = Float.NaN
+        var lastShift = Float.NaN
+        var lastCrop = wallpaperCrop
+        {
+            val m = move.value
+            val s = scrim.value
+            val sh = sheetShift.value
+            val crop = wallpaperCrop
+            val changed = m != lastMove || s != lastScrim || sh != lastShift || crop != lastCrop
+            lastMove = m
+            lastScrim = s
+            lastShift = sh
+            lastCrop = crop
+            changed
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -376,7 +400,13 @@ fun WidgetCustomizeOverlay(
         val targetLeft = (screenW - sourceW) / 2f
         val targetTop = (screenH - sourceH) / 2f
 
-        Box(modifier = Modifier.fillMaxSize().layerBackdrop(glassBackdrop)) {
+        Box(
+            modifier = Modifier.fillMaxSize().layerBackdrop(
+                glassBackdrop,
+                recordKey = overlayRecordKey,
+                mustRecord = overlayMustRecord,
+            )
+        ) {
         // 压屏：draw 阶段读 alpha，避免每帧重组整层
         Box(
             modifier = Modifier
@@ -691,13 +721,14 @@ private fun WidgetCustomizeSheet(
     onDismiss: () -> Unit,
 ) {
     val isTablet = isTabletWidth()
+    val contentScroll = rememberScrollState()
     val content: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .overScrollVertical()
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(contentScroll)
                 .sheetContentBottomInset(isTablet)
                 .onSizeChanged { onHeightChange(it.height.toFloat()) },
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -791,6 +822,13 @@ private fun WidgetCustomizeSheet(
             }
         }
     }
+    // 主题档位、字号/模糊与壁纸有无决定面板像素
+    val contentRecordKey = remember(themeMode, appearance, hasWallpaper) {
+        listOf(themeMode, appearance, hasWallpaper)
+    }
+    val contentMustRecord: () -> Boolean = remember(contentScroll) {
+        { contentScroll.isScrollInProgress }
+    }
     if (isTablet) {
         BlurBottomSheetTablet(
             show = visible,
@@ -807,6 +845,8 @@ private fun WidgetCustomizeSheet(
             title = SchedStr.customize(),
             onDismissRequest = onDismiss,
             startAction = { SheetCloseButton(onClick = onDismiss) },
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
             content = content,
         )
     }

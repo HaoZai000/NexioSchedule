@@ -65,6 +65,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -622,6 +623,29 @@ private fun ChatSheet(
         }
     }
 
+    // 录制层的采样像素由消息内容、计时文字与列表滚动决定。
+    // 滚动位移不进组合，只能在绘制期比对首个可见项的位置；运行中流式文字逐帧揭示、计时每 250ms 变一次，
+    // 这时只能逐帧录，结束（running=false）后自然停下。
+    val sheetSurface = NexioTheme.colorScheme.surface
+    val sheetRecordKey = remember(
+        rows, state.running, state.error, state.draft, state.queued.size, sheetSurface,
+    ) {
+        listOf(rows, state.running, state.error, state.draft, state.queued.size, sheetSurface)
+    }
+    val sheetRunningNow by rememberUpdatedState(state.running)
+    val sheetMustRecord: () -> Boolean = remember(listState) {
+        var lastIndex = -1
+        var lastOffset = -1
+        {
+            val index = listState.firstVisibleItemIndex
+            val offset = listState.firstVisibleItemScrollOffset
+            val moved = index != lastIndex || offset != lastOffset
+            lastIndex = index
+            lastOffset = offset
+            moved || sheetRunningNow
+        }
+    }
+
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(
@@ -636,7 +660,7 @@ private fun ChatSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(sheetBackdrop)
+                .layerBackdrop(sheetBackdrop, recordKey = sheetRecordKey, mustRecord = sheetMustRecord)
                 .background(NexioTheme.colorScheme.surface)
         ) {
             LazyColumn(

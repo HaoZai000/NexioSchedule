@@ -11,9 +11,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,6 +73,18 @@ internal class AppearanceDraft(initial: AppearanceConfig) {
         val normalized = external.normalizedTextScale()
         if (normalized != config) config = normalized
     }
+}
+
+/**
+ * 采样指纹上报口：内容自己才知道哪些状态会改像素，宿主只负责把它接到采样层。
+ * 上报在组合提交后写回，内容无需为键而在组合期多读状态。
+ */
+private val LocalSheetContentRecordKey = compositionLocalOf<((Any?) -> Unit)?> { null }
+
+@Composable
+private fun ReportSheetContentRecordKey(key: Any?) {
+    val report = LocalSheetContentRecordKey.current ?: return
+    SideEffect { report(key) }
 }
 
 /** 旧存档可能超出新滑杆区间，进入页面时收敛到 80%~150% 并吸附整百分比。 */
@@ -129,6 +145,12 @@ internal fun CustomizeSheetHost(
     val startAction: @Composable (() -> Unit) = {
         SheetCloseButton(onClick = onDismiss, fallbackBackdrop = fallbackBackdrop)
     }
+    val contentScroll = rememberScrollState()
+    var contentRecordKey by remember { mutableStateOf<Any?>(Unit) }
+    val reportContentRecordKey: (Any?) -> Unit = remember { { contentRecordKey = it } }
+    val contentMustRecord: () -> Boolean = remember(contentScroll) {
+        { contentScroll.isScrollInProgress }
+    }
     val body: @Composable () -> Unit = {
         val expanded = LocalBlurBottomSheetContentExpanded.current
         val haptics = LocalHapticFeedback.current
@@ -145,12 +167,16 @@ internal fun CustomizeSheetHost(
                 // 与列表滚动相关的修饰符必须在外层：否则越界回弹会被计入 contentOffset
                 .overScrollVertical()
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(contentScroll)
                 .sheetContentBottomInset(isTablet),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Spacer(Modifier.height(if (isTablet) 56.dp else 58.dp))
-            content()
+            CompositionLocalProvider(
+                LocalSheetContentRecordKey provides reportContentRecordKey
+            ) {
+                content()
+            }
         }
     }
     if (isTablet) {
@@ -169,6 +195,8 @@ internal fun CustomizeSheetHost(
             title = title,
             onDismissRequest = onDismiss,
             startAction = startAction,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
             content = body,
         )
     }
@@ -209,6 +237,8 @@ internal fun EffectSheetContent(
     dropdownColors: DropdownColors,
 ) {
     val config = draft.config
+    // 采样层指纹：滑杆、开关、下拉选择与壁纸/材质态都会改像素
+    ReportSheetContentRecordKey(listOf(config, hasWallpaper, materialNone, themeMode))
     val cardTuningEnabled = hasWallpaper && !materialNone
     val cardTuningDisabledText =
         if (materialNone) SchedStr.noMaterial() else SchedStr.wallpaperRequired()
@@ -358,6 +388,8 @@ internal fun CustomizeSheetContent(
     dropdownColors: DropdownColors,
 ) {
     val config = draft.config
+    // 采样层指纹：卡片各项参数与视图模式都会改像素
+    ReportSheetContentRecordKey(listOf(config, scheduleViewMode, todayViewMode))
     val isWeekView = scheduleViewMode == ScheduleViewMode.WEEK
 
     SheetCard {

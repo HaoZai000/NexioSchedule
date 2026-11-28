@@ -5,12 +5,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -23,6 +26,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import com.haooz.nexioui.motion.OobeQuartOutSoftStartEasing
 import com.haooz.nexioui.motion.SecondaryPageExitEasing
+import com.haooz.chedule.ui.utils.LocalPageVisible
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.clipDuringTransition
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
@@ -342,6 +346,10 @@ private fun PageLayer(
     inFlight: () -> Boolean = { false },
     content: @Composable () -> Unit,
 ) {
+    // 被上层盖住时页内自持动画要停：绘制被 skipDrawWhen 挡掉，但动画循环仍会每帧请求绘制。
+    // paused 的语义按层位在每次重组时换成新 lambda，所以经 rememberUpdatedState 取最新一份。
+    val pausedLatest = rememberUpdatedState(paused)
+    val visible = remember { derivedStateOf { !pausedLatest.value() } }
     Box(
         Modifier
             .fillMaxSize()
@@ -365,7 +373,9 @@ private fun PageLayer(
                 }
             }
             .clipDuringTransition(clipShape, inFlight),
-    ) { content() }
+    ) {
+        CompositionLocalProvider(LocalPageVisible provides visible.value) { content() }
+    }
 }
 
 /**

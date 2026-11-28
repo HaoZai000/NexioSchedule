@@ -992,6 +992,7 @@ private fun TeachingWeekRuleEditDialog(
             shadowAlpha = material.shadowAlpha,
         )
     }
+    val phoneScroll = rememberScrollState()
     val sheetContent: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Card(
@@ -1084,6 +1085,20 @@ private fun TeachingWeekRuleEditDialog(
         }
     }
 
+    // 周次、星期与预览结论共同决定卡片内容
+    val contentRecordKey = remember(
+        firstWeek, firstWeekSummary, secondWeek, secondWeekSummary,
+        firstEndWeekday, preview, validationError, isEditing, isDark,
+    ) {
+        listOf(
+            firstWeek, firstWeekSummary, secondWeek, secondWeekSummary,
+            firstEndWeekday, preview, validationError, isEditing, isDark,
+        )
+    }
+    val contentMustRecord: () -> Boolean = remember(phoneScroll) {
+        { phoneScroll.isScrollInProgress }
+    }
+
     if (isTablet) {
         BlurBottomSheetTablet(
             show = show,
@@ -1119,6 +1134,8 @@ private fun TeachingWeekRuleEditDialog(
             startAction = startAction,
             endAction = endAction,
             onSheetContentBackdropCreated = onSheetContentBackdropCreated,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
         ) {
             Column(
                 modifier = Modifier
@@ -1127,7 +1144,7 @@ private fun TeachingWeekRuleEditDialog(
                         if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight()
                         else Modifier,
                     )
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(phoneScroll)
                     .padding(horizontal = 16.dp)
                     .sheetContentBottomInset(false),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1980,6 +1997,7 @@ private fun EntryEditDialog(
             shadowAlpha = material.shadowAlpha,
         )
     }
+    val phoneScroll = rememberScrollState()
     val sheetContent: @Composable () -> Unit = {
         // 一字段一块：控件放 Card，标题走 SmallTitle。
         //
@@ -2104,6 +2122,20 @@ private fun EntryEditDialog(
         }
     }
 
+    // 名称、日期与类型决定表单内容
+    val contentRecordKey = remember(
+        name, dialogType, startYear, startMonth, startDay, endYear, endMonth, endDay,
+        followDate, canDelete, dualStartsOnSecondary, isDark,
+    ) {
+        listOf(
+            name, dialogType, startYear, startMonth, startDay, endYear, endMonth, endDay,
+            followDate, canDelete, dualStartsOnSecondary, isDark,
+        )
+    }
+    val contentMustRecord: () -> Boolean = remember(phoneScroll) {
+        { phoneScroll.isScrollInProgress }
+    }
+
     if (isTablet) {
         BlurBottomSheetTablet(
             show = show,
@@ -2137,6 +2169,8 @@ private fun EntryEditDialog(
             onDismissRequest = onDismiss,
             startAction = startAction,
             endAction = endAction,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
         ) {
             Column(
                 modifier = Modifier
@@ -2145,7 +2179,7 @@ private fun EntryEditDialog(
                         if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight()
                         else Modifier,
                     )
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(phoneScroll)
                     .padding(horizontal = 16.dp)
                     .sheetContentBottomInset(false),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

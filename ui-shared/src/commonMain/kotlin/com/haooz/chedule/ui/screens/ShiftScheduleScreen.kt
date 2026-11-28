@@ -299,6 +299,7 @@ fun ShiftScheduleScreen(
     } // wallpaper Box
 
 
+    val detailScroll = rememberScrollState()
     val detailContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
@@ -310,7 +311,7 @@ fun ShiftScheduleScreen(
                 .scrollEndHaptic(
                     hapticFeedbackType = HapticFeedbackType.TextHandleMove
                 )
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(detailScroll)
                 .sheetContentBottomInset(isTablet),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -418,6 +419,12 @@ fun ShiftScheduleScreen(
         }
     }
 
+    // 详情列表只由点开的课程与配色决定
+    val detailRecordKey = remember(detailCourses, isDark) { listOf(detailCourses, isDark) }
+    val detailMustRecord: () -> Boolean = remember(detailScroll) {
+        { detailScroll.isScrollInProgress }
+    }
+
     if (isTablet) {
         BlurBottomSheetTablet(
             show = showDetail,
@@ -433,6 +440,8 @@ fun ShiftScheduleScreen(
             title = SwitchStr.scheduleDetail(),
             dimBackground = true,
             onDismissRequest = { showDetail = false },
+            contentRecordKey = detailRecordKey,
+            contentMustRecord = detailMustRecord,
             content = detailContent
         )
     }

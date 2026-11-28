@@ -44,7 +44,6 @@ import com.haooz.chedule.data.appearance.ThemeMode
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.UpdateController
-import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
@@ -201,9 +200,7 @@ class CourseScheduleAppState {
     var smartWeekend: Boolean = false
     var dataVersion: Int = 0
     var teachingWeekRules: List<TeachingWeekReorganizationRule> = emptyList()
-    var holidayVersion: Long = 0L
     var autoAdvancePage: Int = 0
-    var courses: List<Course> = emptyList()
     var dayRange: List<Int> = emptyList()
     var weekDates: List<LocalDate> = emptyList()
     var latestScreenWPx: Float = 0f
@@ -710,7 +707,6 @@ class CourseScheduleAppState {
     }
 
     val currentDayOfWeek get() = todayLocalDate().dayOfWeek.isoDayNumber
-    val teachingWeekRepository = CourseRepository.getInstance()
 
     // 节假日/调休保存后需能重算跳周；resume 时刷新版本号
     val basePage get() = (currentWeek - 1).coerceIn(0, (totalWeeks - 1).coerceAtLeast(0))
@@ -750,7 +746,6 @@ class CourseScheduleAppState {
             return if (target >= 1 && target != live) target else live
         }
 
-    // dataVersion + courses 引用都进 key：调课 size 可能不变，只靠 size 会让智能周末星期行停在旧值
     val viewingIsHoliday get() = viewModel.isWeekHoliday(currentViewingWeek)
 
     // 主界面切页不做圆角裁切：各 tab 页都方角铺满。

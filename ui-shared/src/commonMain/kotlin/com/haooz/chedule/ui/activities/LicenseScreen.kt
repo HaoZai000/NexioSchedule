@@ -33,6 +33,7 @@ import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.i18n.L
 import com.haooz.chedule.i18n.L10n
+import com.haooz.chedule.ui.components.PageRecordOnChange
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.miuix.Text as Text
 import com.haooz.chedule.ui.utils.screenWidthDp
@@ -317,6 +318,8 @@ fun LicenseScreen(
     val sections by produceState(initialValue = emptyList()) {
         value = loadLicenseSections()
     }
+    // 全文读完后正文才出现在采样层里：不声明的话顶栏玻璃会一直折射空页
+    PageRecordOnChange(sections)
 
     Scaffold(
         topBar = {}

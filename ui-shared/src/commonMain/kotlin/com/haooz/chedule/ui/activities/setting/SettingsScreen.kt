@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -447,6 +448,8 @@ fun SettingsScreen(
     showSearch: Boolean = true,
     /** 直接指定列表顶部内边距。 */
     listTopPaddingOverride: Dp? = null,
+    /** 由外壳持有，滚动中给采样层补录用 */
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val totalWeeks by viewModel.totalWeeks.collectAsState()
     val currentWeek by viewModel.currentWeek.collectAsState()
@@ -507,7 +510,6 @@ fun SettingsScreen(
     Scaffold(
         topBar = {}
     ) { paddingValues ->
-        val listState = rememberLazyListState()
         // 折叠高度在布局阶段补齐，避免组合期读 currentHeightPx 导致动画每帧重组
         val scrollBehaviorModifier = remember(settingsScrollBehavior) {
             settingsScrollBehavior?.let {

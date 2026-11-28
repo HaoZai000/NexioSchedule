@@ -457,6 +457,18 @@ fun WebViewScreen(
 
     LaunchedEffect(onReloadRef) { onReloadRef?.invoke { webHost.reload() } }
 
+    // 录制层的采样像素由网页内容、加载进度条与顶栏色带决定。
+    // WebView 自身的滚动拿不到 Compose 侧回调，宿主每 120ms 上报一次的顶栏色是内容变化的可观测代理，
+    // 跟着它重录即可覆盖滚动；加载中首屏仍在陆续上屏、进度条也在淡入淡出，这期间逐帧录，加载结束就停。
+    val webSurface = NexioTheme.colorScheme.surface
+    val webContentRecordKey = remember(loadingProgress, topColor, webSurface) {
+        listOf(loadingProgress, topColor, webSurface)
+    }
+    val webLoadingNow by rememberUpdatedState(loadingProgress)
+    val webContentMustRecord: () -> Boolean = remember {
+        { webLoadingNow > 0.001f && webLoadingNow < 0.999f }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // 生产者包住 WebView：底部玻璃从这里实时采样页面像素
         // 顶栏在宿主层，这里只负责页面 + 底部胶囊
@@ -467,7 +479,11 @@ fun WebViewScreen(
                 // 无材质档：底部胶囊玻璃全关，页面采样录屏层不挂
                 .then(
                     if (AppMaterialSettings.isNoneTier()) Modifier
-                    else Modifier.layerBackdrop(webContentBackdrop)
+                    else Modifier.layerBackdrop(
+                        webContentBackdrop,
+                        recordKey = webContentRecordKey,
+                        mustRecord = webContentMustRecord,
+                    )
                 )
         ) {
             // 顶栏区域：宿主采到的上屏色铺满 contentTopPadding。

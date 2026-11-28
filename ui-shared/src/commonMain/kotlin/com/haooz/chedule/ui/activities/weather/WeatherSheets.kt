@@ -2,6 +2,7 @@ package com.haooz.chedule.ui.activities.weather
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,8 +80,9 @@ internal fun WeatherSheetHost(
     val current = target ?: hold[0]
     val isTablet = screenWidthDp() >= 600
     val title = current?.let { sheetTitle(it) }.orEmpty()
+    val contentScroll = rememberScrollState()
     val content: @Composable () -> Unit = {
-        WeatherSheetContent(current, snapshot, isTablet)
+        WeatherSheetContent(current, snapshot, isTablet, contentScroll)
     }
     // 兜底采样层：标题栏按钮读到的 LocalSheetContentBackdrop 在弹窗内恒非空（组件总会下发
     // 真实层或占位层），这里只是满足类型可空 —— 别为它加分支。
@@ -100,6 +102,12 @@ internal fun WeatherSheetHost(
         )
     }
 
+    // 面板显示的永远是当前目标与这份天气快照
+    val contentRecordKey = remember(current, snapshot) { listOf(current, snapshot) }
+    val contentMustRecord: () -> Boolean = remember(contentScroll) {
+        { contentScroll.isScrollInProgress }
+    }
+
     if (isTablet) {
         BlurBottomSheetTablet(
             show = target != null,
@@ -117,6 +125,8 @@ internal fun WeatherSheetHost(
             dimBackground = true,
             onDismissRequest = onDismiss,
             startAction = closeAction,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
             content = content,
         )
     }
@@ -139,6 +149,7 @@ private fun WeatherSheetContent(
     target: WeatherSheetTarget?,
     snapshot: WeatherSnapshot,
     isTablet: Boolean,
+    scrollState: ScrollState,
 ) {
     Column(
         modifier = Modifier
@@ -147,7 +158,7 @@ private fun WeatherSheetContent(
             .then(
                 if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight() else Modifier
             )
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 16.dp)
             .sheetContentBottomInset(isTablet),
     ) {

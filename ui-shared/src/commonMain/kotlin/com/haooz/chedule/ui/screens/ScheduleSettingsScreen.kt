@@ -126,13 +126,30 @@ fun ScheduleSettingsScreen(router: AppRouter) {
         ?.takeIf { it.showsNativeTabBar && !isTablet }
         ?.bottomBarInset?.toFloat()?.dp
 
+    // 列表状态提到外壳：滚动中要给顶栏采样层补录，静止后不再录
+    val listState = rememberLazyListState()
+
     DocumentPageScaffold(
         title = SettingsStr.scheduleSettings(),
         onBack = { router.popBack() },
+        // 右侧取值 / 弹窗把手 / 作息名变化才重录，否则静止也会逐帧录整页
+        recordKey = remember(
+            totalWeeks, currentWeek, isSemesterStarted, classStartTime, smartWeekend,
+            showNonCurrentWeek, isShiftMode, timeConfig,
+            showStartDateDialog, showCurrentWeekDialog, showTotalWeeksDialog,
+            showSectionPicker, showShiftModeConfirmDialog, showNewSemesterDialog,
+        ) {
+            listOf(
+                totalWeeks, currentWeek, isSemesterStarted, classStartTime, smartWeekend,
+                showNonCurrentWeek, isShiftMode, timeConfig,
+                showStartDateDialog, showCurrentWeekDialog, showTotalWeeksDialog,
+                showSectionPicker, showShiftModeConfirmDialog, showNewSemesterDialog,
+            )
+        },
+        mustRecord = remember(listState) { { listState.isScrollInProgress } },
     ) { scrollBehavior, backdrop ->
         // 弹窗采样层由 DocumentPageScaffold 统一判定（平板右栏会给整页那份），这里直接用 backdrop。
         Scaffold(topBar = {}) { paddingValues ->
-            val listState = rememberLazyListState()
             val scrollBehaviorModifier = remember(scrollBehavior) {
                 Modifier
                     .collapsibleTopInset(scrollBehavior)

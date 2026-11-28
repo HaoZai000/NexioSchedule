@@ -231,9 +231,7 @@ fun SwitchScheduleScreen(
     val hapticFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val screenGraphicsLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
-    // 录制层是否已过期（页面又画过但没重录）。列表**停稳**后补录一次（见下面的
-    // drawWithContent）：退出形变要裁这一层，提前录好 → captureCardLayer() 一帧都不用等。
-    // 列表停稳后才补录：滚动停止后顶栏 Animatable 还会跑 0.4~0.6s，提前录会变成每帧整屏离屏渲染。
+    // 录制层是否已过期（图层内容可能已变）。只在内容指纹变化后补录一帧，静止时不打扰绘制。
     val layerStale = remember { booleanArrayOf(true) }
     // 上提到这里：预热要读 isScrollInProgress，draw 修饰符也要读，都在 Box 之前。
     val listState = rememberLazyListState()
@@ -250,6 +248,8 @@ fun SwitchScheduleScreen(
     // 强制录制请求：必须是 state —— 页面静止不重画时，只有写 state 才能保证一定来一帧 draw。
     var recordRequest by remember { mutableIntStateOf(0) }
     val lastRecordedRequest = remember { intArrayOf(-1) }
+    var prewarmRequest by remember { mutableIntStateOf(0) }
+    val lastPrewarmRequest = remember { intArrayOf(-1) }
     var contentRootX by remember { mutableFloatStateOf(0f) }
     var contentRootY by remember { mutableFloatStateOf(0f) }
     suspend fun captureCardLayer(bounds: androidx.compose.ui.geometry.Rect?): TransitionLayerSnapshot? {
@@ -345,6 +345,28 @@ fun SwitchScheduleScreen(
     // —— 学期课表预览（手机端入口）：点课表行右侧「预览」打开 ——
     var previewScheduleName by remember { mutableStateOf<String?>(null) }
 
+    // 内容指纹：这层录的是课表列表本体，像素只随列表数据、当前项/选中态与主题色板变化才补录一帧。
+    // 卡片进场、顶栏收缩等平滑动画不进指纹，否则录制 → contentVersion++ → 顶栏玻璃重采样
+    // → 整树再画 → 再录，页面临空也会按满帧重绘。
+    // 主题色板决定列表底色/文字/勾选色，深浅切换或换配色后不补录会让玻璃里留着旧配色。
+    val recordColorScheme = NexioTheme.colorScheme
+    val recordContentKey = remember(
+        scheduleNames, currentScheduleId, scheduleSummaries, folders,
+        expandedFolderIds, isEditMode, selectedSchedules, selectedFolders,
+        listSettled, recordColorScheme,
+    ) {
+        listOf(
+            scheduleNames, currentScheduleId, scheduleSummaries, folders,
+            expandedFolderIds, isEditMode, selectedSchedules, selectedFolders,
+            listSettled, recordColorScheme,
+        )
+    }
+    // 滚动与甩动期间列表像素逐帧位移，指纹不变也必须持续录制，否则顶栏玻璃折射的是手指按下前的内容；
+    // 停手（含惯性结束）后 isScrollInProgress 归 false 即停录，最后一帧由指纹里的 listSettled 补录。
+    val recordWhileScrolling: () -> Boolean = remember(listState) { { listState.isScrollInProgress } }
+    LaunchedEffect(recordContentKey) {
+        if (!embedded) prewarmRequest++
+    }
     fun closePreview() {
         previewScheduleName = null
     }
@@ -1019,26 +1041,35 @@ fun SwitchScheduleScreen(
                         onContentOffset(pos.x, pos.y)
                     }
                     .drawWithContent {
-                        // 静止时常录（退出形变要用这一层，提前录好 = 退出零等待）；
-                        // 滚动中只处理显式强制请求，其余帧标脏不录。
+                        // 只在内容指纹变化（或显式请求）后补录一帧：退出形变要裁这一层，
+                        // 提前录好 = 退出零等待；逐帧录则会把整页离屏渲染拖进每一帧。
                         val forced = lastRecordedRequest[0] != recordRequest
-                        // embedded（平板左栏）无卡片形变、不调 captureCardLayer，只按停稳信号录制、不常录。
-                        if (forced || (!embedded && listSettled)) {
+                        val prewarm = !embedded && listSettled &&
+                            lastPrewarmRequest[0] != prewarmRequest
+                        if (forced || prewarm) {
                             screenGraphicsLayer.record {
                                 this@drawWithContent.drawContent()
                             }
                             lastRecordedRequest[0] = recordRequest
+                            lastPrewarmRequest[0] = prewarmRequest
                             layerStale[0] = false
                             drawLayer(screenGraphicsLayer)
                         } else {
-                            layerStale[0] = true
+                            // 有内容还没补录进来（滚动中 / 未停稳）：这层已过期，退出时强制补录
+                            if (lastPrewarmRequest[0] != prewarmRequest) layerStale[0] = true
                             drawContent()
                         }
                     }
                     .then(
                         // 无材质档：玻璃全关，采样录屏层不挂
                         if (AppMaterialSettings.isNoneTier()) Modifier
-                        else Modifier.liquidGlassLayerBackdrop(liquidGlassBackdrop)
+                        else Modifier.liquidGlassLayerBackdrop(
+                            liquidGlassBackdrop,
+                            // 采样源只在内容指纹变化或列表滚动中重录：逐帧录 → contentVersion++ →
+                            // 顶栏玻璃重采样 → 整树再画 → 再录，页面临空也会按满帧重绘（切换形变时与形变抢 GPU）。
+                            recordKey = recordContentKey,
+                            mustRecord = recordWhileScrolling,
+                        )
                     )
             ) {
                 // 不 collect firstVisibleItemScrollOffset 写 state：会让滚动时整页每像素重组，而 listScrollY 未被读取。

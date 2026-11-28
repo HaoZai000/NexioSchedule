@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -1459,7 +1460,9 @@ private fun OverlapCardColumns(
             },
         ) {
             Row(
-                modifier = Modifier.height(layout.contentHeight),
+                modifier = Modifier
+                    .height(layout.contentHeight)
+                    .wrapContentWidth(align = Alignment.Start, unbounded = true),
                 horizontalArrangement = Arrangement.spacedBy(OverlapCardGap),
             ) {
                 entries.forEachIndexed { index, entry ->

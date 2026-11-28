@@ -4,6 +4,8 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -129,6 +131,8 @@ data class SettingsPaneArgs(
     val showUpdateSettings: Boolean = true,
     /** 是否显示「桌面小部件」入口（鸿蒙无小组件能力） */
     val showWidgetEntry: Boolean = true,
+    /** 设置列表滚动状态（由路由持有，滚动中给采样层补录用）；null 时页面自建 */
+    val settingsListState: LazyListState? = null,
 )
 
 /**
@@ -158,6 +162,7 @@ internal fun RenderSettingsPane(
             searchState = args.searchState,
             showUpdateSettings = args.showUpdateSettings,
             showWidgetEntry = args.showWidgetEntry,
+            listState = args.settingsListState ?: rememberLazyListState(),
         )
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.cardexpand.CardExpand
+import com.haooz.chedule.ui.components.PageRecordOnChange
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.data.changelogData
@@ -85,6 +86,8 @@ fun ChangelogScreen(
             if (settled) renderCount = changelogData.size
         }
 
+        // 展开态与补齐条目数都改采样像素（卡片高度、列表长度）
+        PageRecordOnChange(expandedStates.toList(), renderCount)
         // 首尾两行的按下态/水波纹要跟着卡片的圆角走，否则点按时会从圆角处露出直角
         val cardRadius = CardDefaults.CornerRadius
         val topRowShape = remember(cardRadius) {

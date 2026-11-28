@@ -114,6 +114,7 @@ import com.haooz.chedule.ui.utils.LocalLocationPermissionRequester
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.clipDuringTransition
+import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.nexioui.window.isTabletWidth
@@ -441,6 +442,44 @@ internal fun OnboardingSetupScreen(
 
     // 下拉菜单的采样源：录下引导层自身（渐变底 + 卡片），弹窗按这层做玻璃
     val dropdownBackdrop = rememberLayerBackdrop()
+    // 页内开关、同意态、默认首页、材质档与深浅色都不经过动画，靠指纹补录那一帧即可
+    val darkTheme = isAppDarkTheme()
+    val dropdownRecordKey = remember(
+        shownStep,
+        fromStep,
+        finishIncoming,
+        darkTheme,
+        state.agreed,
+        state.weatherOn,
+        state.locationOn,
+        state.predictiveBackOn,
+        state.defaultHomepage,
+        state.materialLevel,
+    ) {
+        listOf(
+            shownStep,
+            fromStep,
+            finishIncoming,
+            darkTheme,
+            state.agreed,
+            state.weatherOn,
+            state.locationOn,
+            state.predictiveBackOn,
+            state.defaultHomepage,
+            state.materialLevel,
+        )
+    }
+    // 切页动画在绘制期推进，按上一帧的进度判断变化即可在落定帧补录；
+    // 完成页的流光与字标常驻逐帧，只有它需要一直录
+    val dropdownMustRecord: () -> Boolean = remember(stepProgress, finishIncoming) {
+        var lastProgress = Float.NaN
+        {
+            val p = stepProgress.value
+            val moved = p != lastProgress
+            lastProgress = p
+            finishIncoming || moved
+        }
+    }
 
     // 透明 Scaffold 只为给基础设置里的下拉菜单提供本地弹窗宿主（引导层在应用根 Scaffold 之外）
     Scaffold(
@@ -469,7 +508,11 @@ internal fun OnboardingSetupScreen(
                 // 翻转期间不录——内容每帧都在重画，跟着重录纯属浪费
                 Box(
                     Modifier.fillMaxSize().then(
-                        if (settled) Modifier.layerBackdrop(dropdownBackdrop) else Modifier,
+                        if (settled) Modifier.layerBackdrop(
+                            dropdownBackdrop,
+                            recordKey = dropdownRecordKey,
+                            mustRecord = dropdownMustRecord,
+                        ) else Modifier,
                     ),
                 ) {
                     // 实色垫底：底部玻璃按钮采样的是这一层，整层透明会让它采到空气、
