@@ -1,4 +1,3 @@
-import org.gradle.api.artifacts.ModuleDependency
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Properties
@@ -103,7 +102,7 @@ dependencies {
 
     implementation(project(":ui-shared"))
 
-    implementation("com.github.HaoZai000.SoftGlass:softglass:0.1.3")
+    implementation(libs.softglass)
 
     // 小米穿戴（手表 interconnect）
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar", "*.aar"))))
@@ -125,10 +124,13 @@ dependencies {
     implementation(libs.navigationevent.compose)
 
     // AGSL 运行时注解 / Monet 取色
-    implementation("org.jetbrains:annotations:26.1.0")
+    implementation(libs.annotations)
     implementation(libs.materialKolor.utilities)
 
     implementation(libs.gson)
+
+    // 首次启动安装内置 baseline profile（含 Compose 等库的热方法），降低页面首开 JIT 抖动
+    implementation(libs.androidx.profileinstaller)
 
     // Shizuku 运行时服务调用
     implementation(libs.shizuku.api)
