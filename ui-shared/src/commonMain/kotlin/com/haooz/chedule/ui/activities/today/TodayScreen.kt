@@ -517,6 +517,14 @@ fun TodayScreen(
         mutableStateOf(localDateTimeAt(Clock.System.now().toEpochMilliseconds()))
     }
     val currentLocalDate = currentLocalDateTime.date
+    val nextDayReminder by settingsViewModel.nextDayReminder.collectAsState()
+    val nextDayReminderHour by settingsViewModel.nextDayReminderHour.collectAsState()
+    val nextDayReminderMinute by settingsViewModel.nextDayReminderMinute.collectAsState()
+    // 开启次日提醒后，到达提醒时间到零点前自动翻页到明天，与小组件的次日切换口径一致。
+    val earlyShowThresholdMinutes =
+        (nextDayReminderHour * 60 + nextDayReminderMinute).coerceIn(0, 24 * 60 - 1)
+    val earlyShowActive = nextDayReminder && earlyShowThresholdMinutes > 0 &&
+        currentLocalDateTime.hour * 60 + currentLocalDateTime.minute >= earlyShowThresholdMinutes
     val initialDaysOffset = pageState.currentPage - MAX_DATE_OFFSET
     val initialDate = currentLocalDate.plusDays(initialDaysOffset.toLong())
     var selectedDate by remember { mutableStateOf(initialDate) }
@@ -646,18 +654,26 @@ fun TodayScreen(
         }
     }
 
-    // 横向 pager 各日期页必须各自持有 LazyListState：共用 externalListState 时，
-    // 今日页有助手卡、其他日没有，内容高度不同会把共享 scroll 顶乱，回滑后底部留空错乱
-    // externalListState 仅作兼容参数保留，不再驱动列表
-    val hapticFeedback = LocalHapticFeedback.current
+    // 到达次日提醒时间后直接翻页到明天，「返回今日」按钮随之出现。
+    LaunchedEffect(earlyShowActive) {
+        if (earlyShowActive && pageState.currentPage == MAX_DATE_OFFSET) {
+            pageState.jumpToPageSmoothly(MAX_DATE_OFFSET + 1, jumpNeighbor)
+        }
+    }
 
-    // 卡片一律采主 pager 后的共享壁纸层（柔光自己采样），本页不自挂录制层。
-    // 无材质档模糊/折射由 displayAppearance 钳 0，但卡片仍采壁纸（着色/不透明度照常生效）。
-    // 不透明度：设置值先按深色模式 ×0.8，再分发（默认亮色 34% / 深色 27.2%）。
-    // 今日页课程卡 = 基准值；高亮卡（摘要 / 格言）比它再亮 15pp。
-    // 课表页相反，用基准值 −15pp，见 AppearanceConfig.scheduleSurfaceAlpha。
+    // 跨过零点后所有未来页的日期都会顺延：页码回退一页，保持用户正在看的日期不变。
+    var observedDate by remember { mutableStateOf(currentLocalDate) }
+    LaunchedEffect(currentLocalDate) {
+        if (currentLocalDate != observedDate) {
+            observedDate = currentLocalDate
+            if (pageState.currentPage > MAX_DATE_OFFSET) {
+                pageState.snapTo(pageState.currentPage - 1)
+            }
+        }
+    }
+
+    val hapticFeedback = LocalHapticFeedback.current
     val surfaceDark = isAppDarkTheme()
-    // 液态档白膜降 4pp：与课表页同一口径，两页在液态档下不能一浓一淡
     val p = AppMaterialSettings.cardSurfaceAlpha(cardSurfaceAlpha)
         .let { if (surfaceDark) it * CombinationDefaults.DARK_SURFACE_ALPHA_FACTOR else it }
         .coerceIn(0f, 1f)

@@ -54,6 +54,7 @@ import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.platform.UpdateController
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.util.nowLocalTime
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.LanguageStore
 import com.haooz.chedule.ui.activities.oobe.OnboardingFlow
@@ -533,7 +534,17 @@ fun CourseScheduleApp(
 
         // 周页、今日页各自持有位置状态；pageCount 首帧前写入
         weekPageState = rememberPageSwitchState(autoAdvancePage).also { it.pageCount = totalWeeks }
-        todayPageState = rememberPageSwitchState(todayMaxDateOffset)
+        // 次日提醒时间到零点前打开应用：今日页默认落在明天那一页，不再从今天翻过去
+        val todayInitialPage = remember {
+            val reminderMinutes =
+                settingsViewModel.nextDayReminderHour.value * 60 +
+                    settingsViewModel.nextDayReminderMinute.value
+            val nowMinutes = nowLocalTime().let { it.hour * 60 + it.minute }
+            val earlyShow = settingsViewModel.nextDayReminder.value &&
+                reminderMinutes > 0 && nowMinutes >= reminderMinutes
+            todayMaxDateOffset + if (earlyShow) 1 else 0
+        }
+        todayPageState = rememberPageSwitchState(todayInitialPage)
             .also { it.pageCount = todayMaxDateOffset * 2 }
 
         // 上一次的「周/自动页」只给下面的 effect 用：普通字段，写它不触发重组
