@@ -73,6 +73,7 @@ import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.nexioui.background.BgEffectBackgroundWithPreset
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.LocalContentFrozen
 import com.haooz.chedule.ui.utils.LocalPageVisible
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.weather.LifeIndex
@@ -163,8 +164,8 @@ fun WeatherScreen(
             WeatherBackdropHost(backdrop = weatherBackdrop.takeIf { needsShaderPass }) {
                 BgEffectBackgroundWithPreset(
                     // 天空流光本身就是常驻动效，可见时一直跑；被上层盖住后停掉，
-                    // 否则动画循环会在后台继续每帧请求绘制
-                    dynamicBackground = LocalPageVisible.current,
+                    // 否则动画循环会在后台继续每帧请求绘制。转场滑动期间也停，落定后相位接着走
+                    dynamicBackground = LocalPageVisible.current && !LocalContentFrozen.current,
                     presetOverride = flowSpec.config,
                     timeScale = flowSpec.timeScale,
                     isFullSize = true,
@@ -319,7 +320,8 @@ private fun WeatherBackdropHost(
     content: @Composable () -> Unit,
 ) {
     // 层内是常驻逐帧的天气动效（流光背景 + 雨丝/柔光），可见时每帧都在改采样像素，
-    // 只能逐帧录制；被上层盖住后这层不再绘制，录制也随之停下
+    // 只能逐帧录制；被上层盖住后这层不再绘制，录制也随之停下。
+    // 转场期间雨丝仍在动，这里不能跟着冻结，否则玻璃会一直采到冻结那一刻的旧像素
     val pageVisible = LocalPageVisible.current
     Box(
         modifier = if (backdrop != null) {

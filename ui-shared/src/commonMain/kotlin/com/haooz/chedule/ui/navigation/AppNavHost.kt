@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -26,6 +27,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import com.haooz.nexioui.motion.OobeQuartOutSoftStartEasing
 import com.haooz.nexioui.motion.SecondaryPageExitEasing
+import com.haooz.chedule.ui.utils.LocalContentFrozen
 import com.haooz.chedule.ui.utils.LocalPageVisible
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.clipDuringTransition
@@ -195,6 +197,8 @@ fun AppNavHost(
         if (router.lastDirection == NavDirection.Pop) {
             settleExit()
         } else {
+            // 先等到下一帧再起步
+            withFrameNanos { }
             val (dur, easing) = enterSettle(progress.value, minDuration = 0)
             playEnter(progress, mainTransition, router.depth, dur, easing)
         }
@@ -350,6 +354,9 @@ private fun PageLayer(
     // paused 的语义按层位在每次重组时换成新 lambda，所以经 rememberUpdatedState 取最新一份。
     val pausedLatest = rememberUpdatedState(paused)
     val visible = remember { derivedStateOf { !pausedLatest.value() } }
+    // 滑动期间冻结页内容：与多 Activity 转场里两侧 Activity 停绘一致，页内动效不和滑动抢帧。
+    val inFlightLatest = rememberUpdatedState(inFlight)
+    val frozen = remember { derivedStateOf { inFlightLatest.value() } }
     Box(
         Modifier
             .fillMaxSize()
@@ -374,7 +381,10 @@ private fun PageLayer(
             }
             .clipDuringTransition(clipShape, inFlight),
     ) {
-        CompositionLocalProvider(LocalPageVisible provides visible.value) { content() }
+        CompositionLocalProvider(
+            LocalPageVisible provides visible.value,
+            LocalContentFrozen provides frozen.value,
+        ) { content() }
     }
 }
 

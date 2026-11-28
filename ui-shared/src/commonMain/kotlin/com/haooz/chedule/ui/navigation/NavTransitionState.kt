@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +16,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import com.haooz.chedule.ui.utils.LocalContentFrozen
 import com.haooz.chedule.ui.utils.skipDrawWhen
 import kotlin.math.roundToInt
 
@@ -99,9 +101,12 @@ fun MainLayerTransition(
     val redraw: () -> Unit = remember(state) { { settledEpoch.intValue } }
     // 整层位移：layout 期写，玻璃在 draw 期读
     val translation = remember { MainLayerTranslation() }
+    // 主界面被推开/拉回的那段同样冻结内容动效，只搬这一层的像素
+    val frozen = remember { derivedStateOf { state.value > 0f && state.value < 1f } }
     CompositionLocalProvider(
         LocalMainLayerRedrawSignal provides redraw,
         LocalMainLayerTranslation provides translation,
+        LocalContentFrozen provides frozen.value,
     ) {
         Box(
             modifier = modifier

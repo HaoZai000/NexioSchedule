@@ -79,6 +79,7 @@ import com.haooz.nexioui.background.BgEffectBackground
 import com.haooz.chedule.ui.effects.miuix.rememberBlurBackdrop
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.LocalContentFrozen
 import com.haooz.chedule.ui.utils.LocalPageVisible
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
@@ -216,7 +217,8 @@ fun AboutScreen(
     
     // 背景动效常开（没有任何入口会关它），但被上层页面盖住时必须停：动画循环不受 skipDrawWhen 约束。
     // 用 mutableStateOf 只会让 BgEffectBackground 的 LaunchedEffect key 与每次读取都多一层快照开销
-    val dynamicBackground = LocalPageVisible.current
+    // 转场滑动期间也停：这层在搬位，流光继续逐帧重绘只会和滑动抢帧，落定后相位接着走。
+    val dynamicBackground = LocalPageVisible.current && !LocalContentFrozen.current
     var showRepoDialog by remember { mutableStateOf(false) }
     var showRevokeDialog by remember { mutableStateOf(false) }
 
