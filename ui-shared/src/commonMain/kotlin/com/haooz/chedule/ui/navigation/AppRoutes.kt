@@ -158,7 +158,11 @@ import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.rememberPageSwitchState
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
+import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.chedule.ui.screens.AiFeaturesScreen
@@ -1845,13 +1849,16 @@ fun CourseTimeSettingsRoute(
                             launch {
                                 managePageBlurRadius.animateTo(
                                     targetValue = 12f,
-                                    animationSpec = tween(580, easing = OobeQuartOutEasing)
+                                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
                                 )
                             }
                             launch {
                                 editBackgroundScale.animateTo(
                                     targetValue = MORPH_BACKGROUND_SHRINK,
-                                    animationSpec = tween(580, easing = OobeQuartOutEasing)
+                                    animationSpec = tween(
+                                        MORPH_BACKGROUND_SCALE_OPEN_MILLIS,
+                                        easing = OobeQuartOutEasing,
+                                    )
                                 )
                             }
                         }
@@ -1895,13 +1902,16 @@ fun CourseTimeSettingsRoute(
                                 launch {
                                     managePageBlurRadius.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = tween(340, easing = OobeCubicOutEasing)
+                                        animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing)
                                     )
                                 }
                                 launch {
                                     editBackgroundScale.animateTo(
                                         targetValue = 1f,
-                                        animationSpec = tween(340, easing = OobeCubicOutEasing)
+                                        animationSpec = tween(
+                                            MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
+                                            easing = OobeCubicOutEasing,
+                                        )
                                     )
                                 }
                             }
@@ -2185,13 +2195,16 @@ fun CourseManageRoute(
                             launch {
                                 managePageBlurRadius.animateTo(
                                     targetValue = 12f,
-                                    animationSpec = tween(580, easing = OobeQuartOutEasing)
+                                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
                                 )
                             }
                             launch {
                                 editBackgroundScale.animateTo(
                                     targetValue = MORPH_BACKGROUND_SHRINK,
-                                    animationSpec = tween(580, easing = OobeQuartOutEasing)
+                                    animationSpec = tween(
+                                        MORPH_BACKGROUND_SCALE_OPEN_MILLIS,
+                                        easing = OobeQuartOutEasing,
+                                    )
                                 )
                             }
                         }
@@ -2232,13 +2245,16 @@ fun CourseManageRoute(
                         launch {
                             managePageBlurRadius.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(340, easing = OobeCubicOutEasing)
+                                animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing)
                             )
                         }
                         launch {
                             editBackgroundScale.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(340, easing = OobeCubicOutEasing)
+                                animationSpec = tween(
+                                    MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
+                                    easing = OobeCubicOutEasing,
+                                )
                             )
                         }
                     }

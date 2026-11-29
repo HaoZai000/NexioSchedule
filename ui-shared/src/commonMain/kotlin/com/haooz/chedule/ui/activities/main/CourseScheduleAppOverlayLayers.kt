@@ -74,6 +74,8 @@ import com.haooz.softglass.GlassEnvironment
 import com.haooz.nexioui.motion.CustomizePageEasing
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.softglass.backdrop.GlassBackdrop
@@ -929,13 +931,16 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         coroutineScope.launch {
                             managePageBlurRadius.animateTo(
                                 0f,
-                                animationSpec = tween(340, easing = OobeCubicOutEasing)
+                                animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing)
                             )
                         }
                         coroutineScope.launch {
                             detailBackgroundScale.animateTo(
                                 1f,
-                                animationSpec = tween(340, easing = OobeCubicOutEasing)
+                                animationSpec = tween(
+                                    MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
+                                    easing = OobeCubicOutEasing,
+                                )
                             )
                         }
                     },
@@ -1286,13 +1291,16 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         coroutineScope.launch {
                             settingsPageBlurRadius.animateTo(
                                 0f,
-                                animationSpec = tween(340, easing = OobeCubicOutEasing),
+                                animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing),
                             )
                         }
                         coroutineScope.launch {
                             settingsBackgroundScale.animateTo(
                                 1f,
-                                animationSpec = tween(340, easing = OobeCubicOutEasing),
+                                animationSpec = tween(
+                                    MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
+                                    easing = OobeCubicOutEasing,
+                                ),
                             )
                         }
                     },

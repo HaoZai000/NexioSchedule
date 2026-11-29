@@ -52,7 +52,9 @@ import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
 import com.haooz.chedule.ui.screens.CourseExpandRequest
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.SharedFileIntent
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
+import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.chedule.ui.navigation.AppRouter
@@ -1446,13 +1448,13 @@ class CourseScheduleAppState {
             launch {
                 managePageBlurRadius.animateTo(
                     HostNavigationState.DETAIL_BACKDROP_BLUR_DP,
-                    animationSpec = tween(580, easing = OobeQuartOutEasing)
+                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
                 )
             }
             launch {
                 detailBackgroundScale.animateTo(
                     MORPH_BACKGROUND_SHRINK,
-                    animationSpec = tween(580, easing = OobeQuartOutEasing)
+                    animationSpec = tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing)
                 )
             }
         }
@@ -1500,13 +1502,13 @@ class CourseScheduleAppState {
             launch {
                 settingsPageBlurRadius.animateTo(
                     12f,
-                    animationSpec = tween(580, easing = OobeQuartOutEasing),
+                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing),
                 )
             }
             launch {
                 settingsBackgroundScale.animateTo(
                     MORPH_BACKGROUND_SHRINK,
-                    animationSpec = tween(580, easing = OobeQuartOutEasing),
+                    animationSpec = tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing),
                 )
             }
         }
