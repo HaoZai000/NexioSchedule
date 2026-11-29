@@ -132,6 +132,7 @@ import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.Continuity
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.toPath
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -1880,7 +1881,7 @@ private fun ExpandActionButton(
         }
         if (backProgress > 0.001f) {
             // 90° 为 6 点方向，180° 为 9 点方向
-            val radians = Math.toRadians(90.0 + 90.0 * backProgress)
+            val radians = (90.0 + 90.0 * backProgress) * PI / 180.0
             val currentRadius = radius * (0.2f + 0.8f * backProgress)
             val dx = (currentRadius.value.toDouble() * cos(radians)).toFloat().dp
             val dy = (currentRadius.value.toDouble() * sin(radians)).toFloat().dp
