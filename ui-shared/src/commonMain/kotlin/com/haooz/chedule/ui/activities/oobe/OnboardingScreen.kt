@@ -892,8 +892,8 @@ private fun BasicSettingsCard(
                     )
                 }
             ),
-            // 平台锁定档位时不给切换入口
-            enabled = AppMaterialSettings.lockedLevel == null,
+            // 平台锁定档位或本机不具备完整玻璃能力（Android < 33）时不给切换入口
+            enabled = AppMaterialSettings.isMaterialSelectable(),
             collapseOnSelection = true,
             renderInRootScaffold = false,
             liquidGlassBackdrop = backdrop,

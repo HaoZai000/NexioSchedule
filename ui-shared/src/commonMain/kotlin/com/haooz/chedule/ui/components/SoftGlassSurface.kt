@@ -3,7 +3,6 @@
 package com.haooz.chedule.ui.components
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -15,18 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Canvas
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageBitmapConfig
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.drawBackdrop
@@ -40,11 +31,7 @@ import com.haooz.softglass.glass.glassBlurRadiusForSigma
 import com.haooz.softglass.glass.prepareSoftGlassBackdrop
 import com.haooz.softglass.glass.softGlass
 import com.haooz.softglass.glass.wallpaperTexMap
-import com.haooz.softglass.platform.asSoftwareBitmap
 import com.haooz.softglass.platform.isSoftGlassShaderAvailable
-import kotlinx.coroutines.delay
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 /** 玻璃控件的拖动手感常量，按钮 / 菜单 / 底栏共用。 */
 internal const val GlassDragStretchRatio = 0.012f
@@ -144,16 +131,18 @@ fun Modifier.softGlassBackdrop(
 }
 
 
-/** 壁纸亮度的采样源重建延迟：亮度滑杆拖动中只跟手壁纸层，停手后卡片再补一帧。 */
+/** 壁纸采样层录制延迟：亮度滑杆拖动中只重录到停手，避免整屏录制与卡片绘制抢帧。 */
 internal const val WALLPAPER_BRIGHTNESS_SETTLE_MS = 120L
 
-/** 采样源最长边（与 `prepareSoftGlassBackdrop` 的 BASE_MAX_EDGE 一致），先缩小再调色省一次全尺寸拷贝。 */
-private const val GLASS_SOURCE_MAX_EDGE = 1024
+/** 壁纸亮度 → 采样增益：与壁纸层 ColorFilter 同口径（-50..50 → 0..2）。 */
+private fun brightnessGain(brightness: Float): Float =
+    (1f + brightness / 50f).coerceIn(0f, 2f)
 
 /**
  * 准备玻璃的采样源。
  *
- * 仅 [wallpaperBitmap] 与 [wallpaperBrightness] 进 remember key；亮度先烘进采样源以匹配壁纸层，停手后再更新。
+ * 仅 [wallpaperBitmap] 进 remember key；亮度不进烘焙，而是作为采样增益灌进 shader，
+ * 拖动亮度滑杆时每帧只改一个 uniform，金字塔与程序全程不重建。
  * @param wallpaperBrightness 已生效的壁纸亮度（-50..50），与壁纸层 ColorFilter 同口径。
  * @param originTransform 绘制期求值的窗口坐标到壁纸层逻辑坐标修正。
  */
@@ -171,22 +160,14 @@ fun rememberSoftGlassSurface(
     val sourceBitmap = wallpaperBitmap
     if (sourceBitmap == null || !isSoftGlassShaderAvailable()) return null
 
-    // 亮度拖动中不停重烘金字塔会掉帧：先跟手壁纸层，停手后再生效。
-    var settledBrightness by remember(sourceBitmap) { mutableStateOf(wallpaperBrightness) }
-    LaunchedEffect(sourceBitmap, wallpaperBrightness) {
-        if (settledBrightness == wallpaperBrightness) return@LaunchedEffect
-        delay(WALLPAPER_BRIGHTNESS_SETTLE_MS)
-        settledBrightness = wallpaperBrightness
-    }
-    val backdropBitmap = remember(sourceBitmap, settledBrightness) {
-        tintWallpaperForGlass(sourceBitmap, settledBrightness)
-    }
-    val backdrop = remember(backdropBitmap) {
-        prepareSoftGlassBackdrop(backdropBitmap)
+    val backdrop = remember(sourceBitmap) {
+        prepareSoftGlassBackdrop(sourceBitmap)
     } ?: return null
 
+    val gain = brightnessGain(wallpaperBrightness)
     val styleState = remember { mutableStateOf(style) }
-    SideEffect { styleState.value = style }
+    // 绘制期读取：改亮度只失效绘制，不重组外壳、不重建每张卡的 modifier
+    SideEffect { styleState.value = if (gain == 1f) style else style.copy(backdropGain = gain) }
 
     val texMap = remember(backdrop, wallpaperScale, wallpaperOffset, screenWidthPx, screenHeightPx) {
         wallpaperTexMap(
@@ -205,44 +186,6 @@ fun rememberSoftGlassSurface(
     return remember(backdrop, originTransform) {
         DefaultSoftGlassSurface(backdrop, styleState, texMapState, originTransform)
     }
-}
-
-/** 把壁纸亮度烘进玻璃采样源：亮度为 0 复用原图，否则缩到采样分辨率后套与壁纸层一致的乘性 ColorFilter。 */
-private fun tintWallpaperForGlass(bitmap: ImageBitmap, brightness: Float): ImageBitmap {
-    if (brightness == 0f) return bitmap
-    val gain = (1f + brightness / 50f).coerceIn(0f, 2f)
-    if (gain == 1f) return bitmap
-
-    // 硬件位图不能画进软件 Canvas
-    val source = bitmap.asSoftwareBitmap()
-    val longest = max(source.width, source.height)
-    val scale =
-        if (longest > GLASS_SOURCE_MAX_EDGE) GLASS_SOURCE_MAX_EDGE.toFloat() / longest else 1f
-    val width = (source.width * scale).roundToInt().coerceAtLeast(1)
-    val height = (source.height * scale).roundToInt().coerceAtLeast(1)
-
-    val out = ImageBitmap(width, height, ImageBitmapConfig.Argb8888)
-    Canvas(out).drawImageRect(
-        image = source,
-        srcOffset = IntOffset.Zero,
-        srcSize = IntSize(source.width, source.height),
-        dstOffset = IntOffset.Zero,
-        dstSize = IntSize(width, height),
-        paint = Paint().apply {
-            filterQuality = FilterQuality.Medium
-            colorFilter = ColorFilter.colorMatrix(
-                ColorMatrix(
-                    floatArrayOf(
-                        gain, 0f, 0f, 0f, 0f,
-                        0f, gain, 0f, 0f, 0f,
-                        0f, 0f, gain, 0f, 0f,
-                        0f, 0f, 0f, 1f, 0f,
-                    )
-                )
-            )
-        },
-    )
-    return out
 }
 
 private class DefaultSoftGlassSurface(

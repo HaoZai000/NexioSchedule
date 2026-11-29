@@ -159,8 +159,9 @@ fun PreferenceSettingsScreen(
             appPrefs.getBoolean(AppMaterialSettings.KEY_TRUE_PROGRESSIVE_BLUR, true)
         )
     }
-    // 统一限制：模糊能力不可用（Android API < 31）一律锁进无材质档；桌面 / iOS 恒支持不锁
-    val materialLocked = !com.haooz.softglass.platform.isRenderEffectSupported()
+    // 统一限制：玻璃需要「模糊 + 着色」两段能力，任一不可用（Android < 33）一律锁进无材质档；
+    // 桌面 / iOS 恒支持不锁。判据与 AppMaterialSettings.normalize 共用 isGlassCapable()。
+    val materialLocked = !AppMaterialSettings.isGlassCapable()
     val effectiveMaterialLevel = if (materialLocked) {
         AppMaterialSettings.NONE
     } else {

@@ -642,7 +642,7 @@ internal fun CourseScheduleAppMainContent(
                             // 页滑走露出的空隙由背景色垫住，侧栏下不出漏
                             val wallpaperPadColor =
                                 NexioTheme.colorScheme.surface
-                            // 亮度滑杆靠 ColorFilter 跟手变亮；玻璃采样层防抖到停手后补一帧
+                            // 亮度滑杆靠 ColorFilter 跟手变亮；卡片玻璃走 shader 采样增益实时跟手，这里只防抖壁纸录制层
                             val brightness = displayAppearance.wallpaperBrightness
                             var settledBrightness by remember { mutableFloatStateOf(brightness) }
                             LaunchedEffect(brightness) {

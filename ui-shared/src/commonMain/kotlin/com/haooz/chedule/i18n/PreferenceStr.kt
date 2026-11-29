@@ -19,7 +19,7 @@ object PreferenceStr {
     val monetColorUnavailable = L("需要 Android 12 及以上版本", "Requires Android 12 or later")
     val appMaterialEffect = L("应用材质效果", "App Material Effects")
     val materialLockedSummary =
-        L("当前系统版本不支持模糊效果，已锁定为无材质", "Blur effects are not supported on this system version; locked to None")
+        L("当前系统版本不支持玻璃效果，已锁定为无材质", "Glass effects are not supported on this system version; locked to None")
     // 顶栏渐进模糊的两种实现：默认样式走 AGSL 逐像素渐变，COUI 样式走两遍可变半径高斯
     val progressiveBlurStyle = L("渐进模糊样式", "Progressive Blur Style")
     val progressiveBlurStyleDefault = L("默认样式", "Default")
