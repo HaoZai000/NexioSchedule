@@ -15,14 +15,14 @@ object NativePixels {
         true
     }.getOrDefault(false)
 
-    /** JNI：就地模糊 ARGB 像素。 */
+    /** JNI：直接在位图内存上就地模糊（`AndroidBitmap_lockPixels`，零拷贝）。 */
     @JvmStatic
-    external fun blurInPlace(pixels: IntArray, width: Int, height: Int, radius: Int): Boolean
+    external fun blurBitmapInPlace(bitmap: Bitmap, radius: Int): Boolean
 
-    /** 就地模糊；false 表示未执行。 */
-    fun blur(pixels: IntArray, width: Int, height: Int, radius: Int): Boolean =
+    /** 就地模糊；false 表示未执行，调用方保持原图。 */
+    fun blur(bitmap: Bitmap, radius: Int): Boolean =
         available && runCatching {
-            blurInPlace(pixels, width, height, radius)
+            blurBitmapInPlace(bitmap, radius)
         }.getOrDefault(false)
 
     /** JNI：柔光玻璃壁纸金字塔（第 0 级 + 逐级 1/2 降采样 + 三轮盒式模糊）。 */

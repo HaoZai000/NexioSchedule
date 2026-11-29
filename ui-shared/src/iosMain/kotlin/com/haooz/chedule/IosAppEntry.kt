@@ -17,6 +17,7 @@ import com.haooz.chedule.data.storage.IosSqlStorage
 import com.haooz.chedule.data.IosWallpaperBackend
 import com.haooz.chedule.data.IosWallpaperPicker
 import com.haooz.chedule.data.IosWidgetSnapshot
+import com.haooz.chedule.data.NexioNative
 import com.haooz.chedule.data.platform.NsFileAppFile
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.data.platform.defaultDocumentsDir
@@ -85,6 +86,7 @@ import com.haooz.chedule.ui.web.rememberIosWebHost
 import com.haooz.chedule.uishared.resources.Res
 import com.haooz.chedule.uishared.resources.about_app_icon
 import com.haooz.chedule.viewmodel.settingsViewModel
+import com.haooz.softglass.glass.SoftGlassBackdropAccelerator
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.G2Continuity
 import org.jetbrains.compose.resources.imageResource
@@ -111,6 +113,9 @@ fun bootstrapNexioIos() {
     // 课程行表接线。取不到就抛，不退回 JSON。
     CourseStorage.install { IosSqlStorage.courseRows() }
 
+    // 材质档位：与 Android / 桌面同一条载入路径，启动即应用用户选择（含能力归一化）。
+    com.haooz.chedule.ui.utils.AppMaterialSettings.load()
+
     // 语言镜像尽早就位：core 数据类的显示变体（DisplayLang）依赖它；与 CourseScheduleApp 里的恢复同值
     com.haooz.chedule.i18n.AppLanguage.init(com.haooz.chedule.i18n.LanguageStore.load())
 
@@ -130,6 +135,13 @@ fun bootstrapNexioIos() {
     WallpaperStore.backend = wallpaperBackend
     // 首帧壁纸同步解码（skia 本身同步）：首帧就要带上用户壁纸，等协程会先画一帧底色再跳。
     WallpaperStore.synchronousLoader = { wallpaperBackend.loadNow() }
+
+    // 柔光玻璃金字塔走 Rust（与 Android 同一份 crate）。
+    SoftGlassBackdropAccelerator.pyramidBuilder = { pixels, width, height, levelCount, blurRadius ->
+        NexioNative.buildPyramid(pixels, width, height, levelCount, blurRadius)
+    }
+    // 壁纸测光同样走 Rust：直接采样 Skia 位图内存，不复制整图。
+    WallpaperStore.lightnessSampler = { image -> NexioNative.measureLightness(image) }
 
     // 原生提示条：把 showToast 接到 UIKit HUD；不注入则 native actual 只打日志，用户「点了没反应」。
     IosToast.install()

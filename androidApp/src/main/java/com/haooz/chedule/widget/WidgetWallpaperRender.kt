@@ -395,17 +395,12 @@ object WidgetWallpaperRender {
         return output
     }
 
-    /** 就地做两遍可分离盒式模糊（近似高斯），避免马赛克感。Rust 算子缺失属于构建事故，只报错不静默。 */
+    /** 就地做两遍可分离盒式模糊（近似高斯），避免马赛克感。Rust 直接模糊位图内存，省掉整图往返拷贝。 */
     private fun blurInPlace(bitmap: Bitmap, radius: Int) {
         if (radius < 2 || bitmap.width <= 0 || bitmap.height <= 0) return
-        val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        if (!NativePixels.blur(pixels, w, h, radius)) {
+        if (!NativePixels.blur(bitmap, radius)) {
             NexioLog.e("WidgetWallpaper", "libnexio_native 模糊失败，壁纸保持原样")
         }
-        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
     /** 解码并缓存壁纸位图；壁纸换过一次（revision 变）就整体作废。 */

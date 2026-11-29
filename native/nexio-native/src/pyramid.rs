@@ -134,10 +134,11 @@ fn box_pass(
                 | div.div(sb);
             let remove = line[i.saturating_sub(radius).min(inner - 1)];
             let add = line[(i + radius + 1).min(inner - 1)];
-            sa += ((add >> 24) & 0xFF) - ((remove >> 24) & 0xFF);
-            sr += ((add >> 16) & 0xFF) - ((remove >> 16) & 0xFF);
-            sg += ((add >> 8) & 0xFF) - ((remove >> 8) & 0xFF);
-            sb += (add & 0xFF) - (remove & 0xFF);
+            // 与 Kotlin 的 Int 累加一致：通道差为负时按模 2^32 回绕。
+            sa = sa.wrapping_add(((add >> 24) & 0xFF).wrapping_sub((remove >> 24) & 0xFF));
+            sr = sr.wrapping_add(((add >> 16) & 0xFF).wrapping_sub((remove >> 16) & 0xFF));
+            sg = sg.wrapping_add(((add >> 8) & 0xFF).wrapping_sub((remove >> 8) & 0xFF));
+            sb = sb.wrapping_add((add & 0xFF).wrapping_sub(remove & 0xFF));
         }
         for i in 0..inner {
             dst[base + i * step] = out[i];

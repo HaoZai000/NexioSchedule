@@ -72,7 +72,6 @@ class NexioApplication : Application() {
         com.haooz.chedule.data.WallpaperStore.lightnessSampler = { image ->
             com.haooz.chedule.data.NativePixels.measureLightness(image.asAndroidBitmap())
         }
-        com.haooz.chedule.data.WallpaperStore.verifyLightness = BuildConfig.DEBUG
         if (!com.haooz.chedule.data.NativePixels.available) {
             // release 包缺 so 属于构建事故；这里吵一点，避免静默回退到 Kotlin 白丢性能
             NexioLog.e("NativePixels", "libnexio_native 未加载，柔光玻璃金字塔回退 Kotlin（性能下降）")

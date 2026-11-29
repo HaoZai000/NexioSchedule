@@ -272,7 +272,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\n\n# ⚠ 两个不能省的参数/变量，少了都会在 Xcode 里构建失败：\n#  1) -Pnexio.ios=true —— 本仓库的 iOS target **默认关闭**（否则离线门禁会脏），\n#     Xcode 构建时同样必须显式开，否则找不到 iOS 目标。\n#  2) JAVA_HOME —— macOS 没有全局 JDK，Xcode 的构建环境里也不继承 shell 配置，\n#     ./gradlew 会报 \"Unable to locate a Java Runtime\"。\n#     按「已有 JAVA_HOME → Android Studio 自带 JBR → java_home 探测 → Zulu 常见路径」\n#     依次探测：只认其中任一种都会在换机器时挂 —— 这两类 JDK 不是每台都有\n#     （实测：有的机器只有 AS 的 JBR 且 java_home 探测不到它；有的机器反之）。\nif [ -z \"$JAVA_HOME\" ] || [ ! -x \"$JAVA_HOME/bin/java\" ]; then\n  for candidate in \"/Applications/Android Studio.app/Contents/jbr/Contents/Home\" \"$(/usr/libexec/java_home 2>/dev/null || true)\" \"/Library/Java/JavaVirtualMachines/zulu-21.jdk/Contents/Home\" \"/Applications/Android Studio Preview.app/Contents/jbr/Contents/Home\"; do\n    if [ -n \"$candidate\" ] && [ -x \"$candidate/bin/java\" ]; then export JAVA_HOME=\"$candidate\"; break; fi\n  done\nfi\nif [ -z \"$JAVA_HOME\" ] || [ ! -x \"$JAVA_HOME/bin/java\" ]; then\n  echo \"error: 找不到可用的 JDK —— 请设置 JAVA_HOME，或安装 Android Studio / Zulu JDK。\" >&2\n  exit 1\nfi\n\ncd \"$SRCROOT/..\"\n./gradlew -Pnexio.ios=true :ui-shared:embedAndSignAppleFrameworkForXcode\n\n# gradle 按 SDK 分目录产出（…/xcode-frameworks/$CONFIGURATION/$SDK_NAME/），\n# 而 iOS 与模拟器、乃至不同 Xcode 版本的 SDK 名字都不一样。Xcode 侧如果直接\n# 依赖那个目录，换一次 destination 就会对不上，报\n# \"Unable to resolve module dependency 'NexioShared'\"（从报错完全看不出是路径问题）。\n# 这里再加一个**固定路径软链**，Xcode 只认它 —— SDK 怎么变都不会脱节。\nmkdir -p \"$SRCROOT/Frameworks\"\nln -sfn \"$SRCROOT/../ui-shared/build/xcode-frameworks/$CONFIGURATION/$SDK_NAME/NexioShared.framework\" \"$SRCROOT/Frameworks/NexioShared.framework\"\n";
+			shellScript = "set -e\n\n# ⚠ 两个不能省的参数/变量，少了都会在 Xcode 里构建失败：\n#  1) -Pnexio.ios=true —— 本仓库的 iOS target **默认关闭**（否则离线门禁会脏），\n#     Xcode 构建时同样必须显式开，否则找不到 iOS 目标。\n#  2) JAVA_HOME —— macOS 没有全局 JDK，Xcode 的构建环境里也不继承 shell 配置，\n#     ./gradlew 会报 \"Unable to locate a Java Runtime\"。\n#     按「已有 JAVA_HOME → Android Studio 自带 JBR → java_home 探测 → Zulu 常见路径」\n#     依次探测：只认其中任一种都会在换机器时挂 —— 这两类 JDK 不是每台都有\n#     （实测：有的机器只有 AS 的 JBR 且 java_home 探测不到它；有的机器反之）。\nif [ -z \"$JAVA_HOME\" ] || [ ! -x \"$JAVA_HOME/bin/java\" ]; then\n  for candidate in \"/Applications/Android Studio.app/Contents/jbr/Contents/Home\" \"$(/usr/libexec/java_home 2>/dev/null || true)\" \"/Library/Java/JavaVirtualMachines/zulu-21.jdk/Contents/Home\" \"/Applications/Android Studio Preview.app/Contents/jbr/Contents/Home\"; do\n    if [ -n \"$candidate\" ] && [ -x \"$candidate/bin/java\" ]; then export JAVA_HOME=\"$candidate\"; break; fi\n  done\nfi\nif [ -z \"$JAVA_HOME\" ] || [ ! -x \"$JAVA_HOME/bin/java\" ]; then\n  echo \"error: 找不到可用的 JDK —— 请设置 JAVA_HOME，或安装 Android Studio / Zulu JDK。\" >&2\n  exit 1\nfi\n\ncd \"$SRCROOT/..\"\n./gradlew -Pnexio.ios=true :ui-shared:embedAndSignAppleFrameworkForXcode\n\n# gradle 按 SDK 分目录产出（…/xcode-frameworks/$CONFIGURATION/$SDK_NAME/），\n# 而 iOS 与模拟器、乃至不同 Xcode 版本的 SDK 名字都不一样。Xcode 侧如果直接\n# 依赖那个目录，换一次 destination 就会对不上，报\n# \"Unable to resolve module dependency 'NexioShared'\"（从报错完全看不出是路径问题）。\n# 这里再加一个**固定路径软链**，Xcode 只认它 —— SDK 怎么变都不会脱节。\nmkdir -p \"$SRCROOT/Frameworks\"\nln -sfn \"$SRCROOT/../ui-shared/build/xcode-frameworks/$CONFIGURATION/$SDK_NAME/NexioShared.framework\" \"$SRCROOT/Frameworks/NexioShared.framework\"\n\n# Rust 像素算子是静态库，App 链接阶段要靠它解析符号；按 SDK 选对应产物再软链。\ncase \"$SDK_NAME\" in\n  iphonesimulator*) NEXIO_RUST_TARGET=aarch64-apple-ios-sim ;;\n  iphoneos*) NEXIO_RUST_TARGET=aarch64-apple-ios ;;\n  *) echo \"error: 未知 SDK_NAME=$SDK_NAME\" >&2; exit 1 ;;\nesac\nln -sfn \"$SRCROOT/../native/nexio-native/target/$NEXIO_RUST_TARGET/release/libnexio_native.a\" \"$SRCROOT/Frameworks/libnexio_native.a\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -366,6 +366,8 @@
 					"$(inherited)",
 					"-framework",
 					NexioShared,
+					"-L$(SRCROOT)/Frameworks",
+					"-lnexio_native",
 					"-lsqlite3",
 				);
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -420,6 +422,8 @@
 					"$(inherited)",
 					"-framework",
 					NexioShared,
+					"-L$(SRCROOT)/Frameworks",
+					"-lnexio_native",
 					"-lsqlite3",
 				);
 				SWIFT_EMIT_LOC_STRINGS = YES;

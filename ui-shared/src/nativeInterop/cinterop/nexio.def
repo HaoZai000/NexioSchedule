@@ -1,0 +1,4 @@
+language = C
+headers = nexio.h
+headerFilter = nexio.h
+staticLibraries = libnexio_native.a

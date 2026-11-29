@@ -45,7 +45,9 @@ extern "C" {
     fn AndroidBitmap_unlockPixels(env: *mut RawJNIEnv, jbitmap: jobject) -> i32;
 }
 
+#[cfg(target_os = "android")]
 const RESULT_SUCCESS: i32 = 0;
+#[cfg(target_os = "android")]
 const FORMAT_RGBA_8888: i32 = 1;
 const GRID: usize = 16;
 
@@ -104,6 +106,33 @@ fn lock(env: *mut RawJNIEnv, bitmap: jobject) -> Option<LockedBitmap> {
         ptr: addr as *mut u8,
         _marker: PhantomData,
     })
+}
+
+/// 直接在位图内存上就地模糊，省掉 Kotlin 侧 `getPixels` / `setPixels` 的整图往返。
+///
+/// 位图须为可锁定的 `RGBA_8888` 且无行尾 padding；其余情况返回 false，调用方保持原样。
+#[cfg(target_os = "android")]
+pub fn blur_in_place_bitmap(env: *mut RawJNIEnv, bitmap: jobject, radius: usize) -> bool {
+    if radius < 2 {
+        return false;
+    }
+    let locked = match lock(env, bitmap) {
+        Some(locked) => locked,
+        None => return false,
+    };
+    // 算法按连续像素行处理，行尾 padding 需要先拆行拷贝，收益反而不如走 IntArray 路径。
+    if locked.stride != locked.width.saturating_mul(4) {
+        return false;
+    }
+    let len = match locked.width.checked_mul(locked.height) {
+        Some(len) => len,
+        None => return false,
+    };
+    // RGBA_8888 内存按小端读作 u32 时 R/B 与 ARGB 互换；模糊逐通道独立，
+    // 通道标签置换不影响结果字节，alpha 由算子统一写 255。
+    let view: &mut [u32] = unsafe { std::slice::from_raw_parts_mut(locked.ptr as *mut u32, len) };
+    crate::pixels::blur_in_place(view, locked.width, locked.height, radius);
+    true
 }
 
 /// 把原始像素缓存读进位图。文件格式与 Kotlin 侧一致：
@@ -197,10 +226,28 @@ pub fn is_light(env: *mut RawJNIEnv, bitmap: jobject) -> Option<bool> {
     ))
 }
 
+/// 输入为 RGBA_8888 字节序（R 在最低地址）时的明暗判定。
 pub fn is_light_from_pixels(ptr: *const u8, width: usize, height: usize, stride: usize) -> bool {
+    is_light_with_order(ptr, width, height, stride, [0, 1, 2])
+}
+
+/// 输入为 BGRA_8888 字节序（Skia N32 在小端的实际布局，B 在最低地址）时的明暗判定。
+pub fn is_light_from_pixels_bgra(ptr: *const u8, width: usize, height: usize, stride: usize) -> bool {
+    is_light_with_order(ptr, width, height, stride, [2, 1, 0])
+}
+
+/// `order` 是 R/G/B 在像素字节中的下标；其余通道（alpha）不参与计算。
+fn is_light_with_order(
+    ptr: *const u8,
+    width: usize,
+    height: usize,
+    stride: usize,
+    order: [usize; 3],
+) -> bool {
     if width == 0 || height == 0 {
         return false;
     }
+    let [ro, go, bo] = order;
     let mut sum = 0.0f64;
     for gy in 0..GRID {
         let py = ((((gy as f32) + 0.5) / GRID as f32) * height as f32) as usize;
@@ -211,9 +258,9 @@ pub fn is_light_from_pixels(ptr: *const u8, width: usize, height: usize, stride:
             let offset = py * stride + px * 4;
             let (r, g, b) = unsafe {
                 (
-                    *ptr.add(offset) as f64,
-                    *ptr.add(offset + 1) as f64,
-                    *ptr.add(offset + 2) as f64,
+                    *ptr.add(offset + ro) as f64,
+                    *ptr.add(offset + go) as f64,
+                    *ptr.add(offset + bo) as f64,
                 )
             };
             sum += 0.299 * r + 0.587 * g + 0.114 * b;
@@ -254,6 +301,27 @@ mod tests {
         assert!(!is_light_from_pixels(red.as_ptr(), 16, 16, 16 * 4));
         let blue = image(16, 16, 0, 0, 255);
         assert!(!is_light_from_pixels(blue.as_ptr(), 16, 16, 16 * 4));
+    }
+
+    #[test]
+    fn bgra_order_matches_same_color() {
+        // BGRA 内存顺序 [B, G, R, A]；判定结果必须与同色 RGBA 一致
+        let mut bgra = image(16, 16, 0, 0, 0);
+        for pixel in bgra.chunks_exact_mut(4) {
+            pixel[0] = 0;
+            pixel[1] = 255;
+            pixel[2] = 0;
+            pixel[3] = 255;
+        }
+        assert!(is_light_from_pixels_bgra(bgra.as_ptr(), 16, 16, 16 * 4));
+        let mut dark = image(16, 16, 0, 0, 0);
+        for pixel in dark.chunks_exact_mut(4) {
+            pixel[0] = 255;
+            pixel[1] = 0;
+            pixel[2] = 0;
+            pixel[3] = 255;
+        }
+        assert!(!is_light_from_pixels_bgra(dark.as_ptr(), 16, 16, 16 * 4));
     }
 
     #[test]

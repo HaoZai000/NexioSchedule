@@ -123,4 +123,10 @@ private fun installPlatformBackends() {
         WallpaperStore.backend = backend
         WallpaperStore.synchronousLoader = { backend.loadNow() }
     }
+    // Rust 像素算子：柔光玻璃金字塔 + 壁纸测光（与 Android / iOS / 桌面同一份 crate）
+    com.haooz.softglass.glass.SoftGlassBackdropAccelerator.pyramidBuilder =
+        { pixels, width, height, levelCount, blurRadius ->
+            OhosNativePixels.buildPyramid(pixels, width, height, levelCount, blurRadius)
+        }
+    WallpaperStore.lightnessSampler = { image -> OhosNativePixels.measureLightness(image) }
 }

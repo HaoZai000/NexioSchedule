@@ -32,6 +32,7 @@ import com.haooz.chedule.data.platform.FileAppFile
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.CourseStorage
 import com.haooz.chedule.data.storage.DesktopSqlStorage
+import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.i18n.DesktopStr
 import com.haooz.chedule.ui.activities.AppreciateAuthorScreen
 import com.haooz.chedule.ui.activities.ChangelogScreen
@@ -89,6 +90,17 @@ fun main() {
 
     // 4. 材质档位：与 Android（NexioApplication）同步从 app_preferences 载入；不调则玻璃/模糊材质停在默认档，桌面验证材质效果失真
     AppMaterialSettings.load()
+
+    // 5. Rust 像素算子：金字塔与壁纸测光（与 Android / iOS / 鸿蒙同一份 crate）
+    if (DesktopNative.available) {
+        com.haooz.softglass.glass.SoftGlassBackdropAccelerator.pyramidBuilder =
+            { pixels, width, height, levelCount, blurRadius ->
+                DesktopNative.buildPyramid(pixels, width, height, levelCount, blurRadius)
+            }
+        WallpaperStore.lightnessSampler = { image -> DesktopNative.measureLightness(image) }
+    } else {
+        System.err.println("libnexio_native 未加载：柔光玻璃金字塔将回退 Kotlin 实现")
+    }
 
     application {
         Window(

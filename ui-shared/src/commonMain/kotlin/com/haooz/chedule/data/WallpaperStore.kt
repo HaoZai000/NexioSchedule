@@ -2,7 +2,6 @@ package com.haooz.chedule.data
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toPixelMap
 import com.haooz.chedule.data.platform.AppFiles
 
 /**
@@ -64,9 +63,6 @@ object WallpaperStore {
 
     /** 壁纸文件名，数据兼容契约。 */
     const val FILE_NAME = "appearance_wallpaper.webp"
-
-    /** 测光网格边长（16×16）。 */
-    private const val GRID = 16
 
     /** 平台后端。未注入时（桌面/测试）退化成「读不到盘」，表现为没有壁纸。 */
     var backend: WallpaperBackend? = null
@@ -192,55 +188,20 @@ object WallpaperStore {
     }
 
     /**
-     * 宿主可注入的测光实现（Android 用 Rust 直接采样位图内存）。
-     * 返回 null 表示不处理，走内置实现；桌面 / iOS 不注入时保持纯 Kotlin。
+     * 宿主注入的测光实现（各端均为 Rust）。
+     *
+     * Android 直接采样位图内存；iOS / 桌面 / 鸿蒙走 Skia 像素地址（C ABI）。
+     * 未注入或本地库不可用时返回 null，调用方按「未测光」处理。
      */
     var lightnessSampler: ((ImageBitmap) -> Boolean?)? = null
 
-    /** 调试用：同时跑内置实现比对结果，生产环境保持 false。 */
-    var verifyLightness: Boolean = false
-
     /**
-     * 16×16 网格感知加权平均亮度（0.299R + 0.587G + 0.114B），阈值 128，须与 Android 侧一致。
+     * 16×16 网格感知加权平均亮度（0.299R + 0.587G + 0.114B），阈值 128。
      *
-     * @return null = 无壁纸或尺寸非法（调用方按「未测光」处理）
+     * @return null = 无壁纸、尺寸非法或本地库不可用（调用方按「未测光」处理）
      */
     fun measureLightness(image: ImageBitmap?): Boolean? {
         if (image == null || image.width <= 0 || image.height <= 0) return null
-        lightnessSampler?.invoke(image)?.let { sampled ->
-            if (verifyLightness) {
-                val reference = measureLightnessKotlin(image)
-                if (reference != null && reference != sampled) {
-                    println("WallpaperLightness mismatch native=$sampled kotlin=$reference")
-                }
-            }
-            return sampled
-        }
-        return measureLightnessKotlin(image)
-    }
-
-    private fun measureLightnessKotlin(image: ImageBitmap): Boolean? {
-        return try {
-            val pixels = image.toPixelMap()
-            var sum = 0.0
-            for (x in 0 until GRID) {
-                for (y in 0 until GRID) {
-                    // 网格中心点采样，等比映射到原图坐标
-                    val px = ((x + 0.5f) / GRID * image.width).toInt()
-                        .coerceIn(0, image.width - 1)
-                    val py = ((y + 0.5f) / GRID * image.height).toInt()
-                        .coerceIn(0, image.height - 1)
-                    // PixelMap 返回 Color（分量 0f~1f），不是打包的 Int
-                    val c = pixels[px, py]
-                    val r = c.red * 255f
-                    val g = c.green * 255f
-                    val b = c.blue * 255f
-                    sum += 0.299 * r + 0.587 * g + 0.114 * b
-                }
-            }
-            (sum / (GRID * GRID)) >= 128
-        } catch (_: Exception) {
-            null
-        }
+        return lightnessSampler?.invoke(image)
     }
 }

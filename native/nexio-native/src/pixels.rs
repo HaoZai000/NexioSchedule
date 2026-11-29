@@ -65,9 +65,10 @@ fn box_blur_horizontal(pixels: &mut [u32], width: usize, height: usize, radius: 
             out[x] = 0xFF00_0000 | (div.div(r) << 16) | (div.div(g) << 8) | div.div(b);
             let remove = line[x.saturating_sub(radius).min(width - 1)];
             let add = line[(x + radius + 1).min(width - 1)];
-            r += ((add >> 16) & 0xFF) - ((remove >> 16) & 0xFF);
-            g += ((add >> 8) & 0xFF) - ((remove >> 8) & 0xFF);
-            b += (add & 0xFF) - (remove & 0xFF);
+            // Kotlin 侧是 Int 运算，通道差为负时整体仍不回退；u32 必须按模 2^32 累加。
+            r = r.wrapping_add(((add >> 16) & 0xFF).wrapping_sub((remove >> 16) & 0xFF));
+            g = g.wrapping_add(((add >> 8) & 0xFF).wrapping_sub((remove >> 8) & 0xFF));
+            b = b.wrapping_add((add & 0xFF).wrapping_sub(remove & 0xFF));
         }
         row.copy_from_slice(&out);
     }
@@ -96,9 +97,10 @@ fn box_blur_vertical(pixels: &mut [u32], width: usize, height: usize, radius: us
             out[y] = 0xFF00_0000 | (div.div(r) << 16) | (div.div(g) << 8) | div.div(b);
             let remove = line[y.saturating_sub(radius).min(height - 1)];
             let add = line[(y + radius + 1).min(height - 1)];
-            r += ((add >> 16) & 0xFF) - ((remove >> 16) & 0xFF);
-            g += ((add >> 8) & 0xFF) - ((remove >> 8) & 0xFF);
-            b += (add & 0xFF) - (remove & 0xFF);
+            // 同横向：按 Kotlin Int 语义做模 2^32 累加。
+            r = r.wrapping_add(((add >> 16) & 0xFF).wrapping_sub((remove >> 16) & 0xFF));
+            g = g.wrapping_add(((add >> 8) & 0xFF).wrapping_sub((remove >> 8) & 0xFF));
+            b = b.wrapping_add((add & 0xFF).wrapping_sub(remove & 0xFF));
         }
         for y in 0..height {
             pixels[y * width + x] = out[y];
