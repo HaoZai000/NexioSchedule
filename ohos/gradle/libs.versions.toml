@@ -1,0 +1,23 @@
+# Nexio 课程表 · 鸿蒙端 Gradle 版本目录
+# 鸿蒙是独立构建线（CPF-KMP-CMP 1.2.0 批次），版本与主构建不共用；本文件为该构建的唯一版本来源。
+
+[versions]
+kotlin = "2.2.21-1.2.0-04"
+composeMultiplatform = "1.9.2-1.2.0-08"
+sqldelight = "2.2.1-1.1.0-01"          # 该线唯一发布了 ohos 变体
+kotlinxDatetime = "0.7.1-1.1.0-02"
+kotlinxCoroutines = "1.10.2-1.1.0-02"
+kotlinxSerialization = "1.9.1-1.1.0-02"
+
+[libraries]
+kotlinx-datetime = { group = "org.jetbrains.kotlinx", name = "kotlinx-datetime", version.ref = "kotlinxDatetime" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sqldelight" }
+sqldelight-native-driver = { module = "app.cash.sqldelight:native-driver", version.ref = "sqldelight" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
+sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }

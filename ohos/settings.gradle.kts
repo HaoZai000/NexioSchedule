@@ -23,3 +23,5 @@ rootProject.name = "Nexio-ohos"
 include(":ohosApp")
 // :backdrop 的 ohosArm64 变体，源码仍是主仓库那一份
 include(":sharedBackdrop")
+// NexioUI 的 ohosArm64 变体，源码仍是 ../nexioui 那一份
+include(":nexioui")

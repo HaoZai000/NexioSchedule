@@ -1,4 +1,5 @@
-// 共享 UI 模块：平台中立页面在 commonMain，Android 与桌面共用，iOS 走 framework。
+// 共享 UI 模块：commonMain 平台中立，Android / 桌面共用，iOS 走 framework。
+@file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -7,96 +8,135 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// 包名必须显式指定：不配会拿 Gradle 项目名拼，本仓库项目名是中文。
 compose.resources {
+    // 必须显式指定：默认会用 Gradle 项目名拼，本项目名是中文。
     packageOfResClass = "com.haooz.chedule.uishared.resources"
-    // :androidApp 的页面直接引用 Res，internal 会报无法访问
+    // :androidApp 直接引用 Res，internal 会报无法访问。
     publicResClass = true
 }
 
+// iOS 默认关闭（-Pnexio.ios=true 开启）。
+val enableIos = (project.findProperty("nexio.ios") as? String)?.toBoolean() ?: false
+
+// ── Rust 像素算子（iOS） ────────────────────────────────────────────────────
+
+val rustCrateDir = rootProject.layout.projectDirectory.dir("native/nexio-native")
+val rustCargoBinary: String? = sequenceOf(
+    System.getenv("CARGO_HOME")?.let { File(it, "bin/cargo") },
+    File(System.getProperty("user.home"), ".cargo/bin/cargo"),
+).filterNotNull().firstOrNull { it.canExecute() }?.absolutePath
+
+val rustIosTargets = mapOf(
+    "iosArm64" to "aarch64-apple-ios",
+    "iosSimulatorArm64" to "aarch64-apple-ios-sim",
+)
+val rustIosTasks = rustIosTargets.mapValues { (_, rustTarget) ->
+    tasks.register<Exec>(
+        "buildRustIos" + rustTarget.split('-').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) },
+    ) {
+        group = "rust"
+        description = "cargo 编译 libnexio_native.a（$rustTarget）"
+        workingDir = rustCrateDir.asFile
+        inputs.dir(rustCrateDir.dir("src"))
+        inputs.file(rustCrateDir.file("Cargo.toml"))
+        outputs.file(rustCrateDir.file("target/$rustTarget/release/libnexio_native.a"))
+        commandLine(
+            rustCargoBinary ?: error("缺少 cargo，无法编译 iOS 端 Rust 像素算子"),
+            "build", "--release", "--target", rustTarget,
+        )
+    }
+}
+if (enableIos) {
+    tasks.matching { it.name.startsWith("link") && it.name.contains("Ios") }.configureEach {
+        dependsOn(rustIosTasks.values)
+    }
+}
+
 kotlin {
+    // 桌面 / iOS / 鸿蒙共用 Skiko 后端；Android 单独使用 androidMain。
+    applyDefaultHierarchyTemplate {
+        common {
+            group("skiko") {
+                withJvm()
+                if (enableIos) withIos()
+            }
+        }
+    }
+
     android {
         namespace = "com.haooz.chedule.uishared"
         compileSdk = 37
         minSdk = 26
-        // CMP 1.8.0 起 androidLibrary 必须显式开资源，否则访问 composeResources 抛 MissingResourceException
+        // CMP 1.8+ 的 androidLibrary 必须显式开资源。
         androidResources.enable = true
     }
     jvm()
-    // iOS target 默认关（-Pnexio.ios=true 开启）：声明后会解析 iOS klib，而门禁是 --offline。
-    val enableIos = (project.findProperty("nexio.ios") as? String)?.toBoolean() ?: false
-    if (enableIos) {
-        iosArm64()
-        iosSimulatorArm64()
 
-        // framework 产物：klib 版本冲突只在链接期才合账，得有 link 任务可跑
-        iosArm64 { binaries.framework { baseName = "NexioShared"; isStatic = true } }
-        iosSimulatorArm64 { binaries.framework { baseName = "NexioShared"; isStatic = true } }
+    if (enableIos) {
+        listOf(
+            iosArm64() to "aarch64-apple-ios",
+            iosSimulatorArm64() to "aarch64-apple-ios-sim",
+        ).forEach { (target, rustTarget) ->
+            target.binaries.framework {
+                baseName = "NexioShared"
+                isStatic = true
+            }
+            target.compilations.getByName("main").cinterops.create("nexio") {
+                definitionFile = project.file("src/nativeInterop/cinterop/nexio.def")
+                includeDirs(rustCrateDir.dir("include").asFile)
+                extraOpts(
+                    "-libraryPath",
+                    rustCrateDir.dir("target/$rustTarget/release").asFile.absolutePath,
+                )
+            }
+        }
     }
 
     sourceSets {
-        // 鸿蒙构建用 srcDir 指到这里编 ohosArm64，所以只能是同模块的第二个源码根
-        // （换新模块会断 internal 可见性）。加文件条件：不碰 android.* / java.*。
+        // 鸿蒙构建通过 srcDir 编这里，保持同一模块以维持 internal 可见性。
         commonMain {
             kotlin.srcDir("src/portable/kotlin")
         }
-        // 桌面 / iOS / 鸿蒙共用的 Skiko shader 后端。Android 不用 Skia，单独吃 androidMain。
-        val skikoMain by creating {
-            dependsOn(commonMain.get())
-        }
-        getByName("jvmMain").dependsOn(skikoMain)
-        if (enableIos) {
-            // iosMain 在默认层级里是 lazy 的；显式建出来并把 src/iosMain 的 actual 挂上
-            val iosMain = maybeCreate("iosMain").apply { dependsOn(commonMain.get()) }
-            iosMain.dependsOn(skikoMain)
-            getByName("iosArm64Main").dependsOn(iosMain)
-            getByName("iosSimulatorArm64Main").dependsOn(iosMain)
-        }
+
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
-        // shader 冒烟测试要 Skia 的运行时编译器（SkSL）。currentOs 会带上当前平台的 skiko
-        // native，否则测试里 `RuntimeEffect` 一加载就 LibraryLoadException。
+
+        // shader 冒烟测试需要 Skia 的运行时编译器。
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
         }
+
         commonMain.dependencies {
             implementation(compose.foundation)
             implementation(compose.ui)
             implementation(compose.material3)
-            // 必须 api：Res / painterResource 被 :androidApp 直接引用
+            // Res / painterResource 被 :androidApp 直接引用，必须 api。
             api(compose.components.resources)
-            // 开机引导播放小米原版 Lottie 素材
             implementation(libs.compottie)
-            // 柔光玻璃档位与材质口径
-            api("com.github.HaoZai000.SoftGlass:softglass:0.1.3")
-            // NexioUI 通用控件与图标
-            api("com.github.HaoZai000.NexioUI:nexioui:0.1.2")
-            // 数据层与跨平台抽象
+            api(libs.softglass)
+            api(libs.nexioui)
             api(project(":core"))
-            // 课程色板要做 Hct 换算
             implementation(libs.materialKolor.utilities)
 
-            // 仅关于页的纹理模糊还在用；exclude 传递进来的 miuix-ui，避免把整套组件打进包
-            implementation("top.yukonga.miuix.kmp:miuix-blur:${libs.versions.miuix.get()}") {
+            // 仅关于页的纹理模糊使用；排除整套 miuix-ui。
+            // catalog 依赖不可变，需 copy() 后才能追加 exclude。
+            implementation(libs.miuix.blur.get().copy()) {
                 exclude(group = "top.yukonga.miuix.kmp", module = "miuix-ui")
             }
-            // KMP 版 lifecycle：取 jetbrains 组（转发 androidx 2.9.4），不影响 Android 侧版本
-            implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel:2.9.6")
-            // viewModel() 工厂在单独 artifact；默认工厂只认无参构造，各 VM 保持无参
-            implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.9.6")
+            implementation(libs.jetbrains.lifecycle.viewmodel)
+            implementation(libs.jetbrains.lifecycle.viewmodel.compose)
         }
     }
 }
 
-// Android 分享卡片读的是 :androidApp 的 assets/share_card_template.png，
-// composeResources 里这份只给 iOS / 鸿蒙用，从 Android 资源拷贝里剔掉，省一份 34 KB。
+// Android 分享卡片读取 :androidApp 的 assets 版本，composeResources 这份只给 iOS / 鸿蒙。
 tasks.configureEach {
     if (name == "copyAndroidMainComposeResourcesToAndroidAssets") {
         doLast {
             outputs.files.files.forEach { dir ->
                 dir.resolve(
-                    "composeResources/com.haooz.chedule.uishared.resources/drawable/share_card_template.png"
+                    "composeResources/com.haooz.chedule.uishared.resources/drawable/share_card_template.png",
                 ).delete()
             }
         }
