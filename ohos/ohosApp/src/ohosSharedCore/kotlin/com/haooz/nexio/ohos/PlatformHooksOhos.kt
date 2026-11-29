@@ -131,6 +131,8 @@ actual fun installPlatformStorage() {
         AppStorage.init { namespace -> OhosSqlStorage.store(namespace) }
     }
     CourseStorage.install { OhosSqlStorage.courseRows() }
+    // 材质档位：与 Android / iOS / 桌面同一条载入路径（幂等），启动即应用用户选择。
+    com.haooz.chedule.ui.utils.AppMaterialSettings.load()
 }
 
 actual fun ohosAppVersion(): String = OhosEnv.appVersion

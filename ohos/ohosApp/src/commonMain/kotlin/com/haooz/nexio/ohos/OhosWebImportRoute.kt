@@ -16,9 +16,9 @@ import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.i18n.ImportStr
-import com.haooz.chedule.ui.activities.applyComboSchedule
-import com.haooz.chedule.ui.activities.applyImportedScheduleConfig
-import com.haooz.chedule.ui.activities.applyPresetTimeSlots
+import com.haooz.chedule.ui.activities.eduimport.applyComboSchedule
+import com.haooz.chedule.ui.activities.eduimport.applyImportedScheduleConfig
+import com.haooz.chedule.ui.activities.eduimport.applyPresetTimeSlots
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.web.EduImportSelection
 import com.haooz.chedule.ui.web.WebHostConfig

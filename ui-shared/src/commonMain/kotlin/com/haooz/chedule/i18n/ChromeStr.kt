@@ -99,6 +99,10 @@ object ChromeStr {
         "1. 长按桌面空白处\n2. 选择「全部应用」内的「安卓小部件」\n3. 找到「Nexio课程表」并添加",
         "1. Touch and hold an empty area of the Home Screen\n2. Choose “Widgets” under “All apps”\n3. Find “Nexio Schedule” and add it"
     )
+    val widgetGuideHarmony = L(
+        "1. 长按桌面空白处，点击「卡片」\n2. 或长按应用图标，选择「服务卡片」\n3. 找到「Nexio课程表」的「课程表」卡片并添加",
+        "1. Touch and hold an empty area of the home screen and tap “Cards”\n2. Or touch and hold the app icon and choose “Service Card”\n3. Find the “Schedule” card for “Nexio Schedule” and add it"
+    )
 
     val testNotification = L("测试通知", "Test Notification")
     val courseReminders = L("课程提醒", "Course Reminders")
