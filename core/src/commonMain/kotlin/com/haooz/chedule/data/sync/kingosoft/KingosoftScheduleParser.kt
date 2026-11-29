@@ -104,7 +104,6 @@ object KingosoftScheduleParser {
             }
             week.days.forEachIndexed { index, day ->
                 for (entry in day) {
-                    if (entry.sftk == "1") continue
                     val sections = sections(entry) ?: continue
                     require(entry.kcmc.isNotBlank() && entry.kcdm.isNotBlank()) {
                         displayText("课程缺少名称或课程代码", "Missing course name or code")

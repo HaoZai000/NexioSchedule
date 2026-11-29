@@ -75,16 +75,17 @@ class KingosoftSyncTest {
     }
 
     @Test
-    fun aggregateUsesObservedWeeksAndSkipsCancellations() {
+    fun aggregateUsesObservedWeeksAndKeepsRescheduledEntries() {
         val entry = """{"kcmc":"课A","kcdm":"a","skbj":"b","rkjs":"T","xq":"R","jcdm":"4,2,3","jcxx":"1-2","skzs":"1,3,5-6","txxx":"note"}"""
         val w1 = week(1, "$entry,$entry")
+        // sftk="1" 表示是否调课（发生过调/补课，仍在课表上），不能当停课丢弃
         val w3 = week(3, entry.replace("\"jcdm\":\"4,2,3\"", "\"sftk\":\"1\"" ).replace("1-2", "2-4"))
         val w5 = week(5, entry.replace("\"4,2,3\"", "\"\"").replace("1-2", "2-4"), "2025-03-31")
         val weeks = listOf(w5, w1, w3)
         fun parse(id: String, items: List<KingosoftWeekPayload>) = KingosoftScheduleParser.aggregateWeeks(id, items, listOf(1L, 2L))
         val result = parse("one", weeks)
         val course = result.courses.single()
-        assertEquals(listOf(1, 5), course.selectedWeeks)
+        assertEquals(listOf(1, 3, 5), course.selectedWeeks)
         assertEquals(1 to 5, course.startWeek to course.endWeek)
         assertEquals(2 to 4, course.startSection to course.endSection)
         assertEquals("R", course.classroom)
