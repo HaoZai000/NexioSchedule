@@ -13,6 +13,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.repo.CourseRepository
@@ -20,6 +23,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.util.DndSessionPolicy
 import com.haooz.chedule.i18n.AndroidNotifStr
+import com.haooz.chedule.shizuku.ShizukuManager
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -161,12 +165,31 @@ object ClassDndHelper {
         return DndSessionPolicy.secondaryTouched(set, current)
     }
 
+    private fun writeRingerMode(context: Context, target: Int): Boolean {
+        if (readRingerMode(context) == target) return true
+        try {
+            audioManager(context).ringerMode = target
+        } catch (e: RuntimeException) {
+            NexioLog.w(TAG, "Failed to write ringer mode $target", e)
+            return false
+        }
+        if (readRingerMode(context) == target) return true
+        if (Build.VERSION.SDK_INT < 37) return false
+
+        val commandOk = ShizukuManager.setRingerMode(target)
+        val applied = readRingerMode(context) == target
+        if (applied) {
+            NexioLog.d(TAG, "Ringer mode $target verified after Shizuku fallback (commandOk=$commandOk)")
+        } else {
+            NexioLog.w(TAG, "Shizuku fallback did not restore or set ringer mode $target (commandOk=$commandOk)")
+        }
+        return applied
+    }
+
     private fun writeState(context: Context, mode: Int): Boolean {
         return try {
             when (mode) {
-                MODE_SILENT -> {
-                    audioManager(context).ringerMode = AudioManager.RINGER_MODE_SILENT
-                }
+                MODE_SILENT -> return writeRingerMode(context, AudioManager.RINGER_MODE_SILENT)
                 MODE_DND -> {
                     notificationManager(context)
                         .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
@@ -222,13 +245,7 @@ object ClassDndHelper {
             return false
         }
         val original = p.getInt(KEY_ORIGINAL_RINGER, AudioManager.RINGER_MODE_NORMAL)
-        return try {
-            audioManager(context).ringerMode = original
-            true
-        } catch (e: Exception) {
-            NexioLog.e(TAG, "Failed to restore ringerMode to $original", e)
-            false
-        }
+        return writeRingerMode(context, original)
     }
 
     /** 还原勿扰过滤值到快照值；没有快照视为无需还原。还原快照而非粗暴 ALL，用户可能原本就开着 PRIORITY/ALARMS */
@@ -489,6 +506,7 @@ object ClassDndHelper {
         return prefs(context).getLong(KEY_CLASS_END_AT, 0L) > now
     }
 
+    @Synchronized
     fun applyCurrentState(context: Context) {
         val p = prefs(context)
         if (p.getLong(KEY_SUPPRESS_UNTIL, 0L) > System.currentTimeMillis()) return
@@ -533,31 +551,38 @@ object ClassDndHelper {
         }
     }
 
+    private fun showToast(context: Context, text: String, duration: Int) {
+        val app = context.applicationContext
+        Handler(Looper.getMainLooper()).post { Toast.makeText(app, text, duration).show() }
+    }
+
+    @Synchronized
     fun toggleFromNotification(context: Context) {
         if (isDndAppliedByApp(context)) {
             handBack(context, requireConsistency = false)
             if (isDndAppliedByApp(context)) {
-                Toast.makeText(context, AndroidNotifStr.dndNeedPermission(), Toast.LENGTH_LONG).show()
+                val message = if (!canWriteState(context)) AndroidNotifStr.dndNeedPermission() else AndroidNotifStr.dndRestoreFailed()
+                showToast(context, message, Toast.LENGTH_LONG)
                 return
             }
             prefs(context).edit { putLong(KEY_SUPPRESS_UNTIL, classEndMillis(context)) }
-            Toast.makeText(context, AndroidNotifStr.dndDisabled(), Toast.LENGTH_SHORT).show()
+            showToast(context, AndroidNotifStr.dndDisabled(), Toast.LENGTH_SHORT)
             return
         }
 
         val repository = CourseRepository()
         if (!repository.getPreClassReminder() && !repository.getNextDayReminder()) {
-            Toast.makeText(context, AndroidNotifStr.dndNeedReminderOn(), Toast.LENGTH_LONG).show()
+            showToast(context, AndroidNotifStr.dndNeedReminderOn(), Toast.LENGTH_LONG)
             return
         }
         if (!canWriteState(context)) {
-            Toast.makeText(context, AndroidNotifStr.dndNeedPermission(), Toast.LENGTH_LONG).show()
+            showToast(context, AndroidNotifStr.dndNeedPermission(), Toast.LENGTH_LONG)
             return
         }
         val mode = repository.getClassDndMode()
         val inClass = isInClass(context)
         if (!takeOver(context)) {
-            Toast.makeText(context, AndroidNotifStr.dndEnableFailed(), Toast.LENGTH_SHORT).show()
+            showToast(context, AndroidNotifStr.dndEnableFailed(), Toast.LENGTH_SHORT)
             return
         }
         prefs(context).edit { putBoolean(KEY_TEMP, true) }
@@ -572,7 +597,7 @@ object ClassDndHelper {
             else -> AndroidNotifStr.dndModeNormal()
         }
         val tail = if (inClass) AndroidNotifStr.dndTailInClass() else AndroidNotifStr.dndTailManual()
-        Toast.makeText(context, AndroidNotifStr.dndEnabledN(what, tail), Toast.LENGTH_SHORT).show()
+        showToast(context, AndroidNotifStr.dndEnabledN(what, tail), Toast.LENGTH_SHORT)
     }
 
     // ————————————————————————— 闹钟排期 —————————————————————————
@@ -630,6 +655,7 @@ object ClassDndHelper {
         applyCurrentState(context)
     }
 
+    @Synchronized
     fun reconcileAfterSystemEvent(context: Context) {
         val p = prefs(context)
         if (!p.getBoolean(KEY_APPLIED, false)) return

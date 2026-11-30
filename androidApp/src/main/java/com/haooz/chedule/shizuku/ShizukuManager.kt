@@ -5,14 +5,19 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.IBinder
+import android.os.SystemClock
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.i18n.AndroidMiscStr
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
+import rikka.shizuku.ShizukuRemoteProcess
 import rikka.shizuku.SystemServiceHelper
 import rikka.sui.Sui
 
@@ -23,7 +28,7 @@ object ShizukuManager {
 
     private var privilegedService: IPrivilegedService? = null
     private var serviceConnected = false
-    private var shizukuAvailable = false
+    private var initialized = false
     private var bindLatch = CountDownLatch(1)
 
     private val serviceConnection = object : ServiceConnection {
@@ -44,15 +49,46 @@ object ShizukuManager {
         }
     }
 
+    @Synchronized
     fun init(context: Context) {
+        if (initialized) return
         try {
             Sui.init(context.packageName)
-            shizukuAvailable = Shizuku.pingBinder()
-            NexioLog.d(TAG, "Shizuku initialized, available: $shizukuAvailable")
+            initialized = true
+            NexioLog.d(TAG, "Shizuku initialized, available: ${isShizukuRunning()}")
         } catch (e: Exception) {
             NexioLog.e(TAG, "Failed to initialize Shizuku", e)
-            shizukuAvailable = false
         }
+    }
+
+    private fun ensureBinderReady(timeoutMs: Long = 500L): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (!isShizukuRunning()) {
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0) return false
+            SystemClock.sleep(minOf(remaining, 25L))
+        }
+        return true
+    }
+
+    fun setRingerMode(ringerMode: Int): Boolean {
+        val arg = when (ringerMode) {
+            AudioManager.RINGER_MODE_NORMAL -> "NORMAL"
+            AudioManager.RINGER_MODE_SILENT -> "SILENT"
+            AudioManager.RINGER_MODE_VIBRATE -> "VIBRATE"
+            else -> return false
+        }
+        if (!ensureBinderReady()) {
+            NexioLog.w(TAG, "Cannot set ringer mode: Shizuku is unavailable")
+            return false
+        }
+        if (!checkSelfPermission()) {
+            NexioLog.w(TAG, "Cannot set ringer mode: Shizuku is not authorized")
+            return false
+        }
+        val (code, output) = execAsShell(arrayOf("cmd", "audio", "set-ringer-mode", arg))
+        if (code != 0) NexioLog.w(TAG, "set-ringer-mode $arg failed: exit=$code, $output")
+        return code == 0
     }
 
     fun isShizukuRunning(): Boolean {
@@ -193,7 +229,7 @@ object ShizukuManager {
      * 通过 Shizuku 以 shell 身份执行命令行（如 pm install）。
      * @return 退出码与输出；退出码 -1 表示 Shizuku 不可用或执行异常。
      */
-    fun execAsShell(arguments: Array<String>): Pair<Int, String> {
+    fun execAsShell(arguments: Array<String>, timeoutMs: Long = 3000L): Pair<Int, String> {
         if (!isShizukuRunning() || !checkSelfPermission()) {
             return Pair(-1, AndroidMiscStr.shizukuUnavailable())
         }
@@ -207,13 +243,33 @@ object ShizukuManager {
                 String::class.java
             )
             newProcess.isAccessible = true
-            val process = newProcess.invoke(null, arguments, null, null) as java.lang.Process
-            val output = StringBuilder()
-            process.inputStream.bufferedReader().use { output.append(it.readText()) }
-            process.errorStream.bufferedReader().use { output.append(it.readText()) }
-            val exit = process.waitFor()
-            Pair(exit, output.toString().trim())
+            val process = newProcess.invoke(null, arguments, null, null) as ShizukuRemoteProcess
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            val readers = Executors.newFixedThreadPool(2)
+            try {
+                process.inputStream.use { stdout ->
+                    process.errorStream.use { stderr ->
+                        val out = readers.submit<String> { stdout.bufferedReader().readText() }
+                        val err = readers.submit<String> { stderr.bufferedReader().readText() }
+                        // Shizuku's Binder-backed equivalent of Process.waitFor(timeout, unit).
+                        if (!process.waitForTimeout(timeoutMs, TimeUnit.MILLISECONDS)) {
+                            throw TimeoutException("Shell command timed out after ${timeoutMs}ms")
+                        }
+                        // Even at the deadline, give each reader time to consume EOF after process exit.
+                        fun drainTimeoutMs() = maxOf(200L, deadline - SystemClock.elapsedRealtime())
+                        val output = out.get(drainTimeoutMs(), TimeUnit.MILLISECONDS) +
+                            err.get(drainTimeoutMs(), TimeUnit.MILLISECONDS)
+                        process.exitValue() to output.trim()
+                    }
+                }
+            } catch (e: Exception) {
+                process.destroyForcibly()
+                throw e
+            } finally {
+                readers.shutdownNow()
+            }
         } catch (e: Exception) {
+            if (e is InterruptedException) Thread.currentThread().interrupt()
             NexioLog.e(TAG, "execAsShell failed", e)
             Pair(-1, e.message ?: AndroidMiscStr.execError())
         }

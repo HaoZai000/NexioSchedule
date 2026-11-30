@@ -46,6 +46,7 @@ import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.ImportStr
+import com.haooz.chedule.reminder.ClassDndHelper
 import com.haooz.chedule.reminder.CourseReminderHelper
 import com.haooz.chedule.reminder.IslandNotificationHelper
 import com.haooz.chedule.ui.activities.main.CourseScheduleApp
@@ -73,6 +74,7 @@ import com.haooz.chedule.ui.utils.performScheduleShare
 import com.haooz.chedule.ui.utils.saveScheduleImageToGallery
 import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -204,7 +206,7 @@ class MainActivity : ComponentActivity() {
 
         // 提醒调度与超级岛 Shizuku 初始化与首帧无关，放到 IO，不抢主线程
         val appContext = applicationContext
-        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(Dispatchers.IO).launch {
             CourseReminderHelper.startReminderService(appContext)
             IslandNotificationHelper.init(appContext)
         }
@@ -296,6 +298,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeCount++
+        val app = applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            if (ClassDndHelper.isDndAppliedByApp(app)) ClassDndHelper.applyCurrentState(app)
+        }
         // 同步返回回调：仅"退出即隐藏后台"开启时需要自定义回调（moveTaskToBack），
         // 其余情况交回系统默认返回（finish），保留 Android 14+ 的预测性返回动画
         syncBackCallback()
