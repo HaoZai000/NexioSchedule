@@ -1780,9 +1780,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
         prefs.edit { putBoolean(KEY_CLASS_DND, enabled) }
     }
 
-    /** 0=勿扰 1=静音 2=优先；默认 1，通知仍可查看 */
+    /** 0=勿扰 1=静音 2=优先；默认 0（勿扰模式，不依赖后台静音权限） */
     fun getClassDndMode(): Int {
-        return safeGetInt(KEY_CLASS_DND_MODE, 1)
+        return safeGetInt(KEY_CLASS_DND_MODE, 0)
     }
 
     fun setClassDndMode(mode: Int) {
