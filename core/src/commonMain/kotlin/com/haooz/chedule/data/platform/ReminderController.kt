@@ -41,6 +41,8 @@ interface ReminderController {
     /** 该平台能否改写系统勿扰状态 */
     fun supportsDnd(): Boolean = false
 
+    val needsShizukuForBackgroundSilent: Boolean get() = false
+
     // —— 超级岛 / Shizuku ——
 
     /** 设备是否支持超级岛（非 HyperOS 返回 false） */
@@ -110,6 +112,7 @@ interface ReminderController {
         const val KEY_IN_CLASS_TIMING_MODE = "in_class_timing_mode"
         /** 距下课分钟数 */
         const val KEY_IN_CLASS_LEAD_MINUTES = "in_class_lead_minutes"
+        const val KEY_ISLAND_SHIZUKU_BYPASS = "island_shizuku_bypass"
 
         // —— 提醒时机档位（与 CourseReminderHelper.IN_CLASS_TIMING_* 同值）——
         const val IN_CLASS_TIMING_FULL = 0

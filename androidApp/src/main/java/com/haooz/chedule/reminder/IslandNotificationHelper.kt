@@ -10,6 +10,7 @@ import android.graphics.drawable.Icon
 import android.os.Bundle
 import com.haooz.chedule.R
 import com.haooz.chedule.data.platform.NexioLog
+import com.haooz.chedule.data.platform.ReminderController
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.i18n.AndroidNotifStr
@@ -191,7 +192,7 @@ object IslandNotificationHelper {
         notification: Notification,
         useShizukuBypass: Boolean
     ) {
-        if (!useShizukuBypass || !isShizukuAvailable()) {
+        if (!useShizukuBypass || !isShizukuBypassEnabled() || !isShizukuAvailable()) {
             sendNotificationDirect(context, notificationId, notification)
             return
         }
@@ -248,6 +249,11 @@ object IslandNotificationHelper {
 
     fun isShizukuAvailable(): Boolean {
         return ShizukuManager.isShizukuRunning() && ShizukuManager.checkSelfPermission()
+    }
+
+    fun isShizukuBypassEnabled(): Boolean {
+        val prefs = AppStorage.store("course_reminder_prefs")
+        return prefs.getBoolean(ReminderController.KEY_ISLAND_SHIZUKU_BYPASS, false)
     }
 
     fun isInClassReminderEnabled(context: Context): Boolean {
@@ -914,8 +920,9 @@ object IslandNotificationHelper {
         val notification = builder.build()
         notification.extras.putString("miui.focus.param", islandParams)
 
-        // Shizuku 不可用时提示后直接发送（不走 bypass）
-        if (!isShizukuAvailable()) {
+        if (!isShizukuBypassEnabled()) {
+            sendNotificationDirect(context, testNotificationId, notification)
+        } else if (!isShizukuAvailable()) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 android.widget.Toast.makeText(context, AndroidNotifStr.shizukuNotAuthorized(), android.widget.Toast.LENGTH_LONG).show()
             }

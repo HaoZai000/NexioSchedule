@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.haooz.chedule.data.ai.AiClient
 import com.haooz.chedule.data.ai.AiResult
 import com.haooz.chedule.data.model.ClassroomLabel
@@ -242,6 +245,8 @@ enum class ReminderPermissionRow {
     AUTOSTART,
 }
 
+private enum class ShizukuPromptTarget { AUTO_DND_SILENT, SILENT_MODE, SUPER_ISLAND_BYPASS, PERMISSION_ROW }
+
 @Composable
 fun CourseReminderScreen(
     settingsViewModel: SettingsViewModel = settingsViewModel(),
@@ -286,13 +291,38 @@ fun CourseReminderScreen(
 
     var shizukuRunning by remember { mutableStateOf(false) }
     var shizukuAuthorized by remember { mutableStateOf(false) }
-    var isIslandSupported by remember { mutableStateOf(false) }
-    //
-    // Live container gate: Android HyperOS super island OR iOS Live Activity.
-    // Kept separate from isIslandSupported (HyperOS-only probe) so iOS does not
-    // show Xiaomi-specific sub-options (Shizuku, left/right slot, AOD).
-    var showIslandCard by remember { mutableStateOf(false) }
-    val isHyperIsland = isIslandSupported
+    val shizukuReady by remember { derivedStateOf { shizukuRunning && shizukuAuthorized } }
+    var islandShizukuBypass by remember {
+        mutableStateOf(reminderPrefs.getBoolean(ReminderController.KEY_ISLAND_SHIZUKU_BYPASS, false))
+    }
+    fun setIslandShizukuBypass(enabled: Boolean) {
+        reminderPrefs.edit { putBoolean(ReminderController.KEY_ISLAND_SHIZUKU_BYPASS, enabled) }
+        islandShizukuBypass = enabled
+    }
+
+    var shizukuPromptTarget by remember { mutableStateOf<ShizukuPromptTarget?>(null) }
+    var lastShizukuPromptTarget by remember { mutableStateOf(ShizukuPromptTarget.PERMISSION_ROW) }
+    fun showShizukuPrompt(target: ShizukuPromptTarget) {
+        lastShizukuPromptTarget = target
+        shizukuPromptTarget = target
+    }
+    fun refreshShizukuState(): Boolean {
+        shizukuRunning = reminderController.isShizukuRunning()
+        shizukuAuthorized = shizukuRunning && reminderController.isShizukuAuthorized()
+        return shizukuReady
+    }
+    fun authorizeShizuku(onGranted: () -> Unit) {
+        rlog("shizuku_authorize_request")
+        reminderController.requestShizukuPermission { granted ->
+            rlog("shizuku_authorize_result", "granted=$granted")
+            shizukuRunning = reminderController.isShizukuRunning()
+            shizukuAuthorized = granted
+            if (granted && shizukuRunning) onGranted() else showToast(ReminderStr.shizukuAuthFailed())
+        }
+    }
+    val isHyperIsland = remember(reminderController) { reminderController.isIslandSupported() }
+    val needsShizukuForBackgroundSilent = reminderController.needsShizukuForBackgroundSilent
+    val showIslandCard = isHyperIsland || reminderController.supportsLiveActivity()
     // 槽位卡片 vs「实时动态右侧」卡片的分界：HyperOS 上超级岛开关关闭时要回落到
     // 实时动态右侧（此刻生效的是 live_right_mode，岛的槽位键不生效）；iOS 恒走槽位卡片
     val showSlotCard = showIslandCard && (islandNotification || !isHyperIsland)
@@ -421,6 +451,19 @@ fun CourseReminderScreen(
             rlog("reminder_service", "start_after_dnd_grant")
         }
     }
+    fun selectMode(mode: Int) {
+        rlog("dnd_mode_select", "mode=$mode")
+        settingsViewModel.setClassDndMode(mode)
+        // 三个档位都要「免打扰访问权限」：静音档走 setRingerMode，
+        // Android N 起同样被判定为切换勿扰，未授权会直接抛异常
+        if (!reminderController.isDndPermissionGranted()) {
+            rlog("dnd_mode_permission_needed", "mode=$mode")
+            showToast(ReminderStr.dndModeNeedsPermission())
+            reminderController.openNotificationAccessSettings { onDndPermissionResult() }
+        }
+        reminderController.startReminderService()
+        rlog("reminder_service", "start_after_dnd_mode")
+    }
     // 实况通知设置页返回：重读能否发布实况通知
     val onPromotedSettingsResult: () -> Unit = {
         canPostPromoted = reminderController.canPostPromotedNotifications()
@@ -435,6 +478,9 @@ fun CourseReminderScreen(
         }
     }
 
+    if (isHyperIsland || needsShizukuForBackgroundSilent) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshShizukuState() }
+    }
     LaunchedEffect(masterEnabled) {
         rlog("page_state_snapshot") {
             "master=$masterEnabled pre=$preClassReminder next=$nextDayReminder " +
@@ -446,15 +492,11 @@ fun CourseReminderScreen(
             isIgnoringBattery = reminderController.isIgnoringBatteryOptimizations()
             canPostPromoted = reminderController.canPostPromotedNotifications()
             canScheduleExactAlarms = reminderController.canScheduleExactAlarms()
-            shizukuRunning = reminderController.isShizukuRunning()
-            shizukuAuthorized = reminderController.isShizukuAuthorized()
-            isIslandSupported = reminderController.isIslandSupported()
-            showIslandCard = isIslandSupported || reminderController.supportsLiveActivity()
             dndPermissionGranted = reminderController.isDndPermissionGranted()
             notificationGranted = reminderController.hasNotificationPermission()
             // Clear leftover state on devices without any live-container capability.
             // iOS retains the switch through supportsLiveActivity.
-            if (!isIslandSupported && !reminderController.supportsLiveActivity() && islandNotification) {
+            if (!showIslandCard && islandNotification) {
                 settingsViewModel.setIslandNotification(false)
             }
         }
@@ -462,6 +504,7 @@ fun CourseReminderScreen(
 
     LaunchedEffect(permissionRefreshKey) {
         if (permissionRefreshKey > 0) {
+            refreshShizukuState()
             isIgnoringBattery = reminderController.isIgnoringBatteryOptimizations()
             canPostPromoted = reminderController.canPostPromotedNotifications()
             canScheduleExactAlarms = reminderController.canScheduleExactAlarms()
@@ -742,41 +785,40 @@ fun CourseReminderScreen(
                                     }
                                 )
                             }
-                            if (dndSupported) SwitchPreference(
-                                title = ReminderStr.autoDnd(),
-                                summary = if (!dndPermissionGranted) {
-                                    ReminderStr.autoDndNeedsPermission()
-                                } else {
-                                    ReminderStr.autoDndSummary()
-                                },
-                                checked = classDndEnabled,
-                                // 仅受总开关约束：无权限时仍可点开，会跳到授权卡片引导
-                                enabled = masterEnabled,
-                                onCheckedChange = { enable ->
-                                    rlog("dnd_switch", "on=$enable perm=$dndPermissionGranted")
-                                    settingsViewModel.setClassDndEnabled(enable)
-                                    if (enable && !reminderController.isDndPermissionGranted()) {
-                                        rlog("dnd_permission_launch")
-                                        reminderController.openNotificationAccessSettings { onDndPermissionResult() }
+                            if (dndSupported) {
+                                SwitchPreference(
+                                    title = ReminderStr.autoDnd(),
+                                    summary = if (!dndPermissionGranted) {
+                                        ReminderStr.autoDndNeedsPermission()
+                                    } else {
+                                        ReminderStr.autoDndSummary()
+                                    },
+                                    checked = classDndEnabled,
+                                    // 仅受总开关约束：无权限时仍可点开，会跳到授权卡片或弹窗引导
+                                    enabled = masterEnabled,
+                                    onCheckedChange = { enable ->
+                                        rlog("dnd_switch", "on=$enable perm=$dndPermissionGranted")
+                                        if (enable && !reminderController.isDndPermissionGranted()) {
+                                            settingsViewModel.setClassDndEnabled(true)
+                                            rlog("dnd_permission_launch")
+                                            reminderController.openNotificationAccessSettings { onDndPermissionResult() }
+                                            reminderController.startReminderService()
+                                            rlog("reminder_service", "start_after_dnd")
+                                            return@SwitchPreference
+                                        }
+                                        if (enable && classDndMode == ReminderController.MODE_SILENT &&
+                                            needsShizukuForBackgroundSilent && !refreshShizukuState()
+                                        ) {
+                                            showShizukuPrompt(ShizukuPromptTarget.AUTO_DND_SILENT)
+                                            return@SwitchPreference
+                                        }
+                                        settingsViewModel.setClassDndEnabled(enable)
+                                        reminderController.startReminderService()
+                                        rlog("reminder_service", "start_after_dnd")
                                     }
-                                    reminderController.startReminderService()
-                                    rlog("reminder_service", "start_after_dnd")
-                                }
-                            )
-                            val selectMode: (Int) -> Unit = { mode ->
-                                rlog("dnd_mode_select", "mode=$mode")
-                                settingsViewModel.setClassDndMode(mode)
-                                // 三个档位都要「免打扰访问权限」：静音档走 setRingerMode，
-                                // Android N 起同样被判定为切换勿扰，未授权会直接抛异常
-                                if (!reminderController.isDndPermissionGranted()) {
-                                    rlog("dnd_mode_permission_needed", "mode=$mode")
-                                    showToast(ReminderStr.dndModeNeedsPermission())
-                                    reminderController.openNotificationAccessSettings { onDndPermissionResult() }
-                                }
-                                reminderController.startReminderService()
-                                rlog("reminder_service", "start_after_dnd_mode")
+                                )
                             }
-                            val modeEntry = remember(classDndMode, AppLanguage.resolved) {
+                            val modeEntry = remember(classDndMode, AppLanguage.resolved, needsShizukuForBackgroundSilent) {
                                 DropdownEntry(
                                     items = listOf(
                                         DropdownItem(
@@ -789,7 +831,13 @@ fun CourseReminderScreen(
                                             text = ReminderStr.dndModeSilent(),
                                             summary = ReminderStr.dndModeSilentSummary(),
                                             selected = classDndMode == ReminderController.MODE_SILENT,
-                                            onClick = { selectMode(ReminderController.MODE_SILENT) }
+                                            onClick = {
+                                                if (needsShizukuForBackgroundSilent && !refreshShizukuState()) {
+                                                    showShizukuPrompt(ShizukuPromptTarget.SILENT_MODE)
+                                                } else {
+                                                    selectMode(ReminderController.MODE_SILENT)
+                                                }
+                                            }
                                         ),
                                         DropdownItem(
                                             text = ReminderStr.dndModePriority(),
@@ -816,97 +864,45 @@ fun CourseReminderScreen(
                     // Live container card: HyperOS super island or iOS Live Activity.
                     item(key = "reminder_island") {
                         CardExpand(visible = showIslandCard && masterEnabled) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                            insideMargin = PaddingValues(0.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth()
+                            Card(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                insideMargin = PaddingValues(0.dp)
                             ) {
-                                SwitchPreference(
-                                    title = if (isHyperIsland) ReminderStr.xiaomiSuperIsland() else ReminderStr.dynamicIsland(),
-                                    summary = when {
-                                        islandNotification && isHyperIsland ->
-                                            ReminderStr.superIslandOnSummary()
-                                        islandNotification ->
-                                            ReminderStr.liveActivityOnSummary()
-                                        isHyperIsland -> ReminderStr.islandOffHyperSummary()
-                                        else -> ReminderStr.islandOffIosSummary()
-                                    },
-                                    checked = islandNotification,
-                                    onCheckedChange = {
-                                        rlog("island_switch", "on=$it hyper=$isHyperIsland")
-                                        settingsViewModel.setIslandNotification(it)
+                                Column(Modifier.fillMaxWidth()) {
+                                    SwitchPreference(
+                                        title = if (isHyperIsland) ReminderStr.xiaomiSuperIsland() else ReminderStr.dynamicIsland(),
+                                        summary = when {
+                                            islandNotification && isHyperIsland ->
+                                                ReminderStr.superIslandOnSummary()
+                                            islandNotification ->
+                                                ReminderStr.liveActivityOnSummary()
+                                            isHyperIsland -> ReminderStr.islandOffHyperSummary()
+                                            else -> ReminderStr.islandOffIosSummary()
+                                        },
+                                        checked = islandNotification,
+                                        onCheckedChange = {
+                                            rlog("island_switch", "on=$it hyper=$isHyperIsland")
+                                            settingsViewModel.setIslandNotification(it)
+                                        }
+                                    )
+                                    CardExpand(visible = islandNotification && isHyperIsland) {
+                                        SwitchPreference(
+                                            title = ReminderStr.islandShizukuBypass(),
+                                            summary = ReminderStr.islandShizukuBypassSummary(),
+                                            checked = islandShizukuBypass,
+                                            onCheckedChange = { enable ->
+                                                rlog("island_shizuku_bypass_switch", "on=$enable")
+                                                if (enable && !refreshShizukuState()) {
+                                                    showShizukuPrompt(ShizukuPromptTarget.SUPER_ISLAND_BYPASS)
+                                                } else {
+                                                    setIslandShizukuBypass(enable)
+                                                }
+                                            }
+                                        )
                                     }
-                                )
-                                CardExpand(visible = islandNotification) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .padding(bottom = 16.dp)
-                                    ) {
-                                        // Shizuku state: HyperOS-only, omitted on iOS.
-                                        if (isHyperIsland) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = ReminderStr.shizukuStatus(),
-                                                fontSize = 14.sp,
-                                                color = NexioTheme.colorScheme.onSurfaceVariantSummary
-                                            )
-                                            Spacer(modifier = Modifier.weight(1f))
-                                            Text(
-                                                text = when {
-                                                    !shizukuRunning -> ReminderStr.notRunning()
-                                                    !shizukuAuthorized -> ReminderStr.notAuthorized()
-                                                    else -> ReminderStr.ready()
-                                                },
-                                                fontSize = 14.sp,
-                                                color = when {
-                                                    !shizukuRunning -> ComposeColor(0xFFFF6B6B)
-                                                    !shizukuAuthorized -> ComposeColor(
-                                                        0xFFFFB347
-                                                    )
-
-                                                    else -> ComposeColor(0xFF4CAF50)
-                                                },
-                                                textAlign = TextAlign.End,
-                                            )
-                                        }
-                                        CardExpand(visible = !shizukuRunning) {
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = ReminderStr.installShizuku(),
-                                                style = NexioTheme.textStyles.body2,
-                                                color = NexioTheme.colorScheme.onSurfaceVariantSummary
-                                            )
-                                        }
-                                        CardExpand(visible = shizukuRunning && !shizukuAuthorized) {
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                            FlatTextButton(
-                                                text = ReminderStr.authorizeShizuku(),
-                                                onClick = {
-                                                    rlog("shizuku_authorize_request")
-                                                    reminderController.requestShizukuPermission { granted ->
-                                                        rlog("shizuku_authorize_result", "granted=$granted")
-                                                        shizukuAuthorized = granted
-                                                        if (!granted) {
-                                                            showToast(ReminderStr.shizukuAuthFailed())
-                                                        }
-                                                    }
-                                                },
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
-                                    }
-                                        }
                                 }
                             }
                         }
-                    }
                     }
 
 
@@ -1408,6 +1404,34 @@ fun CourseReminderScreen(
                                     }
                                 )
                                 }
+                                if (isHyperIsland || needsShizukuForBackgroundSilent) {
+                                    ArrowPreference(
+                                        title = ReminderStr.shizukuPermission(),
+                                        summary = when {
+                                            isHyperIsland && needsShizukuForBackgroundSilent -> ReminderStr.shizukuIslandAndSilentSummary()
+                                            isHyperIsland -> ReminderStr.shizukuIslandSummary()
+                                            else -> ReminderStr.shizukuSilentSummary()
+                                        },
+                                        endActions = {
+                                            Text(
+                                                text = when {
+                                                    !shizukuRunning -> ReminderStr.shizukuNotRunning()
+                                                    shizukuReady -> ReminderStr.authorized()
+                                                    else -> ReminderStr.notAuthorized()
+                                                },
+                                                fontSize = 14.5.sp,
+                                                color = if (shizukuReady) ComposeColor(0xFF4CAF50) else NexioTheme.colorScheme.onSurfaceVariantActions,
+                                                textAlign = TextAlign.End,
+                                            )
+                                        },
+                                        holdDownState = shizukuPromptTarget == ShizukuPromptTarget.PERMISSION_ROW,
+                                        onClick = {
+                                            if (refreshShizukuState()) return@ArrowPreference
+                                            if (shizukuRunning) authorizeShizuku {}
+                                            else showShizukuPrompt(ShizukuPromptTarget.PERMISSION_ROW)
+                                        },
+                                    )
+                                }
                                 if (ReminderPermissionRow.AUTOSTART !in hiddenPermissionRows) {
                                 ArrowPreference(
                                     title = ReminderStr.autostartPermission(),
@@ -1432,6 +1456,64 @@ fun CourseReminderScreen(
                 }
 
                 // 列表底部留白仍保留，给 Activity 层悬浮的测试按钮让位
+            }
+
+            val shizukuPromptReason = when (lastShizukuPromptTarget) {
+                ShizukuPromptTarget.AUTO_DND_SILENT,
+                ShizukuPromptTarget.SILENT_MODE -> ReminderStr.backgroundSilentShizuku()
+                ShizukuPromptTarget.SUPER_ISLAND_BYPASS -> ReminderStr.islandShizukuBypassDialogSummary()
+                ShizukuPromptTarget.PERMISSION_ROW -> if (shizukuRunning) {
+                    ReminderStr.shizukuRequiredSummary()
+                } else ReminderStr.shizukuNotRunning()
+            }
+            OverlayDialog(
+                title = ReminderStr.shizukuPermission(),
+                summary = when {
+                    !shizukuRunning -> "$shizukuPromptReason\n${ReminderStr.installShizuku()}"
+                    shizukuReady -> ReminderStr.authorized()
+                    else -> shizukuPromptReason
+                },
+                show = shizukuPromptTarget != null,
+                liquidGlassBackdrop = liquidGlassBackdrop,
+                onDismissRequest = { shizukuPromptTarget = null },
+            ) {
+                if (shizukuRunning && !shizukuAuthorized) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        FlatTextButton(
+                            text = CommonStr.cancel(),
+                            onClick = { shizukuPromptTarget = null },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FlatTextButton(
+                            text = ReminderStr.authorizeShizuku(),
+                            onClick = {
+                                val target = shizukuPromptTarget ?: return@FlatTextButton
+                                shizukuPromptTarget = null
+                                authorizeShizuku {
+                                    when (target) {
+                                        ShizukuPromptTarget.AUTO_DND_SILENT -> {
+                                            settingsViewModel.setClassDndEnabled(true)
+                                            reminderController.startReminderService()
+                                            rlog("reminder_service", "start_after_dnd")
+                                        }
+                                        ShizukuPromptTarget.SILENT_MODE -> selectMode(ReminderController.MODE_SILENT)
+                                        ShizukuPromptTarget.SUPER_ISLAND_BYPASS -> setIslandShizukuBypass(true)
+                                        ShizukuPromptTarget.PERMISSION_ROW -> Unit
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
+                } else {
+                    FlatTextButton(
+                        text = CommonStr.ok(),
+                        onClick = { shizukuPromptTarget = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
             }
 
             // 课中提醒时机弹窗：左侧全程/距下课，右侧分钟数（全程时禁用）

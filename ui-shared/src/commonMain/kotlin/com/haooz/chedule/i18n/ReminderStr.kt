@@ -59,6 +59,10 @@ object ReminderStr {
 
     // 超级岛 / 灵动岛 / 实时活动
     val xiaomiSuperIsland = L("小米超级岛", "Xiaomi Super Island")
+    val islandShizukuBypass = L("绕过超级岛白名单", "Bypass Super Island allowlist")
+    val islandShizukuBypassSummary = L("多数情况下需开启", "Required on most devices")
+    val islandShizukuBypassDialogSummary =
+        L("绕过小米超级岛白名单限制需要 Shizuku 权限", "Bypassing the Xiaomi Super Island allowlist requires Shizuku permission")
     val dynamicIsland = L("灵动岛", "Dynamic Island")
     val superIslandOnSummary =
         L("已开启，课程提醒将以超级岛样式显示", "On. Course reminders will appear as the Super Island")
@@ -82,11 +86,21 @@ object ReminderStr {
     val inClassNow = L("正在上课", "In class")
 
     // Shizuku
-    val shizukuStatus = L("Shizuku 状态", "Shizuku Status")
-    val notRunning = L("未运行", "Not running")
+    val shizukuPermission = L("Shizuku 权限", "Shizuku permission")
+    val shizukuIslandAndSilentSummary = L(
+        "用于小米超级岛和 Android 17+ 后台切换静音",
+        "Used for Xiaomi Super Island and background silent mode on Android 17+",
+    )
+    val shizukuIslandSummary = L("用于小米超级岛", "Used for Xiaomi Super Island")
+    val shizukuSilentSummary = L("用于 Android 17+ 后台切换静音", "Used for background silent mode on Android 17+")
+    val shizukuRequiredSummary = L("需要 Shizuku 权限", "Requires Shizuku permission")
+    val backgroundSilentShizuku = L(
+        "Android 17 及以上版本在后台切换静音需要 Shizuku 权限",
+        "Switching to silent mode in the background on Android 17+ requires Shizuku permission",
+    )
+    val shizukuNotRunning = L("未运行", "Not running")
     val notAuthorized = L("未授权", "Not granted")
-    val ready = L("已就绪", "Ready")
-    val installShizuku = L("请安装并启动 Shizuku 应用", "Install and start the Shizuku app")
+    val installShizuku = L("请先安装并启动 Shizuku 应用，再返回授权", "Install and start the Shizuku app, then return to authorize")
     val authorizeShizuku = L("授权 Shizuku", "Authorize Shizuku")
     val shizukuAuthFailed = L("Shizuku 授权失败", "Shizuku authorization failed")
 

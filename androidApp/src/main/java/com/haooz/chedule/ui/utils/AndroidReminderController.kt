@@ -97,6 +97,8 @@ class AndroidReminderController(private val context: Context) : ReminderControll
 
     override fun supportsDnd(): Boolean = true
 
+    override val needsShizukuForBackgroundSilent: Boolean get() = Build.VERSION.SDK_INT >= 37
+
     // ————————————————————————— 超级岛 / Shizuku —————————————————————————
 
     override fun isIslandSupported(): Boolean = IslandNotificationHelper.isIslandSupported(context)
