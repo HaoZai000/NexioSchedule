@@ -329,7 +329,7 @@ internal fun OnboardingLanguageScreen(
  *
  * @param onFinishRequest 点击「开始使用」，退场动画由宿主统一处理
  * @param onReachedFinishPage 完成页入场结束后回调，宿主据此开始加载主界面
- * @param settled 翻转是否已落定；未落定时不录玻璃层、底部按钮也不出现
+ * @param settled 翻转是否已落定；翻转期间复用玻璃采样，底部按钮不可点击
  * @param mainContentLoaded 主界面是否已加载完成，完成页的「开始使用」等它加载完才出现
  */
 @Composable
@@ -380,8 +380,8 @@ internal fun OnboardingSetupScreen(
     val requestLocationPermission = LocalLocationPermissionRequester.current
     val blurSupported = remember { isRenderEffectSupported() }
 
-    // 完成页的按钮要等主界面加载完；其它页只看翻页是否落定
-    val buttonVisible = settled && (current.kind != OobeKind.Finish || mainContentLoaded)
+    // 只有完成页的按钮要等主界面加载完；其它页的按钮随页面一起出现
+    val buttonVisible = current.kind != OobeKind.Finish || mainContentLoaded
     val buttonAlpha by animateFloatAsState(
         targetValue = if (buttonVisible) 1f else 0f,
         animationSpec = tween(320),
@@ -469,11 +469,10 @@ internal fun OnboardingSetupScreen(
                     },
             ) {
                 // 整屏录一层：不透明的渐变底必须在层内，玻璃按钮才采得到东西。
-                // 翻转期间不录——内容每帧都在重画，跟着重录纯属浪费
+                // 翻转期间复用首帧采样，落定后再随内容重录
                 Box(
-                    Modifier.fillMaxSize().then(
-                        if (settled) Modifier.layerBackdrop(dropdownBackdrop) else Modifier,
-                    ),
+                    Modifier.fillMaxSize()
+                        .layerBackdrop(dropdownBackdrop, recordKey = if (settled) null else Unit),
                 ) {
                     // 实色垫底：底部玻璃按钮采样的是这一层，整层透明会让它采到空气、
                     // 渲染成一块没有内容的玻璃。所有页面都垫，完成页叠在上面的流光也才有底
@@ -565,10 +564,10 @@ internal fun OnboardingSetupScreen(
                         OnboardingStr.next()
                     },
                     backdrop = dropdownBackdrop,
-                    enabled = buttonVisible && (current.kind != OobeKind.Terms || state.agreed),
+                    enabled = settled && buttonVisible && (current.kind != OobeKind.Terms || state.agreed),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        // 出现时轻微上浮淡入，别在翻转尾巴上先冒出来
+                        // 主界面加载完后，完成页按钮轻微上浮淡入
                         .graphicsLayer {
                             alpha = buttonAlpha
                             translationY = (1f - buttonAlpha) * 10.dp.toPx()
