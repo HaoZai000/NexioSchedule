@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,7 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -148,6 +149,13 @@ import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import kotlin.time.Duration.Companion.milliseconds
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.DpOffset
+import com.haooz.chedule.ui.theme.AppNexioTheme
+import com.haooz.chedule.ui.theme.rememberAppThemeColors
+import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
+import com.haooz.nexioui.iconbutton.IconButton
 
 /** 与设置页共用的偏好文件名。 */
 private const val PREFS_APP = "app_preferences"
@@ -301,6 +309,7 @@ internal fun OnboardingLanguageScreen(
 ) {
     // 卡片矩形只在点击时读一次，用普通 Map：写快照状态只会带来无意义的失效与开销
     val cardRects = remember { mutableMapOf<LanguagePref, Rect>() }
+    val actionBarBackdrop = rememberLayerBackdrop()
 
     Column(
         modifier = modifier
@@ -310,9 +319,9 @@ internal fun OnboardingLanguageScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        OobeActionBar(showBack = true, onBack = onBack)
+        OobeActionBar(showBack = true, backdrop = actionBarBackdrop, onBack = onBack)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            StandardPage(LanguageStep) {
+            StandardPage(LanguageStep, playLottie = true) {
                 LanguageCard(
                     hidden = hidden,
                     onSelect = { pref -> cardRects[pref]?.let { onPick(pref, it) } },
@@ -328,6 +337,7 @@ internal fun OnboardingLanguageScreen(
  * @param onFinishRequest 点击「开始使用」，退场动画由宿主统一处理
  * @param onReachedFinishPage 完成页入场结束后回调，宿主据此开始加载主界面
  * @param settled 翻转是否已落定；未落定时不录玻璃层、底部按钮也不出现
+ * @param playLottie 顶部插图是否可以开播：跟随形变进度提前放行，不必等整段动画落定
  * @param mainContentLoaded 主界面是否已加载完成，完成页的「开始使用」等它加载完才出现
  */
 @Composable
@@ -337,6 +347,7 @@ internal fun OnboardingSetupScreen(
     onFinishRequest: () -> Unit,
     onReachedFinishPage: () -> Unit = {},
     settled: Boolean = true,
+    playLottie: Boolean = true,
     mainContentLoaded: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -369,9 +380,8 @@ internal fun OnboardingSetupScreen(
         fromStep = -1
     }
 
-    // 完成页没有正文卡片：图标与字标直接铺在流光背景上，底色让给流光。
-    // 判据必须取正在显示的页（shownStep）而不是目标页（stepIndex）：后者在点「继续」
-    // 的那一帧就翻了，会把底色提前撤掉，而下一页还没淡入 —— 一样是闪
+    // 完成页无正文卡片，字标由光场 shader 绘制、底色让给流光。
+    // 判据取 shownStep 而非 stepIndex：后者在点「继续」那一帧就翻了，会提前撤底色而闪一下。
     val shown = steps[shownStep.coerceIn(0, lastStep)]
     val finishIncoming = shown.kind == OobeKind.Finish
 
@@ -427,8 +437,8 @@ internal fun OnboardingSetupScreen(
         }
     }
 
-    // 页内返回：先回上一页；第一页的系统返回交给外层翻转层跟手处理（见 OnboardingFlow），
-    // 顶栏返回按钮仍走 onBack()。完成页不允许返回。
+    // 页内返回先回上一页；第一页的系统返回交给外层形变层跟手收回（见 OnboardingFlow），
+    // 顶栏按钮仍走 onBack()。完成页不允许返回。
     NavigationBackHandlerFor(
         enabled = !policyOpen && current.kind != OobeKind.Finish && state.step > 0,
         onBackCompleted = { state.step-- },
@@ -505,15 +515,15 @@ internal fun OnboardingSetupScreen(
                     },
             ) {
                 // 整屏录一层：不透明的渐变底必须在层内，玻璃按钮才采得到东西。
-                // 翻转期间不录——内容每帧都在重画，跟着重录纯属浪费
+                // 形变期间也挂采样层，否则顶栏返回键采不到背景、没有玻璃效果。
                 Box(
-                    Modifier.fillMaxSize().then(
-                        if (settled) Modifier.layerBackdrop(
+                    Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(
                             dropdownBackdrop,
                             recordKey = dropdownRecordKey,
                             mustRecord = dropdownMustRecord,
-                        ) else Modifier,
-                    ),
+                        ),
                 ) {
                     // 实色垫底：底部玻璃按钮采样的是这一层，整层透明会让它采到空气、
                     // 渲染成一块没有内容的玻璃。所有页面都垫，完成页叠在上面的流光也才有底
@@ -527,15 +537,35 @@ internal fun OnboardingSetupScreen(
                         },
                     )
 
-                    // 完成页：与欢迎页同一套流光 + 图标 / 字标，随切页进度整体淡入。
-                    // 流光必须画在这一层里（而不是宿主那层），否则玻璃按钮又采不到
+                    // 完成页用首页那套 HyperOS 光场（与欢迎页同一渲染链），随切页进度淡入；
+                    // 流光与字标（光场 shader 绘制）都须留在这一层，玻璃按钮才采得到。
                     if (finishIncoming) {
+                        val finishGlowState = remember {
+                            HyperOSBackdropState().apply {
+                                // 完成页不要重播入场，直接停在欢迎页流光的稳定态。
+                                lightProgress = 1f
+                                rippleProgress = 1f
+                                rippleOpacity = 1f
+                                waveProgress = 1.2f
+                                waveOpacity = 0.8f
+                                waveCenterY = 0.5f
+                                // 字标交给光场：与欢迎页同一套纹理/流光，停在入场完成态
+                                logoOpacity = 1f
+                                logoScale = 1f
+                                logoYRef = 0f
+                                buttonShadowAlpha = 0f
+                                settingProgress = 0f
+                            }
+                        }
                         Box(
                             Modifier
                                 .fillMaxSize()
                                 .graphicsLayer { alpha = stepProgress.value },
                         ) {
-                            OnboardingWelcomeBackdrop()
+                            HyperOSWelcomeBackdrop(
+                                state = finishGlowState,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
                         OobeFinishHero(
                             desc = shown.desc,
@@ -549,13 +579,6 @@ internal fun OnboardingSetupScreen(
                             .windowInsetsPadding(WindowInsets.safeDrawing),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        OobeActionBar(
-                            showBack = current.kind != OobeKind.Finish,
-                            onBack = {
-                                if (stepIndex == 0) onBack() else state.step = stepIndex - 1
-                            },
-                        )
-
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             val from = fromStep
                             if (from in steps.indices) {
@@ -566,6 +589,8 @@ internal fun OnboardingSetupScreen(
                                     old = true,
                                     progress = { stepProgress.value },
                                     blurSupported = blurSupported,
+                                    // 与当前页共用同一条开播时机（形变到 1/3 行程即可）
+                                    playLottie = playLottie,
                                     onOpenPrivacyPolicy = { openPolicy() },
                                 )
                             }
@@ -576,6 +601,7 @@ internal fun OnboardingSetupScreen(
                                 old = false,
                                 progress = { stepProgress.value },
                                 blurSupported = blurSupported,
+                                playLottie = playLottie,
                                 onOpenPrivacyPolicy = { openPolicy() },
                             )
 
@@ -598,6 +624,22 @@ internal fun OnboardingSetupScreen(
                     }
                 }
 
+                // 返回键与「继续」共用 dropdownBackdrop，且都置于录制层外，避免按钮入采样源形成循环采样。
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+                ) {
+                    OobeActionBar(
+                        showBack = current.kind != OobeKind.Finish,
+                        backdrop = dropdownBackdrop,
+                        onBack = {
+                            if (stepIndex == 0) onBack() else state.step = stepIndex - 1
+                        },
+                    )
+                }
+
                 OobePrimaryButton(
                     text = if (current.kind == OobeKind.Finish) {
                         OnboardingStr.start()
@@ -606,6 +648,10 @@ internal fun OnboardingSetupScreen(
                     },
                     backdrop = dropdownBackdrop,
                     enabled = buttonVisible && (current.kind != OobeKind.Terms || state.agreed),
+                    // 「开始使用」：白色填充 + 黑色文字
+                    primary = true,
+                    fillColor = if (current.kind == OobeKind.Finish) Color.White else null,
+                    textColor = if (current.kind == OobeKind.Finish) Color(0xFF000000) else null,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         // 出现时轻微上浮淡入，别在翻转尾巴上先冒出来
@@ -702,6 +748,7 @@ private fun OobeStepPage(
     old: Boolean,
     progress: () -> Float,
     blurSupported: Boolean,
+    playLottie: Boolean,
     onOpenPrivacyPolicy: () -> Unit,
 ) {
     Box(
@@ -725,7 +772,7 @@ private fun OobeStepPage(
                 }
             },
     ) {
-        OobeStepContent(step, state, backdrop, onOpenPrivacyPolicy)
+        OobeStepContent(step, state, backdrop, playLottie, onOpenPrivacyPolicy)
     }
 }
 
@@ -735,21 +782,25 @@ private fun OobeStepContent(
     page: OobeStep,
     state: OobeSetupState,
     backdrop: GlassBackdrop,
+    playLottie: Boolean,
     onOpenPrivacyPolicy: () -> Unit,
 ) {
     when (page.kind) {
         OobeKind.Terms -> StandardPage(
             page,
+            playLottie = playLottie,
             content = { TermsCard(onOpenPrivacyPolicy = onOpenPrivacyPolicy) },
         )
 
         OobeKind.Basic -> StandardPage(
             page,
+            playLottie = playLottie,
             content = { BasicSettingsCard(state, backdrop) },
         )
 
         OobeKind.Toggle -> StandardPage(
             page,
+            playLottie = playLottie,
             content = {
                 ToggleCard(
                     label = page.toggle ?: page.title,
@@ -759,7 +810,7 @@ private fun OobeStepContent(
             },
         )
 
-        // 完成页的图标 / 字标由本层单独铺（不进正文卡片），这里不再画东西
+        // 完成页字标由光场 shader 绘制，这里不画内容
         OobeKind.Finish -> Unit
 
         // 语言页是独立页面，不会走到这里
@@ -768,9 +819,8 @@ private fun OobeStepContent(
 }
 
 /**
- * 完成页：直接复用欢迎页的排版——图标落在 27%、字标落在 41%，下面就一句说明。
- *
- * 坐标按整屏算（不吃安全区、不进正文卡片），所以两页的图标与字标位置严格一致。
+ * 完成页说明文字：字标由光场 shader 画（与欢迎页同一套），中心在 41%，
+ * 行高约 47dp，说明落在字标下方。坐标按整屏算，不吃安全区。
  *
  * @param progress 切页进度，整页按它淡入
  */
@@ -786,20 +836,6 @@ private fun OobeFinishHero(
             // 进度只在绘制阶段读，淡入不触发重组
             .graphicsLayer { alpha = progress() },
     ) {
-        OobeAppIcon(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = maxHeight * 0.27f),
-        )
-        WelcomeWordmark(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = maxHeight * 0.41f + 13.dp),
-            alpha = { 1f },
-            scale = { 1f },
-            shimmer = true,
-        )
-        // 字标行高 47dp，往下留 27dp
         Text(
             text = desc(),
             modifier = Modifier
@@ -1273,74 +1309,91 @@ private class OobeFlipRevealShape(
     }
 }
 
-/** 顶栏：44dp 返回热区，其余留空（引导没有可跳过的页面）。 */
+/** 顶栏：与设置语言页同一颗液态玻璃返回键，56dp 高、左侧 16dp。 */
 @Composable
 private fun OobeActionBar(
     showBack: Boolean,
+    backdrop: GlassBackdrop,
     onBack: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .padding(horizontal = oobeHorizontalPadding(12.dp)),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 44dp 热区裁成圆形，按压反馈也是圆的
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(enabled = showBack, onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (showBack) {
-                Icon(
-                    imageVector = NexioIcons.ChevronBackward,
-                    contentDescription = OnboardingStr.back(),
-                    tint = TitleColor,
-                    modifier = Modifier.size(24.dp),
-                )
+        if (showBack) {
+            // 引导阶段固定浅色，跟语言页返回键保持一致
+            CompositionLocalProvider(LocalForcedDarkTheme provides false) {
+                AppNexioTheme(colors = rememberAppThemeColors(isDark = false, monetEnabled = false)) {
+                    IconButton(
+                        onClick = onBack,
+                        backdrop = backdrop,
+                        icon = NexioIcons.ChevronBackward,
+                        contentDescription = OnboardingStr.back(),
+                        iconSize = 24.dp,
+                        iconOffset = DpOffset(x = (-2).dp, y = 0.dp),
+                        iconTint = Color(0xE6000000),
+                        performHapticFeedback = false,
+                    )
+                }
             }
         }
     }
 }
 
-/** 底部按钮：复用应用的玻璃文字按钮，左右 18dp、距底 38dp。 */
+/** 底部按钮：复用应用的玻璃文字按钮，左右 28dp（与设置语言页一致）、距底 38dp。 */
 @Composable
 private fun OobePrimaryButton(
     text: String,
     backdrop: GlassBackdrop,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    primary: Boolean = true,
+    fillColor: Color? = null,
+    textColor: Color? = null,
     onClick: () -> Unit,
 ) {
     TextButton(
         text = text,
         enabled = enabled,
         backdrop = backdrop,
+        primary = primary,
+        fillColor = fillColor,
+        textColor = textColor,
         minHeight = 50.dp,
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = oobeHorizontalPadding(18.dp))
+            .padding(horizontal = 28.dp)
             .padding(bottom = 38.dp),
     )
 }
 
-/** 普通页骨架：48dp 留白 → 70dp 插图 → 标题块 → 内容区。 */
+/** 普通页骨架：62dp 留白 → 70dp 插图 → 标题块 → 内容区。 */
 @Composable
-private fun StandardPage(step: OobeStep, content: @Composable () -> Unit) {
+private fun StandardPage(
+    step: OobeStep,
+    playLottie: Boolean,
+    content: @Composable () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(48.dp))
+        // 与设置语言页对齐的起点留白；此 Column 在 safeDrawing 内，状态栏与顶栏高度已扣除，故为 62dp。
+        Spacer(Modifier.height(62.dp))
         // 固定占位：Lottie 异步解析，解析完前什么都不画；让它自己撑开会让整页跳一下
         Box(Modifier.size(70.dp)) {
             if (step.asset.isNotEmpty()) {
-                HyperLottie(asset = step.asset, modifier = Modifier.fillMaxSize())
+                // 页面露脸前不开播：形变浮层组合更早，从首帧播会在展开结束时停在末帧（常为空）。
+                HyperLottie(
+                    asset = step.asset,
+                    modifier = Modifier.fillMaxSize(),
+                    active = playLottie,
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -1348,8 +1401,9 @@ private fun StandardPage(step: OobeStep, content: @Composable () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 72.dp)
-                .padding(horizontal = oobeHorizontalPadding(12.dp)),
+                // 语言页标题区固定 96dp、左右 12dp
+                .height(96.dp)
+                .padding(horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (step.kind == OobeKind.Language) {
@@ -1360,8 +1414,9 @@ private fun StandardPage(step: OobeStep, content: @Composable () -> Unit) {
                     fontSize = 32.sp,
                     lineHeight = 42.sp,
                     fontWeight = FontWeight.Medium,
+                    fontFamily = FontFamily.SansSerif,
                     textAlign = TextAlign.Center,
-                    color = TitleColor,
+                    color = Color(0xE6000000),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -1373,13 +1428,13 @@ private fun StandardPage(step: OobeStep, content: @Composable () -> Unit) {
                     color = SummaryColor,
                 )
             }
-            Spacer(Modifier.height(9.dp))
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = oobeHorizontalPadding(16.dp)),
+                // 语言页列表左右 28dp，内容区沿用同一口径
+                .padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(20.dp))
@@ -1588,9 +1643,16 @@ private object LottieJson {
     }
 }
 
-/** 原样播放 APK 里的 Lottie 素材，只播一次并停在末帧。 */
+/**
+ * 原样播放 APK 里的 Lottie 素材，只播一次并停在末帧。
+ * @param active 页面露脸前保持 false，避免组合时即播完、露出时只剩静止末帧；翻回 true 会重播。
+ */
 @Composable
-private fun HyperLottie(asset: String, modifier: Modifier = Modifier) {
+internal fun HyperLottie(
+    asset: String,
+    modifier: Modifier = Modifier,
+    active: Boolean = true,
+) {
     val json by produceState<String?>(initialValue = null, asset) {
         value = runCatching { LottieJson.load(asset) }.getOrNull()
     }
@@ -1599,6 +1661,9 @@ private fun HyperLottie(asset: String, modifier: Modifier = Modifier) {
     val composition by rememberLottieComposition(LottieCompositionSpec.JsonString(text))
     val painter = rememberLottiePainter(
         composition = composition,
+        isPlaying = active,
+        // 返回再进来要重播，不能接着上次停下的末帧
+        restartOnPlay = true,
         iterations = 1,
         useCompositionFrameRate = true,
         // 动画里的图层会画到合成边界之外，默认会被裁掉

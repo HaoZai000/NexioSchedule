@@ -114,16 +114,15 @@ import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
 import com.haooz.nexioui.theme.NexioTheme
 import kotlin.time.Duration.Companion.milliseconds
 
-/** 宿主注入的位图回收（Android 主动 recycle，其余平台留 null 交 GC）：全屏快照单张十几 MB，靠 GC 会拖慢主界面。 */
+/** 宿主注入的位图回收：Android 主动 recycle，其余平台留 null 交 GC；全屏快照较大，靠 GC 会拖慢主界面。 */
 var bitmapRecycler: ((ImageBitmap) -> Unit)? = null
 
-/** 点「课表外观」到开始截屏的等待：等按压动效收干净再截，所有入口共用，调用点不要再各自 delay。 */
+/** 点「课表外观」到截屏的统一等待（等按压动效结束），所有入口共用，勿重复 delay。 */
 internal const val CUSTOMIZE_ENTRY_DELAY_MS = 320L
 
 /**
- * 课表主界面外壳：注入宿主能力、搭好采样层，再交给 [CourseScheduleAppMainContent] 与 [CourseScheduleAppOverlayLayers]。
- * 平台差异走参数（不支持传 null 即不渲染）；宿主参数写进 [CourseScheduleAppState] 普通字段，
- * collectAsState 只留在本作用域；高频动画量只在 draw 阶段读。
+ * 课表主界面外壳：注入宿主能力、搭建采样层，内容交给 [CourseScheduleAppMainContent] 与 [CourseScheduleAppOverlayLayers]。
+ * 平台差异走参数（传 null 不渲染）；宿主参数写入 [CourseScheduleAppState] 普通字段，collectAsState 只留在本作用域。
  * @param resumeCount 宿主 resume 次数，>1 才刷新设置与课表，冷启动不重复全量刷新。
  * @param showUpdateSettings 设置页是否显示更新入口（如 iOS 走 App Store 时传 false）。
  */
@@ -146,11 +145,13 @@ fun CourseScheduleApp(
     todayAssistantCard: (@Composable (TodayAssistantCardData) -> Unit)? = null,
     updateController: UpdateController? = null,
     showUpdateSettings: Boolean = true,
+    /** 临时预览专用：控制宿主是否隐藏系统栏（非 Android 宿主不处理）。 */
+    onImmersiveChange: (Boolean) -> Unit = {},
 ) {
     // 语言偏好只在根组合恢复一次，AppLanguage.set 自己落盘
     remember { AppLanguage.init(LanguageStore.load()) }
 
-    // 未同意隐私政策就走引导（政策版本由宿主翻转该参数，实现全员重新同意）
+    // 未同意隐私政策则走引导；宿主翻转该参数可触发全员重新同意。
     var showOnboarding by remember { mutableStateOf(!privacyConsented) }
     LaunchedEffect(privacyConsented) {
         if (!privacyConsented) showOnboarding = true
@@ -267,9 +268,8 @@ fun CourseScheduleApp(
         hapticFeedback = LocalHapticFeedback.current
         coroutineScope = rememberCoroutineScope()
 
-        // ── 3. 采样层：壁纸与各页内容分层录制，再组合成「比底栏高一层」──
-        // 壁纸独占一层（屏幕坐标、切页静止）；页层只录本页内容、不含顶栏/菜单，
-        // 否则底栏和浮层会采到自己的 chrome 形成循环。
+        // ── 3. 采样层：壁纸与各页内容分层录制，组合在底栏之上 ──
+        // 壁纸独占一层（屏幕坐标、切页静止）；页层只录本页内容，避免采到 chrome 形成循环。
         wallpaperBackdrop = rememberLayerBackdrop()
         todayContentBackdrop = rememberLayerBackdrop()
         scheduleContentBackdrop = rememberLayerBackdrop()
@@ -286,9 +286,9 @@ fun CourseScheduleApp(
             courseManageContentBackdrop,
             switchScheduleContentBackdrop,
         )
-        // 「回到今日」按钮与底栏同属底部 chrome：一层只能有一个录制点，它单独一层再进组合层。
+        // 「回到今日」按钮单独一层再进组合层（一层只能有一个录制点）。
         backToNowSampleBackdrop = rememberLayerBackdrop()
-        // 宿主自绘底栏时 Compose 不画，底栏层录不到东西：摘掉，省掉每个玻璃节点的空采样。
+        // 宿主自绘底栏时 Compose 不画，摘掉底栏采样层以免空采样。
         if (LocalNativeBottomBarHost.current?.ownsBottomBar == true) {
             overlayGlassBackdrop = rememberCombinedBackdrop(
                 mainContentBackdrop, backToNowSampleBackdrop
@@ -319,8 +319,8 @@ fun CourseScheduleApp(
         // 首帧同步装好壁纸 + 卡片参数：首帧就是用户设定，不等下一帧、不做过渡
         ensureInitialCombination()
 
-        // 跟手高光：动画帧只写 glowAlpha，两个消费者（提饱和遮罩、高光）都在 draw 阶段读；
-        // 换成 animateFloatAsState(...).value 会让整个外壳逐帧重组。
+        // 跟手高光：动画帧只写 glowAlpha，消费者都在 draw 阶段读；
+        // 改用 animateFloatAsState(...).value 会让外壳逐帧重组。
         val glowProgress = remember { Animatable(if (glowShowing) 1f else 0f) }
         LaunchedEffect(glowShowing) {
             glowProgress.animateTo(
@@ -379,8 +379,13 @@ fun CourseScheduleApp(
         }
 
         // ── 6. 副作用：主题 / 系统栏 / 尺寸 ────────────────────────────────────
-        LaunchedEffect(effectiveIsDark, appSettingDark) {
-            onSystemBarsChanged(effectiveIsDark, appSettingDark)
+        LaunchedEffect(effectiveIsDark, appSettingDark, showOnboarding) {
+            // 引导层锁浅色主题，系统栏图标也锁深色，否则白底栏上会浮出白图标。
+            if (showOnboarding) {
+                onSystemBarsChanged(false, false)
+            } else {
+                onSystemBarsChanged(effectiveIsDark, appSettingDark)
+            }
         }
 
         // 尺寸变化（含自由窗口）：把当前变换从旧屏重映射到新屏
@@ -441,8 +446,7 @@ fun CourseScheduleApp(
         )
 
         // ── 7. 副作用：排班模式 ────────────────────────────────────────────────
-        // 设置页只投递请求，loading/pager 重排/VM 切换在常驻底座执行；
-        // 用 snapshotFlow 而非 key，避免 pending 变化时重组整个外壳。
+        // 设置页只投递请求，重排在常驻底座执行；用 snapshotFlow 而非 key，避免 pending 变化重组外壳。
         LaunchedEffect(Unit) {
             snapshotFlow { ShiftModeRequest.pending }.collect { pending ->
                 val target = pending ?: return@collect
@@ -463,8 +467,7 @@ fun CourseScheduleApp(
             railBlurResampleEpoch.intValue++
         }
 
-        // 平板/iOS 纵向 pager 与手机自绘平移共用同一状态源；pageCount 首帧前写入，
-        // 否则首次点底栏会被夹到 0。
+        // 纵向 pager 与自绘平移共用状态源；pageCount 须首帧前写入，否则首次点底栏被夹到 0。
         val tabInitial = selectedTab.coerceIn(0, mainPagerPageCount - 1)
         val switchTabState = rememberPageSwitchState(tabInitial)
         val verticalTabPager = rememberPagerState(
@@ -620,8 +623,7 @@ fun CourseScheduleApp(
 
         // ── 10. 副作用：内容区手势与宿主 chrome ────────────────────────────────
         latestMainTabSelected = onMainTabSelected
-        // 内容区一有手势就取消未完成的主 tab 平移并吸回当前页，避免露出隔壁页；
-        // 连接对象固定，重组时重建会打断进行中的手势判定。
+        // 内容区手势会取消未完成的主 tab 平移并吸回当前页；连接对象固定，重建会打断手势判定。
         val cancelMainTabAnim: () -> Unit = {
             if (mainTabPosition.isAnimating || abs(mainTabPosition.offsetFraction) > 0.001f) {
                 val target = mainTabPosition.currentPage
@@ -758,8 +760,8 @@ fun CourseScheduleApp(
                 }
             }
 
-            // 液态玻璃重录指纹：结构量变了才 markNeedsRecord。List 必须 remember 出稳定实例；
-            // 颜色 getter 先读进局部变量，避免每次 equals 都强制重录。
+            // 液态玻璃重录指纹：结构量变了才 markNeedsRecord；List 须 remember 稳定实例，
+            // 颜色先读进局部变量，避免每次 equals 强制重录。
             val dynamicColor = NexioTheme.isDynamicColor
             val scheme = NexioTheme.colorScheme
             val themeBackdropKey = remember(
@@ -828,8 +830,8 @@ fun CourseScheduleApp(
                 // 侧栏进度只在 draw 阶段读，不进组合
                 val navSampling = TabletNavSamplingTracker()
                 var lastBlurEpoch = -1
-                // 今日页只在落定后补录：用 settledPage 而非 currentPage（半页时补录还是半页内容）；
-                // 初值 -1 不在 remember 里读它，否则订阅组合、每翻一页白重组外壳
+                // 今日页只在落定后补录：用 settledPage 而非 currentPage（半页补录仍是半页内容）；
+                // 初值 -1 勿在 remember 里读，否则订阅并每翻一页白重组外壳。
                 var lastTodayPage = -1
                 {
                     val epoch = railBlurResampleEpoch.intValue
@@ -915,7 +917,7 @@ fun CourseScheduleApp(
                 }
             }
 
-            // 首启引导盖在所有内容之上，隐私同意在其中完成
+            // 首启引导盖在最上层，隐私同意在其中完成。
             if (showOnboarding) {
                 OnboardingFlow(
                     onFinish = { showOnboarding = false },

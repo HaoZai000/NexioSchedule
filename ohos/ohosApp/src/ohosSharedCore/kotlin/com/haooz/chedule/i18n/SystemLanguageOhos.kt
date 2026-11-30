@@ -8,3 +8,6 @@ package com.haooz.chedule.i18n
  * 接桥后改为同步查询即可，调用点不用动。
  */
 actual fun systemLanguageTag(): String = "zh"
+
+/** 鸿蒙暂未接 NAPI 语言桥，按大陆简体默认。 */
+actual fun systemLocaleTag(): String = "zh-Hans-CN"

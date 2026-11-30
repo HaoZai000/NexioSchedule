@@ -83,10 +83,7 @@ class MainActivity : ComponentActivity() {
         /** 二级页侧栏点选主 tab */
         const val EXTRA_MAIN_TAB = "extra_main_tab"
 
-        // 跨 Activity 重建复用，避免每次启动重新解码壁纸。
-        // 壁纸与变换已下沉到 :ui-shared 的 WallpaperStore（桌面/iOS 的 CourseScheduleApp
-        // 读同一份），这里只是**只读转发** —— 写一律走 WallpaperStore.setCached/saveTransform。
-        // 进程内跨 Activity 重建复用，与迁移前一致。
+        // 缓存由 WallpaperStore 统一持有，供跨 Activity 重建复用；这里只读转发，写入走 saveTransform。
         val cachedWallpaperBitmap: android.graphics.Bitmap?
             get() = com.haooz.chedule.data.WallpaperStore.currentImageBitmap()?.asAndroidBitmap()
 
@@ -131,11 +128,8 @@ class MainActivity : ComponentActivity() {
         private set
 
     /**
-     * 由 Intent 触发、需要路由跳转的待处理路由（目前是「打开提醒设置」深链）。
-     *
-     * 这类 intent 在 `onCreate`/`onNewIntent` 里到达，那时要么 Compose 还没起来、
-     * 要么已经起来 —— 统一记成状态，由 setContent 里的 LaunchedEffect 消费，
-     * 避免在 Activity 层直接 startActivity（那会绕过单宿主）。
+     * 由 Intent 触发的待跳转路由（提醒设置深链）。
+     * 记成状态交 setContent 的 LaunchedEffect 消费，避免在 Activity 层直接 startActivity 绕过单宿主。
      */
     var pendingRoute by mutableStateOf<com.haooz.chedule.ui.navigation.AppRoute?>(null)
         private set
@@ -177,8 +171,7 @@ class MainActivity : ComponentActivity() {
         }
         refreshWidgetsIfLaunchedFromWidget(intent)
 
-        // 默认不启用：只有"退出即隐藏后台"开启时才启用（见 syncBackCallback），
-        // 其余情况交回系统默认返回，保证预测性返回动画可用
+        // 仅"退出即隐藏后台"开启时启用，其余交回系统默认返回以保留预测性返回动画。
         backCallback = object : androidx.activity.OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
                 handleBackNavigation()
@@ -202,24 +195,22 @@ class MainActivity : ComponentActivity() {
         updateFreeformWindowState()
         handleReminderSettingsIntent(intent)
 
-        // 提醒调度与超级岛 Shizuku 初始化与首帧无关，放到 IO，不抢主线程
+        // 提醒与超级岛初始化与首帧无关，放到 IO 线程避免抢占主线程。
         val appContext = applicationContext
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             CourseReminderHelper.startReminderService(appContext)
             IslandNotificationHelper.init(appContext)
         }
 
-        // 同步隐私同意状态到可观察状态：主界面已预加载，依赖同意的副作用据此判断是否可执行。
-        // 设备信息上报不在这里做，改为按同意状态触发（见 setContent 内的 LaunchedEffect），
-        // 否则首次在引导里同意时不会上报。
+        // 刷新隐私同意为可观察状态；上报由 setContent 内的 LaunchedEffect 按同意状态触发（首次同意发生在引导里）。
         PrivacyConsent.refresh()
 
 
         setContent {
             CourseScheduleTheme {
-                // 隐私同意由首启引导接管：这里只观察状态，不再弹单独的同意弹窗
+                // 隐私同意由首启引导接管，这里只观察状态。
                 val privacyAgreed by PrivacyConsent.consented.collectAsState()
-                // 合规：仅在用户同意隐私政策后才上报设备信息；首次同意发生在引导里，这里同样会触发
+                // 仅在同意隐私政策后上报设备信息，首次在引导里同意也会触发。
                 LaunchedEffect(privacyAgreed) {
                     if (privacyAgreed) {
                         StatsReporter.reportActive()
@@ -227,9 +218,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val router = rememberAppRouter()
-                // 主界面（常驻底座，不在 AppNavHost 的 AnimatedContent 里）的首层转场进度。
-                // 栈被 rememberSaveable 恢复成非空时（旋转 / 进程重建），主界面应已是「被盖住」的 1，
-                // 不能从 0 起步白播一次进入动画。
+                // 主界面常驻底座的首层转场进度；栈恢复成非空时从 1 起步，避免白播进入动画。
                 val mainTransition = rememberNavTransitionState(
                     initialValue = if (router.hasOverlay) 1f else 0f,
                 )
@@ -270,7 +259,7 @@ class MainActivity : ComponentActivity() {
                         else syncSystemBars(lastStatusDark, lastNavDark)
                     }
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // 壳层引导：天气在课表页顶栏也要显示，不能等切到今日页才加载
+                        // 天气提前加载，课表页顶栏也要显示。
                         WeatherBootstrap()
 
                         // ── 主界面常驻底座 ──
@@ -296,13 +285,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeCount++
-        // 同步返回回调：仅"退出即隐藏后台"开启时需要自定义回调（moveTaskToBack），
-        // 其余情况交回系统默认返回（finish），保留 Android 14+ 的预测性返回动画
+        // 仅"退出即隐藏后台"开启时启用自定义回调，其余交回系统默认返回以保留预测性返回动画。
         syncBackCallback()
     }
 
-    // 仅"退出即隐藏后台"开启时才启用自定义返回回调，
-    // 让系统把手势识别为默认返回并播放"返回桌面"动画
+    // 仅"退出即隐藏后台"开启时启用自定义返回回调（moveTaskToBack）。
     private fun syncBackCallback() {
         val hideBackground = AppStorage.store("app_preferences")
             .getBoolean("hide_background", false)
@@ -328,7 +315,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleBackNavigation() {
-        // 仅在"退出即隐藏后台"开启时回调才被启用，这里直接走隐藏后台逻辑
+        // 回调仅在"退出即隐藏后台"开启时启用，这里直接隐藏后台。
         applyHideFromRecents(true)
         moveTaskToBack(true)
     }
@@ -342,8 +329,7 @@ class MainActivity : ComponentActivity() {
             ) == true
         ) {
             intent.removeExtra(CourseReminderHelper.EXTRA_OPEN_REMINDER_SETTINGS)
-            // 课程提醒已改成路由，这里不能再 startActivity —— 记成「待跳转」，
-            // 由 setContent 里的 LaunchedEffect 消费（onCreate 时 Compose 还没起来）。
+            // 提醒设置改走路由，记成待跳转由 LaunchedEffect 消费（onCreate 时 Compose 未起）。
             pendingRoute = com.haooz.chedule.ui.navigation.AppRoute.CourseReminder
         }
     }
@@ -419,11 +405,8 @@ private fun computeWallpaperIsLight(bitmap: android.graphics.Bitmap?): Boolean? 
 }
 
 /**
- * 按屏幕宽高降采样解码相册选图（cover 口径：缩后仍覆盖屏幕，只缩不扩）。
- * 相册原图可达 50MP+，全尺寸 ARGB_8888 解码是选壁纸路径 OOM 的主因。
- * 部分机型/云相册 URI 一次 open 不稳，先落到缓存文件再解码。
- *
- * target 是方向感知的 (宽, 高)，与保存侧 [com.haooz.chedule.data.WallpaperStore] 的 cover 策略同口径。
+ * 按屏幕宽高降采样解码相册图，cover 口径（只缩不扩）与保存侧一致。
+ * 原图可达 50MP+，全尺寸解码易 OOM；URI 一次读取不稳时回退缓存文件解码。
  */
 internal fun decodeWallpaperSampled(
     context: Context,
@@ -445,9 +428,7 @@ internal fun decodeWallpaperSampled(
     fun downscaleIfNeeded(decoded: android.graphics.Bitmap?): android.graphics.Bitmap? {
         decoded ?: return null
         if (decoded.width <= 0 || decoded.height <= 0) return null
-        // cover：按「缩后仍覆盖屏幕」的倍率缩（max）。用 fit（min）会把横图砍到
-        // 屏宽以内 —— 方向感知 target 下 4000×3000 会被 min(1256/4000, 2760/3000)
-        // 缩成 1256×942，比保存侧再缩还小，显示放大近 3 倍，比不修更糊。
+        // 按 max 倍率缩（cover）保证仍覆盖屏幕；用 min（fit）会把横图缩得比保存侧更小、显示更糊。
         val cover = maxOf(
             targetW / decoded.width.toFloat(),
             targetH / decoded.height.toFloat(),
@@ -532,14 +513,10 @@ private fun recycleIndependentBitmap(
 
 
 // ── Android 装配层 ──────────────────────────────────────────────────────────
-//
-// Android 专有能力在这里逐项注入：系统栏 / 相册选壁纸（launcher + 降采样解码）/ 分享 /
-// 外部分享文件读取 / 节假日提醒重排 / 设置页 8 个平台 dest / 今日助手卡 / 更新 / 位图回收。
-// 共享页只认回调，不认平台类型。
+// 系统栏、选壁纸、分享、文件读取、提醒重排、今日卡、更新、位图回收在此注入；共享层只认回调。
 
 /**
- * 位图回收注入：ImageBitmap 无 recycle()，共享层的快照回收点经此回调落到 Android Bitmap。
- * isRecycled 检查在这里做，共享层只管「该不该回收」（身份比对）。
+ * 共享层快照回收回调落到 Android Bitmap.recycle()；isRecycled 检查在此做，共享层只决定该不该回收。
  */
 private val SharedBitmapRecycler: (ImageBitmap) -> Unit = { image ->
     runCatching {
@@ -596,6 +573,17 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
         onSystemBarsChanged = { statusDark, navDark ->
             activity?.syncSystemBars(statusDark, navDark)
         },
+        onImmersiveChange = { immersive ->
+            val window = activity?.window ?: return@CourseScheduleApp
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (immersive) {
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        },
         onHolidayDataChanged = { CourseReminderHelper.onHolidayDataChanged(context) },
         onPickWallpaperImage = { onPicked ->
             pendingWallpaperPicked = onPicked
@@ -649,8 +637,7 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
             AndroidSettingsPane(args)
         },
         todayAssistantCard = { d ->
-            // 天气/定位是 Android 能力（LocationManager），在宿主算好传给共享卡片；
-            // 抓取与多源融合在 :ui-shared 的 weather/，卡片与详情页共用同一份缓存
+            // 天气/定位由宿主算好传给共享卡片，缓存与详情页共用。
             val (weather, hasLocationPermission, requestLocation) = rememberWeather()
             val router = LocalAppRouter.current
             TodayAssistantCard(

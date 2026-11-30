@@ -16,11 +16,8 @@ import java.lang.reflect.Method
 import java.util.Locale
 
 /**
- * Miuix 视觉效果的统一设备策略。
- *
- * HyperOS 侧沿用 HyperCeiler 的判断思路：MIUI Lite / Middle 策略、系统模糊能力和
- * 用户的系统模糊开关任一不满足时都停用模糊。其他系统按物理内存判断，标称 8 GB
- * 设备不会因为系统保留内存而被误判为低性能设备。
+ * Miuix 昂贵视觉效果的统一设备策略：低内存设备一律关闭；
+ * HyperOS 仅排除 Lite/Middle 策略，其他系统按标称内存 ≥8GB 判定。
  */
 object MiuixVisualEffectsPolicy {
     private const val MIN_NON_HYPER_OS_MEMORY_GIB = 8L
@@ -34,7 +31,7 @@ object MiuixVisualEffectsPolicy {
         val profile = deviceProfile(appContext)
         if (profile.lowRamDevice) return false
 
-        return if (profile.isHyperOs) {
+        return if (profile.isHyperOS) {
             !profile.usesMiuiLiteStrategy
         } else {
             profile.advertisedMemoryGiB >= MIN_NON_HYPER_OS_MEMORY_GIB
@@ -50,7 +47,7 @@ object MiuixVisualEffectsPolicy {
 
     private fun detectDeviceProfile(context: Context): DeviceProfile {
         val appContext = context.applicationContext
-        val isHyperOs = isHyperOsRuntime()
+        val isHyperOS = isHyperOSRuntime()
         val activityManager = appContext
             .getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memoryInfo = ActivityManager.MemoryInfo()
@@ -60,19 +57,19 @@ object MiuixVisualEffectsPolicy {
         val advertisedMemoryGiB = if (memoryInfo.totalMem > 0L) {
             (memoryInfo.totalMem + GIB_BYTES - 1L) / GIB_BYTES
         } else {
-            // 无法读取内存时不武断关闭效果，仍交由平台能力检查兜底。
+            // 读不到内存时按高内存处理，不武断关闭效果。
             Long.MAX_VALUE
         }
 
         return DeviceProfile(
-            isHyperOs = isHyperOs,
-            usesMiuiLiteStrategy = isHyperOs && usesMiuiLiteStrategy(appContext),
+            isHyperOS = isHyperOS,
+            usesMiuiLiteStrategy = isHyperOS && usesMiuiLiteStrategy(appContext),
             lowRamDevice = activityManager?.isLowRamDevice == true,
             advertisedMemoryGiB = advertisedMemoryGiB,
         )
     }
 
-    private fun isHyperOsRuntime(): Boolean {
+    private fun isHyperOSRuntime(): Boolean {
         val manufacturer = Build.MANUFACTURER.lowercase(Locale.ROOT)
         val brand = Build.BRAND.lowercase(Locale.ROOT)
         val xiaomiBrand = manufacturer in XIAOMI_BRANDS || brand in XIAOMI_BRANDS
@@ -126,7 +123,7 @@ object MiuixVisualEffectsPolicy {
     }
 
     private data class DeviceProfile(
-        val isHyperOs: Boolean,
+        val isHyperOS: Boolean,
         val usesMiuiLiteStrategy: Boolean,
         val lowRamDevice: Boolean,
         val advertisedMemoryGiB: Long,

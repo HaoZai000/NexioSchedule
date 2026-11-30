@@ -13,6 +13,16 @@ enum class LanguagePref {
     /** 简体中文。 */
     ZH,
 
+    /**
+     * 繁體中文：暂无独立文案表，[AppLanguage.resolved] 映射为 [AppLang.ZH]，界面显示简体字。
+     */
+    ZH_HANT,
+
+    /**
+     * 日本語：暂无独立文案表，[AppLanguage.resolved] 回退为 [AppLang.EN]（英文）。
+     */
+    JA,
+
     /** English。 */
     EN,
 }
@@ -20,10 +30,26 @@ enum class LanguagePref {
 /** 解析后的应用语言。 */
 enum class AppLang { ZH, EN }
 
+/** 系统区域：用于字标文案与语言页默认选中，区分简中/台/港/日/其它。 */
+enum class SystemRegion { ZH_CN, ZH_TW, ZH_HK, JA, OTHER }
+
+/** 按系统 locale 判定区域：优先看文字系统，再看地区。 */
+fun systemRegion(): SystemRegion {
+    val tag = systemLocaleTag().lowercase().replace('_', '-')
+    if (tag.isEmpty()) return SystemRegion.OTHER
+    if (tag.startsWith("ja")) return SystemRegion.JA
+    if (tag.startsWith("zh")) {
+        if (tag.contains("hant") || tag.contains("tw") || tag.contains("hk") || tag.contains("mo")) {
+            return if (tag.contains("hk") || tag.contains("mo")) SystemRegion.ZH_HK else SystemRegion.ZH_TW
+        }
+        return SystemRegion.ZH_CN
+    }
+    return SystemRegion.OTHER
+}
+
 /**
- * 应用语言中枢。`pref` 为用户选择（含「跟随系统」），宿主持久化，启动时 [init]、设置页变更时 [set]。
- * `resolved` 为最终生效语言，底层是 Compose 快照状态：组合内读取随切换自动重组，非 Composable 读取为当前值。
- * 界面文案经 [L10n]（`L(...)`）取值，缓存 `isZh` 判断结果会导致语言切换不生效。
+ * 语言中枢：pref 为用户选择（宿主持久化，[init]/[set] 更新），resolved 为生效语言。
+ * resolved 底层是 Compose 快照状态，切换自动重组；文案经 [L10n] 取值，勿缓存 isZh。
  */
 object AppLanguage {
 
@@ -34,13 +60,37 @@ object AppLanguage {
     val resolved: AppLang
         get() = when (pref) {
             LanguagePref.ZH -> AppLang.ZH
+            // 繁体映射为中文（显示简体字），暂无独立文案。
+            LanguagePref.ZH_HANT -> AppLang.ZH
             LanguagePref.EN -> AppLang.EN
+            // 日文回退英文，暂无独立文案。
+            LanguagePref.JA -> AppLang.EN
             LanguagePref.SYSTEM ->
                 if (systemLanguageTag().startsWith("zh", ignoreCase = true)) AppLang.ZH else AppLang.EN
         }
 
     /** 当前是否中文界面。 */
     val isZh: Boolean get() = resolved == AppLang.ZH
+
+    /** 字标区域：显式偏好优先，SYSTEM 时按系统区域。繁体偏好下港台按系统地区细分。 */
+    val wordmarkRegion: SystemRegion
+        get() = when (pref) {
+            LanguagePref.SYSTEM -> systemRegion()
+            LanguagePref.ZH -> SystemRegion.ZH_CN
+            LanguagePref.ZH_HANT ->
+                if (systemRegion() == SystemRegion.ZH_HK) SystemRegion.ZH_HK else SystemRegion.ZH_TW
+            LanguagePref.JA -> SystemRegion.JA
+            LanguagePref.EN -> SystemRegion.OTHER
+        }
+
+    /** 系统区域对应的语言偏好，供语言页默认选中。 */
+    val systemPref: LanguagePref
+        get() = when (systemRegion()) {
+            SystemRegion.ZH_CN -> LanguagePref.ZH
+            SystemRegion.ZH_TW, SystemRegion.ZH_HK -> LanguagePref.ZH_HANT
+            SystemRegion.JA -> LanguagePref.JA
+            SystemRegion.OTHER -> LanguagePref.EN
+        }
 
     /** 启动时恢复持久化的偏好；未初始化前按「跟随系统」。 */
     fun init(saved: LanguagePref) {

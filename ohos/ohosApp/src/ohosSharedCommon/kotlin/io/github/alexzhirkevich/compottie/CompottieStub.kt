@@ -14,9 +14,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 
 /**
- * 鸿蒙端兜底：上游 compottie 没有 ohos 变体。
- *
- * 只提供首启引导用到的 API 面，行为是「占位不播放」——动画位仍按传入的 modifier 占住布局。
+ * 鸿蒙端兜底（上游无 ohos 变体）：只提供引导用到的 API，占位不播放，按 modifier 占住布局。
  */
 class LottieComposition
 
@@ -36,6 +34,8 @@ fun rememberLottieComposition(spec: LottieCompositionSpec): State<LottieComposit
 @Composable
 fun rememberLottiePainter(
     composition: LottieComposition?,
+    isPlaying: Boolean = true,
+    restartOnPlay: Boolean = true,
     iterations: Int = 1,
     useCompositionFrameRate: Boolean = false,
     clipToCompositionBounds: Boolean = true,
