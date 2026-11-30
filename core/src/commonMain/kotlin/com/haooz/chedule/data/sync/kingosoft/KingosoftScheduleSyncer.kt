@@ -72,7 +72,9 @@ object KingosoftScheduleSyncer {
         _activeSchedule.value = scheduleId
         try {
             val weeks = fetchWeeks(config)
-            val parsed = KingosoftScheduleParser.aggregateWeeks(scheduleId, weeks, Course.courseColors, config.syncScopeId)
+            val parsed = KingosoftScheduleParser.aggregateWeeks(
+                scheduleId, weeks, Course.courseColors, config.syncScopeId, config.simplifyClassroom,
+            )
             check(parsed.courses.isNotEmpty()) {
                 displayText("教务系统没有返回有效课程，原课表未改动", "No valid courses returned. Your schedule was not changed.")
             }

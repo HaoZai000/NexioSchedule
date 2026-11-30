@@ -836,6 +836,15 @@ private fun KingosoftConfigDialog(
     ) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             KingosoftConfigFields(draft, hasStoredKey = lastInitial.encrptKey.isNotEmpty(), enabled = true) { draft = it }
+            SwitchPreference(
+                title = SettingsStr.kingosoftSimplifyClassroom(),
+                summary = SettingsStr.kingosoftSimplifyClassroomSummary(),
+                checked = draft.simplifyClassroom,
+                onCheckedChange = { checked ->
+                    if (checked == draft.simplifyClassroom) return@SwitchPreference
+                    draft = draft.copy(simplifyClassroom = checked)
+                },
+            )
             error?.let { Text(text = it) }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FlatTextButton(text = CommonStr.cancel(), onClick = onDismiss, modifier = Modifier.weight(1f))

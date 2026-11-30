@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 data class KingosoftSyncConfig(
     val jwBaseUrl: String = "", val encrptKey: String = "", val userId: String = "",
     val userType: String = "STU", val autoSyncEnabled: Boolean = false,
+    val simplifyClassroom: Boolean = false,
     /** Course IDs must survive renaming a schedule, but not deleting it and reusing its name. */
     val syncScopeId: String = "",
 ) {
@@ -33,7 +34,9 @@ object KingosoftSyncStore {
     fun getConfig(id: String) = KingosoftSyncConfig(
         jwBaseUrl = prefs.getString("url:$id", ""), encrptKey = prefs.getString("key:$id", ""),
         userId = prefs.getString("user:$id", ""), userType = prefs.getString("type:$id", "STU"),
-        autoSyncEnabled = prefs.getBoolean("auto:$id", false), syncScopeId = prefs.getString("scope:$id", ""),
+        autoSyncEnabled = prefs.getBoolean("auto:$id", false),
+        simplifyClassroom = prefs.getBoolean("simplify:$id", false),
+        syncScopeId = prefs.getString("scope:$id", ""),
     )
 
     fun saveConfig(id: String, config: KingosoftSyncConfig): KingosoftSyncConfig {
@@ -58,6 +61,7 @@ object KingosoftSyncStore {
         putString("user:$id", config.userId)
         putString("type:$id", config.userType)
         putBoolean("auto:$id", config.autoSyncEnabled)
+        putBoolean("simplify:$id", config.simplifyClassroom)
         putString("scope:$id", config.syncScopeId)
     }
 
@@ -74,7 +78,7 @@ object KingosoftSyncStore {
     }
 
     private fun KeyValueEditor.clearSchedule(id: String) {
-        for (field in listOf("url", "key", "user", "type", "auto", "scope", "at", "summary")) remove("$field:$id")
+        for (field in listOf("url", "key", "user", "type", "auto", "simplify", "scope", "at", "summary")) remove("$field:$id")
     }
 
     fun onScheduleRenamed(oldId: String, newId: String) {

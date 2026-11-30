@@ -153,6 +153,16 @@ internal fun KingosoftImportBottomSheet(
                     draft = draft.copy(autoSyncEnabled = checked)
                 },
             )
+            SwitchPreference(
+                title = SettingsStr.kingosoftSimplifyClassroom(),
+                summary = SettingsStr.kingosoftSimplifyClassroomSummary(),
+                checked = draft.simplifyClassroom,
+                enabled = !isBusy,
+                onCheckedChange = { checked ->
+                    if (checked == draft.simplifyClassroom) return@SwitchPreference
+                    draft = draft.copy(simplifyClassroom = checked)
+                },
+            )
             error?.let { Text(text = it, color = NexioTheme.colorScheme.error) }
             FlatTextButton(
                 text = if (isBusy) SettingsStr.kingosoftSyncing() else SettingsStr.kingosoftImportNow(),

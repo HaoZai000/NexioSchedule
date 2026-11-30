@@ -92,8 +92,16 @@ object KingosoftScheduleParser {
         return weeks
     }
 
+    private val bracketedClassroom = Regex("""[\[［]([^\]］]+)[\]］]""")
+
+    internal fun formatClassroom(raw: String, simplify: Boolean): String {
+        if (!simplify) return raw
+        return bracketedClassroom.find(raw)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() } ?: raw
+    }
+
     fun aggregateWeeks(
-        scheduleId: String, weeks: List<KingosoftWeekPayload>, palette: List<Long>, syncScopeId: String = scheduleId,
+        scheduleId: String, weeks: List<KingosoftWeekPayload>, palette: List<Long>,
+        syncScopeId: String = scheduleId, simplifyClassroom: Boolean = false,
     ): KingosoftParsedSchedule {
         require(scheduleId.isNotBlank() && syncScopeId.isNotBlank() && weeks.isNotEmpty() && palette.isNotEmpty())
         val first = weeks.first()
@@ -123,7 +131,8 @@ object KingosoftScheduleParser {
                 slot.end, slot.room, slot.teacher).joinToString("|")
             Course(
                 id = "kg_" + KingosoftCodec.md5Hex(key).take(16), scheduleId = scheduleId,
-                name = entry.kcmc, teacher = slot.teacher, classroom = slot.room, dayOfWeek = slot.day,
+                name = entry.kcmc, teacher = slot.teacher,
+                classroom = formatClassroom(slot.room, simplifyClassroom), dayOfWeek = slot.day,
                 startSection = slot.start, endSection = slot.end, selectedWeeks = selected,
                 startWeek = selected.first(), endWeek = selected.last(), weekType = Course.WEEK_TYPE_ALL,
                 note = entry.bz.ifBlank { entry.txxx }.truncateNote(),

@@ -122,4 +122,18 @@ class KingosoftSyncTest {
         assertEquals(3, second.unchanged)
         assertEquals(result.merged, second.merged)
     }
+
+    @Test
+    fun simplifyClassroomExtractsBracketsWithoutChangingCourseId() {
+        val entries = listOf(
+            """{"kcmc":"Web","kcdm":"a","skbj":"1","rkjs":"T","skdd":"理工教学实验实训中心[S512电子商务实验室]","jcdm":"1,2"}""",
+            """{"kcmc":"策划","kcdm":"b","skbj":"1","rkjs":"T","skdd":"南三教学楼[南3203]","jcdm":"3,4"}""",
+            """{"kcmc":"体育","kcdm":"c","skbj":"1","rkjs":"T","skdd":"东湖校区操场","jcdm":"5,6"}""",
+        ).joinToString(",")
+        val w1 = week(1, entries)
+        val raw = KingosoftScheduleParser.aggregateWeeks("s", listOf(w1), listOf(1L), simplifyClassroom = false).courses
+        val simplified = KingosoftScheduleParser.aggregateWeeks("s", listOf(w1), listOf(1L), simplifyClassroom = true).courses
+        assertEquals(raw.map { it.id }, simplified.map { it.id })
+        assertEquals(listOf("S512电子商务实验室", "南3203", "东湖校区操场"), simplified.map { it.classroom })
+    }
 }
