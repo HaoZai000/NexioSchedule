@@ -57,6 +57,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
@@ -1057,6 +1058,11 @@ internal fun OobeFlipLayer(
                     // 左边往后压、右边翘起来 = 负向角；背面接着翻回来
                     rotationY = -OobeFlipDegrees * (1f + p)
                     alpha = if (p > 0.5f) 1f else 0f
+                    compositingStrategy = if (p > 0.5f && p < 1f) {
+                        CompositingStrategy.Offscreen
+                    } else {
+                        CompositingStrategy.Auto
+                    }
                 }
                 .arcBend(
                     shape = ArcBendShape.RightShrink,
@@ -1089,6 +1095,11 @@ internal fun OobeFlipLayer(
                     scaleY = frame.height / cardHeight
                     translationX = frame.dip
                     alpha = if (p <= 0.5f) 1f else 0f
+                    compositingStrategy = if (p > 0f && p <= 0.5f) {
+                        CompositingStrategy.Offscreen
+                    } else {
+                        CompositingStrategy.Auto
+                    }
                 }
                 // 第一段独立曲线：左内凹、右鼓起，动画里随 oobeFlipCurve 逐渐展开。
                 // 不再按卡片高度限幅，也不再与背面共用曲线。

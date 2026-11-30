@@ -1132,6 +1132,12 @@ internal fun UpdateChangelogMorphLayer(
                     }
                     .graphicsLayer {
                         val p = flip()
+                        // 先在平面上绘制 arcBend，避免 RuntimeShader 在倾斜画布上逆变换裁切框，导致离屏纹理超限丢失。
+                        compositingStrategy = if (p > 0.5f && p < 1f) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
                         val grown = heroGrowProgress(grow())
                         val scale = (cardWidth + (screenWidth - cardWidth) * grown) / screenWidth
                         // 缩放在裁切之前执行：可见高度要除以缩放，落到屏幕上才是那条矩形
@@ -1194,6 +1200,11 @@ internal fun UpdateChangelogMorphLayer(
                     }
                     .graphicsLayer {
                         val p = flip()
+                        compositingStrategy = if (p > 0f) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
                         cameraDistance = HeroFlipCamera * density
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
                         rotationX = HeroFlipDegrees * p
