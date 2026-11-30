@@ -118,7 +118,7 @@ object SettingsStr {
     val kingosoftUserType = L("用户类型", "User type")
     val kingosoftAutoSync = L("启动时自动同步", "Sync on startup")
     val kingosoftSimplifyClassroom = L("精简上课地点", "Shorten classroom names")
-    val kingosoftSimplifyClassroomSummary = L("仅保留方括号 [] 内的教室名称", "Keep only the text inside []")
+    val kingosoftSimplifyClassroomSummary = L("仅保留方括号内的文字", "Keep only the text inside square brackets")
     val kingosoftSyncNow = L("立即同步课表", "Sync schedule now")
     val kingosoftSyncing = L("同步中…", "Syncing…")
     val kingosoftNeverSynced = L("尚未同步", "Not synced yet")
