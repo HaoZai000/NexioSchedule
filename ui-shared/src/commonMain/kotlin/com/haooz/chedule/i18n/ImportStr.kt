@@ -187,8 +187,6 @@ object ImportStr {
     fun aiEduPreviewSkippedN(count: Int): String = L("已跳过 %d 门课程：缺少上课星期、节次或周次", "Skipped %d courses: missing weekday, period or weeks", "已略過 %d 門課程：缺少上課星期、節次或週次", "已略過 %d 門課程：缺少上課星期、節次或週次", "%d 件の授業をスキップしました：曜日、時限、または週が未設定です")(count)
     /** 草稿一门都用不了：告诉用户是「信息缺失被跳过」而不是「解析失败」 */
     fun aiEduDraftNothingUsable(count: Int): String = L("有 %d 门课程缺少上课星期、节次或周次，已全部跳过；请让 AI 补齐后再预览", "%d courses are missing weekday, period or weeks and were skipped; ask the AI to fill them in", "有 %d 門課程缺少上課星期、節次或週次，已全部略過；請讓 AI 補齊後再預覽", "有 %d 門課程缺少上課星期、節次或週次，已全部略過；請讓 AI 補齊後再預覽", "%d 件の授業に曜日・時限・週が不足しているため、すべてスキップしました。AI に補完させてからプレビューしてください")(count)
-    /** 追加导入时全部课程都已在课表里 */
-    val aiEduAppendNothingNew = L("没有新增课程：这些课都已在课表里", "Nothing new: these courses already exist", "沒有新增課程：這些課都已在課表裡", "沒有新增課程：這些課都已在課表裏", "新しい授業はありません：すべて既に時間割に登録されています")
     val aiEduImportDialogTitle = L("导入到选定的课表？", "Import into the selected schedule?", "匯入到選定的課表？", "導入到選定的課表？", "選択した時間割に読み込みますか？")
     val aiEduTargetSchedule = L("导入到课表", "Import into", "匯入到課表", "導入到課表", "時間割に読み込む")
     /** 确认弹窗摘要：目标课表原有门数 → 导入门数 */
@@ -197,7 +195,6 @@ object ImportStr {
     val aiEduSchoolLabel = L("学校名称", "School name", "學校名稱", "學校名稱", "学校名")
     val aiEduSchoolHint = L("导入后会把这次生成的脚本上传到服务器，同类教务系统的同学可以直接复用", "The script will be uploaded so others on the same system can reuse it", "匯入後會把這次產生的腳本上傳到伺服器，同類教務系統的同學可以直接重用", "匯入後會把這次產生的腳本上傳到伺服器，同類教務系統的同學可以直接重用", "インポート後、今回生成したスクリプトをサーバーにアップロードします。同じ学務システムの学生はそのまま再利用できます。")
     val aiEduCollapseSheet = L("收起", "Collapse", "收起", "收起", "折りたたむ")
-    val aiEduBackToChat = L("返回对话", "Back to chat", "返回對話", "返回對話", "チャットに戻る")
 
     // ── AI 教务导入：脚本历史 ──
     val aiEduHistory = L("历史", "History", "歷史", "歷史", "履歴")

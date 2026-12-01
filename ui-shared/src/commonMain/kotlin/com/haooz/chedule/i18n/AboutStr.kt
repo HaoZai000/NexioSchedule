@@ -27,12 +27,8 @@ object AboutStr {
 
     // ---- 关于页 ----
 
-    val communicationFeedback = L("问题反馈", "Report a Problem", "問題反饋", "問題反饋", "問題を報告")
     val projectRepo = L("项目仓库", "Project Repository", "專案倉庫", "項目倉庫", "プロジェクトのリポジトリ")
-    val donate = L("捐赠支持", "Donate", "捐贈支援", "捐贈支持", "寄付で応援")
 
-    /** 「捐赠支持」右侧摘要。 */
-    val buyCoffee = L("请作者喝杯咖啡", "Buy the author a coffee", "請作者喝杯咖啡", "請作者喝杯咖啡", "作者にコーヒーをごちそうする")
     val changelog = L("更新日志", "Changelog", "更新日誌", "更新日誌", "更新履歴")
     val specialThanks = L("特别致谢", "Special Thanks", "特別緻謝", "特別緻謝", "特別な感謝")
 
@@ -63,12 +59,8 @@ object AboutStr {
 
     // ---- 应用更新（设置页 + 更新弹窗共用） ----
 
-    val currentVersion = L("当前版本", "Current Version", "當前版本", "當前版本", "現在のバージョン")
     val latestVersionN = L("最新版本：%s", "Latest version: %s", "最新版本：%s", "最新版本：%s", "最新バージョン：%s")
     val checkForUpdates = L("检查更新", "Check for Updates", "檢查更新", "檢查更新", "更新を確認")
-
-    /** 「检查更新」右侧「有新版本」角标。 */
-    val newVersionAvailable = L("有新版本", "New Version Available", "有新版本", "有新版本", "新しいバージョンがあります")
 
     /** 更新弹窗标题。 */
     val newVersionFound = L("发现新版本", "Update Available", "發現新版本", "發現新版本", "新しいバージョンがあります")
@@ -86,16 +78,9 @@ object AboutStr {
     /** 更新页版本卡背面：新版本没有写更新说明时的占位 */
     val updateHasNoNotes = L("这个版本没有附更新说明", "This release has no notes", "這個版本沒有附更新說明", "這個版本沒有附更新説明", "このバージョンには更新履歴がありません")
 
-    /** 更新页版本卡背面：跳转完整更新日志。 */
-    val viewFullChangelog = L("查看全部更新日志", "View Full Changelog", "檢視全部更新日誌", "查看全部更新日誌", "すべての更新履歴を見る")
-
     /** 更新页版本卡背面：本次更新的条目数。 */
     val changelogItemCount = L("共 %d 项", "%d items", "共 %d 項", "共 %d 項", "計 %d 件")
 
-    /** 更新页版本卡背面：条目超出卡片可容纳数量。 */
-    val changelogMoreItems = L("还有 %d 项…", "and %d more…", "還有 %d 項…", "還有 %d 項…", "あと %d 件…")
-
-    val moreSettings = L("更多设置", "More Settings", "更多設定", "更多設定", "その他の設定")
     val stableChannel = L("稳定版", "Stable", "穩定版", "穩定版", "安定版")
     val updateChannel = L("更新通道", "Update Channel", "更新通道", "更新通道", "更新チャンネル")
     val downloadSource = L("下载源", "Download Source", "下載源", "下載源", "ダウンロード元")

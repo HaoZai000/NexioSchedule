@@ -39,22 +39,14 @@ object WeatherStr {
     val airHourlyTitle = L("24 小时空气", "Air over 24 h", "24 小時空氣", "24 小時空氣", "24時間の空気")
     val airUnits = L("单位 μg/m³（CO 为 mg/m³）", "μg/m³ (CO: mg/m³)", "單位 μg/m³（CO 為 mg/m³）", "單位 μg/m³（CO 為 mg/m³）", "単位 μg/m³（CO は mg/m³）")
     val indexTitle = L("生活指数", "Life indices", "生活指數", "生活指數", "生活指数")
-    val detailTitle = L("详细数据", "Details", "詳細資料", "詳細數據", "詳細データ")
     val moreInfo = L("查看更多信息", "See more", "檢視更多資訊", "查看更多資訊", "詳細を見る")
-    val alertTitle = L("气象预警", "Alerts", "氣象預警", "氣象預警", "気象警報")
     val alertIssued = L("%s 发布", "Issued at %s", "%s 釋出", "%s 發佈", "%s 発行")
     val alertSource = L("来源 · %s", "Source · %s", "來源 · %s", "來源 · %s", "ソース · %s")
     val alertExpand = L("展开全文", "Show all", "展開全文", "展開全文", "全文を表示")
     val alertCollapse = L("收起", "Show less", "收起", "收起", "折りたたむ")
-    val sourceTitle = L("数据来源", "Sources", "資料來源", "數據來源", "情報源")
 
     // ── 时间词 ──
     val now = L("现在", "Now", "現在", "現在", "現在")
-
-    /**
-     * 逐小时标签：`9:00` / `10:00`（不带前导零）。用钟点而不是「几点」——
-     * 一排数字在同一列里对齐，扫视比读汉字快。
-     */
     fun hourLabel(hour: Int): String = "$hour:00"
 
     /** 时间轴上的「现在」游标。 */
@@ -87,20 +79,13 @@ object WeatherStr {
     val uvIndex = L("紫外线", "UV index", "紫外線", "紫外線", "紫外線")
     val wind = L("风", "Wind", "風", "風", "風")
     val dewPoint = L("露点", "Dew point", "露點", "露點", "露点")
-    val cloudCover = L("云量", "Cloud cover", "雲量", "雲量", "雲量")
-    val precipitation = L("降水", "Precipitation", "降水", "降水", "降水")
     val sunrise = L("日出", "Sunrise", "日出", "日出", "日の出")
     val sunriseSunset = L("日出 / 日落", "Sunrise / sunset", "日出 / 日落", "日出 / 日落", "日の出 / 日没")
     val sunset = L("日落", "Sunset", "日落", "日落", "日の入り")
     val rainChance = L("降水概率", "Chance of rain", "降水機率", "降水概率", "降水確率")
-    val gust = L("阵风", "Gust", "陣風", "陣風", "突風")
-
-    // ── 单位 ──
-    val unitCelsius = L("°C", "°C", "°C", "°C", "°C")
     val unitKm = L("km", "km", "km", "km", "km")
     val unitHpa = L("hPa", "hPa", "hPa", "hPa", "hPa")
     val unitKmh = L("km/h", "km/h", "km/h", "km/h", "km/h")
-    val unitMm = L("mm", "mm", "mm", "mm", "mm")
     val unitPercent = L("%", "%", "%", "%", "%")
 
     // ── 详细数据瓦片：一句话解读 ──
@@ -167,8 +152,6 @@ object WeatherStr {
     val trendHourlyTitle = L("未来 24 小时", "Next 24 hours", "未來 24 小時", "未來 24 小時", "今後24時間")
     val trendDailyTitle = L("未来 7 天预报", "7-day forecast", "未來 7 天預報", "未來 7 天預報", "今後7日間の予報")
     val trendEmpty = L("数据源只给了当前读数，没有逐时 / 逐日预报", "The data source only provides the current reading, with no hourly or daily forecast", "資料來源只給了當前讀數，沒有逐時 / 逐日預報", "數據源只給了當前讀數，沒有逐時 / 逐日預報", "データソースからは現在の値のみ提供され、1時間ごと・1日ごとの予報はありません")
-    val trendTapHint = L("点开看走势", "Tap for the trend", "點開看走勢", "點開看走勢", "タップして推移を見る")
-    val daylight = L("日照", "Daylight", "日照", "日照", "日照時間")
 
     fun trendRange(high: String, low: String): String = L("最高 %s · 最低 %s", "High %s · Low %s", "最高 %s · 最低 %s", "最高 %s · 最低 %s", "最高 %s · 最低 %s")(high, low)
 
@@ -178,25 +161,18 @@ object WeatherStr {
     /** 7 天日照行："06:16 → 17:25"。 */
     fun sunSpan(rise: String, set: String): String = L("%s → %s", "%s → %s", "%s → %s", "%s → %s", "%s → %s")(rise, set)
 
-    /** 日照时长："11小时9分"。 */
-    fun hoursMinutes(hours: Int, minutes: Int): String = L("%d小时%d分", "%dh %dm", "%d小時%d分", "%d小時%d分", "%d時間%d分")(hours, minutes)
-
     // ── 空气质量 ──
-    val primaryPollutant = L("首要污染物", "Main pollutant", "首要汙染物", "首要污染物", "主要汚染物質")
     val primaryPollutantFormat = L("首要污染物 %s", "Main pollutant %s", "首要汙染物 %s", "首要污染物 %s", "主要汚染物質 %s")
 
     fun primaryPollutantValue(name: String): String = primaryPollutantFormat(name)
     val aqiMissing = L("数据源没有给 AQI，只列浓度", "No AQI from sources; concentrations only", "資料來源沒有給 AQI，只列濃度", "數據源沒有給 AQI，只列濃度", "データソースに AQI がなく、濃度のみ示されています")
 
     // ── 底部详情面板 ──
-    val daytime = L("白天", "Day", "白天", "白天", "日中")
-    val nighttime = L("夜间", "Night", "夜間", "夜間", "夜間")
     val allDaysTitle = L("每日详情", "Daily details", "每日詳情", "每日詳情", "毎日の詳細")
 
     fun monthDay(month: Int, day: Int): String = L("%d月%d日", "%d/%d", "%d月%d日", "%d月%d日", "%d月%d日")(month, day)
 
     // ── 其它 ──
-    val emptyIndices = L("这个位置的生活指数暂时没有", "No life indices for this location", "這個位置的生活指數暫時沒有", "這個位置的生活指數暫時沒有", "この場所の生活指数はまだありません")
     val multiSourceNote = L("多家源加权融合，温度取中位数", "Weighted blend; temperature is a weighted median", "多家源加權融合，溫度取中位數", "多家源加權融合，温度取中位數", "複数の情報源を重み付けで統合し、気温は中央値を採用")
     val singleSourceNote = L("单一数据源，未融合", "Single source, not blended", "單一資料來源，未融合", "單一數據源，未融合", "単一の情報源、未統合")
 

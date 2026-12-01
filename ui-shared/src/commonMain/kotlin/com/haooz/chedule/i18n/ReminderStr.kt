@@ -19,8 +19,6 @@ object ReminderStr {
     val sectionRangeN = L("第%d-%d节", "Period %d-%d", "第%d-%d節", "第%d-%d節", "第%d〜%d時限")
     val sectionRangeFromN = L("第%d节起", "From period %d", "第%d節起", "第%d節起", "第%d時限から")
     val sectionRangeUntilN = L("第1-%d节", "Period 1-%d", "第1-%d節", "第1-%d節", "第1〜%d時限")
-    val sectionStart = L("起始节", "From", "起始節", "起始節", "開始時限")
-    val sectionEnd = L("结束节", "To", "結束節", "結束節", "終了時限")
     val sectionN = L("第%d节", "P%d", "第%d節", "第%d節", "第%d時限")
     val sectionRangeHint =
         L("只提醒上课时间在「起始节上课 ~ 结束节下课」之间的课程（含自定义时间的课）", "Reminds only classes starting between the first period's start and the last period's end (custom-time classes included)", "只提醒上課時間在「起始節上課 ~ 結束節下課」之間的課程（含自定義時間的課）", "只提醒上課時間在「起始節上課 ~ 結束節下課」之間的課程（含自定義時間的課）", "「開始時限の開始時刻〜終了時限の終了時刻」の間の授業のみ通知します（カスタム時刻の授業を含む）")

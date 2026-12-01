@@ -27,8 +27,6 @@ object HolidayStr {
         L("日", "S", "日", "日", "日"),
     )
 
-    // ---- 通用 ----
-    val monthN = L("%d月", "%d", "%d月", "%d月", "%d月")
     val monthDayN = L("%d月%d日", "%d/%d", "%d月%d日", "%d月%d日", "%d月%d日")
     val prevMonth = L("上个月", "Previous month", "上個月", "上個月", "前の月")
     val nextMonth = L("下个月", "Next month", "下個月", "下個月", "次の月")
@@ -55,12 +53,8 @@ object HolidayStr {
     val annualDesc = L("• 假期日期不会发送课程提醒\n• 调休日按补课安排调度课程", "• No course reminders are sent on holiday dates\n• Adjusted workdays follow the configured makeup classes", "• 假期日期不會傳送課程提醒\n• 補班日依補課安排調度課程", "• 假期日期不會傳送課程提醒\n• 調休日按補課安排調度課程", "• 休日には授業のリマインダーを送信しません\n• 振替出勤日は補講の設定に従って授業を調整します")
     val typeHolidayTag = L("假", "Off", "假", "假", "オフ")
     val typeWorkswapTag = L("班", "Work", "班", "班", "仕事")
-    val holidayCountN = L("%d 个假期", "%d holidays", "%d 個假期", "%d 個假期", "%d 件の休暇")
-    val workswapCountN = L("%d 个调休日", "%d adjusted workdays", "%d 個調休日", "%d 個調休日", "%d日分の振替休日")
-    val totalDaysN = L("共 %d 天", "%d days", "共 %d 天", "共 %d 天", "合計 %d 日")
     val yearMonthN = L("%d年%d月", "%d/%d", "%d年%d月", "%d年%d月", "%d年%d月")
     val holidayDateRangeLabel = L("假期日期", "Holiday Dates", "假期日期", "假期日期", "休日")
-    val rangePickHint = L("点选开始日和结束日", "Pick a start and end date", "點選開始日和結束日", "點選開始日和結束日", "開始日と終了日を選択")
     val emptyAnnualHint = L("本年度还没有假期或调休", "No holidays or adjusted days for this year", "本年度還沒有假期或調休", "本年度還沒有假期或調休", "今年はまだ休日や振替日がありません")
     val emptyAnnualDesc = L("一键导入法定节假日与补班安排", "Import statutory holidays and makeup days in one tap, editable afterwards", "一鍵匯入法定假日與補班安排", "一鍵導入法定假期與補班安排", "ワンタップで法定休日と振替出勤日をインポート")
     val importForYearN = L("导入 %d 年法定节假日", "Import %d statutory holidays", "匯入 %d 年法定節假日", "導入 %d 年法定節假日", "%d 年の法定祝日をインポート")
@@ -71,8 +65,6 @@ object HolidayStr {
     val addWorkswap = L("添加调休工作日", "Add Adjusted Workday", "新增調休工作日", "添加調休工作日", "振替休日（勤務日）を追加")
     val editHoliday = L("编辑节假日", "Edit Holiday", "編輯節假日", "編輯節假日", "祝日を編集")
     val editWorkswap = L("编辑调休工作日", "Edit Adjusted Workday", "編輯調休工作日", "編輯調休工作日", "振替出勤日を編集")
-    val followCourseLabel = L("跟随课程", "Course to Follow", "跟隨課程", "跟隨課程", "追従する授業")
-    val followPrefillNote = L("已按假期末尾推算预填，请以学校通知为准，保存后生效", "Pre-filled from the end of the holiday. Follow your school's official notice; takes effect after saving", "已依假期結束日推算預先填入，請以學校通知為準，儲存後生效", "已按假期結束日推算預先填入，請以學校通知為準，儲存後生效", "休みの最終日から推算して事前入力しました。学校の正式なお知らせを優先してください。保存後に反映されます")
     val makeupPending = L("待配置补班课程", "Makeup classes pending", "待配置補班課程", "待配置補班課程", "振替授業の設定待ち")
     val classOnN = L("上 %d月%d日 的课", "Class on %d/%d", "上 %d月%d日 的課", "上 %d月%d日 的課", "%d月%d日 の授業")
     val deleteRecord = L("删除记录", "Delete Record", "刪除記錄", "刪除記錄", "記録を削除")
@@ -83,7 +75,6 @@ object HolidayStr {
     val invalidDate = L("日期格式不正确", "Invalid date format", "日期格式不正確", "日期格式不正確", "日付の形式が正しくありません")
     val endBeforeStart = L("结束日期不能早于开始日期", "End date cannot be earlier than start date", "結束日期不能早於開始日期", "結束日期不能早於開始日期", "終了日は開始日より前に設定できません")
     val selectValidFollow = L("请明确选择有效的跟随周次和星期", "Please select a valid follow week and weekday", "請明確選擇有效的跟隨周次和星期", "請明確選擇有效的跟隨周次和星期", "有効な追従週と曜日を明示的に選択してください")
-    val followWeekNoDate = L("该周次在当前课表下没有对应日期", "This week has no corresponding date in the current schedule", "該周次在當前課表下沒有對應日期", "該周次在當前課表下沒有對應日期", "この週は現在の時間割に対応する日付がありません")
     val dataReadFailedSave = L("节假日数据无法读取，未覆盖原数据", "Holiday data could not be read; original data was not overwritten", "節假日資料無法讀取，未覆蓋原資料", "節假日數據無法讀取，未覆蓋原數據", "祝日データを読み込めなかったため、元のデータは上書きしていません")
     val dataReadFailedDelete = L("节假日数据无法读取，未删除原数据", "Holiday data could not be read; original data was not deleted", "節假日資料無法讀取，未刪除原資料", "節假日數據無法讀取，未刪除原數據", "祝日データを読み込めなかったため、元のデータは削除していません")
     val saveFailedUnchanged = L("保存失败，现有规则未更改", "Save failed; existing rules remain unchanged", "儲存失敗，現有規則未更改", "保存失敗，現有規則未更改", "保存に失敗しました。既存のルールは変更されていません")

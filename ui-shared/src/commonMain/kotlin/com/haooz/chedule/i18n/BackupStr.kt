@@ -9,7 +9,6 @@ object BackupStr {
     // ---- 通用 / 状态 ----
 
     val fileReadFailed = L("文件读取失败", "Failed to read file", "檔案讀取失敗", "檔案讀取失敗", "ファイルの読み取りに失敗しました")
-    val notSelected = L("未选择", "Not selected", "未選擇", "未選擇", "未選択")
     val externalFile = L("外部文件", "External file", "外部檔案", "外部檔案", "外部ファイル")
     val importing = L("导入中…", "Importing…", "匯入中…", "導入中…", "読み込み中…")
     val sharing = L("分享中…", "Sharing…", "分享中…", "分享中…", "共有中…")
@@ -18,12 +17,9 @@ object BackupStr {
 
     // ---- 结果 / 错误 ----
 
-    val backupSuccessN = L("备份成功：%s", "Backup successful: %s", "備份成功：%s", "備份成功：%s", "バックアップ成功: %s")
-    val backupFailedN = L("备份失败：%s", "Backup failed: %s", "備份失敗：%s", "備份失敗：%s", "バックアップに失敗しました：%s")
     val backupWriteFailed = L("备份文件写入失败", "Failed to write backup file", "備份檔案寫入失敗", "備份檔案寫入失敗", "バックアップファイルの書き込みに失敗しました")
     val restoreSuccess = L("恢复成功", "Restored", "恢復成功", "恢復成功", "復元に成功しました")
     val restoreFailedN = L("恢复失败：%s", "Restore failed: %s", "恢復失敗：%s", "恢復失敗：%s", "復元に失敗しました：%s")
-    val deleteFailedN = L("删除失败：%s", "Delete failed: %s", "刪除失敗：%s", "刪除失敗：%s", "削除に失敗しました：%s")
     val deleteFailedNotWritable = L("删除失败：文件不存在或不可写", "Delete failed: file missing or not writable", "刪除失敗：檔案不存在或不可寫", "刪除失敗：檔案不存在或不可寫", "削除に失敗しました：ファイルが存在しない、または書き込みできません")
     val noRestorableFile = L("没有可恢复的文件", "No file to restore", "沒有可恢復的檔案", "沒有可恢復的檔案", "復元できるファイルがありません")
     val formatError = L("格式错误", "Invalid format", "格式錯誤", "格式錯誤", "形式が正しくありません")
@@ -44,28 +40,16 @@ object BackupStr {
     val backupNow = L("立即备份", "Back Up Now", "立即備份", "立即備份", "今すぐバックアップ")
     val fullBackup = L("全部备份", "Full Backup", "全部備份", "全部備份", "すべてバックアップ")
     val singleSchedule = L("单独课表", "Single Schedule", "單獨課表", "單獨課表", "単一時間割")
-    val backupAllSummary = L("备份全部课表数据至存储", "Back up all schedule data to storage", "備份全部課表資料至儲存", "備份全部課表數據至存儲", "すべての時間割データをストレージにバックアップ")
-    val backupSingleSummaryN = L("备份「%s」至存储", "Back up \"%s\" to storage", "備份「%s」至儲存", "備份「%s」至存儲", "「%s」をストレージにバックアップ")
     val backupHistorySection = L("备份历史", "Backup History", "備份歷史", "備份歷史", "バックアップ履歴")
-    val scheduleCountN = L("共%d个课表", "%d schedules", "共%d個課表", "共%d個課表", "全%d個の時間割")
     val selectScheduleToBackup = L("请选择要备份的课表", "Select a schedule to back up", "請選擇要備份的課表", "請選擇要備份的課表", "バックアップする時間割を選択してください")
     val fullBackupNoSelection = L("全部备份模式下无需选择", "No selection needed for full backup", "全部備份模式下無需選擇", "全部備份模式下無需選擇", "すべてをバックアップするモードでは選択は不要です")
-    val localBackup = L("本地备份", "Local Backup", "本地備份", "本地備份", "ローカルバックアップ")
-    val localBackupSummary = L("备份课表数据到设备存储", "Back up schedule data to device storage", "備份課表資料到裝置儲存", "備份課表數據到設備存儲", "時間割データを端末ストレージにバックアップ")
     val webDavBackup = L("WebDAV 云同步", "WebDAV Cloud Sync", "WebDAV 雲同步", "WebDAV 雲同步", "WebDAV クラウド同期")
     val webDavBackupSummary = L("配置服务器地址与应用密码", "Set the server address and app password", "配置伺服器地址與應用密碼", "配置伺服器地址與應用密碼", "サーバーアドレスとアプリのパスワードを設定")
-    val lastOperationAtN = L("上次操作：%s", "Last operation: %s", "上次操作：%s", "上次操作：%s", "前回の操作：%s")
-    val noOperationYet = L("未操作", "No operations yet", "未操作", "未操作", "操作はまだありません")
     val restore = L("恢复", "Restore", "恢復", "恢復", "復元")
     val restoreBackup = L("恢复备份", "Restore Backup", "恢復備份", "恢復備份", "バックアップを復元")
     val restoreFullBackup = L("恢复全部备份", "Restore Full Backup", "恢復全部備份", "恢復全部備份", "すべてのバックアップを復元")
     val overwriteRestore = L("覆盖恢复", "Overwrite & Restore", "覆蓋恢復", "覆蓋恢復", "上書きして復元")
     val confirmRestore = L("确定恢复", "Restore", "確定恢復", "確定恢復", "復元する")
-    val restoreFullSummaryN = L(
-        "「%s」\n这是全量备份，包含 %d 个课表。\n恢复会先清除现有全部课表与时间配置，再整体覆盖为备份内容，此操作不可撤销。",
-        "\"%s\"\nThis is a full backup containing %d schedules.\nRestoring will first clear all existing schedules and time settings, " +
-            "then overwrite everything with the backup content. This action cannot be undone.",
-    )
     val restoreSingleSummaryN = L(
         "「%s」\n这是单课表备份，包含 %d 门课程。\n将新建课表「%s」（重名时自动编号），不影响现有课表。",
         "\"%s\"\nThis is a single-schedule backup containing %d courses.\n" +
@@ -74,7 +58,6 @@ object BackupStr {
     val deleteBackup = L("删除备份", "Delete Backup", "刪除備份", "刪除備份", "バックアップを削除")
     val deleteBackupSummaryN = L("确定要删除备份「%s」吗？\n此操作不可恢复", "Delete backup \"%s\"?\nThis cannot be undone", "確定要刪除備份「%s」嗎？\n此操作不可恢復", "確定要刪除備份「%s」嗎？\n此操作不可恢復", "バックアップ「%s」を削除しますか？\nこの操作は取り消せません")
     val otherOperations = L("其他操作", "Other Actions", "其他操作", "其他操作", "その他の操作")
-    val manualFilePick = L("手动选择文件", "Select File Manually", "手動選擇檔案", "手動選擇檔案", "ファイルを手動で選択")
     val manualFilePickSummary = L("从其他位置选择备份文件进行恢复", "Pick a backup file from another location to restore", "從其他位置選擇備份檔案進行恢復", "從其他位置選擇備份檔案進行恢復", "別の場所からバックアップファイルを選んで復元")
 
     // ---- 导出 ----
@@ -165,14 +148,10 @@ object BackupStr {
     val jsonFileImportSummary = L("支持拾光课程表/Nexio课程表", "Supports Shiguang Schedule/Nexio Schedule", "支援拾光課程表/Nexio課程表", "支持拾光課程表/Nexio課程表", "拾光時間割 / Nexio 時間割に対応")
     val icsFileImport = L("ICS 文件导入", "Import ICS File", "ICS 檔案匯入", "ICS 檔案導入", "ICS ファイルを読み込む")
     val icsFileImportSummary = L("从日程文件导入课程", "Import courses from a calendar file", "從日程檔案匯入課程", "從日程檔案導入課程", "カレンダーファイルから授業を読み込む")
-    val noScheduleData = L("暂无课表数据", "No schedule data", "暫無課表資料", "暫無課表數據", "時間割データがまだありません")
     val noBackupRecords = L("暂无备份记录", "No backup records yet", "暫無備份記錄", "暫無備份記錄", "バックアップ履歴はまだありません")
 
     // ---- 备份中心 ----
 
-    val backedUpToday = L("今天已备份", "Backed up today", "今天已備份", "今天已備份", "今日バックアップ済み")
-    val backedUpYesterday = L("昨天备份", "Backed up yesterday", "昨天備份", "昨天備份", "昨日バックアップ")
-    val backedUpDaysN = L("%d 天前备份", "Backed up %d days ago", "%d 天前備份", "%d 天前備份", "%d日前にバックアップ")
     val restoring = L("恢复中…", "Restoring…", "恢復中…", "恢復中…", "復元中…")
     val loadingBackup = L("读取备份…", "Reading backup…", "讀取備份…", "讀取備份…", "バックアップを読み取り中…")
     val neverSynced = L("尚未同步", "Never synced", "尚未同步", "尚未同步", "まだ同期していません")

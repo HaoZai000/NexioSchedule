@@ -83,7 +83,8 @@ object AssistantStr {
     val breakDontCutClose = L("去 %s，别每次都演压哨绝杀", "Off to %s — skip the buzzer-beater", "去 %s，別每次都演壓哨絕殺", "去 %s，別每次都演壓哨絕殺", "%s へ行こう、毎回ブザービーターを決めるのはやめて")
     val breakOnYourFeet = L("课间余额见底，起身去 %s", "Break's nearly out — head to %s", "課間餘額見底，起身去 %s", "課間餘額見底，起身去 %s", "休み時間も残りわずか、%s へ向かえ")
     val breakWatchTheClock = L("课间所剩无几，回 %s 稳妥", "Clock's ticking — back to %s", "課間所剩無幾，回 %s 穩妥", "課間所剩無幾，回 %s 穩妥", "休み時間はもうわずか。%s に戻るのが確実です")
-    val breakClassWaiting = L("回 %s 吧，%s 等开场了", "%2\$s starts soon in %1\$s", "回 %s 吧，%s 等開場了", "回 %s 吧，%s 等開場了", "%s に戻ろう。%s がもうすぐ始まるよ")
+    val breakClassWaiting = L("回 %s 吧，%s 等开场了",
+        $$"%2$s starts soon in %1$s", "回 %s 吧，%s 等開場了", "回 %s 吧，%s 等開場了", "%s に戻ろう。%s がもうすぐ始まるよ")
     val breakPlanRoute = L("趁这几分钟走去 %s 正好", "Good window to walk to %s", "趁這幾分鐘走去 %s 正好", "趁這幾分鐘走去 %s 正好", "この数分で %s まで歩くのにちょうどいいよ")
     val breakNextRoom = L("课间过半，下一站 %s", "Halfway done — next stop %s", "課間過半，下一站 %s", "課間過半，下一站 %s", "休み時間も半分過ぎ、次は %s")
     val breakChill = L("课间 · 下节 %s 在 %s", "Break · %s next in %s", "課間 · 下節 %s 在 %s", "課間 · 下節 %s 在 %s", "休憩中 · 次の %s は %s")

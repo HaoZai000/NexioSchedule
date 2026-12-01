@@ -7,10 +7,6 @@ object SettingsStr {
     val searchSettings = L("搜索设置项", "Search settings", "搜尋設定項", "搜尋設定項", "設定項目を検索")
     val searchNoResults = L("未找到相关设置", "No matching settings", "未找到相關設定", "未找到相關設定", "該当する設定が見つかりません")
 
-    // ---- 分区标题 ----
-    val basicSettings = L("基本设置", "General", "基本設定", "基本設定", "基本設定")
-    val featuresSection = L("特色功能", "Features", "特色功能", "特色功能", "主な機能")
-
     // ---- 基本设置总览卡片 ----
     val scheduleSettings = L("课表管理", "Schedule Management", "課表管理", "課表管理", "時間割の管理")
     /** 折叠态摘要：开始上课日期 · 当前周 / 总周数 */
@@ -20,7 +16,6 @@ object SettingsStr {
     val selectCompareSchedules = L("选择对比课表", "Schedules to Compare", "選擇對比課表", "選擇對比課表", "比較する時間割を選択")
     /** 导入 / 导出合并页入口。 */
     val importExport: L10n get() = ChromeStr.importExport
-    val otherActions = L("其他操作", "Other Actions", "其他操作", "其他操作", "その他の操作")
 
     // ---- 学期与周次 ----
     val startDate = L("开始上课日期", "Semester Start Date", "開始上課日期", "開始上課日期", "授業開始日")
@@ -37,8 +32,7 @@ object SettingsStr {
     val selectTotalWeeks = L("选择学期总周数", "Select Total Weeks", "選擇學期總週數", "選擇學期總週數", "学期の総週数を選択")
 
     // ---- 课程时间 ----
-    val courseTimeManagement = L("上课时间", "Class Time", "上課時間", "上課時間", "授業時間")
-    val classTime = L("上课时间", "Class Time", "上課時間", "上課時間", "授業時間")
+   val classTime = L("上课时间", "Class Time", "上課時間", "上課時間", "授業時間")
     val courseTimeSummary = L("管理课表的节数与课程时间", "Manage periods and course times in your schedule", "管理課表的節數與課程時間", "管理課表的節數與課程時間", "時間割の時限数と授業時刻を管理します")
 
     // ---- 特色功能 ----
@@ -54,8 +48,6 @@ object SettingsStr {
     val exitShiftMode = L("退出排班模式", "Exit Shift Mode", "退出排班模式", "退出排班模式", "シフトモードを終了")
 
     // ---- 导入导出 / 备份 ----
-    val scheduleImport = L("课表导入", "Import Schedule", "課表匯入", "課表導入", "時間割のインポート")
-    val scheduleExport = L("课表导出", "Export Schedule", "課表匯出", "課表導出", "時間割の書き出し")
     val scheduleBackup = L("备份与同步", "Backup & Sync", "備份與同步", "備份與同步", "バックアップと同期")
 
     // ---- 开启新学期 ----
@@ -73,44 +65,16 @@ object SettingsStr {
     val updateSettings = L("更新", "Update", "更新", "更新", "更新")
     val aboutApp = L("关于应用", "About", "關於應用", "關於應用", "アプリについて")
 
-    /** 「关于应用」右侧提示：该页内含捐赠入口。 */
-    val supportAuthor = L("支持作者", "Support the Author", "支援作者", "支持作者", "作者を応援する")
-
-    // ---- 平板左栏目的地 ----
-    val destSemester = L("学期与周次", "Semester & Weeks", "學期與周次", "學期與周次", "学期と週")
-    val destFileCodeImport = L("文件口令导入", "File & Code Import", "檔案口令匯入", "檔案口令導入", "ファイル・共有コード読み込み")
-    val destAiImport = L("AI 文本导入", "AI Text Import", "AI 文本匯入", "AI 文本導入", "AI テキスト読み込み")
-    val destAcademicImport = L("教务系统导入", "Academic System Import", "教務系統匯入", "教務系統導入", "学務システムから読み込み")
-    val destLocalBackup = L("本地备份", "Local Backup", "本地備份", "本地備份", "ローカルバックアップ")
-    val destWebDav = L("WebDAV 云同步", "WebDAV Cloud Sync", "WebDAV 雲同步", "WebDAV 雲同步", "WebDAV クラウド同期")
     val destAppreciate = L("捐赠支持", "Donate", "捐贈支援", "捐贈支持", "寄付で応援")
     val destCommunication = L("问题反馈", "Report a Problem", "問題反饋", "問題反饋", "問題を報告")
-    /** 平板左栏分组。 */
-    val groupImportExport: L10n get() = ChromeStr.importExport
-    val groupBackup = L("备份", "Backup", "備份", "備份", "バックアップ")
-
-    // ---- 平板外壳 ----
 
     // ---- 小部件引导 ----
     val addToHomeScreen = L("添加到桌面", "Add to Home Screen", "新增到桌面", "添加到桌面", "ホーム画面に追加")
-    val addWidgetDialogTitle = L("添加桌面小部件", "Add Home Screen Widget", "新增桌面小部件", "添加桌面小部件", "ホーム画面にウィジェットを追加")
-    val widgetGuideSteps = L("1. 长按桌面空白处\n2. 选择「全部应用」内的「安卓小部件」\n3. 找到「Nexio课程表」并添加", "1. Touch and hold an empty area of the Home Screen\n2. Choose “Widgets” under “All apps”\n3. Find “Nexio Schedule” and add it", "1. 長按桌面空白處\n2. 選擇「全部應用」內的「安卓小部件」\n3. 找到「Nexio課程表」並新增", "1. 長按桌面空白處\n2. 選擇「全部應用」內的「安卓小部件」\n3. 找到「Nexio課程表」並添加", "1. ホーム画面の空いている場所を長押し\n2. 「すべてのアプリ」内の「ウィジェット」を選択\n3. 「Nexio時間割」を見つけて追加")
 
     // ---- WebDAV ----
-    val backingUp = L("备份中…", "Backing up…", "備份中…", "備份中…", "バックアップ中…")
-    val backupToCloud = L("同步到云端", "Sync to Cloud", "同步到雲端", "同步到雲端", "クラウドに同期")
-    val restoring = L("恢复中…", "Restoring…", "恢復中…", "恢復中…", "復元中…")
-    val restoreFromCloud = L("从云端恢复", "Restore from Cloud", "從雲端恢復", "從雲端恢復", "クラウドから復元")
     val connected = L("已连接", "Connected", "已連線", "已連接", "接続済み")
-    val testConnection = L("测试连接", "Test Connection", "測試連線", "測試連接", "接続テスト")
-    val saveFailedRetry = L("保存失败，请重试", "Save failed, please try again", "儲存失敗，請重試", "保存失敗，請重試", "保存に失敗しました。もう一度お試しください")
 
     // ---- 通知测试 ----
     val testXiaomiSuperIsland = L("测试小米超级岛", "Test Xiaomi Super Island", "測試小米超級島", "測試小米超級島", "Xiaomi スーパーアイランドをテスト")
     val testLiveActivity = L("测试实时活动", "Test Live Activity", "測試即時活動", "測試實時活動", "ライブアクティビティをテスト")
-
-    // ---- 节假日面板 ----
-    val fetchFailedNoData = L("获取失败或暂无数据", "Fetch failed or no data available", "獲取失敗或暫無資料", "獲取失敗或暫無數據", "取得に失敗したか、データがまだありません")
-    val localDataError = L("本地数据异常，更新未保存", "Local data error, update not saved", "本地資料異常，更新未儲存", "本地數據異常，更新未保存", "ローカルデータが異常で、更新は保存されませんでした")
-    val updatedNRecords = L("已更新 %d 条记录", "Updated %d records", "已更新 %d 條記錄", "已更新 %d 條記錄", "%d 件の記録を更新しました")
 }

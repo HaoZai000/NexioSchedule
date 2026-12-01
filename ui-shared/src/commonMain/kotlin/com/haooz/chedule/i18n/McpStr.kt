@@ -18,7 +18,6 @@ object McpStr {
     val copy = L("复制", "Copy", "複製", "複製", "コピー")
     val copied = L("已复制", "Copied", "已複製", "已複製", "コピーしました")
 
-    val authSection = L("鉴权（可选）", "Authentication (optional)", "鑑權（可選）", "鑑權（可選）", "認証（任意）")
     val tokenLabel = L("Token", "Token", "Token", "Token", "トークン")
     val tokenHint = L("留空则不校验", "Leave empty to skip", "留空則不校驗", "留空則不校驗", "空欄の場合は検証しません")
 

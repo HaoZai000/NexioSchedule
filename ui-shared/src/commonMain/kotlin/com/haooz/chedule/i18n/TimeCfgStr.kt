@@ -11,7 +11,6 @@ object TimeCfgStr {
     // ---- 节次骨架 ----
     val sectionCountTitle = L("课表节数", "Schedule Sections", "課表節數", "課表節數", "時間割の時限数")
     val sectionCountDialogTitle = L("课表节数设置", "Set Schedule Sections", "課表節數設定", "課表節數設定", "時間割の時限数設定")
-    val sectionsSummaryN = L("上午 %d 节 · 下午 %d 节 · 晚上 %d 节", "Morning: %d · Afternoon: %d · Evening: %d", "上午 %d 節 · 下午 %d 節 · 晚上 %d 節", "上午 %d 節 · 下午 %d 節 · 晚上 %d 節", "午前 %d 時限 · 午後 %d 時限 · 夜 %d 時限")
     val sectionsBriefN = L("上午%d·下午%d·晚上%d · %d 套作息", "Morning %d · Afternoon %d · Evening %d · %d routines", "上午%d·下午%d·晚上%d · %d 套作息", "上午%d·下午%d·晚上%d · %d 套作息", "午前%d·午後%d·夜%d · %d パターン")
     val sectionsCompactN = L("上%d·下%d·晚%d", "M%d·A%d·E%d", "上%d·下%d·晚%d", "上%d·下%d·晚%d", "午前%d·午後%d·夜%d")
     val sectionsNote = L("节次决定课表的行数，所有作息方案共用", "Sections determine how many rows the schedule has and are shared by all routines", "節次決定課表的行數，所有作息方案共用", "節次決定課表的行數，所有作息方案共用", "時限数は時間割の行数を決定し、すべての時間割パターンで共通です。")
