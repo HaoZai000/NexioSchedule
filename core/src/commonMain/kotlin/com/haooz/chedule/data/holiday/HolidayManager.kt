@@ -887,8 +887,17 @@ object HolidayManager {
             .getOrNull()
             ?.takeIf { it.toString() == value }
 
-    fun parseApiResponse(json: String): List<HolidayEntry> = runCatching {
-        // 缺键/类型不对时抛 → 整体返回空列表
+    fun parseApiResponse(json: String): List<HolidayEntry> =
+        runCatching { parseApiResponseOrThrow(json) }.getOrDefault(emptyList())
+
+    /**
+     * 与 [parseApiResponse] 同规则，但解析失败会抛。
+     *
+     * 拉取路径必须用它：返回空列表同时意味着「这一年没有节假日」和「响应是坏的」，
+     * 后者被当成前者，就会出现「点了更新，什么都没变，也没有提示」。
+     */
+    fun parseApiResponseOrThrow(json: String): List<HolidayEntry> {
+        // 缺键/类型不对时抛
         val dates = parseJsonObject(json).optJsonArray("dates")
             ?: throw IllegalArgumentException("Invalid holiday response")
         val result = mutableListOf<HolidayEntry>()
@@ -909,8 +918,8 @@ object HolidayManager {
                 )
             }
         }
-        mergeConsecutive(result)
-    }.getOrDefault(emptyList())
+        return mergeConsecutive(result)
+    }
 
     internal fun mergeConsecutive(entries: List<HolidayEntry>): List<HolidayEntry> {
         val sorted = entries.sortedBy { it.date }
@@ -961,8 +970,17 @@ object HolidayManager {
         if (holidaySource() == SOURCE_HOLIDAY_CALENDAR) parseApiResponse(json)
         else parseApiHubsResponse(json)
 
+    /** 同 [parseSourceResponse]，但解析失败抛异常，供拉取路径区分「没有节假日」与「响应是坏的」。 */
+    fun parseSourceResponseOrThrow(json: String): List<HolidayEntry> =
+        if (holidaySource() == SOURCE_HOLIDAY_CALENDAR) parseApiResponseOrThrow(json)
+        else parseApiHubsResponseOrThrow(json)
+
     /** APIHubs 全年响应 → 条目；只用 holiday_recess/overtime 判定，按名字会导入假假期。 */
-    fun parseApiHubsResponse(json: String): List<HolidayEntry> = runCatching {
+    fun parseApiHubsResponse(json: String): List<HolidayEntry> =
+        runCatching { parseApiHubsResponseOrThrow(json) }.getOrDefault(emptyList())
+
+    /** 同 [parseApiHubsResponse]，解析失败抛异常。 */
+    fun parseApiHubsResponseOrThrow(json: String): List<HolidayEntry> {
         val rows = parseJsonObject(json).optJsonObject("data")?.optJsonArray("list")
             ?: throw IllegalArgumentException("Invalid holiday response")
         val result = mutableListOf<HolidayEntry>()
@@ -983,8 +1001,8 @@ object HolidayManager {
                 )
             }
         }
-        mergeConsecutive(result)
-    }.getOrDefault(emptyList())
+        return mergeConsecutive(result)
+    }
 
     /** 20261010 → 2026-10-10；只认 8 位纯数字 */
     internal fun formatCompactDate(value: String): String? {

@@ -99,7 +99,9 @@ object AiEduScriptUploader {
     ) {
         if (school.isBlank() || script.isBlank()) return
         background.launch {
-            runCatching { upload(school, pageUrl, script, courseCount, note, sessionId) }
+            // upload 自己返回 Result；外面再包一层 runCatching 只会拿到 Result.success(Result.failure)，
+            // onFailure 永远不触发，上传失败连日志都没有。
+            upload(school, pageUrl, script, courseCount, note, sessionId)
                 .onFailure { NexioLog.i(TAG, "教务脚本上传失败: ${it.message}") }
         }
     }

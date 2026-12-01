@@ -93,6 +93,7 @@ object HolidayStr {
     val noWeekToReorganize = L("当前课表没有可用的原始周次可重组", "No original week is available to reorganize in the current schedule", "當前課表沒有可用的原始周次可重組", "當前課表沒有可用的原始周次可重組", "現在の時間割には再編成可能な元の週がありません")
     val enterNameFirst = L("请先填写名称", "Enter a name first", "請先填寫名稱", "請先填寫名稱", "先に名前を入力してください")
     val cannotSave = L("无法保存", "Cannot save", "無法儲存", "無法保存", "保存できません")
+    val fetchFailed = L("获取节假日失败，请检查网络后重试", "Failed to fetch holidays. Check your network and try again", "取得節假日失敗，請檢查網路後重試", "獲取節假日失敗，請檢查網絡後重試", "祝日の取得に失敗しました。ネットワークを確認して再試行してください")
     val cannotSaveWithError = L("无法保存：%s", "Cannot save: %s", "無法儲存：%s", "無法保存：%s", "保存できません：%s")
 
     // ---- 教学周重组 ----

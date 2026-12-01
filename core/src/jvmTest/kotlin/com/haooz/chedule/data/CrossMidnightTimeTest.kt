@@ -201,7 +201,9 @@ class CrossMidnightTimeTest {
                 kotlinx.datetime.LocalTime(10, 0),
             )
         )
-        assertFalse(
+        // 整点结束那一刻算已结束：实现用 `now >= end` 闭合，与 ongoing 的 `now < end`
+        // 正好衔接，不留「既不算上课也不算下课」的一秒空档。
+        assertTrue(
             coursePeriodCompleted(
                 kotlinx.datetime.LocalTime(8, 0),
                 kotlinx.datetime.LocalTime(8, 45),

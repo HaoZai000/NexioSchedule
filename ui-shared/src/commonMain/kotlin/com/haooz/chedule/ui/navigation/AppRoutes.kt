@@ -82,6 +82,7 @@ import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.platform.DiagnosticRecorder
 import com.haooz.chedule.data.platform.FeedbackKind
 import com.haooz.chedule.data.platform.HttpTimeouts
+import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.NoopDiagnosticRecorder
 import com.haooz.chedule.data.platform.NoopReminderController
 import com.haooz.chedule.data.platform.NoopUpdateController
@@ -91,6 +92,7 @@ import com.haooz.chedule.data.platform.createHttpService
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.util.suspendRunCatching
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.ChromeStr
@@ -1260,18 +1262,28 @@ fun HolidaySettingsRoute(
         if (loading) return
         loading = true
         scope.launch {
-            val result = runCatching {
-                val response = withContext(ioDispatcher) {
-                    http.get(HolidayManager.sourceUrlFor(targetYear))
+            try {
+                // 拉取路径不能用会吞错的 parseSourceResponse：空列表同时意味着「今年没有节假日」
+                // 和「响应是坏的」，后者被当成前者就成了「点了更新什么都没发生」。
+                val result = suspendRunCatching {
+                    withContext(ioDispatcher) {
+                        val response = http.get(HolidayManager.sourceUrlFor(targetYear))
+                        check(response.isSuccessful) { "HTTP ${response.code}" }
+                        HolidayManager.parseSourceResponseOrThrow(response.text)
+                    }
+                }.getOrElse {
+                    NexioLog.w("HolidaySettingsRoute", "获取 $targetYear 年节假日失败", it)
+                    showToast(HolidayStr.fetchFailed())
+                    return@launch
                 }
-                HolidayManager.parseSourceResponse(response.text)
-            }.getOrDefault(emptyList())
-            val merged = HolidayManager.mergeApiEntries(targetYear, result)
-            if (targetYear == year) reload()
-            loading = false
-            if (merged && result.isNotEmpty()) {
-                // API 合并同样要重排提醒并刷小部件，不能只改本地 SP
-                onHolidayDataChanged()
+                val merged = HolidayManager.mergeApiEntries(targetYear, result)
+                if (targetYear == year) reload()
+                if (merged && result.isNotEmpty()) {
+                    // API 合并同样要重排提醒并刷小部件，不能只改本地 SP
+                    onHolidayDataChanged()
+                }
+            } finally {
+                loading = false
             }
         }
     }
