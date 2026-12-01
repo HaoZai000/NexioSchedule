@@ -63,7 +63,7 @@
 | 分隔线 | 午休 / 晚休分界线开关 |
 | 默认主题 | 跟随应用 / 跟随系统 |
 
-底层用连续曲率圆角（Squircle）裁切，卡片与洞共用同一套轮廓；玻璃部分的模糊、折射、边缘高光由独立库 [softglass](https://github.com/HaoZai000/softglass) 实现。
+卡片与洞共用同一套连续曲率圆角（Squircle）轮廓，玻璃部分的模糊、折射与边缘高光由独立库 [SoftGlass](https://github.com/HaoZai000/SoftGlass) 实现。
 
 ## 多课表与排班
 
@@ -127,59 +127,61 @@
 
 ## 视觉与动效
 
-- HyperOS 4 风格界面，组件基于 MiUiX
-- 液态玻璃：页面级采样层录制 + 模糊 / 折射 / 边缘光，覆盖顶栏、底栏、按钮、下拉菜单与弹窗
+- HyperOS 4 风格界面，控件基于 [NexioUI](https://github.com/HaoZai000/NexioUI)
+- 液态玻璃：页面级采样 + 模糊 / 折射 / 边缘光，覆盖顶栏、底栏、按钮、下拉菜单与弹窗
 - 连续曲率圆角与屏幕圆角裁切；开洞、morph、翻周各有独立时序
 - 莫奈取色：页面背景、日期高亮与课程卡片跟随系统壁纸动态配色（Android 12+，可在应用个性化中关闭，关闭后恢复课程自定义颜色）
 - 主题图标：提供透明单色图标层，支持 Android 13+ 的主题图标启动器
 
-## 技术栈
+---
 
-版本取自 `gradle/libs.versions.toml` 与各模块 `build.gradle.kts`，升级依赖时同步更新：
+## 支持平台
 
-| 层 | 选型 | 版本 |
-|---|---|---|
-| 语言 / 构建 | Kotlin / AGP | `2.4.10` / `9.2.1` |
-| UI | Jetpack Compose（BOM）+ Material3 | `2026.05.01` / `1.5.0-alpha19` |
-| 跨端 | Compose Multiplatform | `1.12.0` |
-| 组件库 | [MiUiX](https://github.com/compose-miuix-ui/miuix)（含 Navigation3） | `0.9.4` / `0.9.3` |
-| 本地数据 | SQLDelight（SQLite，单库 `nexio.db`） | `2.3.2` |
-| 网络 / 序列化 | OkHttp / Gson | `4.12.0` / `2.11.0` |
-| 系统特权 | Shizuku（岛区通知） | `13.1.5` |
-| 柔光玻璃 | [softglass](https://github.com/HaoZai000/softglass)（独立仓库，JitPack） | `0.1.2` |
-| Android SDK | compile / target / min | `37` / `37` / `26` |
+| 平台 | 状态 |
+|---|---|
+| Android 8.0+（API 26） | 主发布平台 |
+| iOS | 仓库内含宿主工程与共享 framework |
+| 桌面（Windows / macOS / Linux） | 仓库内含 Compose Desktop 宿主 |
+| 鸿蒙 | 仓库内含独立构建的宿主 |
 
-## 工程结构
+## 下载与安装
 
-五个 Gradle 模块加一个 Xcode 工程：
+到 [Releases](https://github.com/HaoZai000/NexioSchedule/releases/latest) 下载最新 APK 安装即可，无需 Google 服务。
 
-```
-NexioSchedule/
-├── androidApp/     Android 宿主：Activity、桌面小组件、提醒、Shizuku
-├── iosApp/         iOS 宿主（Xcode 工程）+ CourseWidget
-├── desktopApp/     桌面宿主（Compose Desktop / JVM）
-├── ui-shared/      共享 UI：页面、组件、主题、动效、i18n（android + jvm + ios）
-├── core/           共享数据层：SQLDelight、仓库、导入导出、WebDAV
-└── miuix/          MiUiX 组件的本地扩展
-```
-
-`ui-shared` 与 `core` 的 `commonMain` 里不写平台类型，平台差异走 `expect / actual`；数据只有一份 SQLite 库（`nexio.db`），设置项、课表、课程、作息都在同一个库里。
-
-柔光玻璃库 softglass 不在本仓库：本地存在 `../softglass` 时用复合构建编源码，否则走 JitPack 制品。
-
-## 构建
+## 从源码构建
 
 ```bash
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-
-# Android
+# Android 调试包
 ./gradlew :androidApp:assembleDebug
 
-# 共享层快检（改 ui-shared / core 时先过这条）
-./gradlew :ui-shared:compileKotlinJvm
+# Release（含 R8 压缩）
+./gradlew :androidApp:minifyReleaseWithR8
 ```
 
-桌面端由 `:desktopApp` 的 Compose Desktop 任务构建，iOS 端用 `iosApp/iosApp.xcodeproj` 打开运行。
+构建需要 JDK 25、Android SDK 37，以及 **Rust + cargo-ndk + Android NDK**（原生像素算子 `libnexio_native.so` 是运行时必需项，缺工具链会直接构建失败）。iOS 与鸿蒙的构建方式见 [AGENT.md](AGENT.md)。
+
+## 技术栈
+
+Kotlin Multiplatform + Compose Multiplatform，四个 Gradle 模块：`androidApp` / `ui-shared` / `core` / `desktopApp`。
+
+| 层 | 选型 |
+|---|---|
+| 语言 / 构建 | Kotlin / AGP / Gradle |
+| 跨端 UI | Compose Multiplatform（Android / 桌面 / iOS） |
+| 控件库 | [NexioUI](https://github.com/HaoZai000/NexioUI) |
+| 柔光玻璃 | [SoftGlass](https://github.com/HaoZai000/SoftGlass) |
+| 本地数据 | SQLDelight（SQLite，单库 `nexio.db`） |
+| 网络 | OkHttp（Android）/ `HttpURLConnection`（JVM）/ `NSURLSession`（iOS） |
+
+完整版本号、模块依赖关系、构建门禁与编码约定见 **[AGENT.md](AGENT.md)**。
+
+## 参与开发
+
+提交前请先读 [AGENT.md](AGENT.md) 的「编码约定」与「常见坑」两节，并跑通门禁：
+
+```bash
+./gradlew checkKmpPurity checkMirroredDrawables :core:jvmTest :ui-shared:check :androidApp:assembleDebug
+```
 
 ## 特别致谢
 
