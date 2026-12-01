@@ -4,6 +4,7 @@ package com.haooz.chedule.data
 
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NexioLog
+import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.util.CourseTimeSpan
@@ -95,6 +96,7 @@ object IosWidgetSnapshot {
 
         return buildJsonObject {
             put("schemaVersion", 1)
+            put("language", DisplayLang.tag)
             put("generatedAt", now.toEpochMilliseconds() / 1000.0)
             // Day +30 is included for tomorrow preview. Expire at the start of
             // that day so the last valid evening (+29) always has tomorrow data.

@@ -49,7 +49,7 @@ object FeedbackClient {
             val trimmedContent = content.trim()
             if (trimmedContent.length < 5) {
                 throw IllegalArgumentException(
-                    displayText("反馈内容太短了，至少写 5 个字", "Please write at least 5 characters"),
+                    displayText("反馈内容太短了，至少写 5 个字", "Please write at least 5 characters", "回饋內容太短了，至少寫 5 個字", "反饋內容太短了，至少寫 5 個字", "フィードバックの内容が短すぎます。5文字以上で入力してください"),
                 )
             }
             val device = currentDeviceInfo()
@@ -63,7 +63,7 @@ object FeedbackClient {
                 "platform" to StatsReporter.platformTag(device),
                 "os_version" to device.osVersion,
                 "device_model" to device.model,
-                "locale" to if (DisplayLang.isZh) "zh-CN" else "en",
+                "locale" to DisplayLang.tag,
             ).toString()
             NexioLog.i(TAG, "提交反馈: type=${kind.wire} len=${trimmedContent.length}")
             val resp = http.post(BASE_URL, payload)
@@ -71,7 +71,7 @@ object FeedbackClient {
             if (!resp.isSuccessful) {
                 throw IllegalStateException(
                     json?.optString("error").orEmpty().ifBlank {
-                        displayText("提交失败（HTTP ${resp.code}）", "Submit failed (HTTP ${resp.code})")
+                        displayText("提交失败（HTTP \${resp.code}）", "Submit failed (HTTP \${resp.code})", "提交失敗（HTTP \${resp.code}）", "提交失敗（HTTP \${resp.code}）", "送信に失敗しました（HTTP \${resp.code}）")
                     },
                 )
             }
@@ -109,7 +109,7 @@ object FeedbackClient {
     suspend fun deleteMine(id: String): Result<Unit> = withContext(ioDispatcher) {
         runCatching {
             if (id.isBlank()) {
-                throw IllegalArgumentException(displayText("缺少反馈编号", "Missing feedback id"))
+                throw IllegalArgumentException(displayText("缺少反馈编号", "Missing feedback id", "缺少回饋編號", "缺少反饋編號", "フィードバック番号がありません"))
             }
             val payload = jsonObjectOf(
                 "device_id" to StatsReporter.ensureDeviceId(),
@@ -119,7 +119,7 @@ object FeedbackClient {
             val resp = http.post("$BASE_URL/delete", payload)
             val json = parseOrThrow(resp)
             if (!json.optBoolean("ok", false)) {
-                throw IllegalStateException(displayText("删除失败", "Delete failed"))
+                throw IllegalStateException(displayText("删除失败", "Delete failed", "刪除失敗", "刪除失敗", "削除に失敗しました"))
             }
         }
     }
@@ -152,12 +152,12 @@ object FeedbackClient {
         if (!resp.isSuccessful) {
             throw IllegalStateException(
                 json?.optString("error").orEmpty().ifBlank {
-                    displayText("服务器开小差了（HTTP ${resp.code}）", "Server error (HTTP ${resp.code})")
+                    displayText("服务器开小差了（HTTP \${resp.code}）", "Server error (HTTP \${resp.code})", "伺服器開小差了（HTTP \${resp.code}）", "伺服器開小差了（HTTP \${resp.code}）", "サーバーでエラーが発生しました（HTTP \${resp.code}）")
                 },
             )
         }
         return json ?: throw IllegalStateException(
-            displayText("返回数据无法解析", "Malformed response"),
+            displayText("返回数据无法解析", "Malformed response", "回傳資料無法解析", "返回數據無法解析", "レスポンスを解析できません"),
         )
     }
 

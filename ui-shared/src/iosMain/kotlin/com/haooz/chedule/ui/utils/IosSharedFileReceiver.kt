@@ -49,19 +49,19 @@ object IosSharedFileReceiver {
      */
     fun readText(urlString: String): String? {
         val url = NSURL.URLWithString(urlString) ?: run {
-            showToast(L("导入失败：无效的文件地址", "Import failed: invalid file URL")())
+            showToast(L("导入失败：无效的文件地址", "Import failed: invalid file URL", "匯入失敗：無效的檔案地址", "導入失敗：無效的檔案地址", "インポートに失敗しました：無効なファイル URL")())
             return null
         }
         val scoped = url.startAccessingSecurityScopedResource()
         try {
             val data = NSData.dataWithContentsOfURL(url)
             if (data == null) {
-                showToast(L("导入失败：无法读取文件", "Import failed: cannot read the file")())
+                showToast(L("导入失败：无法读取文件", "Import failed: cannot read the file", "匯入失敗：無法讀取檔案", "導入失敗：無法讀取檔案", "読み込みに失敗しました：ファイルを読み取れません")())
                 return null
             }
             return data.toByteArray().decodeToString()
         } catch (e: Exception) {
-            showToast(L("导入失败：%s", "Import failed: %s")(e.message ?: ""))
+            showToast(L("导入失败：%s", "Import failed: %s", "匯入失敗：%s", "導入失敗：%s", "インポートに失敗：%s")(e.message ?: ""))
             return null
         } finally {
             if (scoped) url.stopAccessingSecurityScopedResource()

@@ -15,7 +15,7 @@ final class NativeDocumentNavigationController: UINavigationController,
 
     /// 栈底那一层在返回菜单里的名字（主界面本身没有原生标题，但菜单要有）。
     /// 设置已改成压栈的二级页，栈底就是主 tab 界面，不再叫「我的」。
-    private static let rootMenuTitle = "主界面"
+    private static let rootMenuTitle = AppL10n.tr("主界面")
 
     init(host: IosAppHost, root: UIViewController) {
         self.host = host
@@ -508,7 +508,7 @@ private final class NativeDocumentPageController: UIViewController {
         bottomTitleLabel.text = state.title
         bottomBadgeLabel.text = state.badge
         // 颜色与 Compose 底栏一致：桌面版=主色，手机版=绿色；底色取同色低透明度。
-        let isDesktopBadge = state.badge == "桌面版"
+        let isDesktopBadge = state.badge == AppL10n.tr("桌面版")
         let badgeColor: UIColor = isDesktopBadge
             ? chromeTint
             : UIColor(red: 0x66 / 255.0, green: 0xBB / 255.0, blue: 0x6A / 255.0, alpha: 1)

@@ -9,8 +9,8 @@ struct NexioLockScreenCourseWidget: Widget {
         StaticConfiguration(kind: Self.kind, provider: DesktopCourseWidgetProvider()) { entry in
             LockScreenCourseView(entry: entry)
         }
-        .configurationDisplayName("下一节课")
-        .description("在锁屏查看当前或下一节课、教室和时间。")
+        .configurationDisplayName(AppL10n.tr("下一节课"))
+        .description(AppL10n.tr("在锁屏查看当前或下一节课、教室和时间。"))
         .supportedFamilies([.accessoryRectangular])
         .containerBackgroundRemovable(true)
     }
@@ -35,7 +35,7 @@ struct LockScreenCourseView: View {
 
     private func courseContent(_ course: DesktopWidgetSnapshot.Course) -> some View {
         let active = !entry.presentation.isTomorrow && course.isActive(at: entry.date)
-        let status = entry.presentation.isTomorrow ? "明日首课" : (active ? "上课中" : "下一节")
+        let status = entry.presentation.isTomorrow ? AppL10n.tr("明日首课") : (active ? AppL10n.tr("上课中") : AppL10n.tr("下一节"))
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Image(systemName: active ? "book.fill" : "book.closed")
@@ -56,7 +56,7 @@ struct LockScreenCourseView: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(course.classroom.isEmpty ? "未指定教室" : course.classroom)
+            Text(course.classroom.isEmpty ? AppL10n.tr("未指定教室") : course.classroom)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -74,7 +74,7 @@ struct LockScreenCourseView: View {
 
     private var emptyContent: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("下一节课", systemImage: "book.closed")
+            Label(AppL10n.tr("下一节课"), systemImage: "book.closed")
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
                 .widgetAccentable()
@@ -84,7 +84,7 @@ struct LockScreenCourseView: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if entry.presentation.cacheState != .ready {
-                Text("轻点同步课表")
+                Text(AppL10n.tr("轻点同步课表"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -109,16 +109,16 @@ struct LockScreenCourseWidget_Previews: PreviewProvider {
         Group {
             LockScreenCourseView(entry: DesktopWidgetPreview.entry)
                 .previewContext(WidgetPreviewContext(family: .accessoryRectangular))
-                .previewDisplayName("上课中")
+                .previewDisplayName(AppL10n.tr("上课中"))
             LockScreenCourseView(entry: .init(
                 date: Date(timeIntervalSince1970: DesktopWidgetPreview.snapshot.days[0].courses[0].start - 1800),
                 snapshot: DesktopWidgetPreview.snapshot
             ))
                 .previewContext(WidgetPreviewContext(family: .accessoryRectangular))
-                .previewDisplayName("下一节")
+                .previewDisplayName(AppL10n.tr("下一节"))
             LockScreenCourseView(entry: .init(date: Date(), snapshot: nil))
                 .previewContext(WidgetPreviewContext(family: .accessoryRectangular))
-                .previewDisplayName("首次同步")
+                .previewDisplayName(AppL10n.tr("首次同步"))
         }
     }
 }

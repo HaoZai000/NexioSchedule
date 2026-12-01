@@ -7,6 +7,7 @@ import com.haooz.chedule.data.util.optJsonArray
 import com.haooz.chedule.data.util.optJsonObject
 import com.haooz.chedule.data.util.optString
 import com.haooz.chedule.data.util.parseJsonObject
+import com.haooz.chedule.i18n.L
 import com.haooz.chedule.ui.web.EduNetEntry
 import com.haooz.chedule.ui.web.EduNetLogStore
 import com.haooz.chedule.ui.web.WebHost
@@ -80,7 +81,7 @@ internal class EduAgentTools(private val host: WebHost) {
         val limit = maxChars.coerceIn(1000, 12000)
         val js = READ_PAGE_JS.replace("__MAX__", limit.toString())
         return host.evaluateJavascriptAwait(js)?.let(::unwrapJsString)
-            ?: "读取失败：当前平台不支持读取网页内容"
+            ?: L("读取失败：当前平台不支持读取网页内容", "Read failed: this platform does not support reading web content", "讀取失敗：目前平台不支援讀取網頁內容", "讀取失敗：目前平台不支援讀取網頁內容", "読み取りに失敗しました：このプラットフォームではウェブページの内容を読み取れません")()
     }
 
     /** 打同源接口。 */
@@ -115,12 +116,12 @@ internal class EduAgentTools(private val host: WebHost) {
     /** 执行模型写的脚本，等它真的跑完（沙箱记录回执）。 */
     suspend fun runScript(script: String): EduScriptRun {
         if (script.length > MAX_SCRIPT_CHARS) {
-            return failed("脚本太长了（${script.length} 字，上限 $MAX_SCRIPT_CHARS）")
+            return failed(L("脚本太长了（%s 字，上限 %s）", "Script is too long (%s chars, limit %s)", "腳本太長（%s 字，上限 %s）", "腳本太長（%s 字，上限 %s）", "スクリプトが長すぎます（%s 文字、上限 %s）")(script.length, MAX_SCRIPT_CHARS))
         }
         val wrapped = RUN_SCRIPT_JS.replace("__SCRIPT__", JsonPrimitive(script).toString())
         val started = host.evaluateJavascriptAwait(wrapped)?.let(::unwrapJsString)
         if (started != "started") {
-            return failed("脚本没有启动：${started ?: "平台不支持执行脚本"}")
+            return failed(L("脚本没有启动：%s", "Script did not start: %s", "腳本沒有啟動：%s", "腳本沒有啟動：%s", "スクリプトが起動しませんでした：%s")(started ?: L("平台不支持执行脚本", "This platform does not support running scripts", "平台不支援執行腳本", "平台不支援執行腳本", "このプラットフォームではスクリプトを実行できません")()))
         }
         // evaluateJavascript 在 JS 返回时立刻回调，拿不到 async 的最终结果 —— 轮询沙箱状态
         val deadline = 90_000L
@@ -135,7 +136,7 @@ internal class EduAgentTools(private val host: WebHost) {
             if (!obj.optBoolean("done")) continue
             return obj.toRun()
         }
-        return failed("脚本超过 90 秒没有结束，可能卡在某个请求上")
+        return failed(L("脚本超过 90 秒没有结束，可能卡在某个请求上", "The script did not finish within 90 seconds; it may be stuck on a request", "腳本超過 90 秒沒有結束，可能卡在某個請求上", "腳本超過 90 秒沒有結束，可能卡在某個請求上", "スクリプトが 90 秒以内に終了しませんでした。いずれかのリクエストで停止している可能性があります。")())
     }
 
     /**
@@ -191,13 +192,12 @@ internal class EduAgentTools(private val host: WebHost) {
         return if (!sawDocument) {
             EduReloadResult(
                 ok = false,
-                text = "刷新后 ${waitMs / 1000} 秒内没有检测到新文档：页面可能跳到了登录页，" +
-                    "或这个站点不允许直接 reload。可以让用户手动点一次「课表查询」，再调 net_log list。",
+                text = L("刷新后 %s 秒内没有检测到新文档：页面可能跳到了登录页，或这个站点不允许直接 reload。可以让用户手动点一次「课表查询」，再调 net_log list。", "No new document detected within %s seconds after reload: the page may have redirected to login, or this site may not allow reload. Ask the user to tap Course Schedule manually, then call net_log list.", "重新整理後 %s 秒內沒有偵測到新檔案：頁面可能跳到登入頁，或這個網站不允許直接 reload。可以讓使用者手動點一次「課表查詢」，再呼叫 net_log list。", "刷新後 %s 秒內沒有檢測到新文檔：頁面可能跳到登入頁，或這個網站不允許直接 reload。可以讓用戶手動點擊一次「課表查詢」，再呼叫 net_log list。", "再読み込み後 %s 秒以内に新しいドキュメントが検出されませんでした：ログインページにリダイレクトされたか、このサイトでは直接 reload が許可されていない可能性があります。ユーザーに「時間割検索」を手動でタップしてもらい、その後 net_log list を呼び出してください。")(waitMs / 1000),
             )
         } else {
             EduReloadResult(
                 ok = true,
-                text = "页面已刷新，本次新捕获 $newCount 条请求。用 net_log list 查看，再挑候选读响应。",
+                text = L("页面已刷新，本次新捕获 %s 条请求。用 net_log list 查看，再挑候选读响应。", "Page reloaded; %s new requests captured. Use net_log list to inspect, then read the promising ones.", "頁面已重新整理，本次新擷取 %s 筆請求。用 net_log list 查看，再挑選候選讀取回應。", "頁面已重新載入，本次新捕獲 %s 條請求。用 net_log list 查看，再挑選候選讀取回應。", "ページを再読み込みし、%s件の新しいリクエストを取得しました。net_log list で確認し、候補を選んでレスポンスを読み取ってください。")(newCount),
             )
         }
     }
@@ -205,13 +205,12 @@ internal class EduAgentTools(private val host: WebHost) {
     private fun listNetLog(): String {
         val all = EduNetLogStore.snapshot().filter { it.kind != "document" }
         if (all.isEmpty()) {
-            return "还没有记录到任何页面请求。可以让用户手动点一次「课表查询 / 我的课表」，" +
-                "或调用 RELOAD_PAGE 刷新一次后再看。"
+            return L("还没有记录到任何页面请求。可以让用户手动点一次「课表查询 / 我的课表」，或调用 RELOAD_PAGE 刷新一次后再看。", "No page requests recorded yet. Ask the user to tap Course Schedule / My Schedule manually, or call RELOAD_PAGE once and check again.", "還沒有記錄到任何頁面請求。可以讓使用者手動點選一次「課程表查詢 / 我的課程表」，或呼叫 RELOAD_PAGE 重新載入一次後再查看。", "還未記錄到任何頁面請求。可以讓用戶手動點擊一次「課程表查詢 / 我的課程表」，或呼叫 RELOAD_PAGE 重新載入一次後再查看。", "ページリクエストがまだ記録されていません。ユーザーに「時間割検索 / マイ時間割」を手動でタップしてもらうか、RELOAD_PAGE を呼び出して再読み込みしてから確認してください。")()
         }
         val recent = all.takeLast(40)
         return buildString {
-            append("共 ").append(all.size).append(" 条请求，显示最近 ").append(recent.size).append(" 条。")
-            append("用 net_log read + id 读取单条响应。\n")
+            append(L("共 %s 条请求，显示最近 %s 条。", "%s requests total, showing the latest %s.", "共 %s 條請求，顯示最近 %s 條。", "共 %s 條請求，顯示最近 %s 條。", "リクエストは合計 %s 件、最新の %s 件を表示しています。")(all.size, recent.size))
+            append(L("用 net_log read + id 读取单条响应。\n", "Use net_log read + id to read a single response.\n", "用 net_log read + id 讀取單一回應。\n", "用 net_log read + id 讀取單一回應。\n", "net_log read + id で単一のレスポンスを読み取ります。\n")())
             recent.forEach { entry -> append(formatSummary(entry)).append('\n') }
         }
     }
@@ -219,9 +218,9 @@ internal class EduAgentTools(private val host: WebHost) {
     private fun formatSummary(entry: EduNetEntry): String = buildString {
         append('#').append(entry.id).append(' ')
         append(entry.method).append(' ').append(entry.url.take(240))
-        append(" → ").append(if (entry.status > 0) entry.status else "未完成")
+        append(" → ").append(if (entry.status > 0) entry.status else L("未完成", "Incomplete", "未完成", "未完成", "未完了")())
         if (entry.contentType.isNotBlank()) append(' ').append(entry.contentType.take(60))
-        if (entry.size > 0) append(' ').append(entry.size).append('字')
+        if (entry.size > 0) append(L(" %s字", " %s chars", " %s字", " %s字", " %s文字")(entry.size))
         if (entry.json) append(" json")
         if (entry.keys.isNotEmpty()) append(" keys=").append(entry.keys.joinToString(","))
         if (entry.reqBody.isNotBlank()) {

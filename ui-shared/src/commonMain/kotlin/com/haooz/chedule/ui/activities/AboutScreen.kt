@@ -476,6 +476,30 @@ fun AboutScreen(
                                             }
                                         ),
                                         DropdownItem(
+                                            text = CommonStr.traditionalChineseTw(),
+                                            selected = languagePref == LanguagePref.ZH_TW,
+                                            onClick = {
+                                                AppLanguage.set(LanguagePref.ZH_TW)
+                                                LanguageStore.save(LanguagePref.ZH_TW)
+                                            }
+                                        ),
+                                        DropdownItem(
+                                            text = CommonStr.traditionalChineseHk(),
+                                            selected = languagePref == LanguagePref.ZH_HK,
+                                            onClick = {
+                                                AppLanguage.set(LanguagePref.ZH_HK)
+                                                LanguageStore.save(LanguagePref.ZH_HK)
+                                            }
+                                        ),
+                                        DropdownItem(
+                                            text = CommonStr.japanese(),
+                                            selected = languagePref == LanguagePref.JA,
+                                            onClick = {
+                                                AppLanguage.set(LanguagePref.JA)
+                                                LanguageStore.save(LanguagePref.JA)
+                                            }
+                                        ),
+                                        DropdownItem(
                                             text = CommonStr.english(),
                                             selected = languagePref == LanguagePref.EN,
                                             onClick = {

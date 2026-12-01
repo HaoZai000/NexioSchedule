@@ -49,34 +49,22 @@ fun parseBackupPayload(json: String): BackupPayload {
     @Suppress("UNCHECKED_CAST")
     val data = (jsonToPlainValue(parseJsonObject(json)) as? Map<String, Any>)
         ?: throw IllegalArgumentException(
-            displayText(
-                "文件内容不是有效的 JSON 对象",
-                "The file is not a valid JSON object"
-            )
+            displayText("文件内容不是有效的 JSON 对象", "The file is not a valid JSON object", "檔案內容不是有效的 JSON 物件", "檔案內容不是有效的 JSON 物件", "ファイルの内容が有効な JSON オブジェクトではありません")
         )
 
     val scheduleName = data["schedule_name"]
     val courses = data["courses"]
     if (scheduleName is String && courses is List<*>) {
         require(!data.containsKey("settings")) {
-            displayText(
-                "这是普通课表 JSON，请使用课表 JSON 导入入口，不能按本地备份恢复",
-                "This is a plain schedule JSON. Use the schedule JSON import entry instead of restoring it as a local backup."
-            )
+            displayText("这是普通课表 JSON，请使用课表 JSON 导入入口，不能按本地备份恢复", "This is a plain schedule JSON. Use the schedule JSON import entry instead of restoring it as a local backup.", "這是一般課表 JSON，請使用課表 JSON 匯入入口，不能當成本機備份還原", "這是普通課表 JSON，請使用課表 JSON 匯入入口，不能當作本機備份還原", "これは通常の時間割 JSON です。時間割 JSON のインポートを使用してください。ローカルバックアップから復元することはできません")
         }
         val courseList = courses.map { rawCourse ->
             val fields = rawCourse as? Map<*, *>
                 ?: throw IllegalArgumentException(
-                    displayText(
-                        "单课表备份包含无效课程数据",
-                        "The single-schedule backup contains invalid course data"
-                    )
+                    displayText("单课表备份包含无效课程数据", "The single-schedule backup contains invalid course data", "單一課表備份包含無效課程資料", "單課表備份包含無效課程數據", "単一時間割のバックアップに無効な授業データが含まれています")
                 )
             require(fields.keys.all { it is String }) {
-                displayText(
-                    "单课表备份包含无效课程字段",
-                    "The single-schedule backup contains invalid course fields"
-                )
+                displayText("单课表备份包含无效课程字段", "The single-schedule backup contains invalid course fields", "單一課表備份包含無效課程欄位", "單課表備份包含無效課程字段", "単一時間割のバックアップに無効な授業フィールドが含まれています")
             }
             @Suppress("UNCHECKED_CAST")
             fields as Map<String, Any>
@@ -88,57 +76,36 @@ fun parseBackupPayload(json: String): BackupPayload {
         } else {
             val rawSettings = data["semester_settings"] as? Map<*, *>
                 ?: throw IllegalArgumentException(
-                    displayText(
-                        "单课表备份的学期设置无效",
-                        "Invalid semester settings in the single-schedule backup"
-                    )
+                    displayText("单课表备份的学期设置无效", "Invalid semester settings in the single-schedule backup", "單一課表備份的學期設定無效", "單課表備份的學期設定無效", "単一時間割バックアップの学期設定が無効です")
                 )
             fun exactInteger(key: String, positive: Boolean = false): Int? {
                 if (!rawSettings.containsKey(key)) return null
                 val number = (rawSettings[key] as? Number)?.toDouble()
                     ?: throw IllegalArgumentException(
-                        displayText(
-                            "单课表备份的${key}无效",
-                            "Invalid $key in the single-schedule backup"
-                        )
+                        displayText("单课表备份的\${key}无效", "Invalid \$key in the single-schedule backup", "單一課程表備份的\${key}無效", "單一課程表備份的\${key}無效", "単一時間割のバックアップの\${key}が無効です")
                     )
                 require(number.isFinite() && number % 1.0 == 0.0 &&
                     number >= Int.MIN_VALUE.toDouble() && number <= Int.MAX_VALUE.toDouble()
                 ) {
-                    displayText(
-                        "单课表备份的${key}无效",
-                        "Invalid $key in the single-schedule backup"
-                    )
+                    displayText("单课表备份的\${key}无效", "Invalid \$key in the single-schedule backup", "單一課程表備份的\${key}無效", "單一課程表備份的\${key}無效", "単一時間割のバックアップの\${key}が無効です")
                 }
                 val value = number.toInt()
                 require(!positive || value > 0) {
-                    displayText(
-                        "单课表备份的${key}无效",
-                        "Invalid $key in the single-schedule backup"
-                    )
+                    displayText("单课表备份的\${key}无效", "Invalid \$key in the single-schedule backup", "單一課程表備份的\${key}無效", "單一課程表備份的\${key}無效", "単一時間割のバックアップの\${key}が無効です")
                 }
                 require(key != "total_weeks" || value <= CourseRepository.MAX_TOTAL_WEEKS) {
-                    displayText(
-                        "单课表备份的总周数超出支持范围",
-                        "Total weeks in the single-schedule backup exceed the supported range"
-                    )
+                    displayText("单课表备份的总周数超出支持范围", "Total weeks in the single-schedule backup exceed the supported range", "單一課表備份的總週數超出支援範圍", "單課表備份的總週數超出支援範圍", "単一時間割バックアップの合計週数がサポート範囲を超えています")
                 }
                 return value
             }
             val classStartTime = if (rawSettings.containsKey("class_start_time")) {
                 val raw = rawSettings["class_start_time"] as? String
                     ?: throw IllegalArgumentException(
-                        displayText(
-                            "单课表备份的开学日期无效",
-                            "Invalid semester start date in the single-schedule backup"
-                        )
+                        displayText("单课表备份的开学日期无效", "Invalid semester start date in the single-schedule backup", "單一課表備份的開學日期無效", "單課表備份的開學日期無效", "単一時間割バックアップの学期開始日が無効です")
                     )
                 CourseRepository.normalizeClassStartDate(raw)
                     ?: throw IllegalArgumentException(
-                        displayText(
-                            "单课表备份的开学日期无效",
-                            "Invalid semester start date in the single-schedule backup"
-                        )
+                        displayText("单课表备份的开学日期无效", "Invalid semester start date in the single-schedule backup", "單一課表備份的開學日期無效", "單課表備份的開學日期無效", "単一時間割バックアップの学期開始日が無効です")
                     )
             } else null
             SemesterSettings(
@@ -159,10 +126,7 @@ fun parseBackupPayload(json: String): BackupPayload {
         ).takeIf { reorganizationFieldPresent }
         if (reorganizationFieldPresent) {
             require(semesterSettings?.classStartTime != null) {
-                displayText(
-                    "包含教学周重组的单课表备份必须有有效开学日期",
-                    "A single-schedule backup with teaching-week reorganization must have a valid semester start date"
-                )
+                displayText("包含教学周重组的单课表备份必须有有效开学日期", "A single-schedule backup with teaching-week reorganization must have a valid semester start date", "包含教學週重組的單一課表備份必須有有效開學日期", "包含教學週重組的單課表備份必須有有效開學日期", "授業週の再編成を含む単一時間割バックアップでは、有効な学期開始日が必要です")
             }
         }
         return BackupPayload.Single(
@@ -180,10 +144,7 @@ fun parseBackupPayload(json: String): BackupPayload {
         data.containsKey("schedule_names") || data.keys.any { it.startsWith("schedule_") }
     if (!looksLikeFullBackup) {
         throw IllegalArgumentException(
-            displayText(
-                "不是本应用导出的备份文件",
-                "This backup was not exported by Nexio Schedule"
-            )
+            displayText("不是本应用导出的备份文件", "This backup was not exported by Nexio Schedule", "不是本應用程式匯出的備份檔案", "不是本應用程式匯出的備份檔案", "このアプリがエクスポートしたバックアップファイルではありません")
         )
     }
     validateFullScheduleBackupStructure(data)

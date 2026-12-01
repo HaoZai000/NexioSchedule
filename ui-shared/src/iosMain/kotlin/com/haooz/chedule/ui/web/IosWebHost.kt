@@ -437,11 +437,11 @@ private class IosWebHostController {
             resolve(promiseId, result)
         } catch (e: EduBridgeReject) {
             NexioLog.w(TAG, "$name 被拒绝: ${e.message}")
-            showToast(e.message ?: L("导入失败", "Import failed")())
-            reject(promiseId, e.message ?: L("导入失败", "Import failed")())
+            showToast(e.message ?: L("导入失败", "Import failed", "匯入失敗", "導入失敗", "読み込みに失敗しました")())
+            reject(promiseId, e.message ?: L("导入失败", "Import failed", "匯入失敗", "導入失敗", "読み込みに失敗しました")())
         } catch (e: Exception) {
             NexioLog.e(TAG, "$name 处理异常", e)
-            reject(promiseId, L("导入失败：%s", "Import failed: %s")(e.message ?: ""))
+            reject(promiseId, L("导入失败：%s", "Import failed: %s", "匯入失敗：%s", "導入失敗：%s", "インポートに失敗：%s")(e.message ?: ""))
         }
     }
 

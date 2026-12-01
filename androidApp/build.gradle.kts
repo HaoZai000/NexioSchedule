@@ -145,6 +145,8 @@ tasks.register<DefaultTask>("downloadEduIndex") {
     group = "eduimport"
     description = "拉取最新 school_index.pb 与 school_index_ai.json 到 assets/eduloader"
     val assetsDir = layout.projectDirectory.dir("src/main/assets/eduloader").asFile
+    // 在配置阶段取值：任务动作里引用 libs/script receiver 会把 Project 捕获进配置缓存。
+    val okhttpUserAgent = "okhttp/${libs.versions.okhttp.get()}"
     outputs.upToDateWhen { false }
     doLast {
         assetsDir.mkdirs()
@@ -155,7 +157,7 @@ tasks.register<DefaultTask>("downloadEduIndex") {
                 try {
                     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                         instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "okhttp/${libs.versions.okhttp.get()}")
+                        setRequestProperty("User-Agent", okhttpUserAgent)
                         setRequestProperty("Accept", "*/*")
                         connectTimeout = 15_000
                         readTimeout = 30_000

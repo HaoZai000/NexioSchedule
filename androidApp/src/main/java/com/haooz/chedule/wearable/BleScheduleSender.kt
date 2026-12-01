@@ -22,6 +22,7 @@ import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.i18n.L
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,9 +85,9 @@ class BleScheduleSender(private val context: Context) {
      * 不做「扫到就返回」：多块手表/同名设备时让用户自己选，比自动连第一个可靠。
      */
     suspend fun scan(timeoutMs: Long = 8_000L): List<WatchDevice> = withContext(Dispatchers.IO) {
-        val bt = adapter() ?: throw IllegalStateException("此设备不支持蓝牙")
-        if (!bt.isEnabled) throw IllegalStateException("请先打开手机蓝牙")
-        val le = bt.bluetoothLeScanner ?: throw IllegalStateException("蓝牙扫描不可用")
+        val bt = adapter() ?: throw IllegalStateException(L("此设备不支持蓝牙", "Bluetooth is not supported on this device", "此裝置不支援藍牙", "此裝置不支援藍牙", "このデバイスは Bluetooth に対応していません")())
+        if (!bt.isEnabled) throw IllegalStateException(L("请先打开手机蓝牙", "Turn on Bluetooth on your phone first", "請先開啟手機藍牙", "請先開啟手機藍牙", "まずスマートフォンの Bluetooth をオンにしてください")())
+        val le = bt.bluetoothLeScanner ?: throw IllegalStateException(L("蓝牙扫描不可用", "Bluetooth scanning is unavailable", "藍牙掃描不可用", "藍牙掃描不可用", "Bluetoothスキャンが利用できません")())
 
         val found = LinkedHashMap<String, WatchDevice>()
         val finished = CompletableDeferred<Unit>()
@@ -145,7 +146,7 @@ class BleScheduleSender(private val context: Context) {
                 val json = WatchPayload.buildFullJson(repo, appContext, scheduleName)
                 val bytes = json.toByteArray(Charsets.UTF_8)
                 if (bytes.isEmpty() || json.length <= 2) {
-                    throw IllegalStateException("课表为空，无法导出")
+                    throw IllegalStateException(L("课表为空，无法导出", "The schedule is empty and cannot be exported", "課程表為空，無法匯出", "課程表為空，無法匯出", "時間割が空のためエクスポートできません")())
                 }
                 NexioLog.i(TAG, "payload ${bytes.size}B -> ${device.address}")
                 writeFramed(device, bytes)
@@ -154,9 +155,9 @@ class BleScheduleSender(private val context: Context) {
 
     /** 首片带 4 字节长度头，其余裸写；写完断开 */
     private suspend fun writeFramed(device: WatchDevice, bytes: ByteArray) {
-        val bt = adapter() ?: throw IllegalStateException("此设备不支持蓝牙")
+        val bt = adapter() ?: throw IllegalStateException(L("此设备不支持蓝牙", "Bluetooth is not supported on this device", "此裝置不支援藍牙", "此裝置不支援藍牙", "このデバイスは Bluetooth に対応していません")())
         val remote = runCatching { bt.getRemoteDevice(device.address) }.getOrNull()
-            ?: throw IllegalStateException("设备地址无效")
+            ?: throw IllegalStateException(L("设备地址无效", "Invalid device address", "裝置地址無效", "裝置地址無效", "デバイスアドレスが無効です")())
 
         val connected = CompletableDeferred<Boolean>()
         val mtuReady = CompletableDeferred<Int>()
@@ -207,20 +208,24 @@ class BleScheduleSender(private val context: Context) {
         // 必须显式指定 LE 传输：默认传输在部分机型（OPPO Watch X2 实测）会先尝试
         // 经典蓝牙 BR/EDR 链路，导致 GATT 连接一直超时；TRANSPORT_LE 直连低功耗链路。
         val gatt = remote.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
-            ?: throw IllegalStateException("无法建立 GATT 连接")
+            ?: throw IllegalStateException(L("无法建立 GATT 连接", "Could not establish a GATT connection", "無法建立 GATT 連線", "無法建立 GATT 連接", "GATT 接続を確立できませんでした")())
 
         try {
             val ok = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { connected.await() } ?: false
-            if (!ok) throw IllegalStateException("连接手表超时，请确认手表端已打开 Nexio 并停在首页")
+            if (!ok) throw IllegalStateException(
+                L("连接手表超时，请确认手表端已打开 Nexio 并停在首页", "Timed out connecting to the watch. Make sure Nexio is open on the watch and on its home screen", "連線手錶逾時，請確認手錶端已開啟 Nexio 並停在首頁", "連接手錶超時，請確認手錶端已開啟 Nexio 並停留主頁", "時計への接続がタイムアウトしました。時計で Nexio を開き、ホーム画面に表示されていることを確認してください")()
+            )
 
             val mtu = withTimeoutOrNull(OP_TIMEOUT_MS) { mtuReady.await() } ?: MIN_MTU
             val discovered = withTimeoutOrNull(OP_TIMEOUT_MS) { servicesReady.await() } ?: false
-            if (!discovered) throw IllegalStateException("未发现手表的课表服务")
+            if (!discovered) throw IllegalStateException(L("未发现手表的课表服务", "No schedule service found on the watch", "未發現手錶的課表服務", "未發現手錶的課表服務", "時計に時間割サービスが見つかりませんでした")())
 
             val service = gatt.getService(SERVICE_UUID)
-                ?: throw IllegalStateException("手表未提供课表服务，请确认手表端版本")
+                ?: throw IllegalStateException(
+                    L("手表未提供课表服务，请确认手表端版本", "The watch did not provide a schedule service. Check the watch app version", "手錶未提供課表服務，請確認手錶端版本", "手錶未提供課表服務，請確認手錶端版本", "時計が時間割サービスを提供していません。時計側のバージョンを確認してください")()
+                )
             val characteristic = service.getCharacteristic(CHAR_UUID)
-                ?: throw IllegalStateException("手表未提供课表特征")
+                ?: throw IllegalStateException(L("手表未提供课表特征", "The watch did not provide the schedule characteristic", "手錶未提供課程表特徵", "手錶未提供課程表特徵", "時計から時間割のキャラクタリスティックが提供されていません")())
 
             val framed = ByteBuffer.allocate(bytes.size + 4)
                 .putInt(bytes.size)
@@ -243,10 +248,14 @@ class BleScheduleSender(private val context: Context) {
                     @Suppress("DEPRECATION")
                     gatt.writeCharacteristic(characteristic)
                 }.getOrDefault(false)
-                if (!queued) throw IllegalStateException("写入被系统拒绝（第 ${index + 1} 片）")
+                if (!queued) throw IllegalStateException(
+                    L("写入被系统拒绝（第 %d 片）", "Write rejected by the system (chunk %d)", "寫入被系統拒絕（第 %d 片）", "寫入被系統拒絕（第 %d 片）", "システムによって書き込みが拒否されました（%d 番目のチャンク）")(index + 1)
+                )
 
                 val chunkOk = withTimeoutOrNull(OP_TIMEOUT_MS) { written.await() } ?: false
-                if (!chunkOk) throw IllegalStateException("传输中断（第 ${index + 1} 片）")
+                if (!chunkOk) throw IllegalStateException(
+                    L("传输中断（第 %d 片）", "Transfer interrupted (chunk %d)", "傳輸中斷（第 %d 片）", "傳輸中斷（第 %d 片）", "転送が中断されました（チャンク %d）")(index + 1)
+                )
 
                 offset += len
                 index++

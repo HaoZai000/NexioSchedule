@@ -55,15 +55,15 @@ internal fun IosSettingsScreen(
         liquidGlassBackdrop = args.liquidGlassBackdrop,
         showUpdateSettings = args.showUpdateSettings,
         // 文案对齐原生路由页（AppRoute.CourseReminder）：iOS 没有小米超级岛
-        testActionLabel = if (islandNotification) L("测试灵动岛", "Test Dynamic Island")() else L("测试通知", "Test Notification")(),
+        testActionLabel = if (islandNotification) L("测试灵动岛", "Test Dynamic Island", "測試靈動島", "測試靈動島", "ダイナミックアイランドをテスト")() else L("测试通知", "Test Notification", "測試通知", "測試通知", "テスト通知")(),
         // 提醒页底部「测试通知」：对齐 AppRoute.CourseReminder 的原生页实现
         onSendTestNotification = {
             if (islandNotification) {
                 IosCourseLiveActivity.startTest()
-                showToast(L("已启动灵动岛测试", "Dynamic Island test started")())
+                showToast(L("已启动灵动岛测试", "Dynamic Island test started", "已啟動靈動島測試", "已啓動靈動島測試", "ダイナミックアイランドのテストを開始しました")())
             } else {
                 IosCourseNotifier.sendTestNotification()
-                showToast(L("已发送测试通知", "Test notification sent")())
+                showToast(L("已发送测试通知", "Test notification sent", "已傳送測試通知", "已發送測試通知", "テスト通知を送信しました")())
             }
         },
         // iOS 的「超级岛」= Live Activity（26.1 起恒可用），与 CourseReminderScreen 同判据

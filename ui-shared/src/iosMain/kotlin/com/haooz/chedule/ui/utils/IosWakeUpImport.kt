@@ -205,7 +205,7 @@ internal object IosWakeUpImport {
             try {
                 withTimeout(PAGE_LOAD_TIMEOUT_MS) { pageLoaded.await() }
             } catch (e: TimeoutCancellationException) {
-                throw IllegalStateException(L("页面加载超时，请检查网络后重试", "Page load timed out. Check your network and try again.")())
+                throw IllegalStateException(L("页面加载超时，请检查网络后重试", "Page load timed out. Check your network and try again.", "頁面載入超時，請檢查網路後重試", "頁面加載超時，請檢查網絡後重試", "ページの読み込みがタイムアウトしました。ネットワークを確認して再試行してください")())
             }
         }
 
@@ -255,15 +255,15 @@ internal object IosWakeUpImport {
                     }
                 }
                 "notifyTaskCompletion" -> complete()
-                "onImportFailed" -> fail(args.getOrNull(0) as? String ?: L("导入失败", "Import failed")())
+                "onImportFailed" -> fail(args.getOrNull(0) as? String ?: L("导入失败", "Import failed", "匯入失敗", "導入失敗", "読み込みに失敗しました")())
                 "saveImportedCourses" -> {
                     val promiseId = args.getOrNull(1) as? String
                     val parsed = runCatching { parseCourses(args.getOrNull(0) as? String) }
                         .onFailure { NexioLog.e(TAG, "课程解析失败", it) }
                         .getOrDefault(emptyList())
                     if (parsed.isEmpty()) {
-                        fail(L("未解析到课程数据", "No course data could be parsed")())
-                        rejectPromise(promiseId, L("未解析到课程数据", "No course data could be parsed")())
+                        fail(L("未解析到课程数据", "No course data could be parsed", "未解析到課程資料", "未解析到課程數據", "授業データを解析できませんでした")())
+                        rejectPromise(promiseId, L("未解析到课程数据", "No course data could be parsed", "未解析到課程資料", "未解析到課程數據", "授業データを解析できませんでした")())
                         return
                     }
                     courses = parsed
@@ -287,7 +287,7 @@ internal object IosWakeUpImport {
                 "saveComboSchedule" -> resolvePromise(args.getOrNull(1) as? String, "true")
                 "showAlert" -> {
                     val content = args.getOrNull(1) as? String
-                    fail(content?.takeIf { it.isNotBlank() } ?: L("导入失败", "Import failed")())
+                    fail(content?.takeIf { it.isNotBlank() } ?: L("导入失败", "Import failed", "匯入失敗", "導入失敗", "読み込みに失敗しました")())
                     resolvePromise(args.getOrNull(3) as? String, "true")
                 }
                 "showPrompt" -> resolvePromise(args.getOrNull(4) as? String, "'${escapeJs(shareKey)}'")
@@ -326,7 +326,7 @@ internal object IosWakeUpImport {
             if (settled) return
             val list = courses
             if (list.isNullOrEmpty()) {
-                fail(L("未解析到课程数据", "No course data could be parsed")())
+                fail(L("未解析到课程数据", "No course data could be parsed", "未解析到課程資料", "未解析到課程數據", "授業データを解析できませんでした")())
                 return
             }
             settled = true

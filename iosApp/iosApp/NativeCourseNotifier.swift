@@ -231,8 +231,8 @@ enum NativeCourseNotifier {
     private static func sendTestNotification() {
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
-        content.title = "大学英语Ⅱ · 10分钟后上课"
-        content.body = "第3~4节｜博A201"
+        content.title = AppL10n.tr("大学英语Ⅱ · 10分钟后上课")
+        content.body = AppL10n.tr("第3~4节｜博A201")
         content.sound = .default
         let now = Date().timeIntervalSince1970
         let startMillis = Int64((now + 70) * 1000)
@@ -240,9 +240,9 @@ enum NativeCourseNotifier {
         content.userInfo = [
             IosCourseNotifier.shared.KEY_ACTION: IosCourseNotifier.shared.ACTION_OPEN_COURSE_LIVE,
             IosCourseNotifier.shared.KEY_COURSE_ID: "test_live_course",
-            IosCourseNotifier.shared.KEY_COURSE_NAME: "大学英语Ⅱ",
-            IosCourseNotifier.shared.KEY_CLASSROOM: "博A201",
-            IosCourseNotifier.shared.KEY_SECTION: "第3~4节",
+            IosCourseNotifier.shared.KEY_COURSE_NAME: AppL10n.tr("大学英语Ⅱ"),
+            IosCourseNotifier.shared.KEY_CLASSROOM: AppL10n.tr("博A201"),
+            IosCourseNotifier.shared.KEY_SECTION: AppL10n.tr("第3~4节"),
             IosCourseNotifier.shared.KEY_START_TIME: "08:00",
             IosCourseNotifier.shared.KEY_END_TIME: "08:45",
             IosCourseNotifier.shared.KEY_START_EPOCH: "\(startMillis)",

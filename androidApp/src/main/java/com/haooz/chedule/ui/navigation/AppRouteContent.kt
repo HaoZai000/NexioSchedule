@@ -25,6 +25,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.haooz.chedule.calendar.rememberCalendarSyncAction
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.AboutStr
+import com.haooz.chedule.R
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.SettingsStr
@@ -94,7 +95,9 @@ fun AppRouteContent(
                 onCopyToClipboard = { text ->
                     val clipboard =
                         context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("MCP 服务", text))
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText(context.getString(R.string.mcp_notification_channel), text)
+                    )
                 },
             )
         }

@@ -82,12 +82,14 @@ import com.haooz.chedule.weather.WeatherAlert
 import com.haooz.chedule.weather.WeatherDay
 import com.haooz.chedule.weather.WeatherSnapshot
 import com.haooz.chedule.weather.WeatherStore
+import com.haooz.chedule.weather.alertLevelLabel
 import com.haooz.chedule.weather.alertLevelWord
 import com.haooz.chedule.weather.floorDiv
 import com.haooz.chedule.weather.splitAlertSource
 import com.haooz.chedule.weather.localHourMinute
 import com.haooz.chedule.weather.weekdayIndex
 import com.haooz.chedule.weather.windPowerFromKmh
+import com.haooz.chedule.weather.weatherTextDisplay
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
@@ -539,7 +541,7 @@ private fun HeroCard(
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.padding(bottom = 14.dp)) {
                         Text(
-                            text = now.text,
+                            text = weatherTextDisplay(now.text),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Medium,
                             color = NexioTheme.colorScheme.onSurface,
@@ -924,7 +926,7 @@ private fun AlertLevelChip(alert: WeatherAlert, tone: Color) {
             .background(tone.copy(alpha = 0.16f), ContinuousCapsule())
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
-        Text(text = label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tone, maxLines = 1)
+        Text(text = alertLevelLabel(label), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tone, maxLines = 1)
     }
 }
 
@@ -1342,7 +1344,7 @@ private fun DailyRow(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = day.dayText.ifBlank { day.nightText },
+            text = weatherTextDisplay(day.dayText.ifBlank { day.nightText }),
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .offset(x = w * DAY_TEXT_START)

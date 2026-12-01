@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.i18n.L
 import com.haooz.chedule.i18n.WeatherStr
 import com.haooz.chedule.ui.activities.today.weatherIconRes
 import com.haooz.nexioui.iconbutton.IconButton
@@ -41,6 +42,7 @@ import com.haooz.chedule.weather.AirQuality
 import com.haooz.chedule.weather.WeatherDay
 import com.haooz.chedule.weather.WeatherSnapshot
 import com.haooz.chedule.weather.localHourMinute
+import com.haooz.chedule.weather.weatherTextDisplay
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.chedule.ui.components.sheetContentBottomInset
@@ -492,10 +494,10 @@ private fun DayBlock(day: WeatherDay, index: Int, minTemp: Double, maxTemp: Doub
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = listOf(day.dayText, day.nightText)
+                text = listOf(weatherTextDisplay(day.dayText), weatherTextDisplay(day.nightText))
                     .filter { it.isNotBlank() }
                     .distinct()
-                    .joinToString(" 转 ")
+                    .joinToString(L(" 转 ", " to ", " 轉 ", " 轉 ", " から ")())
                     .ifBlank { WeatherStr.noDataField() },
                 fontSize = 15.sp,
                 color = NexioTheme.colorScheme.onSurface,

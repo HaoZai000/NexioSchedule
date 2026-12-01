@@ -1,5 +1,6 @@
 package com.haooz.chedule.data.model
 
+import com.haooz.chedule.data.platform.displayText
 import com.haooz.chedule.data.storage.KeyValueStore
 import kotlin.text.iterator
 
@@ -39,20 +40,26 @@ object ClassroomLabel {
 
     /** 内置楼名缩写表（长的在前，否则「第五教学楼」先被压成「第五教」）；只在前一字非汉字时替换。 */
     val BUILDING_ABBREVIATIONS = listOf(
-        "第一教学楼" to "一教", "第二教学楼" to "二教", "第三教学楼" to "三教",
-        "第四教学楼" to "四教", "第五教学楼" to "五教", "第六教学楼" to "六教",
-        "第七教学楼" to "七教", "第八教学楼" to "八教", "第九教学楼" to "九教",
-        "第十教学楼" to "十教",
-        "教学楼" to "教",
-        "综合楼" to "综",
-        "实验楼" to "实",
-        "图书馆" to "图",
-        "体育馆" to "体",
-        "办公楼" to "办",
-        "宿舍楼" to "宿",
-        "食堂" to "食",
-        "阶梯教室" to "阶",
-        "报告厅" to "报",
+        "第一教学楼" to displayText("一教", "Bldg 1", "一教", "一教", "1号館"),
+        "第二教学楼" to displayText("二教", "Bldg 2", "二教", "二教", "2号館"),
+        "第三教学楼" to displayText("三教", "Bldg 3", "三教", "三教", "3号館"),
+        "第四教学楼" to displayText("四教", "Bldg 4", "四教", "四教", "4号館"),
+        "第五教学楼" to displayText("五教", "Bldg 5", "五教", "五教", "5号館"),
+        "第六教学楼" to displayText("六教", "Bldg 6", "六教", "六教", "6号館"),
+        "第七教学楼" to displayText("七教", "Bldg 7", "七教", "七教", "7号館"),
+        "第八教学楼" to displayText("八教", "Bldg 8", "八教", "八教", "8号館"),
+        "第九教学楼" to displayText("九教", "Bldg 9", "九教", "九教", "9号館"),
+        "第十教学楼" to displayText("十教", "Bldg 10", "十教", "十教", "10号館"),
+        "教学楼" to displayText("教", "Bldg", "教", "教", "号館"),
+        "综合楼" to displayText("综", "Complex", "綜", "綜", "総合"),
+        "实验楼" to displayText("实", "Lab", "實", "實", "実験"),
+        "图书馆" to displayText("图", "Lib", "圖", "圖", "図書館"),
+        "体育馆" to displayText("体", "Gym", "體", "體", "体育館"),
+        "办公楼" to displayText("办", "Office", "辦", "辦", "事務所"),
+        "宿舍楼" to displayText("宿", "Dorm", "宿", "宿", "寮"),
+        "食堂" to displayText("食", "Cafeteria", "食", "食", "食堂"),
+        "阶梯教室" to displayText("阶", "Lecture Hall", "階", "階", "大講義室"),
+        "报告厅" to displayText("报", "Auditorium", "報", "報", "講堂"),
     )
 
     /**

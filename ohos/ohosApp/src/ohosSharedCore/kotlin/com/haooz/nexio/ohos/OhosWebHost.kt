@@ -255,7 +255,7 @@ private class OhosWebHostController {
                 resolve(promiseId, result)
             }
         } catch (e: EduBridgeReject) {
-            val message = e.message ?: L("导入失败", "Import failed")()
+            val message = e.message ?: L("导入失败", "Import failed", "匯入失敗", "導入失敗", "読み込みに失敗しました")()
             showToast(message)
             reject(promiseId, message)
         } catch (e: Exception) {

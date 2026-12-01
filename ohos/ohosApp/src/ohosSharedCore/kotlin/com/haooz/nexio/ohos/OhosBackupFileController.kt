@@ -21,7 +21,7 @@ import platform.posix.closedir
 import platform.posix.opendir
 import platform.posix.readdir
 
-private val UNKNOWN_TIME = L("未知时间", "Unknown time")
+private val UNKNOWN_TIME = L("未知时间", "Unknown time", "未知時間", "未知時間", "時刻不明")
 
 /**
  * [BackupFileController] 的鸿蒙实现。

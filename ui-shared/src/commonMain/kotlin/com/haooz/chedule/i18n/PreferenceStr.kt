@@ -4,58 +4,58 @@ package com.haooz.chedule.i18n
 object PreferenceStr {
 
     // 定位摘要（天气数据源 summary）
-    val currentLocationS = L("当前定位：%s", "Current location: %s")
-    val currentLocationNone = L("当前定位：未获取", "Current location: not acquired")
-    val lastLocationS = L("上次定位：%s", "Last location: %s")
+    val currentLocationS = L("当前定位：%s", "Current location: %s", "當前定位：%s", "當前定位：%s", "現在地：%s")
+    val currentLocationNone = L("当前定位：未获取", "Current location: not acquired", "當前定位：未獲取", "當前定位：未獲取", "現在の位置情報：未取得")
+    val lastLocationS = L("上次定位：%s", "Last location: %s", "上次定位：%s", "上次定位：%s", "前回の位置情報：%s")
     val weatherNeedsLocation =
-        L("未获取定位，开启定位权限后显示天气", "Location unavailable. Enable location permission to show weather")
+        L("未获取定位，开启定位权限后显示天气", "Location unavailable. Enable location permission to show weather", "未獲取定位，開啟定位許可權後顯示天氣", "未獲取定位，開啓定位權限後顯示天氣", "位置情報を取得できません。位置情報権限を有効にすると天気が表示されます")
 
     // 外观
-    val lightMode = L("浅色模式", "Light Mode")
-    val darkMode = L("深色模式", "Dark Mode")
-    val autoDarkMode = L("自动切换深色模式", "Auto Dark Mode")
-    val monetColor = L("莫奈取色", "Monet Colors")
-    val monetColorSummary = L("跟随系统壁纸对应用与桌面小部件进行配色", "Color the app and widgets based on the system wallpaper")
-    val monetColorUnavailable = L("需要 Android 12 及以上版本", "Requires Android 12 or later")
-    val appMaterialEffect = L("应用材质效果", "App Material Effects")
+    val lightMode = L("浅色模式", "Light Mode", "淺色模式", "淺色模式", "ライトモード")
+    val darkMode = L("深色模式", "Dark Mode", "深色模式", "深色模式", "ダークモード")
+    val autoDarkMode = L("自动切换深色模式", "Auto Dark Mode", "自動切換深色模式", "自動切換深色模式", "ダークモードを自動切り替え")
+    val monetColor = L("莫奈取色", "Monet Colors", "莫奈取色", "莫奈取色", "モネカラー")
+    val monetColorSummary = L("跟随系统壁纸对应用与桌面小部件进行配色", "Color the app and widgets based on the system wallpaper", "跟隨系統桌布對應用與桌面小部件進行配色", "跟隨系統壁紙對應用與桌面小部件進行配色", "システムの壁紙に合わせてアプリとホーム画面ウィジェットの配色を変更します")
+    val monetColorUnavailable = L("需要 Android 12 及以上版本", "Requires Android 12 or later", "需要 Android 12 及以上版本", "需要 Android 12 及以上版本", "Android 12 以降が必要です")
+    val appMaterialEffect = L("应用材质效果", "App Material Effects", "應用材質效果", "應用材質效果", "アプリのマテリアル効果")
     val materialLockedSummary =
-        L("当前系统版本不支持玻璃效果，已锁定为无材质", "Glass effects are not supported on this system version; locked to None")
+        L("当前系统版本不支持玻璃效果，已锁定为无材质", "Glass effects are not supported on this system version; locked to None", "當前系統版本不支援玻璃效果，已鎖定為無材質", "當前系統版本不支持玻璃效果，已鎖定為無材質", "この OS バージョンではガラス効果はサポートされていません。なしに固定しました")
     // 顶栏渐进模糊的两种实现：默认样式走 AGSL 逐像素渐变，COUI 样式走两遍可变半径高斯
-    val progressiveBlurStyle = L("渐进模糊样式", "Progressive Blur Style")
-    val progressiveBlurStyleDefault = L("默认样式", "Default")
-    val progressiveBlurStyleCoui = L("COUI 样式", "COUI Style")
-    val progressiveBlurStyleDisabled = L("无材质档下不可用", "Unavailable with No Material")
-    val superIslandGlow = L("小米超级岛光效", "Xiaomi Super Island Glow")
+    val progressiveBlurStyle = L("渐进模糊样式", "Progressive Blur Style", "漸進模糊樣式", "漸進模糊樣式", "段階的ぼかしスタイル")
+    val progressiveBlurStyleDefault = L("默认样式", "Default", "預設樣式", "默認樣式", "既定のスタイル")
+    val progressiveBlurStyleCoui = L("COUI 样式", "COUI Style", "COUI 樣式", "COUI 樣式", "COUI スタイル")
+    val progressiveBlurStyleDisabled = L("无材质档下不可用", "Unavailable with No Material", "無材質檔下不可用", "無材質檔下不可用", "マテリアル効果がオフの場合は使用できません")
+    val superIslandGlow = L("小米超级岛光效", "Xiaomi Super Island Glow", "小米超級島光效", "小米超級島光效", "Xiaomi スーパーアイランドの光効果")
     val superIslandGlowSummary =
-        L("在小米超级岛展开态显示流动光效", "Show a flowing glow when Xiaomi Super Island is expanded")
+        L("在小米超级岛展开态显示流动光效", "Show a flowing glow when Xiaomi Super Island is expanded", "在小米超級島展開態顯示流動光效", "在小米超級島展開態顯示流動光效", "Xiaomi スーパーアイランド展開時に流れる光効果を表示")
 
     // 应用设置
-    val appSettings = L("应用设置", "App Settings")
-    val schedule = L("课程表", "Schedule")
-    val defaultHomepage = L("默认首页", "Default Homepage")
+    val appSettings = L("应用设置", "App Settings", "應用設定", "應用設定", "アプリ設定")
+    val schedule = L("课程表", "Schedule", "課程表", "課程表", "時間割")
+    val defaultHomepage = L("默认首页", "Default Homepage", "預設首頁", "默認首頁", "デフォルトのホームページ")
     val defaultHomepageSummary =
-        L("首次启动时默认显示的页面", "The page shown by default on first launch")
-    val predictiveBack = L("预测性返回动画", "Predictive Back Animation")
+        L("首次启动时默认显示的页面", "The page shown by default on first launch", "首次啟動時預設顯示的頁面", "首次啓動時默認顯示的頁面", "初回起動時に既定で表示されるページ")
+    val predictiveBack = L("预测性返回动画", "Predictive Back Animation", "預測性返回動畫", "預測性返回動畫", "予測型戻るアニメーション")
     val predictiveBackSummary =
-        L("返回手势时页面跟随手指的动画效果", "The page follows your finger during the back gesture")
-    val hapticFeedback = L("应用触感反馈", "Haptic Feedback")
+        L("返回手势时页面跟随手指的动画效果", "The page follows your finger during the back gesture", "返回手勢時頁面跟隨手指的動畫效果", "返回手勢時頁面跟隨手指的動畫效果", "戻るジェスチャー中にページが指に追従するアニメーション")
+    val hapticFeedback = L("应用触感反馈", "Haptic Feedback", "應用觸感反饋", "應用觸感反饋", "触覚フィードバック")
     val hapticFeedbackSummary =
-        L("点击、滑动、底栏切换等操作的震动反馈", "Vibration feedback for taps, swipes, and bottom bar switching")
-    val hideFromRecents = L("隐藏后台", "Hide from Recents")
+        L("点击、滑动、底栏切换等操作的震动反馈", "Vibration feedback for taps, swipes, and bottom bar switching", "點選、滑動、底欄切換等操作的震動反饋", "點擊、滑動、底欄切換等操作的震動反饋", "タップ・スワイプ・下部バーの切り替えなどの操作に対する振動フィードバック")
+    val hideFromRecents = L("隐藏后台", "Hide from Recents", "隱藏後臺", "隱藏後台", "最近のアプリ一覧に表示しない")
     val hideFromRecentsSummary =
-        L("返回桌面时，隐藏应用的最近任务卡片", "Hide the app's recent tasks card when returning to the home screen")
-    val showWeather = L("显示天气", "Show Weather")
+        L("返回桌面时，隐藏应用的最近任务卡片", "Hide the app's recent tasks card when returning to the home screen", "返回桌面時，隱藏應用的最近任務卡片", "返回桌面時，隱藏應用的最近任務卡片", "ホーム画面に戻るとき、アプリの最近使用タスクカードを非表示にします")
+    val showWeather = L("显示天气", "Show Weather", "顯示天氣", "顯示天氣", "天気を表示")
     val showWeatherSummary =
-        L("今日页与课表顶栏的天气显示", " Weather on the Today page and the schedule top bar")
+        L("今日页与课表顶栏的天气显示", "Weather display on the Today page and the timetable top bar", "今日頁與課表頂欄的天氣顯示", "今日頁與課表頂欄的天氣顯示", "今日ページと時間割の上部バーでの天気表示")
 
     // 数据源
-    val dataSources = L("数据源", "Data Sources")
-    val eduRepoSource = L("教务数据仓库源", "Academic Data Repo Source")
+    val dataSources = L("数据源", "Data Sources", "資料來源", "數據源", "データソース")
+    val eduRepoSource = L("教务数据仓库源", "Academic Data Repo Source", "教務資料倉儲源", "教務數據倉庫源", "教務データリポジトリのソース")
     val eduRepoSourceSummary =
-        L("更新教务系统数据源的仓库", "Repository for updating the academic system data source")
-    val weatherDataSource = L("天气数据源", "Weather Data Source")
-    val stateCouncil = L("国务院", "State Council")
-    val holidayDataSource = L("节假日数据源", "Holiday Data Source")
+        L("更新教务系统数据源的仓库", "Repository for updating the academic system data source", "更新教務系統資料來源的倉庫", "更新教務系統數據源的倉庫", "学務システムのデータソースを更新するリポジトリ")
+    val weatherDataSource = L("天气数据源", "Weather Data Source", "天氣資料來源", "天氣數據源", "天気データソース")
+    val stateCouncil = L("国务院", "State Council", "國務院", "國務院", "国務院")
+    val holidayDataSource = L("节假日数据源", "Holiday Data Source", "節假日資料來源", "節假日數據源", "祝日データソース")
     val holidayDataSourceSummary =
-        L("假期与调休安排的获取来源", "Source for holiday and adjusted workday arrangements")
+        L("假期与调休安排的获取来源", "Source for holiday and adjusted workday arrangements", "假期與調休安排的獲取來源", "假期與調休安排的獲取來源", "祝日・振替休日の情報取得元")
 }

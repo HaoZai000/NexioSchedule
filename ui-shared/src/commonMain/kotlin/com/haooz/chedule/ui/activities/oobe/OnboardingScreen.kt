@@ -1178,10 +1178,12 @@ internal fun OobeFlipLayer(
         ) {
             Box(Modifier.fillMaxSize().background(Color.White)) {
                 OobeRow(
-                    label = if (language == LanguagePref.ZH) {
-                        OnboardingStr.chinese()
-                    } else {
-                        OnboardingStr.english()
+                    label = when (language) {
+                        LanguagePref.ZH -> OnboardingStr.chinese()
+                        LanguagePref.ZH_TW, LanguagePref.ZH_HANT -> OnboardingStr.chineseTraditionalTw()
+                        LanguagePref.ZH_HK -> OnboardingStr.chineseTraditionalHk()
+                        LanguagePref.JA -> OnboardingStr.japanese()
+                        else -> OnboardingStr.english()
                     },
                 )
             }
@@ -1541,6 +1543,9 @@ private fun LanguageCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         LanguageCardItem(LanguagePref.ZH, OnboardingStr.chinese, hidden, onSelect, onBounds)
+        LanguageCardItem(LanguagePref.ZH_TW, OnboardingStr.chineseTraditionalTw, hidden, onSelect, onBounds)
+        LanguageCardItem(LanguagePref.ZH_HK, OnboardingStr.chineseTraditionalHk, hidden, onSelect, onBounds)
+        LanguageCardItem(LanguagePref.JA, OnboardingStr.japanese, hidden, onSelect, onBounds)
         LanguageCardItem(LanguagePref.EN, OnboardingStr.english, hidden, onSelect, onBounds)
     }
 }

@@ -82,12 +82,12 @@ class IosBackupFileController : BackupFileController {
             // id 用绝对路径（与 Android 一致），读/删直接当路径用
             id = fullPath,
             fileName = fileName,
-            type = if (isFullBackup) L("全部备份", "Full Backup")() else L("单独课表", "Single Schedule")(),
+            type = if (isFullBackup) L("全部备份", "Full Backup", "全部備份", "全部備份", "すべてバックアップ")() else L("单独课表", "Single Schedule", "單獨課表", "單獨課表", "単一時間割")(),
             scheduleName = scheduleName,
             scheduleCount = scheduleCount,
             timestamp = BACKUP_NAME_REGEX.matchEntire(baseName)
                 ?.let { formatBackupTimestamp(it.groupValues[2]) }
-                ?: L("未知时间", "Unknown time")(),
+                ?: L("未知时间", "Unknown time", "未知時間", "未知時間", "時刻不明")(),
             size = formatBackupSize(sizeBytes),
             isFullBackup = isFullBackup,
         )
@@ -123,7 +123,7 @@ class IosBackupFileController : BackupFileController {
         val host = IosUiHost.topViewController()
         if (host == null) {
             pickDelegate = null
-            showToast(L("导入失败：无法打开文件选择器", "Import failed: cannot open the file picker")())
+            showToast(L("导入失败：无法打开文件选择器", "Import failed: cannot open the file picker", "匯入失敗：無法開啟檔案選擇器", "導入失敗：無法打開檔案選擇器", "読み込みに失敗しました：ファイルピッカーを開けません")())
             onResult(null, null)
             return
         }
@@ -136,16 +136,16 @@ class IosBackupFileController : BackupFileController {
         try {
             val data = NSData.dataWithContentsOfURL(url)
             if (data == null) {
-                showToast(L("无法识别备份文件：读取失败", "Unrecognized backup file: read failed")())
+                showToast(L("无法识别备份文件：读取失败", "Unrecognized backup file: read failed", "無法識別備份檔案：讀取失敗", "無法識別備份檔案：讀取失敗", "バックアップファイルを認識できません：読み取りに失敗しました")())
                 return null
             }
             if (data.length > MAX_BACKUP_PARSE_BYTES.toULong()) {
-                showToast(L("无法识别备份文件：超过 8 MB 限制", "Unrecognized backup file: exceeds the 8 MB limit")())
+                showToast(L("无法识别备份文件：超过 8 MB 限制", "Unrecognized backup file: exceeds the 8 MB limit", "無法識別備份檔案：超過 8 MB 限制", "無法識別備份檔案：超過 8 MB 限制", "バックアップファイルを認識できません：8 MB の制限を超えています")())
                 return null
             }
             return data.toByteArray().decodeToString()
         } catch (e: Exception) {
-            showToast(L("无法识别备份文件：%s", "Unrecognized backup file: %s")(e.message ?: ""))
+            showToast(L("无法识别备份文件：%s", "Unrecognized backup file: %s", "無法識別備份檔案：%s", "無法識別備份檔案：%s", "バックアップファイルを認識できません：%s")(e.message ?: ""))
             return null
         } finally {
             if (scoped) url.stopAccessingSecurityScopedResource()
@@ -167,7 +167,7 @@ class IosBackupFileController : BackupFileController {
         val sizeBytes = (fm.attributesOfItemAtPath(id, null)?.get(NSFileSize) as? NSNumber)
             ?.longLongValue ?: 0L
         if (sizeBytes > MAX_BACKUP_PARSE_BYTES) {
-            throw IllegalStateException(L("备份文件超过 8 MB 限制", "Backup file exceeds the 8 MB limit")())
+            throw IllegalStateException(L("备份文件超过 8 MB 限制", "Backup file exceeds the 8 MB limit", "備份檔案超過 8 MB 限制", "備份檔案超過 8 MB 限制", "バックアップファイルが 8 MB の上限を超えています")())
         }
         return readTextAt(id)
     }
@@ -185,7 +185,7 @@ class IosBackupFileController : BackupFileController {
      * 文件名存的是本地时间，直接切字符串、无需时区换算（与 Android `SimpleDateFormat` 同结果）。
      */
     private fun formatBackupTimestamp(raw: String): String {
-        if (raw.length != 15 || raw[8] != '_') return L("未知时间", "Unknown time")()
+        if (raw.length != 15 || raw[8] != '_') return L("未知时间", "Unknown time", "未知時間", "未知時間", "時刻不明")()
         return "${raw.substring(0, 4)}-${raw.substring(4, 6)}-${raw.substring(6, 8)} " +
             "${raw.substring(9, 11)}:${raw.substring(11, 13)}:${raw.substring(13, 15)}"
     }

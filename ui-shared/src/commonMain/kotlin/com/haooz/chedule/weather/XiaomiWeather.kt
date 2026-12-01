@@ -1,5 +1,6 @@
 package com.haooz.chedule.weather
 
+import com.haooz.chedule.i18n.L
 import com.haooz.chedule.data.util.parseJsonArray
 import com.haooz.chedule.data.util.optJsonArray
 import com.haooz.chedule.data.util.optJsonObject
@@ -51,7 +52,7 @@ internal object XiaomiWeather {
             WeatherNow(
                 tempC = unitValue(it.optJsonObject("temperature")),
                 feelsLikeC = unitValue(it.optJsonObject("feelsLike")),
-                text = chinaWeatherText(code).ifBlank { if (code.isBlank()) "" else "未知" },
+                text = chinaWeatherText(code).ifBlank { if (code.isBlank()) "" else L("未知", "Unknown", "未知", "未知", "不明")() },
                 humidity = unitValue(it.optJsonObject("humidity"))?.toInt(),
                 pressureHpa = unitValue(it.optJsonObject("pressure"))?.toInt(),
                 windDir = windDirFromDeg(windDeg),

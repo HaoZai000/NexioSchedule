@@ -4,6 +4,7 @@ import com.haooz.chedule.data.ai.AiEduAgentClient.Companion.enumProp
 import com.haooz.chedule.data.ai.AiEduAgentClient.Companion.params
 import com.haooz.chedule.data.ai.AiEduAgentClient.Companion.stringProp
 import com.haooz.chedule.data.ai.AiEduAgentClient.Companion.tool
+import com.haooz.chedule.i18n.L
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -281,7 +282,5 @@ $runtimeHint
 """.trimIndent()
 
     /** 首轮用户消息：把任务说清楚，避免模型先反问「你要我做什么」。 */
-    fun firstUserMessage(): String =
-        "直接开始：先 NET_LOG list 看页面已经打过哪些接口，再按需 READ_PAGE / REQUEST / RUN_SCRIPT。" +
-            "节次作息或某门课的星期/周次查不到时问我。拿到整学期课程后写好脚本跑一遍。"
+    fun firstUserMessage(): String = L("直接开始：先 NET_LOG list 看页面已经打过哪些接口，再按需 READ_PAGE / REQUEST / RUN_SCRIPT。节次作息或某门课的星期/周次查不到时问我。拿到整学期课程后写好脚本跑一遍。", "Start now: first use NET_LOG list to see which APIs the page has called, then use READ_PAGE / REQUEST / RUN_SCRIPT as needed. Ask me if you cannot find the class schedule times or a course's day/week. Once you have the full-semester courses, write a script and run it.", "直接開始：先用 NET_LOG list 查看頁面已經打過哪些 API，再按需 READ_PAGE / REQUEST / RUN_SCRIPT。節次作息或某門課的星期/週次查不到時問我。拿到整學期課程後寫好腳本跑一遍。", "直接開始：先用 NET_LOG list 查看頁面已經打過哪些 API，再按需 READ_PAGE / REQUEST / RUN_SCRIPT。節次作息或某門課的星期/週次查不到時問我。拿到整學期課程後寫好腳本跑一次。", "すぐに開始：まず NET_LOG list でページが呼び出した API を確認し、必要に応じて READ_PAGE / REQUEST / RUN_SCRIPT を使ってください。時限の時間割や授業の曜日/週が見つからない場合は私に聞いてください。学期全体の授業が揃ったらスクリプトを書いて実行してください。")()
 }

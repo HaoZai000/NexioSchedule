@@ -42,6 +42,7 @@ import com.haooz.chedule.data.platform.HttpTimeouts
 import com.haooz.chedule.data.platform.createHttpService
 import com.haooz.chedule.i18n.AiStr
 import com.haooz.chedule.i18n.McpStr
+import com.haooz.chedule.i18n.L
 import com.haooz.chedule.ui.basic.OverlayDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.progressbar.ProgressBar
@@ -162,7 +163,7 @@ fun AiFeaturesScreen(
         scope.launch {
             testState = if (isFreeProvider) {
                 val outcome = runCatching { AiClient(http).capabilities() }
-                    .getOrElse { AiResult.Error(it.message ?: it::class.simpleName ?: "未知错误") }
+                    .getOrElse { AiResult.Error(it.message ?: it::class.simpleName ?: L("未知错误", "Unknown error", "未知錯誤", "未知錯誤", "不明なエラー")()) }
                 when (outcome) {
                     is AiResult.Ok -> if (outcome.value.enabled) {
                         AiTestState.Ok(elapsedMs = null)
@@ -173,7 +174,7 @@ fun AiFeaturesScreen(
                 }
             } else {
                 val outcome = runCatching { AiClient(http).testByokConnection() }
-                    .getOrElse { AiResult.Error(it.message ?: it::class.simpleName ?: "未知错误") }
+                    .getOrElse { AiResult.Error(it.message ?: it::class.simpleName ?: L("未知错误", "Unknown error", "未知錯誤", "未知錯誤", "不明なエラー")()) }
                 when (outcome) {
                     is AiResult.Ok -> AiTestState.Ok(elapsedMs = outcome.value)
                     is AiResult.Error -> AiTestState.Failed(outcome.message)

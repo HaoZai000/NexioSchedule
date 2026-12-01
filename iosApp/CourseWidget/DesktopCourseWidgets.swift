@@ -75,14 +75,14 @@ struct DesktopWidgetPresentation {
     init(snapshot: DesktopWidgetSnapshot?, at date: Date, calendar: Calendar = .current) {
         guard let snapshot else {
             cacheState = .unavailable
-            emptyText = "打开应用同步课表"
+            emptyText = AppL10n.tr("打开应用同步课表")
             return
         }
         let now = date.timeIntervalSince1970
         guard snapshot.schemaVersion == 1, now < snapshot.validUntil,
               let today = snapshot.days.first(where: { $0.start <= now && now < $0.end }) else {
             cacheState = .expired
-            emptyText = "打开应用更新课表"
+            emptyText = AppL10n.tr("打开应用更新课表")
             return
         }
 
@@ -99,7 +99,7 @@ struct DesktopWidgetPresentation {
         if isTomorrow {
             guard let tomorrow = snapshot.days.first(where: { abs($0.start - today.end) < 1 }) else {
                 cacheState = .expired
-                emptyText = "打开应用更新课表"
+                emptyText = AppL10n.tr("打开应用更新课表")
                 return
             }
             target = tomorrow
@@ -113,36 +113,36 @@ struct DesktopWidgetPresentation {
         if !courses.isEmpty {
             emptyText = ""
         } else if target.status == "notStarted" {
-            emptyText = "学期暂未开始"
+            emptyText = AppL10n.tr("学期暂未开始")
         } else if target.status == "holiday" {
-            emptyText = "假期中，暂无课程"
+            emptyText = AppL10n.tr("假期中，暂无课程")
         } else if isTomorrow {
-            emptyText = "明日无课"
+            emptyText = AppL10n.tr("明日无课")
         } else if todayCourses.isEmpty {
-            emptyText = "今日无课"
+            emptyText = AppL10n.tr("今日无课")
         } else {
-            emptyText = "今日课程已上完"
+            emptyText = AppL10n.tr("今日课程已上完")
         }
     }
 
     var weekday: String {
-        guard let day else { return "课程表" }
+        guard let day else { return AppL10n.tr("课程表") }
         // Use the exported calendar date, not a swap day's teaching weekday or a timestamp interpreted in a timezone different from the writer's.
         let parts = day.date.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return "课程表" }
+        guard parts.count == 3 else { return AppL10n.tr("课程表") }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         guard let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else {
-            return "课程表"
+            return AppL10n.tr("课程表")
         }
-        return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][calendar.component(.weekday, from: date) - 1]
+        return [AppL10n.tr("周日"), AppL10n.tr("周一"), AppL10n.tr("周二"), AppL10n.tr("周三"), AppL10n.tr("周四"), AppL10n.tr("周五"), AppL10n.tr("周六")][calendar.component(.weekday, from: date) - 1]
     }
 
     var weekText: String {
         guard let day else { return "" }
-        if day.status == "notStarted" { return "未开始" }
-        if day.status == "holiday" { return "放假中" }
-        return "第\(day.week)周"
+        if day.status == "notStarted" { return AppL10n.tr("未开始") }
+        if day.status == "holiday" { return AppL10n.tr("放假中") }
+        return AppL10n.trf("第%d周", day.week)
     }
 }
 
@@ -228,8 +228,8 @@ struct NexioTodayCourseWidget: Widget {
         StaticConfiguration(kind: Self.kind, provider: DesktopCourseWidgetProvider()) { entry in
             DesktopCourseListView(entry: entry)
         }
-        .configurationDisplayName("课程表")
-        .description("调整大小，查看当前课程或接下来的课程列表。")
+        .configurationDisplayName(AppL10n.tr("课程表"))
+        .description(AppL10n.tr("调整大小，查看当前课程或接下来的课程列表。"))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
         .containerBackgroundRemovable(true)
@@ -329,7 +329,7 @@ struct DesktopTodayCourseView: View {
     var body: some View {
         let state = entry.presentation
         VStack(alignment: .leading, spacing: 8) {
-            DesktopWidgetHeader(title: state.isTomorrow ? "明天" : state.weekday,
+            DesktopWidgetHeader(title: state.isTomorrow ? AppL10n.tr("明天") : state.weekday,
                                 week: state.weekText, palette: palette)
             if let course = state.courses.first {
                 Spacer(minLength: 0)
@@ -346,7 +346,7 @@ struct DesktopTodayCourseView: View {
                         Image(systemName: "clock").frame(width: 12)
                     }
                     Label {
-                        Text(course.classroom.isEmpty ? "未指定教室" : course.classroom)
+                        Text(course.classroom.isEmpty ? AppL10n.tr("未指定教室") : course.classroom)
                             .lineLimit(1)
                     } icon: {
                         Image(systemName: "mappin.and.ellipse").frame(width: 12)
@@ -385,7 +385,7 @@ struct DesktopTodayCourseView: View {
     }
 
     private func remainingText(_ count: Int) -> some View {
-        Text(count > 0 ? "还有\(count)节课" : "没有其他课程")
+        Text(count > 0 ? AppL10n.trf("还有%d节课", count) : AppL10n.tr("没有其他课程"))
             .font(.system(size: 11))
             .lineLimit(1)
     }
@@ -430,7 +430,7 @@ struct DesktopCourseListContent: View {
     var body: some View {
         let state = entry.presentation
         VStack(spacing: 8) {
-            DesktopWidgetHeader(title: state.day == nil ? "课程提醒" : (state.isTomorrow ? "明日课程 / \(state.weekday)" : "今天 / \(state.weekday)"),
+            DesktopWidgetHeader(title: state.day == nil ? AppL10n.tr("课程提醒") : (state.isTomorrow ? AppL10n.trf("明日课程 / %@", state.weekday) : AppL10n.trf("今天 / %@", state.weekday)),
                                 week: state.weekText, palette: palette)
             if state.courses.isEmpty {
                 DesktopWidgetEmptyView(state: state, palette: palette)
@@ -491,7 +491,7 @@ private struct DesktopCourseRow: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             if isActive {
-                Text("上课中")
+                Text(AppL10n.tr("上课中"))
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(palette.active)
                     .widgetAccentable()
@@ -529,7 +529,7 @@ private struct DesktopWidgetEmptyView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if state.cacheState != .ready {
-                Text("轻点小组件打开应用")
+                Text(AppL10n.tr("轻点小组件打开应用"))
                     .font(.system(size: 11))
             }
         }
@@ -560,9 +560,9 @@ enum DesktopWidgetPreview {
         let start = calendar.startOfDay(for: Date())
         let next = calendar.date(byAdding: .day, value: 1, to: start)!
         let courses = [
-            ("高等数学", "教学楼 A302", "张老师", "1–2节", 8, "EF9A54"),
-            ("大学英语", "教学楼 B201", "李老师", "3–4节", 10, "6588D8"),
-            ("大学物理", "实验楼 C102", "王老师", "5–6节", 14, "77B799"),
+            (AppL10n.tr("高等数学"), "教学楼 A302", "张老师", "1–2节", 8, "EF9A54"),
+            (AppL10n.tr("大学英语"), "教学楼 B201", "李老师", "3–4节", 10, "6588D8"),
+            (AppL10n.tr("大学物理"), "实验楼 C102", "王老师", "5–6节", 14, "77B799"),
             ("程序设计基础", "计算机楼 402", "陈老师", "7–8节", 16, "B58ACA"),
             ("体育", "体育馆", "刘老师", "9–10节", 19, "DA889A")
         ].enumerated().map { index, value in
@@ -592,21 +592,21 @@ struct DesktopCourseWidgets_Previews: PreviewProvider {
         Group {
             DesktopTodayCourseView(entry: DesktopWidgetPreview.entry)
                 .previewContext(WidgetPreviewContext(family: .systemSmall))
-                .previewDisplayName("今日课程 · 浅色")
+                .previewDisplayName(AppL10n.tr("今日课程 · 浅色"))
             DesktopCourseListView(entry: DesktopWidgetPreview.entry)
                 .previewContext(WidgetPreviewContext(family: .systemMedium))
-                .previewDisplayName("课程提醒 · 中号")
+                .previewDisplayName(AppL10n.tr("课程提醒 · 中号"))
             DesktopCourseListView(entry: DesktopWidgetPreview.entry)
                 .environment(\.colorScheme, .dark)
                 .previewContext(WidgetPreviewContext(family: .systemLarge))
-                .previewDisplayName("课程提醒 · 深色大号")
+                .previewDisplayName(AppL10n.tr("课程提醒 · 深色大号"))
             DesktopCourseListView(entry: DesktopWidgetPreview.entry)
                 .environment(\.widgetRenderingMode, .accented)
                 .previewContext(WidgetPreviewContext(family: .systemMedium))
-                .previewDisplayName("课程提醒 · 系统着色布局")
+                .previewDisplayName(AppL10n.tr("课程提醒 · 系统着色布局"))
             DesktopTodayCourseView(entry: .init(date: Date(), snapshot: nil))
                 .previewContext(WidgetPreviewContext(family: .systemSmall))
-                .previewDisplayName("首次同步")
+                .previewDisplayName(AppL10n.tr("首次同步"))
         }
     }
 }

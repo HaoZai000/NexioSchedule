@@ -194,13 +194,13 @@ internal object OhosCourseReminder {
             val courseName = ClassroomLabel.applyCourse(course.name, rule)
             val classroom = ClassroomLabel.apply(course.classroom, rule)
             val title = if (leadMinutes > 0) {
-                L("%s · %d分钟后上课", "%s · Class in %d min")(courseName, leadMinutes)
+                L("%s · %d分钟后上课", "%s · Class in %d min", "%s · %d分鐘後上課", "%s · %d分鐘後上課", "%s · あと%d分で授業開始")(courseName, leadMinutes)
             } else {
-                L("%s · 即将上课", "%s · Starting soon")(courseName)
+                L("%s · 即将上课", "%s · Starting soon", "%s · 即將上課", "%s · 即將上課", "%s · まもなく授業開始")(courseName)
             }
             val section = sectionText(course)
             val body = buildString {
-                val separator = L("｜", " · ")()
+                val separator = L("｜", " · ", "｜", "｜", "｜")()
                 if (section.isNotEmpty()) append(section)
                 if (classroom.isNotEmpty()) {
                     if (isNotEmpty()) append(separator)
@@ -258,7 +258,7 @@ internal object OhosCourseReminder {
             fireEpochMillis = fireEpoch,
             fireDate = today,
             fireTime = fireTime,
-            title = L("明日课程（%d 节）", "Tomorrow's Classes (%d)")(resolution.courses.size),
+            title = L("明日课程（%d 节）", "Tomorrow's Classes (%d)", "明日課程（%d 節）", "明日課程（%d 節）", "明日の授業（%d 時限）")(resolution.courses.size),
             content = lines.joinToString("\n"),
         )
     }
@@ -279,8 +279,8 @@ internal object OhosCourseReminder {
 
     private fun sectionText(course: Course): String =
         if (course.startSection == course.endSection) {
-            L("第%d节", "Period %d")(course.startSection)
+            L("第%d节", "Period %d", "第%d節", "第%d節", "第%d時限")(course.startSection)
         } else {
-            L("第%d-%d节", "Periods %d-%d")(course.startSection, course.endSection)
+            L("第%d-%d节", "Periods %d-%d", "第%d-%d節", "第%d-%d節", "第%d-%d時限")(course.startSection, course.endSection)
         }
 }

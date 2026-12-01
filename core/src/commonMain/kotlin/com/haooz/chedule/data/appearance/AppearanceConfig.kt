@@ -1,6 +1,6 @@
 package com.haooz.chedule.data.appearance
 
-import com.haooz.chedule.data.platform.DisplayLang
+import com.haooz.chedule.data.platform.displayText
 
 /**
  * 课表外观配置：全部可调参数收敛为不可变值对象
@@ -171,10 +171,10 @@ enum class ThemeMode(val prefsValue: String) {
 
     val label: String
         get() = when (this) {
-            FOLLOW_WALLPAPER -> if (DisplayLang.isZh) "跟随壁纸" else "Follow Wallpaper"
-            FOLLOW_APP -> if (DisplayLang.isZh) "跟随应用" else "Follow App"
-            LIGHT -> if (DisplayLang.isZh) "浅色模式" else "Light Mode"
-            DARK -> if (DisplayLang.isZh) "深色模式" else "Dark Mode"
+            FOLLOW_WALLPAPER -> displayText("跟随壁纸", "Follow Wallpaper", "跟隨桌布", "跟隨桌布", "壁紙に追随")
+            FOLLOW_APP -> displayText("跟随应用", "Follow App", "跟隨應用程式", "跟隨應用程式", "アプリに追随")
+            LIGHT -> displayText("浅色模式", "Light Mode", "淺色模式", "淺色模式", "ライトモード")
+            DARK -> displayText("深色模式", "Dark Mode", "深色模式", "深色模式", "ダークモード")
         }
 
     companion object {
@@ -197,10 +197,10 @@ enum class CardContentAlignment {
 
     val label: String
         get() = when (this) {
-            TOP_START -> if (DisplayLang.isZh) "顶部居左" else "Top left"
-            TOP_CENTER -> if (DisplayLang.isZh) "顶部居中" else "Top center"
-            CENTER_START -> if (DisplayLang.isZh) "中间居左" else "Middle left"
-            CENTER_CENTER -> if (DisplayLang.isZh) "中间居中" else "Middle center"
+            TOP_START -> displayText("顶部居左", "Top left", "頂部靠左", "頂部靠左", "上部左揃え")
+            TOP_CENTER -> displayText("顶部居中", "Top center", "頂部置中", "頂部置中", "上部中央")
+            CENTER_START -> displayText("中间居左", "Middle left", "中間靠左", "中間靠左", "中央左揃え")
+            CENTER_CENTER -> displayText("中间居中", "Middle center", "中間置中", "中間置中", "中央")
         }
 
     companion object {
@@ -216,8 +216,8 @@ enum class CardTextColor {
 
     val label: String
         get() = when (this) {
-            COLORFUL -> if (DisplayLang.isZh) "彩色" else "Colorful"
-            SOLID -> if (DisplayLang.isZh) "纯色" else "Solid"
+            COLORFUL -> displayText("彩色", "Colorful", "彩色", "彩色", "カラー")
+            SOLID -> displayText("纯色", "Solid", "純色", "純色", "単色")
         }
 
     companion object {
@@ -242,11 +242,11 @@ enum class CardRefractionLevel(
 
     val label: String
         get() = when (this) {
-            OFF -> if (DisplayLang.isZh) "关闭" else "Off"
-            WEAK -> if (DisplayLang.isZh) "较弱" else "Weak"
-            DEFAULT -> if (DisplayLang.isZh) "默认" else "Default"
-            STRONG -> if (DisplayLang.isZh) "较强" else "Strong"
-            EXTREME -> if (DisplayLang.isZh) "最强" else "Strongest"
+            OFF -> displayText("关闭", "Off", "關閉", "關閉", "オフ")
+            WEAK -> displayText("较弱", "Weak", "較弱", "較弱", "弱")
+            DEFAULT -> displayText("默认", "Default", "預設", "預設", "デフォルト")
+            STRONG -> displayText("较强", "Strong", "較強", "較強", "強")
+            EXTREME -> displayText("最强", "Strongest", "最強", "最強", "最強")
         }
 
     companion object {
@@ -264,10 +264,10 @@ enum class CardEdgeThickness(val scale: Float) {
 
     val label: String
         get() = when (this) {
-            SMALLER -> if (DisplayLang.isZh) "较小" else "Smaller"
-            DEFAULT -> if (DisplayLang.isZh) "默认" else "Default"
-            LARGER -> if (DisplayLang.isZh) "较大" else "Larger"
-            LARGEST -> if (DisplayLang.isZh) "最大" else "Largest"
+            SMALLER -> displayText("较小", "Smaller", "較小", "較小", "小さめ")
+            DEFAULT -> displayText("默认", "Default", "預設", "預設", "デフォルト")
+            LARGER -> displayText("较大", "Larger", "較大", "較大", "大きめ")
+            LARGEST -> displayText("最大", "Largest", "最大", "最大", "最大")
         }
 
     companion object {

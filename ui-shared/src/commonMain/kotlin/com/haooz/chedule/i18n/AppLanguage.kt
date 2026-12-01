@@ -13,14 +13,18 @@ enum class LanguagePref {
     /** 简体中文。 */
     ZH,
 
+    /** 繁體中文（台灣）。 */
+    ZH_TW,
+
+    /** 繁體中文（香港）。 */
+    ZH_HK,
+
     /**
-     * 繁體中文：暂无独立文案表，[AppLanguage.resolved] 映射为 [AppLang.ZH]，界面显示简体字。
+     * 旧版本持久化的繁体偏好，读取时按台灣处理；保存新选择时改用 [ZH_TW] / [ZH_HK]。
      */
     ZH_HANT,
 
-    /**
-     * 日本語：暂无独立文案表，[AppLanguage.resolved] 回退为 [AppLang.EN]（英文）。
-     */
+    /** 日本語。 */
     JA,
 
     /** English。 */
@@ -28,7 +32,7 @@ enum class LanguagePref {
 }
 
 /** 解析后的应用语言。 */
-enum class AppLang { ZH, EN }
+enum class AppLang { ZH, ZH_TW, ZH_HK, JA, EN }
 
 /** 系统区域：用于字标文案与语言页默认选中，区分简中/台/港/日/其它。 */
 enum class SystemRegion { ZH_CN, ZH_TW, ZH_HK, JA, OTHER }
@@ -60,25 +64,33 @@ object AppLanguage {
     val resolved: AppLang
         get() = when (pref) {
             LanguagePref.ZH -> AppLang.ZH
-            // 繁体映射为中文（显示简体字），暂无独立文案。
-            LanguagePref.ZH_HANT -> AppLang.ZH
+            LanguagePref.ZH_TW, LanguagePref.ZH_HANT -> AppLang.ZH_TW
+            LanguagePref.ZH_HK -> AppLang.ZH_HK
+            LanguagePref.JA -> AppLang.JA
             LanguagePref.EN -> AppLang.EN
-            // 日文回退英文，暂无独立文案。
-            LanguagePref.JA -> AppLang.EN
-            LanguagePref.SYSTEM ->
-                if (systemLanguageTag().startsWith("zh", ignoreCase = true)) AppLang.ZH else AppLang.EN
+            LanguagePref.SYSTEM -> when (systemRegion()) {
+                SystemRegion.ZH_CN -> AppLang.ZH
+                SystemRegion.ZH_TW -> AppLang.ZH_TW
+                SystemRegion.ZH_HK -> AppLang.ZH_HK
+                SystemRegion.JA -> AppLang.JA
+                SystemRegion.OTHER -> AppLang.EN
+            }
         }
 
-    /** 当前是否中文界面。 */
-    val isZh: Boolean get() = resolved == AppLang.ZH
+    /** 当前是否中文界面（简中/台繁/港繁）。 */
+    val isZh: Boolean
+        get() = when (resolved) {
+            AppLang.ZH, AppLang.ZH_TW, AppLang.ZH_HK -> true
+            AppLang.JA, AppLang.EN -> false
+        }
 
-    /** 字标区域：显式偏好优先，SYSTEM 时按系统区域。繁体偏好下港台按系统地区细分。 */
+    /** 字标区域：显式偏好优先，SYSTEM 时按系统区域。 */
     val wordmarkRegion: SystemRegion
         get() = when (pref) {
             LanguagePref.SYSTEM -> systemRegion()
             LanguagePref.ZH -> SystemRegion.ZH_CN
-            LanguagePref.ZH_HANT ->
-                if (systemRegion() == SystemRegion.ZH_HK) SystemRegion.ZH_HK else SystemRegion.ZH_TW
+            LanguagePref.ZH_TW, LanguagePref.ZH_HANT -> SystemRegion.ZH_TW
+            LanguagePref.ZH_HK -> SystemRegion.ZH_HK
             LanguagePref.JA -> SystemRegion.JA
             LanguagePref.EN -> SystemRegion.OTHER
         }
@@ -87,7 +99,8 @@ object AppLanguage {
     val systemPref: LanguagePref
         get() = when (systemRegion()) {
             SystemRegion.ZH_CN -> LanguagePref.ZH
-            SystemRegion.ZH_TW, SystemRegion.ZH_HK -> LanguagePref.ZH_HANT
+            SystemRegion.ZH_TW -> LanguagePref.ZH_TW
+            SystemRegion.ZH_HK -> LanguagePref.ZH_HK
             SystemRegion.JA -> LanguagePref.JA
             SystemRegion.OTHER -> LanguagePref.EN
         }
@@ -106,6 +119,14 @@ object AppLanguage {
 
     /** core 层（通知/小部件/数据类显示变体）读不到 Compose 状态，用镜像同步结果。 */
     private fun syncCoreMirror() {
-        DisplayLang.isZh = resolved == AppLang.ZH
+        DisplayLang.tag = when (resolved) {
+            AppLang.ZH -> "zh-CN"
+            AppLang.ZH_TW -> "zh-TW"
+            AppLang.ZH_HK -> "zh-HK"
+            AppLang.JA -> "ja"
+            AppLang.EN -> "en"
+        }
+        DisplayLang.isZh = isZh
+        refreshNativeWidgetsAfterLanguageChange()
     }
 }

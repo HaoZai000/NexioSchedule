@@ -9,296 +9,204 @@ package com.haooz.chedule.i18n
 object ImportStr {
 
     // ── AI 文本导入：页面结构 ──
-    val scheduleData = L("课表数据", "Schedule data")
-    val pasteAiDataHint = L("请粘贴AI返回的课表数据", "Paste the AI-returned schedule data")
-    val parsePreview = L("解析预览", "Parse preview")
-    val identifiedCoursesN = L("已识别 %d 门课程", "Identified %d courses")
+    val scheduleData = L("课表数据", "Schedule data", "課表資料", "課表數據", "時間割データ")
+    val pasteAiDataHint = L("请粘贴AI返回的课表数据", "Paste the AI-returned schedule data", "請貼上AI返回的課表資料", "請粘貼AI返回的課表數據", "AI が返した時間割データを貼り付けてください")
+    val parsePreview = L("解析预览", "Parse preview", "解析預覽", "解析預覽", "解析プレビュー")
+    val identifiedCoursesN = L("已识别 %d 门课程", "Identified %d courses", "已識別 %d 門課程", "已識別 %d 門課程", "%d 科目を認識しました")
     val sectionConfigIdentified =
-        L("已识别节次配置：上午%d节 · 下午%d节 · 晚上%d节", "Section config identified: %d morning · %d afternoon · %d evening periods")
-    val withTimesSuffix = L("（含上课时间，导入时自动应用）", " (with class times, applied automatically on import)")
-    val autoApplySuffix = L("（导入时自动应用）", " (applied automatically on import)")
-    val warningsCountN = L("提示 %d 条", "%d tips")
-    val warningDetails = L("提示详情", "Details")
-    val usageGuide = L("使用说明", "Instructions")
-    val copyPrompt = L("复制提示词", "Copy prompt")
-    val promptCopied = L("提示词已复制到剪切板", "Prompt copied to clipboard")
-    val promptUsageHint = L(
-        "请将以下提示词发送给 AI ，再将 AI 返回的文本粘贴到上方输入框。",
-        "Send the prompt below to the AI, then paste its response into the input box above."
-    )
+        L("已识别节次配置：上午%d节 · 下午%d节 · 晚上%d节", "Section config identified: %d morning · %d afternoon · %d evening periods", "已識別節次配置：上午%d節 · 下午%d節 · 晚上%d節", "已識別節次配置：上午%d節 · 下午%d節 · 晚上%d節", "時限設定を認識しました：午前 %d 時限 · 午後 %d 時限 · 夜 %d 時限")
+    val withTimesSuffix = L("（含上课时间，导入时自动应用）", " (with class times, applied automatically on import)", "（含上課時間，匯入時自動應用）", "（含上課時間，導入時自動應用）", "（授業時刻を含み、インポート時に自動適用されます）")
+    val autoApplySuffix = L("（导入时自动应用）", " (applied automatically on import)", "（匯入時自動應用）", "（導入時自動應用）", "（読み込み時に自動適用）")
+    val warningsCountN = L("提示 %d 条", "%d tips", "提示 %d 條", "提示 %d 條", "ヒント %d件")
+    val warningDetails = L("提示详情", "Prompt Details", "提示詳情", "提示詳情", "プロンプトの詳細")
+    val usageGuide = L("使用说明", "Instructions", "使用說明", "使用説明", "使い方")
+    val copyPrompt = L("复制提示词", "Copy prompt", "複製提示詞", "複製提示詞", "プロンプトをコピー")
+    val promptCopied = L("提示词已复制到剪切板", "Prompt copied to clipboard", "提示詞已複製到剪下板", "提示詞已複製到剪切板", "プロンプトをクリップボードにコピーしました")
+    val promptUsageHint = L("请将以下提示词发送给 AI ，再将 AI 返回的文本粘贴到上方输入框。", "Send the prompt below to the AI, then paste its response into the input box above.", "請將以下提示詞傳送給 AI ，再將 AI 返回的文本貼上到上方輸入框。", "請將以下提示詞發送給 AI ，再將 AI 返回的文本粘貼到上方輸入框。", "以下のプロンプトを AI に送信し、AI が返したテキストを上の入力欄に貼り付けてください。")
 
     // ── AI 文本导入：提示词（英文版约定同一格式，键名换英文，解析侧同步识别） ──
-    val aiPrompt = L(
-        """请根据课表信息按以下格式返回，包含节次配置和课程列表两部分：
-
-第一部分 - 节次配置（放在课程列表之前，时间行可选，无时间则不输出）：
-上午节数=N
-下午节数=N
-晚上节数=N
-上午时间=1:08:00-08:45,2:08:55-09:40
-下午时间=1:14:00-14:45,2:14:55-15:40
-晚上时间=1:19:00-19:45,2:19:55-20:40
-
-第二部分 - 课程列表（每行一门课程，用"|"分隔）：
-课程名称|教室|教师|星期几|开始节次|结束节次|周次
-
-字段说明：
-- 星期几：1=周一 ... 7=周日
-- 周次：英文逗号分隔，连续周次展开，例：1-6周和10-12周写为 1,2,3,4,5,6,10,11,12
-- 教室和教师无法识别则留空
-
-重要：同名但教师或教室不同的课程必须分行输出，只有名称、教室、教师、星期、节次完全相同时才可合并周次。
-
-示例：
-上午节数=4
-下午节数=4
-晚上节数=2
-上午时间=1:08:00-08:45,2:08:55-09:40,3:10:00-10:45,4:10:55-11:40
-下午时间=1:14:00-14:45,2:14:55-15:40,3:16:00-16:45,4:16:55-17:40
-晚上时间=1:19:00-19:45,2:19:55-20:40
-高等数学|A101|张三|1|1|2|1,2,3,4,5,6,7,8,9,10
-高等数学|B202|李四|3|3|4|1,2,3,4,5,6,7,8,9,10
-大学英语|||3|3|4|1,2,3,4,5,6,7,8
-
-请严格按此格式返回，不要添加其他说明文字。""",
-        """Based on the schedule information below, reply in the following format, which has two parts: section configuration and the course list.
-
-Part 1 - Section configuration (before the course list; time lines are optional, omit them if unknown):
-Morning sections=N
-Afternoon sections=N
-Evening sections=N
-Morning times=1:08:00-08:45,2:08:55-09:40
-Afternoon times=1:14:00-14:45,2:14:55-15:40
-Evening times=1:19:00-19:45,2:19:55-20:40
-
-Part 2 - Course list (one course per line, fields separated by "|"):
-Course name|Classroom|Teacher|Weekday|Start period|End period|Weeks
-
-Field notes:
-- Weekday: 1=Monday ... 7=Sunday
-- Weeks: comma-separated, expand consecutive ranges, e.g. weeks 1-6 and 10-12 are written as 1,2,3,4,5,6,10,11,12
-- Leave classroom and teacher empty if unrecognized
-
-Important: courses with the same name but a different teacher or classroom must be output on separate lines; weeks may be merged only when name, classroom, teacher, weekday and periods are all identical.
-
-Example:
-Morning sections=4
-Afternoon sections=4
-Evening sections=2
-Morning times=1:08:00-08:45,2:08:55-09:40,3:10:00-10:45,4:10:55-11:40
-Afternoon times=1:14:00-14:45,2:14:55-15:40,3:16:00-16:45,4:16:55-17:40
-Evening times=1:19:00-19:45,2:19:55-20:40
-Advanced Mathematics|A101|John|1|1|2|1,2,3,4,5,6,7,8,9,10
-Advanced Mathematics|B202|Jane|3|3|4|1,2,3,4,5,6,7,8,9,10
-College English|||3|3|4|1,2,3,4,5,6,7,8
-
-Reply strictly in this format and do not add any other text."""
-    )
+    val aiPrompt = L("请根据课表信息按以下格式返回，包含节次配置和课程列表两部分：\n\n第一部分 - 节次配置（放在课程列表之前，时间行可选，无时间则不输出）：\n上午节数=N\n下午节数=N\n晚上节数=N\n上午时间=1:08:00-08:45,2:08:55-09:40\n下午时间=1:14:00-14:45,2:14:55-15:40\n晚上时间=1:19:00-19:45,2:19:55-20:40\n\n第二部分 - 课程列表（每行一门课程，用\"|\"分隔）：\n课程名称|教室|教师|星期几|开始节次|结束节次|周次\n\n字段说明：\n- 星期几：1=周一 ... 7=周日\n- 周次：英文逗号分隔，连续周次展开，例：1-6周和10-12周写为 1,2,3,4,5,6,10,11,12\n- 教室和教师无法识别则留空\n\n重要：同名但教师或教室不同的课程必须分行输出，只有名称、教室、教师、星期、节次完全相同时才可合并周次。\n\n示例：\n上午节数=4\n下午节数=4\n晚上节数=2\n上午时间=1:08:00-08:45,2:08:55-09:40,3:10:00-10:45,4:10:55-11:40\n下午时间=1:14:00-14:45,2:14:55-15:40,3:16:00-16:45,4:16:55-17:40\n晚上时间=1:19:00-19:45,2:19:55-20:40\n高等数学|A101|张三|1|1|2|1,2,3,4,5,6,7,8,9,10\n高等数学|B202|李四|3|3|4|1,2,3,4,5,6,7,8,9,10\n大学英语|||3|3|4|1,2,3,4,5,6,7,8\n\n请严格按此格式返回，不要添加其他说明文字。", "Based on the schedule information below, reply in the following format, which has two parts: section configuration and the course list.\n\nPart 1 - Section configuration (before the course list; time lines are optional, omit them if unknown):\nMorning sections=N\nAfternoon sections=N\nEvening sections=N\nMorning times=1:08:00-08:45,2:08:55-09:40\nAfternoon times=1:14:00-14:45,2:14:55-15:40\nEvening times=1:19:00-19:45,2:19:55-20:40\n\nPart 2 - Course list (one course per line, fields separated by \"|\"):\nCourse name|Classroom|Teacher|Weekday|Start period|End period|Weeks\n\nField notes:\n- Weekday: 1=Monday ... 7=Sunday\n- Weeks: comma-separated, expand consecutive ranges, e.g. weeks 1-6 and 10-12 are written as 1,2,3,4,5,6,10,11,12\n- Leave classroom and teacher empty if unrecognized\n\nImportant: courses with the same name but a different teacher or classroom must be output on separate lines; weeks may be merged only when name, classroom, teacher, weekday and periods are all identical.\n\nExample:\nMorning sections=4\nAfternoon sections=4\nEvening sections=2\nMorning times=1:08:00-08:45,2:08:55-09:40,3:10:00-10:45,4:10:55-11:40\nAfternoon times=1:14:00-14:45,2:14:55-15:40,3:16:00-16:45,4:16:55-17:40\nEvening times=1:19:00-19:45,2:19:55-20:40\nAdvanced Mathematics|A101|John|1|1|2|1,2,3,4,5,6,7,8,9,10\nAdvanced Mathematics|B202|Jane|3|3|4|1,2,3,4,5,6,7,8,9,10\nCollege English|||3|3|4|1,2,3,4,5,6,7,8\n\nReply strictly in this format and do not add any other text.", "請根據課表資訊按以下格式返回，包含節次配置和課程列表兩部分：\n\n第一部分 - 節次配置（放在課程列表之前，時間行可選，無時間則不輸出）：\n上午節數=N\n下午節數=N\n晚上節數=N\n上午時間=1:08:00-08:45,2:08:55-09:40\n下午時間=1:14:00-14:45,2:14:55-15:40\n晚上時間=1:19:00-19:45,2:19:55-20:40\n\n第二部分 - 課程列表（每行一門課程，用\"|\"分隔）：\n課程名稱|教室|教師|星期幾|開始節次|結束節次|周次\n\n欄位說明：\n- 星期幾：1=週一 ... 7=週日\n- 周次：英文逗號分隔，連續周次展開，例：1-6周和10-12周寫為 1,2,3,4,5,6,10,11,12\n- 教室和教師無法識別則留空\n\n重要：同名但教師或教室不同的課程必須分行輸出，只有名稱、教室、教師、星期、節次完全相同時才可合併周次。\n\n示例：\n上午節數=4\n下午節數=4\n晚上節數=2\n上午時間=1:08:00-08:45,2:08:55-09:40,3:10:00-10:45,4:10:55-11:40\n下午時間=1:14:00-14:45,2:14:55-15:40,3:16:00-16:45,4:16:55-17:40\n晚上時間=1:19:00-19:45,2:19:55-20:40\n高等數學|A101|張三|1|1|2|1,2,3,4,5,6,7,8,9,10\n高等數學|B202|李四|3|3|4|1,2,3,4,5,6,7,8,9,10\n大學英語|||3|3|4|1,2,3,4,5,6,7,8\n\n請嚴格按此格式返回，不要新增其他說明文字。", "請根據課表資訊按以下格式返回，包含節次配置和課程列表兩部分：\n\n第一部分 - 節次配置（放在課程列表之前，時間行可選，無時間則不輸出）：\n上午節數=N\n下午節數=N\n晚上節數=N\n上午時間=1:08:00-08:45,2:08:55-09:40\n下午時間=1:14:00-14:45,2:14:55-15:40\n晚上時間=1:19:00-19:45,2:19:55-20:40\n\n第二部分 - 課程列表（每行一門課程，用\"|\"分隔）：\n課程名稱|教室|教師|星期幾|開始節次|結束節次|周次\n\n字段説明：\n- 星期幾：1=週一 ... 7=週日\n- 周次：英文逗號分隔，連續周次展開，例：1-6周和10-12周寫為 1,2,3,4,5,6,10,11,12\n- 教室和教師無法識別則留空\n\n重要：同名但教師或教室不同的課程必須分行輸出，只有名稱、教室、教師、星期、節次完全相同時才可合併周次。\n\n示例：\n上午節數=4\n下午節數=4\n晚上節數=2\n上午時間=1:08:00-08:45,2:08:55-09:40,3:10:00-10:45,4:10:55-11:40\n下午時間=1:14:00-14:45,2:14:55-15:40,3:16:00-16:45,4:16:55-17:40\n晚上時間=1:19:00-19:45,2:19:55-20:40\n高等數學|A101|張三|1|1|2|1,2,3,4,5,6,7,8,9,10\n高等數學|B202|李四|3|3|4|1,2,3,4,5,6,7,8,9,10\n大學英語|||3|3|4|1,2,3,4,5,6,7,8\n\n請嚴格按此格式返回，不要添加其他説明文字。", "以下の時間割情報に基づき、次の形式で回答してください。節次設定と授業リストの2部構成です。\n\n第1部 - 節次設定（授業リストの前に記載。時刻行は任意で、不明な場合は出力しない）：\n午前の時限数=N\n午後の時限数=N\n夜の時限数=N\n午前時刻=1:08:00-08:45,2:08:55-09:40\n午後時刻=1:14:00-14:45,2:14:55-15:40\n夜時刻=1:19:00-19:45,2:19:55-20:40\n\n第2部 - 授業リスト（1行に1科目、項目は\"|\"で区切る）：\n授業名|教室|担当教員|曜日|開始時限|終了時限|週次\n\n項目の説明：\n- 曜日：1=月曜 ... 7=日曜\n- 週次：カンマ区切り。連続する週は展開して記載。例：1〜6週と10〜12週は 1,2,3,4,5,6,10,11,12 と書く\n- 教室と担当教員が判別できない場合は空欄にする\n\n重要：同名でも担当教員または教室が異なる授業は別の行に出力してください。名称・教室・担当教員・曜日・時限がすべて同じ場合にのみ週次を統合できます。\n\n例：\n午前の時限数=4\n午後の時限数=4\n夜の時限数=2\n午前時刻=1:08:00-08:45,2:08:55-09:40,3:10:00-10:45,4:10:55-11:40\n午後時刻=1:14:00-14:45,2:14:55-15:40,3:16:00-16:45,4:16:55-17:40\n夜時刻=1:19:00-19:45,2:19:55-20:40\n高等数学|A101|張先生|1|1|2|1,2,3,4,5,6,7,8,9,10\n高等数学|B202|李先生|3|3|4|1,2,3,4,5,6,7,8,9,10\n大学英语|||3|3|4|1,2,3,4,5,6,7,8\n\n必ずこの形式で回答し、それ以外の説明は追加しないでください。")
 
     // ── AI 文本导入：确认导入弹窗 ──
-    val appendDialogTitle = L("增量添加到当前课表？", "Append to the current schedule?")
-    val overwriteDialogTitle = L("导入并覆盖当前课表？", "Import and overwrite the current schedule?")
-    val appendSummaryCombined = L("当前课表 %d 门 + 新增 %d 门 → 共 %d 门", "Current %d + new %d → %d in total")
-    val appendKeepExisting = L("\n保留现有课程，不覆盖", "\nExisting courses are kept, nothing is overwritten")
-    val totalCoursesN = L("共 %d 门课程", "%d courses in total")
-    val replaceSummary = L("当前课表 %d 门 → 新课表 %d 门", "Current %d courses → new %d courses")
+    val appendDialogTitle = L("增量添加到当前课表？", "Append to the current schedule?", "增量新增到當前課表？", "增量添加到當前課表？", "現在の時間割に差分追加しますか？")
+    val overwriteDialogTitle = L("导入并覆盖当前课表？", "Import and overwrite the current schedule?", "匯入並覆蓋當前課表？", "導入並覆蓋當前課表？", "インポートして現在の時間割を上書きしますか？")
+    val appendSummaryCombined = L("当前课表 %d 门 + 新增 %d 门 → 共 %d 门", "Current %d + new %d → %d in total", "當前課表 %d 門 + 新增 %d 門 → 共 %d 門", "當前課表 %d 門 + 新增 %d 門 → 共 %d 門", "現在 %d 科目 + 追加 %d 科目 → 計 %d 科目")
+    val appendKeepExisting = L("\n保留现有课程，不覆盖", "\nExisting courses are kept, nothing is overwritten", "\n保留現有課程，不覆蓋", "\n保留現有課程，不覆蓋", "\n既存の授業は保持し、上書きしません")
+    val totalCoursesN = L("共 %d 门课程", "%d courses in total", "共 %d 門課程", "共 %d 門課程", "計 %d 科目")
+    val replaceSummary = L("当前课表 %d 门 → 新课表 %d 门", "Current %d courses → new %d courses", "當前課表 %d 門 → 新課表 %d 門", "當前課表 %d 門 → 新課表 %d 門", "現在の時間割 %d 科目 → 新しい時間割 %d 科目")
     val applySectionConfigInfo =
-        L("\n将同时应用节次配置：\n上午%d节 · 下午%d节 · 晚上%d节", "\nSection config will also be applied:\n%d morning · %d afternoon · %d evening periods")
-    val appendModeLabel = L("增量添加", "Append")
-    val appendModeOnDesc = L("保留现有课程，追加到当前课表", "Keep existing courses and append to the current schedule")
-    val appendModeOffDesc = L("关闭则清空现有课表后导入", "When off, the current schedule is cleared before importing")
-    val confirmAppend = L("确认添加", "Append")
-    val confirmImport = L("确认导入", "Import")
-    val confirmImportCard = L("确定导入", "Import")
-    val addedCoursesN = L("成功添加 %d 门课程", "Added %d courses")
-    val importedCoursesN = L("成功导入 %d 门课程", "Imported %d courses")
+        L("\n将同时应用节次配置：\n上午%d节 · 下午%d节 · 晚上%d节", "\nSection config will also be applied:\n%d morning · %d afternoon · %d evening periods", "\n將同時應用節次配置：\n上午%d節 · 下午%d節 · 晚上%d節", "\n將同時應用節次配置：\n上午%d節 · 下午%d節 · 晚上%d節", "\n時限設定も同時に適用されます：\n午前%d時限 · 午後%d時限 · 夜間%d時限")
+    val appendModeLabel = L("增量添加", "Append", "增量新增", "增量添加", "追加")
+    val appendModeOnDesc = L("保留现有课程，追加到当前课表", "Keep existing courses and append to the current schedule", "保留現有課程，追加到當前課表", "保留現有課程，追加到當前課表", "既存の授業は保持し、現在の時間割に追加します")
+    val appendModeOffDesc = L("关闭则清空现有课表后导入", "When off, the current schedule is cleared before importing", "關閉則清空現有課表後匯入", "關閉則清空現有課表後導入", "オフにすると、既存の時間割を消去してから読み込みます")
+    val confirmAppend = L("确认添加", "Append", "確認新增", "確認添加", "追加する")
+    val confirmImport = L("确认导入", "Import", "確認匯入", "確認導入", "読み込みを確定")
+    val confirmImportCard = L("确定导入", "Import", "確定匯入", "確定導入", "読み込む")
+    val addedCoursesN = L("成功添加 %d 门课程", "Added %d courses", "成功新增 %d 門課程", "成功添加 %d 門課程", "%d 科目を追加しました")
+    val importedCoursesN = L("成功导入 %d 门课程", "Imported %d courses", "成功匯入 %d 門課程", "成功導入 %d 門課程", "%d 科目をインポートしました")
 
     // ── AI 文本导入：课程预览行 ──
-    val sectionRangeSuffix = L("｜第%d-%d节", " · Periods %d-%d")
-    val classroomSuffix = L("｜%s", " · %s")
+    val sectionRangeSuffix = L("｜第%d-%d节", " · Periods %d-%d", "｜第%d-%d節", "｜第%d-%d節", "｜第%d-%d時限")
+    val classroomSuffix = L("｜%s", " · %s", "｜%s", "｜%s", "｜%s")
 
     // ── AI 文本导入：解析（非 Composable，调用时刻取值） ──
-    val unnamedCourse = L("未命名课程", "Unnamed course")
-    val lineInsufficientFields = L("第%d行：字段数量不足，已跳过", "Line %d: not enough fields, skipped")
-    val lineInvalidDay = L("第%d行「%s」：星期几无效，已跳过", "Line %d \"%s\": invalid weekday, skipped")
+    val unnamedCourse = L("未命名课程", "Unnamed course", "未命名課程", "未命名課程", "名前のない授業")
+    val lineInsufficientFields = L("第%d行：字段数量不足，已跳过", "Line %d: not enough fields, skipped", "第%d行：欄位數量不足，已跳過", "第%d行：字段數量不足，已跳過", "%d 行目：フィールド数が不足しているため、スキップしました")
+    val lineInvalidDay = L("第%d行「%s」：星期几无效，已跳过", "Line %d \"%s\": invalid weekday, skipped", "第%d行「%s」：星期幾無效，已跳過", "第%d行「%s」：星期幾無效，已跳過", "%d 行目「%s」：曜日が無効なためスキップしました")
     val lineInvalidStartSection =
-        L("第%d行「%s」：开始节次无效（应为 1-%d），已跳过", "Line %d \"%s\": invalid start section (expected 1-%d), skipped")
+        L("第%d行「%s」：开始节次无效（应为 1-%d），已跳过", "Line %d \"%s\": invalid start section (expected 1-%d), skipped", "第%d行「%s」：開始節次無效（應為 1-%d），已跳過", "第%d行「%s」：開始節次無效（應為 1-%d），已跳過", "%d 行目「%s」：開始時限が無効（1-%d であるべき）、スキップしました")
     val lineInvalidEndSection =
-        L("第%d行「%s」：结束节次无效（应为 %d-%d），已跳过", "Line %d \"%s\": invalid end section (expected %d-%d), skipped")
-    val lineInvalidWeeks = L("第%d行「%s」：周次无效，已跳过", "Line %d \"%s\": invalid weeks, skipped")
-    val lineParseError = L("第%d行：格式解析异常，已跳过", "Line %d: failed to parse, skipped")
+        L("第%d行「%s」：结束节次无效（应为 %d-%d），已跳过", "Line %d \"%s\": invalid end section (expected %d-%d), skipped", "第%d行「%s」：結束節次無效（應為 %d-%d），已跳過", "第%d行「%s」：結束節次無效（應為 %d-%d），已跳過", "%d行目「%s」：終了時限が無効（%d-%d であるべき）のためスキップしました")
+    val lineInvalidWeeks = L("第%d行「%s」：周次无效，已跳过", "Line %d \"%s\": invalid weeks, skipped", "第%d行「%s」：周次無效，已跳過", "第%d行「%s」：周次無效，已跳過", "%d行目「%s」：週が無効なためスキップしました")
+    val lineParseError = L("第%d行：格式解析异常，已跳过", "Line %d: failed to parse, skipped", "第%d行：格式解析異常，已跳過", "第%d行：格式解析異常，已跳過", "%d 行目: 形式の解析に失敗したためスキップしました")
 
     // ── 教务导入：选择页 ──
-    val tabSchoolImport = L("学校导入", "School import")
-    val generalTools = L("通用工具", "General tools")
-    val selectSchool = L("选择学校", "Choose school")
-    val searchSchool = L("搜索学校", "Search schools")
+    val tabSchoolImport = L("学校导入", "School import", "學校匯入", "學校導入", "学校インポート")
+    val generalTools = L("通用工具", "General tools", "通用工具", "通用工具", "一般ツール")
+    val selectSchool = L("选择学校", "Choose school", "選擇學校", "選擇學校", "学校を選択")
+    val searchSchool = L("搜索学校", "Search schools", "搜尋學校", "搜尋學校", "学校を検索")
 
     // ── 教务导入：脚本更新 ──
-    val alreadyLatest = L("已是最新版本", "Already up to date")
-    val updateComplete = L("更新完成", "Update complete")
-    val updateFailedNoNetwork = L("更新失败，请检查网络连接", "Update failed, check your network connection")
-    val updateFailed = L("更新失败", "Update failed")
+    val alreadyLatest = L("已是最新版本", "Already up to date", "已是最新版本", "已是最新版本", "最新バージョンです")
+    val updateComplete = L("更新完成", "Update complete", "更新完成", "更新完成", "更新が完了しました")
+    val updateFailedNoNetwork = L("更新失败，请检查网络连接", "Update failed, check your network connection", "更新失敗，請檢查網路連線", "更新失敗，請檢查網絡連接", "更新に失敗しました。ネットワーク接続を確認してください")
+    val updateFailed = L("更新失败", "Update failed", "更新失敗", "更新失敗", "更新に失敗しました")
 
     // ── 教务导入：后台日志 ──
-    val logApplyPresetFailed = L("应用预设时间段失败：%s", "Failed to apply preset time slots: %s")
-    val logApplyStartDate = L("应用开学日：raw=%s -> %s target=%s", "Applied semester start date: raw=%s -> %s target=%s")
-    val logStartDateIgnored = L("开学日无法解析，已忽略：%s", "Semester start date unparseable, ignored: %s")
-    val logApplyDurations = L("应用默认节次时长：class=%d break=%d target=%s", "Applied default period durations: class=%d break=%d target=%s")
+    val logApplyPresetFailed = L("应用预设时间段失败：%s", "Failed to apply preset time slots: %s", "應用預設時間段失敗：%s", "應用預設時間段失敗：%s", "プリセット時間帯の適用に失敗：%s")
+    val logApplyStartDate = L("应用开学日：raw=%s -> %s target=%s", "Applied semester start date: raw=%s -> %s target=%s", "應用開學日：raw=%s -> %s target=%s", "應用開學日：raw=%s -> %s target=%s", "学期開始日を適用：raw=%s -> %s target=%s")
+    val logStartDateIgnored = L("开学日无法解析，已忽略：%s", "Semester start date unparseable, ignored: %s", "開學日無法解析，已忽略：%s", "開學日無法解析，已忽略：%s", "学期開始日を解析できなかったため、無視しました：%s")
+    val logApplyDurations = L("应用默认节次时长：class=%d break=%d target=%s", "Applied default period durations: class=%d break=%d target=%s", "應用預設節次時長：class=%d break=%d target=%s", "應用默認節次時長：class=%d break=%d target=%s", "デフォルトの時限時間を適用：class=%d break=%d target=%s")
     val logNormalizeWeekdays =
-        L("按周起始日归一化星期：firstDayOfWeek=%d target=%s", "Normalized weekdays by first day of week: firstDayOfWeek=%d target=%s")
+        L("按周起始日归一化星期：firstDayOfWeek=%d target=%s", "Normalized weekdays by first day of week: firstDayOfWeek=%d target=%s", "按周起始日歸一化星期：firstDayOfWeek=%d target=%s", "按周起始日歸一化星期：firstDayOfWeek=%d target=%s", "週の開始日で曜日を正規化：firstDayOfWeek=%d target=%s")
     val logApplyConfigSuccess =
-        L("应用课表配置成功：开学时间=%s, 总周数=%d, target=%s", "Applied schedule config: startDate=%s, totalWeeks=%d, target=%s")
-    val logApplyComboSuccess = L("应用组合作息成功：%d 个方案 target=%s", "Applied combo routines: %d plan(s), target=%s")
-    val logApplyComboFailed = L("应用组合作息失败：%s", "Failed to apply combo routines: %s")
-    val logUpdateFailed = L("更新失败：%s", "Update failed: %s")
-    val logManualUpdateFailed = L("手动更新失败：%s", "Manual update failed: %s")
-    val defaultRoutineName = L("作息方案", "Routine")
+        L("应用课表配置成功：开学时间=%s, 总周数=%d, target=%s", "Applied schedule config: startDate=%s, totalWeeks=%d, target=%s", "應用課表配置成功：開學時間=%s, 總週數=%d, target=%s", "應用課表配置成功：開學時間=%s, 總週數=%d, target=%s", "時間割設定を適用しました：開始日=%s、総週数=%d、target=%s")
+    val logApplyComboSuccess = L("应用组合作息成功：%d 个方案 target=%s", "Applied combo routines: %d plan(s), target=%s", "應用組合作息成功：%d 個方案 target=%s", "應用組合作息成功：%d 個方案 target=%s", "組み合わせルーチンを適用：%d 件、target=%s")
+    val logApplyComboFailed = L("应用组合作息失败：%s", "Failed to apply combo routines: %s", "應用組合作息失敗：%s", "應用組合作息失敗：%s", "組合せ日課の適用に失敗しました：%s")
+    val logUpdateFailed = L("更新失败：%s", "Update failed: %s", "更新失敗：%s", "更新失敗：%s", "更新に失敗しました：%s")
+    val logManualUpdateFailed = L("手动更新失败：%s", "Manual update failed: %s", "手動更新失敗：%s", "手動更新失敗：%s", "手動更新に失敗しました：%s")
+    val defaultRoutineName = L("作息方案", "Routine", "作息方案", "作息方案", "ルーチン")
 
     // ── 网页导入 ──
-    val refresh = L("刷新", "Refresh")
-    val coursesSavedN = L("课程已保存，共 %d 门课程", "Courses saved, %d in total")
+    val refresh = L("刷新", "Refresh", "重新整理", "刷新", "更新")
+    val coursesSavedN = L("课程已保存，共 %d 门课程", "Courses saved, %d in total", "課程已儲存，共 %d 門課程", "課程已保存，共 %d 門課程", "授業を保存しました。計%d科目")
 
     // ── 适配器选择 ──
-    val noAdapters = L("该学校暂无适配器", "No adapters available for this school yet")
-    val categoryUndergraduate = L("本科", "Undergraduate")
-    val categoryPostgraduate = L("研究生", "Postgraduate")
-    val enterUrl = L("输入网址", "Enter URL")
-    val enterUrlHint = L("请输入要访问的教务系统网址", "Enter the academic system URL to visit")
-    val urlLabel = L("网址", "URL")
-    val noDescription = L("暂无详细描述", "No description yet")
-    val maintainerN = L("维护者：%s", "Maintainer: %s")
+    val noAdapters = L("该学校暂无适配器", "No adapters available for this school yet", "該學校暫無介面卡", "該學校暫無適配器", "この学校にはまだアダプターがありません")
+    val categoryUndergraduate = L("本科", "Undergraduate", "本科", "本科", "学部生")
+    val categoryPostgraduate = L("研究生", "Postgraduate", "研究生", "研究生", "大学院生")
+    val enterUrl = L("输入网址", "Enter URL", "輸入網址", "輸入網址", "URL を入力")
+    val enterUrlHint = L("请输入要访问的教务系统网址", "Enter the academic system URL to visit", "請輸入要訪問的教務系統網址", "請輸入要訪問的教務系統網址", "アクセスする学務システムの URL を入力してください")
+    val urlLabel = L("网址", "URL", "網址", "網址", "URL")
+    val noDescription = L("暂无详细描述", "No description yet", "暫無詳細描述", "暫無詳細描述", "詳しい説明はまだありません")
+    val maintainerN = L("维护者：%s", "Maintainer: %s", "維護者：%s", "維護者：%s", "メンテナー：%s")
 
     // ── 学校选择 ──
-    val noSchoolData = L("暂无学校数据", "No school data available")
-    val noSchoolMatch = L("未找到匹配的学校", "No matching schools found")
-    val checkingUpdates = L("正在检查更新", "Checking for updates")
+    val noSchoolData = L("暂无学校数据", "No school data available", "暫無學校資料", "暫無學校數據", "学校データがまだありません")
+    val noSchoolMatch = L("未找到匹配的学校", "No matching schools found", "未找到匹配的學校", "未找到匹配的學校", "一致する学校が見つかりませんでした")
+    val checkingUpdates = L("正在检查更新", "Checking for updates", "正在檢查更新", "正在檢查更新", "更新を確認中")
 
     // ── 导入落库（第三方分享 / WakeUp 等） ──
-    val scheduleExists = L("课表「%s」已存在", "Schedule \"%s\" already exists")
+    val scheduleExists = L("课表「%s」已存在", "Schedule \"%s\" already exists", "課表「%s」已存在", "課表「%s」已存在", "時間割「%s」は既に存在します")
     val reorgNeedsStartDate =
-        L("包含教学周重组的分享课表必须有有效开学日期", "A shared schedule with teaching-week reorganizations must have a valid semester start date")
-    val coursesIncomplete = L("分享课表中的课程数据无法完整导入", "Not all courses in the shared schedule could be imported")
-    val reorgWeeksConflict = L("教学周重组规则与课表总周数冲突", "Teaching-week reorganization rules conflict with the schedule's total weeks")
-    val importSuccess = L("成功导入课表「%s」\n共 %d 门课程", "Imported schedule \"%s\"\n%d courses in total")
-    val importSuccessCompact = L("成功导入课表「%s」\n共%d门课程", "Imported schedule \"%s\"\n%d courses in total")
+        L("包含教学周重组的分享课表必须有有效开学日期", "A shared schedule with teaching-week reorganizations must have a valid semester start date", "包含教學周重組的分享課表必須有有效開學日期", "包含教學周重組的分享課表必須有有效開學日期", "授業週の再編を含む共有時間割には、有効な学期開始日が必要です")
+    val coursesIncomplete = L("分享课表中的课程数据无法完整导入", "Not all courses in the shared schedule could be imported", "分享課表中的課程資料無法完整匯入", "分享課表中的課程數據無法完整導入", "共有された時間割の授業データをすべて読み込めませんでした")
+    val reorgWeeksConflict = L("教学周重组规则与课表总周数冲突", "Teaching-week reorganization rules conflict with the schedule's total weeks", "教學周重組規則與課表總週數衝突", "教學周重組規則與課表總週數衝突", "教授週の再編成ルールが時間割の総週数と競合しています")
+    val importSuccess = L("成功导入课表「%s」\n共 %d 门课程", "Imported schedule \"%s\"\n%d courses in total", "成功匯入課表「%s」\n共 %d 門課程", "成功導入課表「%s」\n共 %d 門課程", "時間割「%s」を読み込みました\n計 %d 科目")
+    val importSuccessCompact = L("成功导入课表「%s」\n共%d门课程", "Imported schedule \"%s\"\n%d courses in total", "成功匯入課表「%s」\n共%d門課程", "成功導入課表「%s」\n共%d門課程", "時間割「%s」を読み込みました\n全%d科目")
     /** 用户确认覆盖同名课表后的成功提示：必须点明「覆盖」，否则与新建的提示分不清谁被改了 */
-    val importOverwritten = L("已覆盖课表「%s」\n共 %d 门课程", "Overwrote schedule \"%s\"\n%d courses in total")
-    val importOverwrittenCompact = L("已覆盖课表「%s」\n共%d门课程", "Overwrote schedule \"%s\"\n%d courses in total")
-    val importFailedReason = L("导入失败：%s", "Import failed: %s")
-    val noCoursesParsed = L("未解析到课程数据", "No course data parsed")
+    val importOverwritten = L("已覆盖课表「%s」\n共 %d 门课程", "Overwrote schedule \"%s\"\n%d courses in total", "已覆蓋課表「%s」\n共 %d 門課程", "已覆蓋課表「%s」\n共 %d 門課程", "時間割「%s」を上書きしました\n合計 %d 科目")
+    val importOverwrittenCompact = L("已覆盖课表「%s」\n共%d门课程", "Overwrote schedule \"%s\"\n%d courses in total", "已覆蓋課表「%s」\n共%d門課程", "已覆蓋課表「%s」\n共%d門課程", "時間割「%s」を上書きしました\n計%d科目")
+    val importFailedReason = L("导入失败：%s", "Import failed: %s", "匯入失敗：%s", "導入失敗：%s", "インポートに失敗：%s")
+    val noCoursesParsed = L("未解析到课程数据", "No course data parsed", "未解析到課程資料", "未解析到課程數據", "授業データを解析できませんでした")
 
     // ── 教务导入桥（注入 WebView 的桥接消息；方法名 / JSON 字段名是协议键，留在调用方） ──
-    val bridgeParseCoursesFailed = L("课程数据解析失败：%s", "Failed to parse course data: %s")
-    val bridgeCoursesEmpty = L("课程数据为空", "Course data is empty")
-    val bridgeInvalidDayWarningN = L(
-        "%d 门课程 day 不在 1..7，导入后可能不显示",
-        "%d courses have a day outside 1..7 and may not show after import",
-    )
-    val bridgeParseConfigFailed = L("课表配置解析失败：%s", "Failed to parse schedule config: %s")
-    val bridgeConfigLog = L("课表配置：start=%s weeks=%d firstDay=%d", "Schedule config: start=%s weeks=%d firstDay=%d")
-    val bridgeComboAlreadySaved = L(
-        "组合作息已提交，本次导入不再接受基础时间段",
-        "Combo routines already submitted; base time slots are no longer accepted in this import",
-    )
-    val bridgeParseTimeSlotsFailed = L("时间段数据解析失败：%s", "Failed to parse time slot data: %s")
-    val bridgeTimeSlotsEmpty = L("时间段数据为空", "Time slot data is empty")
-    val bridgeCallSaveTimeSlotsFirst = L(
-        "请先调用 savePresetTimeSlots 提交基础时间段",
-        "Call savePresetTimeSlots first to submit the base time slots",
-    )
-    val bridgeParseComboFailed = L("组合作息解析失败：%s", "Failed to parse combo routines: %s")
-    val bridgeComboNoPublicSchedules = L("组合作息没有 publicSchedules", "Combo routines have no publicSchedules")
+    val bridgeParseCoursesFailed = L("课程数据解析失败：%s", "Failed to parse course data: %s", "課程資料解析失敗：%s", "課程數據解析失敗：%s", "授業データの解析に失敗しました：%s")
+    val bridgeCoursesEmpty = L("课程数据为空", "Course data is empty", "課程資料為空", "課程數據為空", "授業データが空です")
+    val bridgeInvalidDayWarningN = L("%d 门课程 day 不在 1..7，导入后可能不显示", "%d courses have a day outside 1..7 and may not show after import", "%d 門課程的 day 不在 1..7，匯入後可能不會顯示", "%d 門課程的 day 不在 1..7，匯入後可能不會顯示", "%d 件の授業の day が 1..7 の範囲外です。インポート後に表示されない可能性があります")
+    val bridgeParseConfigFailed = L("课表配置解析失败：%s", "Failed to parse schedule config: %s", "課表配置解析失敗：%s", "課表配置解析失敗：%s", "時間割設定の解析に失敗しました：%s")
+    val bridgeConfigLog = L("课表配置：start=%s weeks=%d firstDay=%d", "Schedule config: start=%s weeks=%d firstDay=%d", "課表配置：start=%s weeks=%d firstDay=%d", "課表配置：start=%s weeks=%d firstDay=%d", "時間割設定：start=%s weeks=%d firstDay=%d")
+    val bridgeComboAlreadySaved = L("组合作息已提交，本次导入不再接受基础时间段", "Combo routines already submitted; base time slots are no longer accepted in this import", "組合作息已提交，本次匯入不再接受基礎時段", "組合作息已提交，本次導入不再接受基礎時段", "組合せの時間割はすでに送信済みです。今回のインポートでは基本時間枠を受け付けません")
+    val bridgeParseTimeSlotsFailed = L("时间段数据解析失败：%s", "Failed to parse time slot data: %s", "時間段資料解析失敗：%s", "時間段數據解析失敗：%s", "時間帯データの解析に失敗しました：%s")
+    val bridgeTimeSlotsEmpty = L("时间段数据为空", "Time slot data is empty", "時間段資料為空", "時間段數據為空", "時間帯のデータが空です")
+    val bridgeCallSaveTimeSlotsFirst = L("请先调用 savePresetTimeSlots 提交基础时间段", "Call savePresetTimeSlots first to submit the base time slots", "請先呼叫 savePresetTimeSlots 提交基礎時段", "請先呼叫 savePresetTimeSlots 提交基礎時段", "まず savePresetTimeSlots を呼び出して基本の時間帯を送信してください")
+    val bridgeParseComboFailed = L("组合作息解析失败：%s", "Failed to parse combo routines: %s", "組合作息解析失敗：%s", "組合作息解析失敗：%s", "組み合わせルーチンの解析に失敗しました：%s")
+    val bridgeComboNoPublicSchedules = L("组合作息没有 publicSchedules", "Combo routines have no publicSchedules", "組合作息沒有 publicSchedules", "組合作息沒有 publicSchedules", "組み合わせルーチンに publicSchedules がありません")
 
     // ── AI 教务导入：模型自己读页面 / 打接口 / 写脚本 ──
-    val aiEduImportTitle = L("AI 教务导入", "AI academic import")
-    val aiEduStart = L("开始分析", "Analyze")
+    val aiEduImportTitle = L("AI 教务导入", "AI academic import", "AI 教務匯入", "AI 教務導入", "AI 教務インポート")
+    val aiEduStart = L("开始分析", "Analyze", "開始分析", "開始分析", "解析開始")
     /** 收起对话去网页里操作后，从底栏回到同一段对话（不是重新开始） */
-    val aiEduResumeChat = L("继续对话", "Resume chat")
+    val aiEduResumeChat = L("继续对话", "Resume chat", "繼續對話", "繼續對話", "対話を続ける")
     /** 输入地址命中本地适配时，底部弹窗里继续走 AI 的入口 */
-    val aiEduContinue = L("继续AI教务导入", "Continue with AI import")
-    val aiEduResumeHint = L("已收起对话，点这里继续", "Chat hidden, tap to resume")
-    val aiEduStop = L("停止", "Stop")
-    val aiEduFailed = L("这次没成", "Didn't work this time")
-    val aiEduParseFailed = L("课程数据解析失败", "Failed to parse course data")
-    val aiEduReplyHint = L("补充缺失的信息", "Add the missing information")
-    val aiEduSend = L("发送", "Send")
-    val aiEduNeedUrl = L("先填一个教务系统地址", "Enter your academic system address first")
+    val aiEduContinue = L("继续AI教务导入", "Continue with AI import", "繼續AI教務匯入", "繼續AI教務導入", "AI による学務システムの読み込みを続ける")
+    val aiEduResumeHint = L("已收起对话，点这里继续", "Chat hidden, tap to resume", "已收起對話，點這裡繼續", "已收起對話，點這裏繼續", "チャットを折りたたみました。ここをタップして再開")
+    val aiEduStop = L("停止", "Stop", "停止", "停止", "停止")
+    val aiEduFailed = L("这次没成", "Didn't work this time", "這次沒成", "這次沒成", "今回はだめでした")
+    val aiEduParseFailed = L("课程数据解析失败", "Failed to parse course data", "課程資料解析失敗", "課程數據解析失敗", "授業データの解析に失敗しました")
+    val aiEduReplyHint = L("补充缺失的信息", "Add the missing information", "補充缺失的資訊", "補充缺失的資訊", "不足している情報を補う")
+    val aiEduSend = L("发送", "Send", "傳送", "發送", "送信")
+    val aiEduNeedUrl = L("先填一个教务系统地址", "Enter your academic system address first", "先填一個教務系統地址", "先填一個教務系統地址", "まず学務システムのアドレスを入力してください")
     val aiEduUrlHint = L(
         "填写学校教务导入地址后打开教务系统，登录教务系统后进入课表页面再点击开始分析\n" +
             "AI自动开始分析页面与接口，撰写脚本",
         "Enter your school's academic system address and open it, sign in, go to the timetable page, " +
             "then tap Analyze.\nAI then reads the page and APIs and writes the adapter script.",
     )
-    val aiEduUrlLabel = L("教务系统地址", "Academic system address")
-    val aiEduOpen = L("打开", "Open")
-    val aiEduEntrySubtitle = L(
-        "AI自动开始分析页面与接口，撰写脚本",
-        "AI reads the page and APIs and writes the adapter script",
-    )
+    val aiEduUrlLabel = L("教务系统地址", "Academic system address", "教務系統地址", "教務系統地址", "学務システムのアドレス")
+    val aiEduOpen = L("打开", "Open", "開啟", "打開", "開く")
+    val aiEduEntrySubtitle = L("AI自动开始分析页面与接口，撰写脚本", "AI reads the page and APIs and writes the adapter script", "AI 自動開始分析頁面與介面，撰寫腳本", "AI 自動開始分析頁面與介面，撰寫腳本", "AIがページとAPIを自動で解析し、スクリプトを作成します")
 
     // ── AI 教务导入：三个阶段（网页 / 对话 / 预览） ──
     /** 底栏说明：告诉用户分析前要先把课表页翻出来 */
-    val aiEduDockHint = L("请先打开课表页面再分析", "Open your timetable page first, then analyze")
+    val aiEduDockHint = L("请先打开课表页面再分析", "Open your timetable page first, then analyze", "請先開啟課表頁面再分析", "請先打開課表頁面再分析", "解析する前に、まず時間割ページを開いてください")
 
-    val aiEduStatusRunning = L("思考中 · %s", "Thinking · %s")
-    val aiEduStatusDone = L("已完成 · %s · %d 步", "Done · %s · %d steps")
+    val aiEduStatusRunning = L("思考中 · %s", "Thinking · %s", "思考中 · %s", "思考中 · %s", "考え中 · %s")
+    val aiEduStatusDone = L("已完成 · %s · %d 步", "Done · %s · %d steps", "已完成 · %s · %d 步", "已完成 · %s · %d 步", "完了 · %s · %d ステップ")
     /** 模型自己说完了、但没拿到课程（例如在等用户补充）：不是「停止」 */
-    val aiEduStatusIdle = L("已结束 · %s", "Finished · %s")
+    val aiEduStatusIdle = L("已结束 · %s", "Finished · %s", "已結束 · %s", "已結束 · %s", "終了しました · %s")
 
     /** 思考块的标题：括号里是这一轮的耗时 */
-    val aiEduThinkingBlock = L("思考 %s", "Thought for %s")
+    val aiEduThinkingBlock = L("思考 %s", "Thought for %s", "思考 %s", "思考 %s", "%s 考えています")
     /** 流式思考中（正文还在增长） */
-    val aiEduThinkingStreaming = L("思考中…", "Thinking…")
-    val aiEduExpand = L("展开", "Expand")
-    val aiEduCollapse = L("收起", "Collapse")
+    val aiEduThinkingStreaming = L("思考中…", "Thinking…", "思考中…", "思考中…", "考えています…")
+    val aiEduExpand = L("展开", "Expand", "展開", "展開", "展開")
+    val aiEduCollapse = L("收起", "Collapse", "收起", "收起", "折りたたむ")
 
-    val aiEduQueuedNote = L("%d 条补充已排队，下一个动作前送达", "%d queued, sent before the next step")
-    val aiEduSteer = L("引导", "Steer")
-    val aiEduSteerHint = L("补充要求（下一步前送达）", "Add guidance (sent before the next step)")
+    val aiEduQueuedNote = L("%d 条补充已排队，下一个动作前送达", "%d queued, sent before the next step", "%d 條補充已排隊，下一個動作前送達", "%d 條補充已排隊，下一個動作前送達", "%d 件が待機中、次の操作前に届きます")
+    val aiEduSteer = L("引导", "Guided", "引導", "引導", "ガイド")
+    val aiEduSteerHint = L("补充要求（下一步前送达）", "Add guidance (sent before the next step)", "補充要求（下一步前送達）", "補充要求（下一步前送達）", "追加要件（次のステップ前に送信）")
 
-    val aiEduPreviewActionN = L("查看预览（%d 门课）", "Preview %d courses")
-    val aiEduPreviewTitle = L("导入预览", "Import preview")
-    val aiEduPreviewEmpty = L("没有可预览的课程", "No courses to preview")
+    val aiEduPreviewActionN = L("查看预览（%d 门课）", "Preview %d courses", "檢視預覽（%d 門課）", "查看預覽（%d 門課）", "プレビューを見る（%d 科目）")
+    val aiEduPreviewTitle = L("导入预览", "Import preview", "匯入預覽", "導入預覽", "インポートプレビュー")
+    val aiEduPreviewEmpty = L("没有可预览的课程", "No courses to preview", "沒有可預覽的課程", "沒有可預覽的課程", "プレビューできる授業がありません")
     /** 预览页提示：同课的连续节次与重复记录已在解析期合并 */
     fun aiEduPreviewMergedN(count: Int): String =
-        L("已合并 %d 条课程记录（重复或连续节次）", "Merged %d course entries (duplicates or consecutive periods)")(count)
+        L("已合并 %d 条课程记录（重复或连续节次）", "Merged %d course entries (duplicates or consecutive periods)", "已合併 %d 條課程記錄（重複或連續節次）", "已合併 %d 條課程記錄（重複或連續節次）", "%d 件の授業記録を結合しました（重複または連続する時限）")(count)
     /** 预览页提示：缺少上课星期/节次/周次的课被跳过（不猜默认值） */
-    fun aiEduPreviewSkippedN(count: Int): String = L(
-        "已跳过 %d 门课程：缺少上课星期、节次或周次",
-        "Skipped %d courses: missing weekday, period or weeks",
-    )(count)
+    fun aiEduPreviewSkippedN(count: Int): String = L("已跳过 %d 门课程：缺少上课星期、节次或周次", "Skipped %d courses: missing weekday, period or weeks", "已略過 %d 門課程：缺少上課星期、節次或週次", "已略過 %d 門課程：缺少上課星期、節次或週次", "%d 件の授業をスキップしました：曜日、時限、または週が未設定です")(count)
     /** 草稿一门都用不了：告诉用户是「信息缺失被跳过」而不是「解析失败」 */
-    fun aiEduDraftNothingUsable(count: Int): String = L(
-        "有 %d 门课程缺少上课星期、节次或周次，已全部跳过；请让 AI 补齐后再预览",
-        "%d courses are missing weekday, period or weeks and were skipped; ask the AI to fill them in",
-    )(count)
+    fun aiEduDraftNothingUsable(count: Int): String = L("有 %d 门课程缺少上课星期、节次或周次，已全部跳过；请让 AI 补齐后再预览", "%d courses are missing weekday, period or weeks and were skipped; ask the AI to fill them in", "有 %d 門課程缺少上課星期、節次或週次，已全部略過；請讓 AI 補齊後再預覽", "有 %d 門課程缺少上課星期、節次或週次，已全部略過；請讓 AI 補齊後再預覽", "%d 件の授業に曜日・時限・週が不足しているため、すべてスキップしました。AI に補完させてからプレビューしてください")(count)
     /** 追加导入时全部课程都已在课表里 */
-    val aiEduAppendNothingNew = L("没有新增课程：这些课都已在课表里", "Nothing new: these courses already exist")
-    val aiEduImportDialogTitle = L("导入到选定的课表？", "Import into the selected schedule?")
-    val aiEduTargetSchedule = L("导入到课表", "Import into")
+    val aiEduAppendNothingNew = L("没有新增课程：这些课都已在课表里", "Nothing new: these courses already exist", "沒有新增課程：這些課都已在課表裡", "沒有新增課程：這些課都已在課表裏", "新しい授業はありません：すべて既に時間割に登録されています")
+    val aiEduImportDialogTitle = L("导入到选定的课表？", "Import into the selected schedule?", "匯入到選定的課表？", "導入到選定的課表？", "選択した時間割に読み込みますか？")
+    val aiEduTargetSchedule = L("导入到课表", "Import into", "匯入到課表", "導入到課表", "時間割に読み込む")
     /** 确认弹窗摘要：目标课表原有门数 → 导入门数 */
     fun aiEduImportTargetSummary(name: String, existing: Int, incoming: Int): String =
-        L("「%s」现有 %d 门 → 导入 %d 门", "\"%s\" has %d courses → import %d")(name, existing, incoming)
-    val aiEduSchoolLabel = L("学校名称", "School name")
-    val aiEduSchoolHint = L(
-        "导入后会把这次生成的脚本上传到服务器，同类教务系统的同学可以直接复用",
-        "The script will be uploaded so others on the same system can reuse it",
-    )
-    val aiEduCollapseSheet = L("收起", "Collapse")
-    val aiEduBackToChat = L("返回对话", "Back to chat")
+        L("「%s」现有 %d 门 → 导入 %d 门", "\"%s\" has %d courses → import %d", "「%s」現有 %d 門 → 匯入 %d 門", "「%s」現有 %d 門 → 導入 %d 門", "「%s」：既存 %d 科目 → インポート %d 科目")(name, existing, incoming)
+    val aiEduSchoolLabel = L("学校名称", "School name", "學校名稱", "學校名稱", "学校名")
+    val aiEduSchoolHint = L("导入后会把这次生成的脚本上传到服务器，同类教务系统的同学可以直接复用", "The script will be uploaded so others on the same system can reuse it", "匯入後會把這次產生的腳本上傳到伺服器，同類教務系統的同學可以直接重用", "匯入後會把這次產生的腳本上傳到伺服器，同類教務系統的同學可以直接重用", "インポート後、今回生成したスクリプトをサーバーにアップロードします。同じ学務システムの学生はそのまま再利用できます。")
+    val aiEduCollapseSheet = L("收起", "Collapse", "收起", "收起", "折りたたむ")
+    val aiEduBackToChat = L("返回对话", "Back to chat", "返回對話", "返回對話", "チャットに戻る")
 
     // ── AI 教务导入：脚本历史 ──
-    val aiEduHistory = L("历史", "History")
-    val aiEduHistoryTitle = L("AI 教务导入历史", "AI Import History")
-    val aiEduHistoryEmpty = L("还没有 AI 生成过脚本", "No AI-generated scripts yet")
-    val aiEduHistoryEmptyHint = L(
-        "完成一次 AI 教务导入后，每个脚本都会留在这里",
-        "Every script from an AI import will be kept here",
-    )
-    val aiEduHistoryViewScript = L("查看脚本", "View script")
-    val aiEduHistoryHideScript = L("收起脚本", "Hide script")
-    val aiEduHistorySuccess = L("成功 · %d 门课", "OK · %d courses")
-    val aiEduHistoryFailed = L("未跑通", "Failed")
-    val aiEduHistoryNoNote = L("没有说明", "No note")
+    val aiEduHistory = L("历史", "History", "歷史", "歷史", "履歴")
+    val aiEduHistoryTitle = L("AI 教务导入历史", "AI Import History", "AI 教務匯入歷史", "AI 教務導入歷史", "AI 学務インポート履歴")
+    val aiEduHistoryEmpty = L("还没有 AI 生成过脚本", "No AI-generated scripts yet", "還沒有 AI 生成過指令碼", "還沒有 AI 生成過腳本", "AI で生成されたスクリプトはまだありません")
+    val aiEduHistoryEmptyHint = L("完成一次 AI 教务导入后，每个脚本都会留在这里", "Every script from an AI import will be kept here", "完成一次 AI 教務匯入後，每個腳本都會留在這裡", "完成一次 AI 教務導入後，每個腳本都會留在這裡", "AIによる教務システムのインポートを一度実行すると、スクリプトはすべてここに保存されます")
+    val aiEduHistoryViewScript = L("查看脚本", "View script", "檢視指令碼", "查看腳本", "スクリプトを見る")
+    val aiEduHistoryHideScript = L("收起脚本", "Hide script", "收起指令碼", "收起腳本", "スクリプトを閉じる")
+    val aiEduHistorySuccess = L("成功 · %d 门课", "OK · %d courses", "成功 · %d 門課", "成功 · %d 門課", "完了 · %d 科目")
+    val aiEduHistoryFailed = L("未跑通", "Failed", "未跑通", "未跑通", "未成功")
+    val aiEduHistoryNoNote = L("没有说明", "No note", "沒有說明", "沒有説明", "備考なし")
 }

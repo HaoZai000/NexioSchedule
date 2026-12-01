@@ -133,7 +133,7 @@ struct NexioCourseLiveActivityWidget: Widget {
             // Bottom section: Countdown | Location
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(context.state.isInClass ? "距离下课" : "即将上课")
+                    Text(context.state.isInClass ? AppL10n.tr("距离下课") : AppL10n.tr("即将上课"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
 
@@ -152,11 +152,11 @@ struct NexioCourseLiveActivityWidget: Widget {
                 Spacer(minLength: 16)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("地点")
+                    Text(AppL10n.tr("地点"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
 
-                    Text(context.state.classroom.isEmpty ? "未指定" : context.state.classroom)
+                    Text(context.state.classroom.isEmpty ? AppL10n.tr("未指定") : context.state.classroom)
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -188,7 +188,7 @@ struct NexioCourseLiveActivityWidget: Widget {
                 Circle()
                     .fill(Color.green)
                     .frame(width: 6, height: 6)
-                Text("上课中")
+                Text(AppL10n.tr("上课中"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.green)
             }
@@ -276,7 +276,7 @@ struct NexioCourseLiveActivityWidget: Widget {
             .frame(width: timerWidth(context: context, compact: false), alignment: .trailing)
             .foregroundStyle(.white)
 
-            Text(context.state.isInClass ? "距离下课" : "即将上课")
+            Text(context.state.isInClass ? AppL10n.tr("距离下课") : AppL10n.tr("即将上课"))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)

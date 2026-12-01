@@ -124,9 +124,9 @@ fun bootstrapNexioIos() {
         readAsset = { path ->
             // 内置学校索引引导用；失败需**抛**，由 SchoolRepository 捕获日志并跳过引导。
             val resolved = NSBundle.mainBundle.pathForResource(path, null)
-                ?: error(L("内置资源缺失：%s", "Missing built-in resource: %s")(path))
+                ?: error(L("内置资源缺失：%s", "Missing built-in resource: %s", "內建資源缺失：%s", "內置資源缺失：%s", "組み込みリソースがありません：%s")(path))
             NSData.dataWithContentsOfFile(resolved)?.toByteArray()
-                ?: error(L("内置资源读取失败：%s", "Failed to read built-in resource: %s")(path))
+                ?: error(L("内置资源读取失败：%s", "Failed to read built-in resource: %s", "內建資源讀取失敗：%s", "內置資源讀取失敗：%s", "内蔵リソースの読み込みに失敗しました：%s")(path))
         },
     )
 
@@ -382,14 +382,14 @@ internal fun NexioIosRouteContent(router: AppRouter, route: AppRoute) {
             CourseReminderRoute(
                 router = router,
                 reminderController = reminderController,
-                testActionLabel = if (islandNotification) L("测试灵动岛", "Test Dynamic Island")() else L("测试通知", "Test Notification")(),
+                testActionLabel = if (islandNotification) L("测试灵动岛", "Test Dynamic Island", "測試靈動島", "測試靈動島", "ダイナミックアイランドをテスト")() else L("测试通知", "Test Notification", "測試通知", "測試通知", "テスト通知")(),
                 onSendTestNotification = {
                     if (islandNotification) {
                         IosCourseLiveActivity.startTest()
-                        showToast(L("已启动灵动岛测试", "Dynamic Island test started")())
+                        showToast(L("已启动灵动岛测试", "Dynamic Island test started", "已啟動靈動島測試", "已啓動靈動島測試", "ダイナミックアイランドのテストを開始しました")())
                     } else {
                         IosCourseNotifier.sendTestNotification()
-                        showToast(L("已发送测试通知", "Test notification sent")())
+                        showToast(L("已发送测试通知", "Test notification sent", "已傳送測試通知", "已發送測試通知", "テスト通知を送信しました")())
                     }
                 },
             )

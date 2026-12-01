@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.haooz.chedule.i18n.AppLanguage
+import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.i18n.LanguagePref
 import com.haooz.chedule.ui.components.text.miuix.Text
 import com.haooz.chedule.ui.theme.AppNexioTheme
@@ -179,14 +181,15 @@ private val QuartOutEasing = Easing { t ->
 }
 
 /** 语言页列表项：显示名 + 应用语言偏好。ROM 原版有二十多种，这里只列应用实际支持的四项。 */
-private data class HyperOSLanguage(val label: String, val pref: LanguagePref)
+private data class HyperOSLanguage(val label: L10n, val pref: LanguagePref)
 
 /** 语言列表（应用支持的语种，顺序与 ROM 一级列表一致）。 */
 private val Languages = listOf(
-    HyperOSLanguage("简体中文", LanguagePref.ZH),
-    HyperOSLanguage("繁體中文", LanguagePref.ZH_HANT),
-    HyperOSLanguage("日本語", LanguagePref.JA),
-    HyperOSLanguage("English", LanguagePref.EN),
+    HyperOSLanguage(CommonStr.simplifiedChinese, LanguagePref.ZH),
+    HyperOSLanguage(CommonStr.traditionalChineseTw, LanguagePref.ZH_TW),
+    HyperOSLanguage(CommonStr.traditionalChineseHk, LanguagePref.ZH_HK),
+    HyperOSLanguage(CommonStr.japanese, LanguagePref.JA),
+    HyperOSLanguage(CommonStr.english, LanguagePref.EN),
 )
 
 /** miuix 主色 #3482FF。 */
@@ -468,16 +471,14 @@ fun HyperOSActivationScreen(
         // 语言页整页淡入：alpha 0→1，430ms，eION_PORTAL（原版 583ms）。
         val pageT = IonPortalEasing.transform((pageMs / PAGE_FADE_MILLIS).coerceIn(0f, 1f))
 
-        // 按钮阴影跟随欢迎页玻璃按钮（圆心距底 ButtonCenterFromBottom、直径 ButtonSize；进入语言页后关闭）
+        // 按钮阴影的几何中心跟随欢迎页玻璃按钮（圆心距底 ButtonCenterFromBottom、直径 ButtonSize）。
+        // 透明度移到按钮 alpha 定义处统一计算：返回时不能再跟 progress 的末尾一段跳变。
         LaunchedEffect(screenW, screenH) {
             val px = with(density) { ButtonSize.toPx() }
             backdrop.buttonCenterX = with(density) { screenW.toPx() } / 2f
             backdrop.buttonCenterY = with(density) { screenH.toPx() } - with(density) { ButtonCenterFromBottom.toPx() }
             backdrop.buttonHalf = px / 2f
             backdrop.buttonRadius = px / 2f
-        }
-        SideEffect {
-            backdrop.buttonShadowAlpha = buttonEnter.value * (1f - easedRange(progress.value, 0f, 0.08f))
         }
 
         // 语言页头部（movable_container 自底部滑入）：statusBar 46 + actionbar 56 + Lottie 86 + titleArea 96。
@@ -587,7 +588,7 @@ fun HyperOSActivationScreen(
                         // 首项是真列表项（跟着列表滚动），只是形变落定前不画 —— 那段时间由形变卡片顶着。
                         // 间距与其余项一致，否则首项会贴着第二项。
                         LanguageRow(
-                            text = language.label,
+                            text = language.label(),
                             selected = selected.pref == language.pref,
                             onClick = { selected = language },
                             onSource = { cardSources[language.pref] = it },
@@ -613,7 +614,7 @@ fun HyperOSActivationScreen(
                     val alphaT = bezierSeg(entryMs, startMs, 300f, IonPortalEasing)
                     val rowModifier = Modifier.padding(bottom = CardGap)
                     LanguageRow(
-                        text = language.label,
+                        text = language.label(),
                         selected = selected.pref == language.pref,
                         onClick = { selected = language },
                         onSource = { cardSources[language.pref] = it },
@@ -641,6 +642,9 @@ fun HyperOSActivationScreen(
         // 返回最后一小段：首项白卡片渐变交回玻璃按钮，避免「白圆 → 玻璃」硬切
         val buttonHandoff = if (reversing) ((exitT - 0.72f) / 0.28f).coerceIn(0f, 1f) else 0f
         val buttonAlpha = if (reversing) buttonHandoff else welcomeAlpha
+        // 阴影与玻璃按钮共用一条 alpha：进场随按钮淡出，返回时随按钮交接淡入。
+        // 之前这里只跟 progress 的最后 8% 走，按钮还没露脸阴影就突然出现，落回首页会闪一下。
+        SideEffect { backdrop.buttonShadowAlpha = buttonAlpha }
         if ((!started || reversing) && buttonAlpha > 0.01f) {
             val buttonScale = 0.8f + 0.2f * buttonEnter.value
             Box(
@@ -743,7 +747,7 @@ fun HyperOSActivationScreen(
                     listState.firstVisibleItemScrollOffset
 
             LanguageRow(
-                text = Languages.first().label,
+                text = Languages.first().label(),
                 selected = selected.pref == Languages.first().pref,
                 onClick = { selected = Languages.first() },
                 width = w,

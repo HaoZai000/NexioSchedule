@@ -59,7 +59,7 @@ class IosScheduleFileController : ScheduleFileController {
         // 走 ByteArray → NSData（同 NsFileAppFile.writeBytes），不碰 NSString 编码转换
         val written = content.encodeToByteArray().toNSData().writeToFile(tmpPath, atomically = true)
         if (!written) {
-            showToast(L("导出失败：无法写入临时文件", "Export failed: cannot write the temporary file")())
+            showToast(L("导出失败：无法写入临时文件", "Export failed: cannot write the temporary file", "匯出失敗：無法寫入臨時檔案", "導出失敗：無法寫入臨時檔案", "書き出しに失敗しました：一時ファイルに書き込めません")())
             return
         }
         val url = NSURL.fileURLWithPath(tmpPath)
@@ -77,7 +77,7 @@ class IosScheduleFileController : ScheduleFileController {
     private fun present(picker: UIDocumentPickerViewController) {
         val host = IosUiHost.topViewController()
         if (host == null) {
-            showToast(L("导入失败：无法打开文件选择器", "Import failed: cannot open the file picker")())
+            showToast(L("导入失败：无法打开文件选择器", "Import failed: cannot open the file picker", "匯入失敗：無法開啟檔案選擇器", "導入失敗：無法打開檔案選擇器", "読み込みに失敗しました：ファイルピッカーを開けません")())
             openDelegate = null
             exportDelegate = null
             return
@@ -95,12 +95,12 @@ class IosScheduleFileController : ScheduleFileController {
         try {
             val data = NSData.dataWithContentsOfURL(url)
             if (data == null) {
-                showToast(L("导入失败：无法读取文件", "Import failed: cannot read the file")())
+                showToast(L("导入失败：无法读取文件", "Import failed: cannot read the file", "匯入失敗：無法讀取檔案", "導入失敗：無法讀取檔案", "読み込みに失敗しました：ファイルを読み取れません")())
                 return null
             }
             return data.toByteArray().decodeToString()
         } catch (e: Exception) {
-            showToast(L("导入失败：%s", "Import failed: %s")(e.message ?: ""))
+            showToast(L("导入失败：%s", "Import failed: %s", "匯入失敗：%s", "導入失敗：%s", "インポートに失敗：%s")(e.message ?: ""))
             return null
         } finally {
             if (scoped) url.stopAccessingSecurityScopedResource()

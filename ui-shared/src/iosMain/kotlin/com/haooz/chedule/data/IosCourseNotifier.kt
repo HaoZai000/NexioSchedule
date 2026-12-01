@@ -287,12 +287,12 @@ object IosCourseNotifier {
                 id = "$ID_PREFIX_PRE_CLASS.$date.$index",
                 fireEpochMillis = fireAt,
                 title = if (leadMinutes > 0) {
-                    L("%s · %d分钟后上课", "%s · Class in %d min")(course.name, leadMinutes)
+                    L("%s · %d分钟后上课", "%s · Class in %d min", "%s · %d分鐘後上課", "%s · %d分鐘後上課", "%s · あと%d分で授業開始")(course.name, leadMinutes)
                 } else {
-                    L("%s · 即将上课", "%s · Starting soon")(course.name)
+                    L("%s · 即将上课", "%s · Starting soon", "%s · 即將上課", "%s · 即將上課", "%s · まもなく授業開始")(course.name)
                 },
                 body = buildString {
-                    val separator = L("｜", " · ")()
+                    val separator = L("｜", " · ", "｜", "｜", "｜")()
                     val section = sectionText(course)
                     if (section.isNotEmpty()) append(section)
                     if (course.classroom.isNotEmpty()) {
@@ -356,7 +356,7 @@ object IosCourseNotifier {
         return Notice(
             id = "$ID_PREFIX_NEXT_DAY.$tomorrow",
             fireEpochMillis = fireAt,
-            title = L("明日课程（%d 节）", "Tomorrow's Classes (%d)")(resolution.courses.size),
+            title = L("明日课程（%d 节）", "Tomorrow's Classes (%d)", "明日課程（%d 節）", "明日課程（%d 節）", "明日の授業（%d 時限）")(resolution.courses.size),
             body = lines.joinToString("\n"),
             userInfo = mapOf(KEY_ACTION to ACTION_OPEN_APP),
         )
@@ -443,9 +443,9 @@ object IosCourseNotifier {
 
     private fun sectionText(course: Course): String =
         if (course.startSection == course.endSection) {
-            L("第%d节", "Period %d")(course.startSection)
+            L("第%d节", "Period %d", "第%d節", "第%d節", "第%d時限")(course.startSection)
         } else {
-            L("第%d-%d节", "Periods %d-%d")(course.startSection, course.endSection)
+            L("第%d-%d节", "Periods %d-%d", "第%d-%d節", "第%d-%d節", "第%d-%d時限")(course.startSection, course.endSection)
         }
 
     private const val TAG = "IosCourseNotifier"
@@ -553,9 +553,9 @@ object IosCourseLiveActivity {
         val now = Clock.System.now().toEpochMilliseconds()
         startFromCourse(
             courseId = "test_live_course",
-            courseName = L("大学英语Ⅱ", "College English II")(),
-            classroom = L("博A201", "Bo A201")(),
-            section = L("第3-4节", "Periods 3-4")(),
+            courseName = L("大学英语Ⅱ", "College English II", "大學英語Ⅱ", "大學英語Ⅱ", "大学英語Ⅱ")(),
+            classroom = L("博A201", "Bo A201", "博A201", "博A201", "博 A201")(),
+            section = L("第3-4节", "Periods 3-4", "第3-4節", "第3-4節", "第3〜4時限")(),
             startEpochMillis = now + 30_000L,
             endEpochMillis = now + 30_000L,
         )

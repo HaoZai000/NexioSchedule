@@ -1,5 +1,7 @@
 package com.haooz.chedule.weather
 
+import com.haooz.chedule.i18n.AppLanguage
+import com.haooz.chedule.i18n.LanguagePref
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -62,6 +64,7 @@ class WeatherFusionTest {
 
     @Test
     fun aqiLevelsFollowChineseBreakpoints() {
+        AppLanguage.init(LanguagePref.ZH)
         assertEquals("优", aqiLevel(30))
         assertEquals("良", aqiLevel(100))
         assertEquals("轻度污染", aqiLevel(120))
@@ -71,6 +74,7 @@ class WeatherFusionTest {
 
     @Test
     fun windHelpersDegradeQuietly() {
+        AppLanguage.init(LanguagePref.ZH)
         assertEquals("北风", windDirFromDeg(0.0))
         assertEquals("东风", windDirFromDeg(90.0))
         assertEquals("南风", windDirFromDeg(180.0))
