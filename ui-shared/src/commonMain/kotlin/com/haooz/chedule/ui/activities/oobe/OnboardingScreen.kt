@@ -357,18 +357,15 @@ internal fun OnboardingSetupScreen(
     val stepIndex = state.step.coerceIn(0, lastStep)
     val current = steps[stepIndex]
 
-    // 切页进度：0 = 完全是旧页，1 = 完全是新页。shownStep 是正在显示的那一页，
-    // fromStep 只在过渡期间有值，过渡结束即清空
     var shownStep by remember { mutableIntStateOf(stepIndex) }
     var fromStep by remember { mutableIntStateOf(-1) }
-    // 每次换页都换一个从 0 起的新进度实例：新实例的第一帧就是 0。
-    // 用 snapTo(0f) 复位会晚一帧生效，那一帧还会按旧值 1 画一次，看起来就是闪一下
-    val initialShownStep = remember { shownStep }
+    var everSwitched by remember { mutableStateOf(false) }
     val stepProgress = remember(shownStep) {
-        Animatable(if (shownStep == initialShownStep) 1f else 0f)
+        Animatable(if (everSwitched) 0f else 1f)
     }
     LaunchedEffect(stepIndex) {
         if (stepIndex == shownStep) return@LaunchedEffect
+        everSwitched = true
         fromStep = shownStep
         shownStep = stepIndex
     }
@@ -380,8 +377,6 @@ internal fun OnboardingSetupScreen(
         fromStep = -1
     }
 
-    // 完成页无正文卡片，字标由光场 shader 绘制、底色让给流光。
-    // 判据取 shownStep 而非 stepIndex：后者在点「继续」那一帧就翻了，会提前撤底色而闪一下。
     val shown = steps[shownStep.coerceIn(0, lastStep)]
     val finishIncoming = shown.kind == OobeKind.Finish
 
@@ -405,7 +400,6 @@ internal fun OnboardingSetupScreen(
     }
 
     // 隐私政策在本层内就地展开，不走宿主路由，避免返回键被两处处理。
-    // 转场与 AppNavHost 完全一致：上层 (1-p)W、下层 -parallax·p·W、黑幕 dim·p
     var policyPresent by remember { mutableStateOf(false) }
     var policyOpen by remember { mutableStateOf(false) }
     val policyProgress = rememberNavTransitionState(initialValue = 0f)
@@ -437,8 +431,6 @@ internal fun OnboardingSetupScreen(
         }
     }
 
-    // 页内返回先回上一页；第一页的系统返回交给外层形变层跟手收回（见 OnboardingFlow），
-    // 顶栏按钮仍走 onBack()。完成页不允许返回。
     NavigationBackHandlerFor(
         enabled = !policyOpen && current.kind != OobeKind.Finish && state.step > 0,
         onBackCompleted = { state.step-- },
@@ -612,8 +604,8 @@ internal fun OnboardingSetupScreen(
                                     onAgreedChange = { state.agreed = it },
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        // 页面层 zIndex = 1，这里必须更高，否则整页透明区域会吃掉点击
                                         .zIndex(2f)
+                                        .graphicsLayer { alpha = stepProgress.value }
                                         .padding(bottom = 16.dp),
                                 )
                             }
@@ -1403,8 +1395,7 @@ private fun StandardPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // 语言页标题区固定 96dp、左右 12dp
-                .height(96.dp)
+                .heightIn(min = 96.dp)
                 .padding(horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

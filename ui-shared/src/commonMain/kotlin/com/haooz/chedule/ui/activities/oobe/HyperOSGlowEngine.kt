@@ -44,6 +44,7 @@ import top.yukonga.miuix.kmp.shader.RuntimeShader
 import top.yukonga.miuix.kmp.shader.asComposeShader
 import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
 import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.time.TimeSource
 import kotlin.math.max
 import kotlin.math.min
@@ -822,14 +823,16 @@ private fun hex2rgb(hex: String): FloatArray {
     )
 }
 
+// 注：commonMain 里没有 java.lang.Math（iOS 目标会编译失败），一律用 kotlin.math
 private fun linearize(f: Float): Float =
-    if (f > 0.04045f) Math.pow(((f + 0.055f) / 1.055f).toDouble(), 2.4).toFloat() else f / 12.92f
+    if (f > 0.04045f) ((f + 0.055f) / 1.055f).toDouble().pow(2.4).toFloat() else f / 12.92f
 
 private fun delinearize(f: Float): Float =
-    if (f > 0.0031308f) Math.pow(f.toDouble(), 0.4166666666666667).toFloat() * 1.055f - 0.055f else f * 12.92f
+    if (f > 0.0031308f) f.toDouble().pow(0.4166666666666667).toFloat() * 1.055f - 0.055f else f * 12.92f
 
 private fun labF(f: Float): Float =
-    if (f > 0.008856f) Math.cbrt(f.toDouble()).toFloat() else f * 7.787f + 0.13793103f
+    // kotlin.math 无 cbrt；Lab 的输入恒为非负，用 pow(1/3) 等价
+    if (f > 0.008856f) f.toDouble().pow(1.0 / 3.0).toFloat() else f * 7.787f + 0.13793103f
 
 private fun labFInv(f: Float): Float {
     val f2 = f * f * f

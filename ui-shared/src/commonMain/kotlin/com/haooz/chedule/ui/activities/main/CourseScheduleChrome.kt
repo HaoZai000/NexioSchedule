@@ -110,7 +110,7 @@ internal fun MorePopupMenus(
 ) {
     if (!enabled) {
         // 菜单展开时进入禁用场景（平板侧栏、课表外观、课表切换）：先收起，否则会盖在新页面上仍可点击
-        LaunchedEffect(enabled) {
+        LaunchedEffect(false) {
             if (showMorePopup) onMorePopupDismiss()
             if (showTodayMorePopup) onTodayMorePopupDismiss()
         }

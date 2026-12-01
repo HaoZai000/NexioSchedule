@@ -15,7 +15,6 @@ object DesktopStr {
     val addCourse = L("添加课程（弹窗）", "Add course (dialog)", "新增課程（彈窗）", "添加課程（彈窗）", "授業を追加（ダイアログ）")
     val widgetIntro = L("桌面小部件介绍", "Widgets intro", "桌面小部件介紹", "桌面小部件介紹", "ホーム画面ウィジェットの紹介")
     val webDavSettings = L("WebDAV 云同步", "WebDAV Cloud Sync", "WebDAV 雲同步", "WebDAV 雲同步", "WebDAV クラウド同期")
-    val courseDetail = L("课程详情（转场页）", "Course detail (transition)", "課程詳情（轉場頁）", "課程詳情（轉場頁）", "授業の詳細（遷移画面）")
     val courseEdit = L("课程编辑（转场页）", "Course edit (transition)", "課程編輯（轉場頁）", "課程編輯（轉場頁）", "授業編集（遷移画面）")
     val migratedPages = L("已迁移到 :ui-shared 的页面", "Pages migrated to :ui-shared", "已遷移到 :ui-shared 的頁面", "已遷移到 :ui-shared 的頁面", ":ui-shared に移行済みのページ")
     val migratedPagesDesc =

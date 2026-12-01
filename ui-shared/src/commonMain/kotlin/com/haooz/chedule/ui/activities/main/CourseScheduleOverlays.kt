@@ -142,16 +142,15 @@ internal fun SwitchMorphOverlay(
     // 本次形变有没有可用的卡片内容：进入看位图，退出看实时图层。
     val hasCard = if (entering) cardBitmap != null else cardImage != null
 
-    val sBounds = cardBounds
     val cLeft: Float
     val cTop: Float
     val cWidth: Float
     val cHeight: Float
-    if (sBounds != null) {
-        cLeft = sBounds.left + (0f - sBounds.left) * p
-        cTop = sBounds.top + (0f - sBounds.top) * p
-        cWidth = sBounds.width + (screenWidth - sBounds.width) * p
-        cHeight = sBounds.height + (screenHeight - sBounds.height) * p
+    if (cardBounds != null) {
+        cLeft = cardBounds.left + (0f - cardBounds.left) * p
+        cTop = cardBounds.top + (0f - cardBounds.top) * p
+        cWidth = cardBounds.width + (screenWidth - cardBounds.width) * p
+        cHeight = cardBounds.height + (screenHeight - cardBounds.height) * p
     } else {
         cLeft = 0f; cTop = 0f; cWidth = screenWidth; cHeight = screenHeight
     }
@@ -242,8 +241,7 @@ internal fun SwitchMorphOverlay(
                         )
                         translate(left = (size.width - layerSize.width * scale) / 2f) {
                             scale(scale, scale, pivot = Offset.Zero) {
-                                val shot = nativeScreenShot
-                                if (shot != null && shot.width > 0 && shot.height > 0) {
+                                if (nativeScreenShot != null && nativeScreenShot.width > 0 && nativeScreenShot.height > 0) {
                                     // 上半屏：Compose 图层（顶栏是 Compose 画的那版）
                                     val halfY = layerSize.height / 2f
                                     clipRect(
@@ -261,7 +259,7 @@ internal fun SwitchMorphOverlay(
                                         right = layerSize.width.toFloat(),
                                         bottom = layerSize.height.toFloat(),
                                     ) {
-                                        drawImage(shot)
+                                        drawImage(nativeScreenShot)
                                     }
                                 } else {
                                     drawLayer(mainLayer)

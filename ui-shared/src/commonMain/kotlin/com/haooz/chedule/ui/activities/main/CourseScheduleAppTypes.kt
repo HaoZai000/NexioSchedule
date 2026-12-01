@@ -144,9 +144,8 @@ internal fun RenderSettingsPane(
     settingsPane: (@Composable (SettingsPaneArgs) -> Unit)?,
     args: SettingsPaneArgs,
 ) {
-    val custom = settingsPane
-    if (custom != null) {
-        custom(args)
+    if (settingsPane != null) {
+        settingsPane(args)
     } else {
         SettingsScreen(
             viewModel = args.viewModel,

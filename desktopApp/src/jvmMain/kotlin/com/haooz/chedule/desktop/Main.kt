@@ -45,7 +45,6 @@ import com.haooz.chedule.ui.activities.WidgetIntroScreen
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.text.miuix.Text as Text
 import com.haooz.chedule.ui.screens.AddCourseDialog
-import com.haooz.chedule.ui.screens.CourseDetailScreen
 import com.haooz.chedule.ui.screens.CourseEditScreen
 import com.haooz.chedule.ui.activities.eduimport.SchoolSelectionScreen
 import com.haooz.chedule.ui.theme.CourseScheduleTheme
@@ -131,7 +130,6 @@ private enum class DesktopPage {
     AddCourse,
     WidgetIntro,
     WebDavSettings,
-    CourseDetail,
     CourseEdit;
 
     fun displayTitle(): String = when (this) {
@@ -146,7 +144,6 @@ private enum class DesktopPage {
         AddCourse -> com.haooz.chedule.i18n.DesktopStr.addCourse()
         WidgetIntro -> com.haooz.chedule.i18n.DesktopStr.widgetIntro()
         WebDavSettings -> com.haooz.chedule.i18n.DesktopStr.webDavSettings()
-        CourseDetail -> com.haooz.chedule.i18n.DesktopStr.courseDetail()
         CourseEdit -> com.haooz.chedule.i18n.DesktopStr.courseEdit()
     }
 }
@@ -209,23 +206,6 @@ private fun DesktopShell() {
                         DesktopPage.WidgetIntro -> WidgetIntroScreen(
                             scrollBehavior = scrollBehavior,
                             onRequestWidgetRefresh = { },
-                        )
-                        // 课程详情页（morph 转场页，自带全屏 Box 脚手架）；快照为 null 时只渲染内容层，空课程列表即空列表页。
-                        DesktopPage.CourseDetail -> CourseDetailScreen(
-                            courses = emptyList(),
-                            cardLeft = 0f,
-                            cardTop = 0f,
-                            cardWidth = 480f,
-                            cardHeight = 120f,
-                            screenWidth = 1200f,
-                            screenHeight = 800f,
-                            screenCornerRadius = rememberScreenCornerRadiiPx(),
-                            cardSnapshot = null,
-                            sectionTimes = emptyMap(),
-                            classStartTime = "2026/3/2",
-                            teachingWeekReorganizations = emptyList(),
-                            onBackStart = { },
-                            onBack = { page = DesktopPage.Home },
                         )
                         // 课程编辑页（同为 morph 转场页）；liquidGlassBackdrop 必须非空（页内 `!!`），桌面端自建采样层。
                         DesktopPage.CourseEdit -> CourseEditScreen(

@@ -26,9 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -49,15 +49,10 @@ import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
-import com.haooz.chedule.ui.screens.CourseExpandRequest
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.SharedFileIntent
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
-import com.haooz.nexioui.motion.OobeCubicOutEasing
-import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.chedule.ui.navigation.AppRouter
+import com.haooz.chedule.ui.screens.CourseExpandRequest
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.HostNavigationState
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
@@ -73,11 +68,15 @@ import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.ShiftViewModel
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
+import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
+import com.haooz.nexioui.motion.OobeCubicOutEasing
+import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.overscroll.OverScrollState
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
-import kotlin.math.PI
-import kotlin.math.sin
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -88,8 +87,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.overscroll.OverScrollState
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 课表主界面的状态与交互逻辑，由 [CourseScheduleApp] 用 `remember` 持有。字段分三类：
@@ -148,12 +148,12 @@ class CourseScheduleAppState {
     lateinit var overlayGlassBackdrop: GlassBackdrop
     lateinit var windowInfo: WindowInfo
     lateinit var densityProvider: Density
-    lateinit var detailLayerLayoutDirection: LayoutDirection
+    lateinit var morphLayerLayoutDirection: LayoutDirection
     lateinit var switchLayerLayoutDirection: LayoutDirection
     lateinit var hapticFeedback: HapticFeedback
     lateinit var coroutineScope: CoroutineScope
     lateinit var screenGraphicsLayer: GraphicsLayer
-    lateinit var retainedDetailLayer: GraphicsLayer
+    lateinit var retainedMorphLayer: GraphicsLayer
     lateinit var retainedSwitchCardScratchLayer: GraphicsLayer
     lateinit var scheduleScrollState: ScrollState
     lateinit var todayListState: LazyListState
@@ -284,16 +284,6 @@ class CourseScheduleAppState {
     // 侧栏伸缩后强制续录 + 顶栏糊层重采样：否则采样停在旧帧，切页才会恢复
     val railBlurResampleEpoch = mutableIntStateOf(0)
     val railForceRecordFrames = intArrayOf(0)
-    var detailCourses by mutableStateOf<List<Course>>(emptyList())
-    var detailCardLeft by mutableFloatStateOf(0f)
-    var detailCardTop by mutableFloatStateOf(0f)
-    var detailCardWidth by mutableFloatStateOf(0f)
-    var detailCardHeight by mutableFloatStateOf(0f)
-    var detailSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
-    var showDetail by mutableStateOf(false)
-    /** 详情页是否已放行播放展开动画（见 openCourseDetail：先上屏卡态，再藏源卡拍快照） */
-    var detailMorphStarted by mutableStateOf(false)
-
     // 进设置页不走路由滑动，改为从底栏设置圆钮 morph 长出来（临时方案）。
     var settingsMorphActive by mutableStateOf(false)
     /** 底栏设置圆钮在根坐标系的矩形，morph 起点。 */
@@ -309,12 +299,6 @@ class CourseScheduleAppState {
     val settingsBackgroundScale = Animatable(1f)
     val settingsPageBlurRadius = Animatable(0f)
 
-    // 详情页退出中：主内容提前恢复绘制（快照垫底），画出来后再撤快照。见 onBackStart。
-    var detailExiting by mutableStateOf(false)
-    var detailFromToday by mutableStateOf(false)
-    var detailTargetWeek by mutableIntStateOf(0)
-    /** 进详情前要藏掉的源卡片：先藏再截整页，快照里才不会留下它 */
-    var hiddenCourseIds by mutableStateOf(setOf<String>())
     var isDraggingCard by mutableStateOf(false)
     // 被浮层顶替的 (课程 id, 周次)。必须带周次：多周课在每一周都是同一条记录，
     // 只按 id 隐藏会让所有周的原卡一起消失。只隐藏源周/落点周那一份。
@@ -399,7 +383,6 @@ class CourseScheduleAppState {
     var shortcutMenuVisible by mutableStateOf(false)
     var shortcutMenuPosition by mutableStateOf(Offset.Zero)
     var shortcutMenuSize by mutableStateOf(IntSize.Zero)
-    var shortcutMenuBackdrop by mutableStateOf<GlassBackdrop?>(null)
 
     // 左移时菜单右边缘对齐卡片右边缘
     var shortcutMenuAnchorWidth by mutableFloatStateOf(0f)
@@ -647,12 +630,6 @@ class CourseScheduleAppState {
     // 页面坐标系 → 窗口坐标系的换算偏移
     var switchContentRootX by mutableFloatStateOf(0f)
 
-    // 提到 Activity 层是为了让液态玻璃重录能在外层读到「滚动中 / 弹窗开合」
-    // （liquidGlassMustRecord、liquidGlassRecordKey），不是为了防销毁。
-    val scheduleSelectedCourse = mutableStateOf<Course?>(null)
-    val scheduleSelectedCourses = mutableStateOf<List<Course>>(emptyList())
-    val scheduleShowCourseDetail = mutableStateOf(false)
-
     // 今日页各日期页独立 LazyListState，这里只收「是否在滚」供液态玻璃重录
     val todayListScrollInProgress = mutableStateOf(false)
     var switchContentRootY by mutableFloatStateOf(0f)
@@ -664,10 +641,6 @@ class CourseScheduleAppState {
     var switchReloadJob by mutableStateOf<Job?>(null)
     val switchAnimProgress = Animatable(0f)
     val managePageBlurRadius = Animatable(0f)
-
-    // 详情 morph 的整屏背景快照：录一帧主内容后独立缩放，避免实时内容缩放导致的整页重组
-    var detailBackgroundSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
-    val detailBackgroundScale = Animatable(1f)
 
     // 仅课程长按菜单模糊；空白格菜单不模糊
     val shortcutMenuBlurRadius = Animatable(0f)
@@ -1119,7 +1092,7 @@ class CourseScheduleAppState {
             try {
                 while (true) {
                     // 第一页也要先等满 500ms；翻完回到这里再等 500ms 翻下一页
-                    delay(EDGE_AUTO_PAGE_INTERVAL_MS)
+                    delay(EDGE_AUTO_PAGE_INTERVAL_MS.milliseconds)
                     if (edgeAutoPageStopRequested || !edgeAutoPageEnabled ||
                         edgeAutoPageLatestDir != nextDir
                     ) break
@@ -1386,82 +1359,8 @@ class CourseScheduleAppState {
         )
     }
 
-    fun openCourseDetail(
-        courses: List<Course>,
-        cardLeft: Float,
-        cardTop: Float,
-        cardWidth: Float,
-        cardHeight: Float,
-        cardLayer: TransitionLayerSnapshot?,
-        fromToday: Boolean,
-        courseIdToHide: String = courses.firstOrNull()?.id ?: "",
-        targetWeek: Int = 0
-    ) {
-        detailCourses = courses
-        detailCardLeft = cardLeft
-        detailCardTop = cardTop
-        detailCardWidth = cardWidth
-        detailCardHeight = cardHeight
-        detailFromToday = fromToday
-        detailTargetWeek = targetWeek
-        // 重新进入：上次退出若没来得及复位（异常路径），这里兜底
-        detailExiting = false
-        val cardSource = cardLayer?.takeIf {
-            it.layer.size.width > 0 && it.layer.size.height > 0
-        }
-        detailSnapshot = cardSource?.let { source ->
-            // 子图层依赖要保留在上面的 lazy / 响应式分支之外
-            retainedDetailLayer.record(
-                densityProvider,
-                detailLayerLayoutDirection,
-                source.layer.size
-            ) {
-                drawLayer(source.layer)
-            }
-            TransitionLayerSnapshot(retainedDetailLayer, source.bounds)
-        }
-        // 先藏源卡片、再录整屏背景
-        detailMorphStarted = false
-        coroutineScope.launch {
-            // 卡片快照先冻结成位图
-            val cardSnapshot = detailSnapshot
-            if (cardSource != null && cardSnapshot != null) {
-                runCatching { cardSource.layer.toImageBitmap() }.getOrNull()
-                    ?.let { cardSnapshot.frozen = it }
-            }
-            // 详情页先按「起点卡态」上屏
-            // 同一帧再藏掉源卡片，下一帧起浮层卡就接替了它的位置
-            showDetail = true
-            // 没有卡片快照就没有浮层卡接替位置，此时不能藏源卡，否则会露白
-            hiddenCourseIds = if (cardSnapshot != null) setOf(courseIdToHide) else emptySet()
-            // 这里录制到的是「源卡已隐藏」后的绘制，快照自然不含源卡片
-            prepareMainContentLayer()
-            val background = TransitionLayerSnapshot(screenGraphicsLayer)
-            // 背景要 3×3 平铺整屏：先光栅化，形变期间只画一张纹理
-            background.freezeSource()
-            detailBackgroundSnapshot = background
-            detailBackgroundScale.snapTo(1f)
-            // 快照层上屏后再放行动画，展开首帧不会空洞
-            withFrameNanos { }
-            withFrameNanos { }
-            detailMorphStarted = true
-            launch {
-                managePageBlurRadius.animateTo(
-                    HostNavigationState.DETAIL_BACKDROP_BLUR_DP,
-                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
-                )
-            }
-            launch {
-                detailBackgroundScale.animateTo(
-                    MORPH_BACKGROUND_SHRINK,
-                    animationSpec = tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing)
-                )
-            }
-        }
-    }
-
     /**
-     * 设置页 morph：与 [openCourseDetail] 同一套流程。
+     * 设置页 morph：卡片 → 全屏的展开流程。
      *
      * 1. 录一帧含设置圆钮的整屏，把圆钮那一块保留成卡片快照；
      * 2. 藏掉圆钮后再录一帧，得到不含源钮的整屏背景快照；
@@ -1474,15 +1373,15 @@ class CourseScheduleAppState {
         coroutineScope.launch {
             // 源钮还在屏上：整屏录制里包含它，只截它那一块当卡片快照
             prepareMainContentLayer()
-            retainedDetailLayer.record(
+            retainedMorphLayer.record(
                 densityProvider,
-                detailLayerLayoutDirection,
+                morphLayerLayoutDirection,
                 IntSize(rect.width.toInt(), rect.height.toInt()),
             ) {
                 translate(-rect.left, -rect.top) { drawLayer(screenGraphicsLayer) }
             }
-            val card = TransitionLayerSnapshot(retainedDetailLayer)
-            runCatching { retainedDetailLayer.toImageBitmap() }.getOrNull()
+            val card = TransitionLayerSnapshot(retainedMorphLayer)
+            runCatching { retainedMorphLayer.toImageBitmap() }.getOrNull()
                 ?.let { card.frozen = it }
             settingsCardSnapshot = card
             // 浮层先按起点卡态上屏，替身卡接住圆钮位置后才藏源钮，看不出闪
@@ -1525,24 +1424,23 @@ class CourseScheduleAppState {
             delay(50.milliseconds)
             // 截不到（OOM）就不做开洞快照，直接照常进搭配页。
             val captured = captureMainContentBitmap()
-            val currentSnapshot = captured
             val oldCustomize = customizeSnapshot
             val oldCover = snapshotCoverBitmap
-            customizeSnapshot = currentSnapshot
+            customizeSnapshot = captured
             // 先丢弃引用，下一帧再 recycle，避免仍在组合树中的 Image 读到已释放位图
             if (combinations.isNotEmpty()) {
                 combinations = combinations.toMutableList().also {
-                    it[0] = it[0].copy(snapshot = currentSnapshot)
+                    it[0] = it[0].copy(snapshot = captured)
                 }
             }
             launch {
                 delay(32.milliseconds)
-                recycleSnapshot(oldCustomize, currentSnapshot, captured)
-                recycleSnapshot(oldCover, currentSnapshot, captured)
+                recycleSnapshot(oldCustomize, captured, captured)
+                recycleSnapshot(oldCover, captured, captured)
                 oldCombSnapshots.forEach { snap ->
                     recycleSnapshot(
                         snap,
-                        currentSnapshot,
+                        captured,
                         captured,
                         WallpaperStore.currentImageBitmap(),
                     )

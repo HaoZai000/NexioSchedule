@@ -285,13 +285,13 @@ internal fun CourseScheduleAppMainContent(
         val hiddenSourceIds = if (sourceHideIds.isEmpty()) emptySet() else lateHideIds
 
 
-        // 下层实时模糊半径（dp）：长按菜单优先，其次详情 morph；与宿主口径一致
-        fun currentDetailBlurDp(): Float =
+        // 下层实时模糊半径（dp）：长按菜单优先，其次设置页/展开 morph；与宿主口径一致
+        fun currentBackdropBlurDp(): Float =
             if (shortcutMenuBlurRadius.value > 0.01f) shortcutMenuBlurRadius.value
             // 宿主已压系统 material（iOS）时不叠第二层；长按菜单不走宿主，仍走上面那支
             else if (hostNavigation?.ownsDetailBackdropBlur == true) 0f
             // 快照层已自己模糊
-            else if (detailBackgroundSnapshot != null) 0f
+            else if (settingsBackgroundSnapshot != null) 0f
             else managePageBlurRadius.value
 
         LaunchedEffect(mainTabPosition.currentPage, weekPageState.currentPage, todayPageState.currentPage) {
@@ -350,7 +350,7 @@ internal fun CourseScheduleAppMainContent(
                 .then(
                     if (mainLayerNeeded) {
                         Modifier.graphicsLayer {
-                            val blurAnim = currentDetailBlurDp()
+                            val blurAnim = currentBackdropBlurDp()
                             // Android 12+ 才支持 renderEffect，低版本退化为无模糊
                             renderEffect = if (blurAnim > 0.01f && isRenderEffectSupported()) {
                                 // 外层同名 Density 会遮蔽隐式 receiver，不能用 blurAnim * density
@@ -415,7 +415,7 @@ internal fun CourseScheduleAppMainContent(
                             maxOf(managePageBlurRadius.value, settingsPageBlurRadius.value)
                         )
                         // 快照层已盖住主内容，动画期间跳过整棵树的重绘与玻璃重采样
-                        if (detailBackgroundSnapshot != null || settingsBackgroundSnapshot != null) {
+                        if (settingsBackgroundSnapshot != null) {
                             return@drawWithContent
                         }
                         if (showSwitchSchedule &&
@@ -576,7 +576,6 @@ internal fun CourseScheduleAppMainContent(
                                     TabletNavSideState.expanded = it
                                 },
                                 showBackToNow = !isShiftMode &&
-                                        !showDetail &&
                                         !showCustomizePage &&
                                         !showSwitchSchedule &&
                                         !isWindowCutoutActive &&
@@ -1513,7 +1512,6 @@ internal fun CourseScheduleAppMainContent(
                     val isPhoneChrome = navBarStyle != "rail"
                     val shouldShowBackToNowFab = isPhoneChrome &&
                             !isShiftMode &&
-                            !showDetail &&
                             !showCustomizePage &&
                             !showSwitchSchedule &&
                             !isWindowCutoutActive &&

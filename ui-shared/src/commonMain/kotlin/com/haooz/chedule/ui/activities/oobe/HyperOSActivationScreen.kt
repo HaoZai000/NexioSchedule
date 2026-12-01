@@ -1,4 +1,4 @@
-/** HyperOS 4 激活引导复刻（临时预览页）*/
+/** HyperOS 4 激活引导复刻 */
 package com.haooz.chedule.ui.activities.oobe
 
 import androidx.compose.animation.core.Animatable
@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -38,6 +40,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,12 +48,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -60,6 +64,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -81,6 +87,7 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.pressfeedback.SinkFeedback
 import com.haooz.nexioui.textbutton.TextButton
@@ -132,7 +139,7 @@ private val CardGap = 8.dp
 /** AnimationConfig.PATH_INTERPOLATOR = PathInterpolator(0.4, 0.8, 0.74, 1.0)。 */
 private val MorphEasing = CubicBezierEasing(0.4f, 0.8f, 0.74f, 1f)
 
-/** AnimationConfig.eION_PORTAL = PathInterpolator(0.32, 0.94, 0.6, 1.0)。 */
+/** AnimationConfig.eION_PORTAL = PathInterpolator(0.32, 0.94, 0.6, 1.0) */
 private val IonPortalEasing = CubicBezierEasing(0.32f, 0.94f, 0.6f, 1f)
 
 /** 整条过渡时间线 1500ms：progress 的时钟跨度，各段动画按自身区间在其中取进度。 */
@@ -152,6 +159,9 @@ private const val EXIT_TRAVEL = 0.62f
 
 /** MorphingButton 形变时长（按钮 → 首项槽位） */
 private const val MORPH_MILLIS = 780f
+
+/** 返回时玻璃按钮的落位行程 */
+private val ButtonSettleDrop = 92.dp
 
 /** 首项卡片形变曲线 */
 private val CardMorphEasing = CubicBezierEasing(0.35f, 0.55f, 0.4f, 1f)
@@ -318,7 +328,7 @@ fun HyperOSActivationScreen(
         if (!started && !progress.isRunning) {
             started = true
             scope.launch { listState.scrollToItem(0) }
-            // 光场白化与背景淡出共用 bgOut（见下方 SideEffect），不在此单独启动，收尾才同步。
+            // 光场白化与背景淡出共用 bgOut（见下方 graphicsLayer），不在此单独启动，收尾才同步。
             val logoExitY = backdrop.logoYRef
             scope.launch {
                 // 字标退场：opacity 280ms delay 83 / scale 330ms delay 233 / Y spring(0.9,0.8) delay 83
@@ -386,7 +396,7 @@ fun HyperOSActivationScreen(
                     }
                 }
             }
-            // 光场白化的回退由 bgOut 驱动（SideEffect），这里不再单独补一条补间
+            // 光场白化的回退由 bgOut 驱动（绘制阶段写入），这里不再单独补一条补间
             // 欢迎页玻璃按钮的显隐跟着 progress 回来
             launch { progress.animateTo(0f, tween(BACK_MILLIS.toInt(), easing = LinearEasing)) }
             exitRt.animateTo(1f, tween(BACK_MILLIS.toInt(), easing = LinearEasing))
@@ -421,17 +431,50 @@ fun HyperOSActivationScreen(
         // 导航栏高度：底栏白底铺到屏幕最下沿，仅按钮让位；整组加 navigationBarsPadding 会露出渐变、显得不沉浸。
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-        // 实时光场背景（IntelliLight + Mesh + Glow + PostProcess + 玻璃字标）——语言页上的淡出见下方 bgOut
-        val elapsedMs = progress.value * TRANSITION_MILLIS
-
+        // ---- 时间线：一律「绘制阶段再读」 ----
+        fun elapsedMsNow() = progress.value * TRANSITION_MILLIS
         // 返回时钟（0→1，对称曲线）：出场各段都按它算，不再拿入场的 elapsedMs 倒放。
-        val exitT = if (reversing) FastOutSlowInEasing.transform(exitRt.value) else 0f
-
+        fun exitTNow() = if (reversing) FastOutSlowInEasing.transform(exitRt.value) else 0f
         // 背景交接：下层为引导页渐变底（OobeBackgroundBrush），上层为欢迎页光场；
         // 光场按整条过渡（1500ms）淡出，不走自身 3s 调色收束（慢一倍多，显得拖沓）。
-        val bgOut = if (reversing) 1f - exitT else (elapsedMs / TRANSITION_MILLIS).coerceIn(0f, 1f)
-        // 光场白化与淡出共用 bgOut：光场透明时正好白透露出渐变底，返回时同步退回原色。
-        SideEffect { backdrop.settingProgress = bgOut }
+        fun bgOutNow() = if (reversing) 1f - exitTNow() else (elapsedMsNow() / TRANSITION_MILLIS).coerceIn(0f, 1f)
+        fun pageMsNow() = if (reversing) BACK_CLOCK_FROM * (1f - exitTNow()) else elapsedMsNow()
+        fun entryMsNow() = if (reversing) TRANSITION_MILLIS.toFloat() else elapsedMsNow()
+        fun cardMorphNow() = if (reversing) {
+            1f - exitTNow()
+        } else {
+            CardMorphEasing.transform((elapsedMsNow() / MORPH_MILLIS).coerceIn(0f, 1f))
+        }
+        fun pageTNow() = IonPortalEasing.transform((pageMsNow() / PAGE_FADE_MILLIS).coerceIn(0f, 1f))
+        fun nextTNow() = QuartOutEasing.transform(((elapsedMsNow() - (PAGE_START + 300f)) / 280f).coerceIn(0f, 1f))
+        fun welcomeAlphaNow() = buttonEnter.value * (1f - easedRange(progress.value, 0f, 0.08f))
+        // 返回最后一小段：首项白卡片渐变交回玻璃按钮，避免「白圆 → 玻璃」硬切
+        fun buttonHandoffNow() = if (reversing) ((exitTNow() - 0.72f) / 0.28f).coerceIn(0f, 1f) else 0f
+        fun buttonAlphaNow() = if (reversing) buttonHandoffNow() else welcomeAlphaNow()
+        fun buttonDropPx(d: Density): Float = if (reversing) {
+            -with(d) { ButtonSettleDrop.toPx() } * (1f - OobeSinOutEasing.transform(buttonHandoffNow()))
+        } else {
+            0f
+        }
+        fun actionBarAlphaNow() = if (reversing) {
+            exitAlpha(exitTNow())
+        } else {
+            bezierSeg(pageMsNow(), PAGE_START + 100f, 200f, IonPortalEasing) * pageTNow()
+        }
+        // 底栏与按钮在返回时跟着整页走，不单独淡出（否则下半屏会先空一块）
+        fun barAlphaNow() = if (reversing) exitAlpha(exitTNow()) else nextTNow() * pageTNow()
+
+        // 结构性布尔：每帧重算的代价只是一次纯算术，只有真正翻转时才触发一次重组。
+        val backdropActive by remember { derivedStateOf { bgOutNow() < 1f } }
+        val actionBarShown by remember { derivedStateOf { actionBarAlphaNow() > 0.001f } }
+        val welcomeButtonShown by remember {
+            derivedStateOf { (!started || reversing) && buttonAlphaNow() > 0.01f }
+        }
+        // 首项卡片形变落定 = 交还给列表项的时刻；组合期与绘制期读的是同一个 State，切换同帧生效
+        val cardSettled by remember { derivedStateOf { started && cardMorphNow() >= 1f } }
+        val barShown by remember { derivedStateOf { started && (reversing || nextTNow() > 0.001f) } }
+        val nextEnabled by remember { derivedStateOf { nextTNow() >= 1f && !reversing } }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -439,7 +482,7 @@ fun HyperOSActivationScreen(
                 .layerBackdrop(
                     glassBackdrop,
                     recordKey = started,
-                    mustRecord = { started && bgOut < 1f },
+                    mustRecord = { started && bgOutNow() < 1f },
                 ),
         ) {
             // 静态渐变底：一直垫在最下面，光场淡完就是它
@@ -452,46 +495,38 @@ fun HyperOSActivationScreen(
                 state = backdrop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = 1f - bgOut },
+                    // 光场白化 / 淡出 / 按钮阴影都挂在绘制阶段写：不再用 SideEffect，
+                    // 否则为了同步这几个值就得让整页每帧重组一次。
+                    .graphicsLayer {
+                        val out = bgOutNow()
+                        backdrop.settingProgress = out
+                        backdrop.buttonShadowAlpha = buttonAlphaNow()
+                        backdrop.buttonCenterY = (screenH - ButtonCenterFromBottom).toPx() + buttonDropPx(this)
+                        alpha = 1f - out
+                    },
                 // 淡出到全透明后光场不可见，停逐帧重绘；返回时 bgOut 回落自动恢复。
-                active = bgOut < 1f,
+                active = backdropActive,
             )
         }
 
-        // 页面时间线：入场读 progress 毫秒数；返回从 BACK_CLOCK_FROM 收回 0，跳过入场尾部空转段。
-        val pageMs = if (reversing) BACK_CLOCK_FROM * (1f - exitT) else elapsedMs
-        // 单项入场用的时钟：返回时冻在「已完全入场」，不让各段倒着退回去（那会先挂住再猛冲）
-        val entryMs = if (reversing) TRANSITION_MILLIS.toFloat() else elapsedMs
-
-        // 形变进度（按钮 → 首项槽位）。落定后（morph == 1）首项交还给列表项：两者同位置同尺寸，硬切看不出。
-        val morph = CardMorphEasing.transform((elapsedMs / MORPH_MILLIS).coerceIn(0f, 1f))
-        // 首项卡片的形变进度：返回时用出场曲线直接收回按钮（起步就走，落到按钮时减速）
-        val cardMorph = if (reversing) 1f - exitT else morph
-
-        // 语言页整页淡入：alpha 0→1，430ms，eION_PORTAL（原版 583ms）。
-        val pageT = IonPortalEasing.transform((pageMs / PAGE_FADE_MILLIS).coerceIn(0f, 1f))
-
         // 按钮阴影的几何中心跟随欢迎页玻璃按钮（圆心距底 ButtonCenterFromBottom、直径 ButtonSize）。
-        // 透明度移到按钮 alpha 定义处统一计算：返回时不能再跟 progress 的末尾一段跳变。
+        // 圆心 Y 随返回落位逐帧变，改由光场那一层的 graphicsLayer 写（见上），这里只固定不变量。
         LaunchedEffect(screenW, screenH) {
             val px = with(density) { ButtonSize.toPx() }
             backdrop.buttonCenterX = with(density) { screenW.toPx() } / 2f
-            backdrop.buttonCenterY = with(density) { screenH.toPx() } - with(density) { ButtonCenterFromBottom.toPx() }
             backdrop.buttonHalf = px / 2f
             backdrop.buttonRadius = px / 2f
         }
 
-        // 语言页头部（movable_container 自底部滑入）：statusBar 46 + actionbar 56 + Lottie 86 + titleArea 96。
-        // 标题居中、32sp、MiSans Medium、#E6000000（ProvisionPageTitleTextStyle）。
         val headerAnim: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {
             if (reversing) {
                 // 出场：标题与图标跟着整页往下滑走，一条对称曲线，起步就有动作、落地不硬切
-                translationY = exitT * screenH.toPx() * EXIT_TRAVEL
-                alpha = exitAlpha(exitT)
+                translationY = exitTNow() * screenH.toPx() * EXIT_TRAVEL
+                alpha = exitAlpha(exitTNow())
             } else {
-                val slide = bezierSeg(pageMs, PAGE_START, LIST_ENTER_MILLIS, ListSlideEasing)
+                val slide = bezierSeg(pageMsNow(), PAGE_START, LIST_ENTER_MILLIS, ListSlideEasing)
                 translationY = (1f - slide) * screenH.toPx()
-                alpha = bezierSeg(pageMs, PAGE_START + 40f, 200f, EnterAlphaEasing) * pageT
+                alpha = bezierSeg(pageMsNow(), PAGE_START + 40f, 200f, EnterAlphaEasing) * pageTNow()
             }
         }
 
@@ -526,14 +561,7 @@ fun HyperOSActivationScreen(
                 .graphicsLayer(headerAnim),
         )
 
-        // 顶部 actionbar overlay：56dp，返回键换成应用通用的液体玻璃图标按钮。
-        // 位置固定不动，只做淡入淡出：进场 200ms 淡入，返回时跟整页一起收掉。
-        val actionBarAlpha = if (reversing) {
-            exitAlpha(exitT)
-        } else {
-            bezierSeg(pageMs, PAGE_START + 100f, 200f, IonPortalEasing) * pageT
-        }
-        if (actionBarAlpha > 0.001f) {
+        if (actionBarShown) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -541,7 +569,7 @@ fun HyperOSActivationScreen(
                     .fillMaxWidth()
                     .height(ActionBarHeight)
                     .zIndex(3f)
-                    .graphicsLayer { alpha = actionBarAlpha },
+                    .graphicsLayer { alpha = actionBarAlphaNow() },
             ) {
                 // 引导页固定浅色：深色偏好下也给浅色玻璃，否则浅蓝底上是个黑圆
                 CompositionLocalProvider(LocalForcedDarkTheme provides false) {
@@ -573,8 +601,8 @@ fun HyperOSActivationScreen(
                     .padding(top = listTop)
                     // 入场整页淡入；返回时跟标题一起整块下滑出屏（同一套出场变换，动起来才是一页）
                     .graphicsLayer {
-                        alpha = if (reversing) exitAlpha(exitT) else pageT
-                        translationY = if (reversing) exitT * screenH.toPx() * EXIT_TRAVEL else 0f
+                        alpha = if (reversing) exitAlpha(exitTNow()) else pageTNow()
+                        translationY = if (reversing) exitTNow() * screenH.toPx() * EXIT_TRAVEL else 0f
                     },
                 // 底部留白跟着导航栏一起加：白底铺到了屏幕下沿，最后一张卡不能被压在底栏下面
                 contentPadding = PaddingValues(
@@ -585,8 +613,6 @@ fun HyperOSActivationScreen(
             ) {
                 itemsIndexed(Languages) { index, language ->
                     if (index == 0) {
-                        // 首项是真列表项（跟着列表滚动），只是形变落定前不画 —— 那段时间由形变卡片顶着。
-                        // 间距与其余项一致，否则首项会贴着第二项。
                         LanguageRow(
                             text = language.label(),
                             selected = selected.pref == language.pref,
@@ -594,43 +620,37 @@ fun HyperOSActivationScreen(
                             onSource = { cardSources[language.pref] = it },
                             modifier = Modifier
                                 .padding(bottom = CardGap)
-                                .graphicsLayer { alpha = if (cardMorph >= 1f) 1f else 0f },
+                                .graphicsLayer { alpha = if (cardSettled) 1f else 0f },
                         )
                         return@itemsIndexed
                     }
                     // 错峰入场；末几项压到上限，保证整条时间线内都能走完（否则滚到底时还是透明的）
                     val startMs = PAGE_START + (((index - 1) * 83 + 83).toFloat()).coerceAtMost(ROW_STAGGER_MAX)
-                    // 非首项初始带 80px 模糊，200ms 内清除（eION_PORTAL）。
-                    val blurPx = 80f * (1f - bezierSeg(entryMs, startMs, 200f, IonPortalEasing))
-                    // 缩放 0.6→1，330ms，PTY_ID(0.4,0.8,0.74,1)
-                    val scaleT = bezierSeg(entryMs, startMs, 330f, MorphEasing)
-                    val rowScale = 0.6f + 0.4f * scaleT
-                    val moveT = springStep(entryMs - startMs - 83f, 0.9f, 0.8f)
-                    val rowTop = with(density) {
-                        (listTop + CardHeight + (CardHeight + CardGap) * (index - 1)).toPx()
-                    }
-                    val entryTop = with(density) { (screenH - 168.8.dp).toPx() }
-                    val rowTranslation = (entryTop - rowTop) * (1f - moveT)
-                    val alphaT = bezierSeg(entryMs, startMs, 300f, IonPortalEasing)
-                    val rowModifier = Modifier.padding(bottom = CardGap)
                     LanguageRow(
                         text = language.label(),
                         selected = selected.pref == language.pref,
                         onClick = { selected = language },
                         onSource = { cardSources[language.pref] = it },
-                        modifier = rowModifier
-                            .then(
-                                if (blurPx > 0.5f) {
-                                    Modifier.blur((blurPx / density.density).dp)
-                                } else {
-                                    Modifier
-                                },
-                            )
+                        modifier = Modifier
+                            .padding(bottom = CardGap)
                             .graphicsLayer {
-                                alpha = alphaT
+                                val ms = entryMsNow()
+                                // 非首项初始带 80px 模糊，200ms 内清除（eION_PORTAL）
+                                val blurPx = 80f * (1f - bezierSeg(ms, startMs, 200f, IonPortalEasing))
+                                renderEffect = if (blurPx > 0.5f) {
+                                    BlurEffect(null, blurPx, blurPx, TileMode.Clamp)
+                                } else {
+                                    null
+                                }
+                                alpha = bezierSeg(ms, startMs, 300f, IonPortalEasing)
+                                // 缩放 0.6→1，330ms，PTY_ID(0.4,0.8,0.74,1)
+                                val rowScale = 0.6f + 0.4f * bezierSeg(ms, startMs, 330f, MorphEasing)
                                 scaleX = rowScale
                                 scaleY = rowScale
-                                translationY = rowTranslation
+                                val moveT = springStep(ms - startMs - 83f, 0.9f, 0.8f)
+                                val rowTop = (listTop + CardHeight + (CardHeight + CardGap) * (index - 1)).toPx()
+                                val entryTop = (screenH - 168.8.dp).toPx()
+                                translationY = (entryTop - rowTop) * (1f - moveT)
                             },
                     )
                 }
@@ -638,20 +658,14 @@ fun HyperOSActivationScreen(
         }
 
         // 欢迎页圆形玻璃按钮：优先用平台原生玻璃材质（与 ROM 同一条 setMi* 管线），失败才回退 Compose 近似
-        val welcomeAlpha = buttonEnter.value * (1f - easedRange(progress.value, 0f, 0.08f))
-        // 返回最后一小段：首项白卡片渐变交回玻璃按钮，避免「白圆 → 玻璃」硬切
-        val buttonHandoff = if (reversing) ((exitT - 0.72f) / 0.28f).coerceIn(0f, 1f) else 0f
-        val buttonAlpha = if (reversing) buttonHandoff else welcomeAlpha
-        // 阴影与玻璃按钮共用一条 alpha：进场随按钮淡出，返回时随按钮交接淡入。
-        // 之前这里只跟 progress 的最后 8% 走，按钮还没露脸阴影就突然出现，落回首页会闪一下。
-        SideEffect { backdrop.buttonShadowAlpha = buttonAlpha }
-        if ((!started || reversing) && buttonAlpha > 0.01f) {
-            val buttonScale = 0.8f + 0.2f * buttonEnter.value
+        if (welcomeButtonShown) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = (ButtonCenterFromBottom - ButtonSize / 2))
                     .size(ButtonSize)
+                    // 返回落位：自上方一点点滑下（跟随语言页下滑方向），与首项卡片缩回按钮同段收住
+                    .graphicsLayer { translationY = buttonDropPx(this) }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -659,155 +673,29 @@ fun HyperOSActivationScreen(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                val glassActive = HyperOSPlatformGlassButton(
-                    modifier = Modifier.fillMaxSize(),
-                    alpha = buttonAlpha,
-                    scale = buttonScale,
+                WelcomeButtonContent(
+                    alpha = { buttonAlphaNow() },
+                    scale = { 0.8f + 0.2f * buttonEnter.value },
                     onClick = startTransition,
                 )
-                if (!glassActive) {
-                    androidx.compose.foundation.Canvas(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                alpha = buttonAlpha
-                                scaleX = buttonScale
-                                scaleY = buttonScale
-                            },
-                    ) {
-                        val r = size.minDimension / 2f
-                        drawCircle(Color(0x66FFFFFF), radius = r)
-                        val dirX = 0.5f * 0.866f
-                        val dirY = 0.5f * 0.866f
-                        drawCircle(
-                            brush = Brush.linearGradient(
-                                colors = listOf(Color.White.copy(alpha = 0.2f), Color.White),
-                                start = androidx.compose.ui.geometry.Offset(
-                                    center.x - size.minDimension * dirX,
-                                    center.y - size.minDimension * dirY,
-                                ),
-                                end = androidx.compose.ui.geometry.Offset(
-                                    center.x + size.minDimension * dirX,
-                                    center.y + size.minDimension * dirY,
-                                ),
-                            ),
-                            radius = r - 0.35.dp.toPx(),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.7.dp.toPx()),
-                        )
-                        // 箭头：MorphingButton.drawArrow
-                        val shaft = 38.dp.toPx()
-                        val head = 18.dp.toPx()
-                        val dx = head * kotlin.math.cos(Math.toRadians(45.0)).toFloat()
-                        val dy = head * kotlin.math.sin(Math.toRadians(45.0)).toFloat()
-                        val tipX = center.x + shaft / 2f
-                        val path = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(center.x - shaft / 2f, center.y)
-                            lineTo(tipX, center.y)
-                            moveTo(tipX, center.y)
-                            lineTo(tipX - dx, center.y - dy)
-                            moveTo(tipX, center.y)
-                            lineTo(tipX - dx, center.y + dy)
-                        }
-                        drawPath(
-                            path = path,
-                            color = Color(0xFF6B5A42),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 3.dp.toPx(),
-                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                            ),
-                        )
-                    }
-                }
             }
         }
 
-        // 首项卡片：跟随完整形变（按钮位置/尺寸/圆角 → 首项槽位）。
-        // morph 落定后撤掉：首项已经作为真列表项（index 0）由 LazyColumn 接管，跟着列表一起滚。
-        if (started && cardMorph < 1f) {
-            val arrowT = if (reversing) {
-                // 收回按钮的过程中把箭头带出来：落到圆按钮时正好是完整箭头
-                (1f - cardMorph / 0.28f).coerceIn(0f, 1f)
-            } else {
-                1f - IonPortalEasing.transform((elapsedMs / 167f).coerceIn(0f, 1f))
-            }
-            val w = ButtonSize + (listWidth - ButtonSize) * cardMorph
-            val h = ButtonSize + (CardHeight - ButtonSize) * cardMorph
-            val r = ButtonSize / 2 + (CardRadius - ButtonSize / 2) * cardMorph
-            val contentAlpha = ((cardMorph - 0.8f) / 0.2f).coerceIn(0f, 1f) * pageT
-
-            // 形变卡片的中心 Y（px）：以列表首项的实际位置为终点，形变期间列表被滚动也不会脱节
-            fun centerY(d: androidx.compose.ui.unit.Density, scrollPx: Float): Float = with(d) {
-                val startPx = (screenH - ButtonCenterFromBottom).toPx()
-                val slotPx = (listTop + CardHeight / 2).toPx() - scrollPx
-                startPx + (slotPx - startPx) * cardMorph
-            }
-            fun listScrollPx(d: androidx.compose.ui.unit.Density): Float =
-                listState.firstVisibleItemIndex * with(d) { (CardHeight + CardGap).toPx() } +
-                    listState.firstVisibleItemScrollOffset
-
-            LanguageRow(
-                text = Languages.first().label(),
-                selected = selected.pref == Languages.first().pref,
-                onClick = { selected = Languages.first() },
-                width = w,
-                height = h,
-                cornerRadius = r,
-                contentAlpha = contentAlpha,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset {
-                        IntOffset(0, (centerY(this, listScrollPx(this)) - h.toPx() / 2).roundToInt())
-                    }
-                    // 返回收尾时与玻璃按钮交叉淡出
-                    .graphicsLayer { alpha = 1f - buttonHandoff }
-                    .zIndex(1.5f),
+        if (started && !cardSettled) {
+            CardMorphOverlay(
+                cardMorph = { cardMorphNow() },
+                elapsedMs = { elapsedMsNow() },
+                pageT = { pageTNow() },
+                buttonHandoff = { buttonHandoffNow() },
+                reversing = reversing,
+                screenH = screenH,
+                listTop = listTop,
+                listWidth = listWidth,
+                listState = listState,
+                selectedPref = selected.pref,
+                onSelect = { selected = Languages.first() },
             )
-            // 箭头在前 167ms 淡出（返回时随卡片一起收回按钮）
-            if (arrowT > 0.01f) {
-                androidx.compose.foundation.Canvas(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .offset {
-                            IntOffset(0, (centerY(this, listScrollPx(this)) - ButtonSize.toPx() / 2).roundToInt())
-                        }
-                        .graphicsLayer { alpha = 1f - buttonHandoff }
-                        .size(ButtonSize)
-                        .zIndex(1.6f),
-                ) {
-                    val shaft = 38.dp.toPx()
-                    val head = 18.dp.toPx()
-                    val dx = head * kotlin.math.cos(Math.toRadians(45.0)).toFloat()
-                    val dy = head * kotlin.math.sin(Math.toRadians(45.0)).toFloat()
-                    val tipX = center.x + shaft / 2f
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(center.x - shaft / 2f, center.y)
-                        lineTo(tipX, center.y)
-                        moveTo(tipX, center.y)
-                        lineTo(tipX - dx, center.y - dy)
-                        moveTo(tipX, center.y)
-                        lineTo(tipX - dx, center.y + dy)
-                    }
-                    drawPath(
-                        path = path,
-                        color = Color(0xFF6B5A42).copy(alpha = arrowT),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 3.dp.toPx(),
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                        ),
-                    )
-                }
-            }
         }
-
-        // 语言页底部 Next 按钮：仅 alpha 0→1，quartOut 280ms，延迟 300ms（原版 417ms/583ms）。
-        val nextT = QuartOutEasing.transform(
-            ((elapsedMs - (PAGE_START + 300f)) / 280f).coerceIn(0f, 1f),
-        )
-        // 底栏与按钮在返回时跟着整页走，不单独淡出（否则下半屏会先空一块）
-        val barAlpha = if (reversing) exitAlpha(exitT) else nextT * pageT
-        val barShown = started && (reversing || nextT > 0.001f)
 
         // GroupButtonsPanel 底板：底部不透明白 + 上方 24dp 渐隐（provision_group_buttons_fade_height）
         // 白底一直铺到屏幕最下沿（含导航栏那一条），按钮与渐变再按导航栏高度让位
@@ -818,8 +706,8 @@ fun HyperOSActivationScreen(
                     .fillMaxWidth()
                     .height(88.dp + navBottom)
                     .graphicsLayer {
-                        alpha = barAlpha
-                        translationY = if (reversing) exitT * screenH.toPx() * EXIT_TRAVEL else 0f
+                        alpha = barAlphaNow()
+                        translationY = if (reversing) exitTNow() * screenH.toPx() * EXIT_TRAVEL else 0f
                     }
                     // 录制内容只有纯白底、不随动画变化，recordKey 变化时录一次即可，无需逐帧重录。
                     .layerBackdrop(continueBackdrop, recordKey = started)
@@ -833,8 +721,8 @@ fun HyperOSActivationScreen(
                     .fillMaxWidth()
                     .height(24.dp)
                     .graphicsLayer {
-                        alpha = barAlpha
-                        translationY = if (reversing) exitT * screenH.toPx() * EXIT_TRAVEL else 0f
+                        alpha = barAlphaNow()
+                        translationY = if (reversing) exitTNow() * screenH.toPx() * EXIT_TRAVEL else 0f
                     }
                     .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0f), Color.White))),
             )
@@ -848,7 +736,7 @@ fun HyperOSActivationScreen(
                     TextButton(
                         text = if (AppLanguage.isZh) "继续" else "Next",
                         backdrop = continueBackdrop,
-                        enabled = nextT >= 1f && !reversing,
+                        enabled = nextEnabled,
                         minHeight = 50.dp,
                         onClick = {
                             // 选中卡片的真实矩形与内容快照：形变起点就是它，没有就退回首项槽位
@@ -872,9 +760,9 @@ fun HyperOSActivationScreen(
                             .padding(bottom = 38.dp)
                             .width(listWidth)
                             .graphicsLayer {
-                                alpha = barAlpha
+                                alpha = barAlphaNow()
                                 translationY = if (reversing) {
-                                    exitT * screenH.toPx() * EXIT_TRAVEL
+                                    exitTNow() * screenH.toPx() * EXIT_TRAVEL
                                 } else {
                                     0f
                                 }
@@ -882,6 +770,174 @@ fun HyperOSActivationScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/** 欢迎页玻璃按钮本体 */
+@Composable
+private fun WelcomeButtonContent(
+    alpha: () -> Float,
+    scale: () -> Float,
+    onClick: () -> Unit,
+) {
+    val a = alpha()
+    val s = scale()
+    val glassActive = HyperOSPlatformGlassButton(
+        modifier = Modifier.fillMaxSize(),
+        alpha = a,
+        scale = s,
+        onClick = onClick,
+    )
+    if (!glassActive) {
+        androidx.compose.foundation.Canvas(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    // 显式写 this.alpha：参数名 alpha 会遮住 GraphicsLayerScope.alpha
+                    this.alpha = a
+                    scaleX = s
+                    scaleY = s
+                },
+        ) {
+            val r = size.minDimension / 2f
+            drawCircle(Color(0x66FFFFFF), radius = r)
+            val dirX = 0.5f * 0.866f
+            val dirY = 0.5f * 0.866f
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.2f), Color.White),
+                    start = androidx.compose.ui.geometry.Offset(
+                        center.x - size.minDimension * dirX,
+                        center.y - size.minDimension * dirY,
+                    ),
+                    end = androidx.compose.ui.geometry.Offset(
+                        center.x + size.minDimension * dirX,
+                        center.y + size.minDimension * dirY,
+                    ),
+                ),
+                radius = r - 0.35.dp.toPx(),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.7.dp.toPx()),
+            )
+            // 箭头：MorphingButton.drawArrow
+            val shaft = 38.dp.toPx()
+            val head = 18.dp.toPx()
+            val dx = head * kotlin.math.cos(kotlin.math.PI / 4).toFloat()
+            val dy = head * kotlin.math.sin(kotlin.math.PI / 4).toFloat()
+            val tipX = center.x + shaft / 2f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(center.x - shaft / 2f, center.y)
+                lineTo(tipX, center.y)
+                moveTo(tipX, center.y)
+                lineTo(tipX - dx, center.y - dy)
+                moveTo(tipX, center.y)
+                lineTo(tipX - dx, center.y + dy)
+            }
+            drawPath(
+                path = path,
+                color = Color(0xFF6B5A42),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 3.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * 首项卡片的形变层：欢迎页玻璃按钮的位置/尺寸/圆角 → 语言列表首项槽位
+ * @param cardMorph 形变进度 0→1（返回时 1→0）
+ * @param buttonHandoff 返回收尾与玻璃按钮的交叉淡出进度
+ */
+@Composable
+private fun BoxScope.CardMorphOverlay(
+    cardMorph: () -> Float,
+    elapsedMs: () -> Float,
+    pageT: () -> Float,
+    buttonHandoff: () -> Float,
+    reversing: Boolean,
+    screenH: Dp,
+    listTop: Dp,
+    listWidth: Dp,
+    listState: LazyListState,
+    selectedPref: LanguagePref,
+    onSelect: () -> Unit,
+) {
+    val m = cardMorph()
+    val arrowT = if (reversing) {
+        // 收回按钮的过程中把箭头带出来：落到圆按钮时正好是完整箭头
+        (1f - m / 0.28f).coerceIn(0f, 1f)
+    } else {
+        1f - IonPortalEasing.transform((elapsedMs() / 167f).coerceIn(0f, 1f))
+    }
+    val w = ButtonSize + (listWidth - ButtonSize) * m
+    val h = ButtonSize + (CardHeight - ButtonSize) * m
+    val r = ButtonSize / 2 + (CardRadius - ButtonSize / 2) * m
+    val contentAlpha = ((m - 0.8f) / 0.2f).coerceIn(0f, 1f) * pageT()
+
+    // 形变卡片的中心 Y（px）：以列表首项的实际位置为终点，形变期间列表被滚动也不会脱节
+    fun centerY(d: Density, scrollPx: Float): Float = with(d) {
+        val startPx = (screenH - ButtonCenterFromBottom).toPx()
+        val slotPx = (listTop + CardHeight / 2).toPx() - scrollPx
+        startPx + (slotPx - startPx) * m
+    }
+    fun listScrollPx(d: Density): Float =
+        listState.firstVisibleItemIndex * with(d) { (CardHeight + CardGap).toPx() } +
+            listState.firstVisibleItemScrollOffset
+
+    LanguageRow(
+        text = Languages.first().label(),
+        selected = selectedPref == Languages.first().pref,
+        onClick = onSelect,
+        width = w,
+        height = h,
+        cornerRadius = r,
+        contentAlpha = contentAlpha,
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .offset {
+                IntOffset(0, (centerY(this, listScrollPx(this)) - h.toPx() / 2).roundToInt())
+            }
+            // 返回收尾时与玻璃按钮交叉淡出
+            .graphicsLayer { alpha = 1f - buttonHandoff() }
+            .zIndex(1.5f),
+    )
+    // 箭头在前 167ms 淡出（返回时随卡片一起收回按钮）
+    if (arrowT > 0.01f) {
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset {
+                    IntOffset(0, (centerY(this, listScrollPx(this)) - ButtonSize.toPx() / 2).roundToInt())
+                }
+                .graphicsLayer { alpha = 1f - buttonHandoff() }
+                .size(ButtonSize)
+                .zIndex(1.6f),
+        ) {
+            val shaft = 38.dp.toPx()
+            val head = 18.dp.toPx()
+            val dx = head * kotlin.math.cos(kotlin.math.PI / 4).toFloat()
+            val dy = head * kotlin.math.sin(kotlin.math.PI / 4).toFloat()
+            val tipX = center.x + shaft / 2f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(center.x - shaft / 2f, center.y)
+                lineTo(tipX, center.y)
+                moveTo(tipX, center.y)
+                lineTo(tipX - dx, center.y - dy)
+                moveTo(tipX, center.y)
+                lineTo(tipX - dx, center.y + dy)
+            }
+            drawPath(
+                path = path,
+                color = Color(0xFF6B5A42).copy(alpha = arrowT),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 3.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                ),
+            )
         }
     }
 }

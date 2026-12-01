@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,14 +62,6 @@ import com.haooz.chedule.ui.components.SharedFileIntent
 import com.haooz.chedule.ui.components.TabletNavSamplingTracker
 import com.haooz.chedule.ui.components.TabletNavSideState
 import com.haooz.chedule.ui.components.rememberPageSwitchState
-import com.haooz.nexioui.motion.CUSTOMIZE_COVER_FADE_MILLIS
-import com.haooz.nexioui.motion.CUSTOMIZE_COVER_SCALE_MILLIS
-import com.haooz.nexioui.motion.CustomizePageEasing
-import com.haooz.nexioui.motion.OOBE_HOME_ENTER_MILLIS
-import com.haooz.nexioui.motion.OOBE_HOME_FADE_DELAY_MILLIS
-import com.haooz.nexioui.motion.OOBE_HOME_FADE_MILLIS
-import com.haooz.nexioui.motion.OobeHomeSpringEasing
-import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -84,7 +75,6 @@ import com.haooz.chedule.ui.utils.rememberScheduleThemeMode
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
-import com.haooz.nexioui.window.toShape
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
@@ -93,25 +83,33 @@ import com.haooz.chedule.viewmodel.courseViewModel
 import com.haooz.chedule.viewmodel.scheduleViewModel
 import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.chedule.viewmodel.shiftViewModel
+import com.haooz.nexioui.motion.CUSTOMIZE_COVER_FADE_MILLIS
+import com.haooz.nexioui.motion.CUSTOMIZE_COVER_SCALE_MILLIS
+import com.haooz.nexioui.motion.CustomizePageEasing
+import com.haooz.nexioui.motion.OOBE_HOME_ENTER_MILLIS
+import com.haooz.nexioui.motion.OOBE_HOME_FADE_DELAY_MILLIS
+import com.haooz.nexioui.motion.OOBE_HOME_FADE_MILLIS
+import com.haooz.nexioui.motion.OobeHomeSpringEasing
+import com.haooz.nexioui.motion.OobeSinOutEasing
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
+import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
-import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
-import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
-import com.haooz.nexioui.theme.NexioTheme
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 /** 宿主注入的位图回收：Android 主动 recycle，其余平台留 null 交 GC；全屏快照较大，靠 GC 会拖慢主界面。 */
@@ -145,8 +143,6 @@ fun CourseScheduleApp(
     todayAssistantCard: (@Composable (TodayAssistantCardData) -> Unit)? = null,
     updateController: UpdateController? = null,
     showUpdateSettings: Boolean = true,
-    /** 临时预览专用：控制宿主是否隐藏系统栏（非 Android 宿主不处理）。 */
-    onImmersiveChange: (Boolean) -> Unit = {},
 ) {
     // 语言偏好只在根组合恢复一次，AppLanguage.set 自己落盘
     remember { AppLanguage.init(LanguageStore.load()) }
@@ -203,7 +199,7 @@ fun CourseScheduleApp(
 
     // 底栏选中 tab 与主 pager 共用同一份可保存状态，进程被回收后能一起恢复。
     val selectedTabState = rememberSaveable(
-        saver = Saver<MutableIntState, Int>(
+        saver = Saver(
             save = { it.intValue },
             restore = { mutableIntStateOf(it) },
         )
@@ -256,7 +252,7 @@ fun CourseScheduleApp(
         windowInfo = LocalWindowInfo.current
         val density = LocalDensity.current
         densityProvider = density
-        detailLayerLayoutDirection = LocalLayoutDirection.current
+        morphLayerLayoutDirection = LocalLayoutDirection.current
         switchLayerLayoutDirection = LocalLayoutDirection.current
         isTablet = isTabletWidth()
         screenWPx = with(density) { screenWidthDp().dp.toPx() }
@@ -606,8 +602,8 @@ fun CourseScheduleApp(
             }
         }
 
-        // 详情页逐帧复用、跨组合存活的图层
-        retainedDetailLayer = rememberGraphicsLayer()
+        // morph 逐帧复用、跨组合存活的图层
+        retainedMorphLayer = rememberGraphicsLayer()
         screenGraphicsLayer = rememberGraphicsLayer()
         // 卡片转位图的临时小图层，避免整屏回读（12MB）
         retainedSwitchCardScratchLayer = rememberGraphicsLayer()
@@ -701,7 +697,6 @@ fun CourseScheduleApp(
                     nativeBottomBar && !isTablet && showSwitchSchedule && !switchExiting
                 host.scheduleLibraryTransitionActive = switchPreparingLayer || switchAnimRunning ||
                         switchPendingReverse || (showSwitchSchedule && switchExiting)
-                // 不含 !showDetail：详情页盖满全屏，原生顶栏已被挡住
                 host.showsNativeHeader = nativeBottomBar && !isTablet && !isWindowCutoutActive &&
                         !showCustomizePage && (!showSwitchSchedule || switchExiting) &&
                         !showOnboarding
@@ -719,7 +714,7 @@ fun CourseScheduleApp(
 
         // 宿主底栏画在 Compose 之外、盖不住，只能整条收起
         val nativeBottomBarHost = LocalNativeBottomBarHost.current
-        val bottomBarSuppressed = showCustomizePage || showSwitchSchedule || showDetail ||
+        val bottomBarSuppressed = showCustomizePage || showSwitchSchedule ||
                 isWindowCutoutActive || expandedCardRequest != null
         SideEffect { nativeBottomBarHost?.suppressed = bottomBarSuppressed }
 
@@ -782,7 +777,6 @@ fun CourseScheduleApp(
             val liquidGlassRecordKey = remember(
                 mainTabPosition.currentPage,
                 isShiftMode,
-                showDetail,
                 showCustomizePage,
                 showSwitchSchedule,
                 isWindowCutoutActive,
@@ -796,7 +790,6 @@ fun CourseScheduleApp(
                 effectiveIsDark,
                 wallpaperBitmap,
                 TabletNavSideState.expanded,
-                scheduleShowCourseDetail.value,
                 weekPageState.settledPage,
                 themeBackdropKey,
                 // 编辑期宿主已在重组，这些值进 key 让各层独立补录一帧，取代 mustRecord 恒 true
@@ -805,11 +798,11 @@ fun CourseScheduleApp(
                 wallpaperScale,
             ) {
                 listOf(
-                    mainTabPosition.currentPage, isShiftMode, showDetail, showCustomizePage,
+                    mainTabPosition.currentPage, isShiftMode, showCustomizePage,
                     showSwitchSchedule, isWindowCutoutActive, shortcutMenuVisible, isDraggingCard,
                     floatingCardVisible, dataVersion, currentWeek, totalWeeks,
                     currentCombinationIndex, effectiveIsDark, wallpaperBitmap,
-                    TabletNavSideState.expanded, scheduleShowCourseDetail.value,
+                    TabletNavSideState.expanded,
                     weekPageState.settledPage, themeBackdropKey,
                     displayAppearance, wallpaperOffset, wallpaperScale,
                 )

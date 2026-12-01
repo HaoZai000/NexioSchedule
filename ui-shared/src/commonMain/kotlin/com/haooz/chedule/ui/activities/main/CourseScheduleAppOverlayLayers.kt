@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,7 +82,6 @@ import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.chedule.ui.screens.AddCourseDialog
 import com.haooz.chedule.ui.screens.CombinationThumbnail
-import com.haooz.chedule.ui.screens.CourseDetailScreen
 import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.navigation.SettingsRoute
@@ -138,7 +136,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
             active = floatingCardVisible ||
                     shortcutMenuVisible || shortcutMenuCourse != null || emptyCellMenuTarget != null ||
                     showCustomizePage || isCustomizeExiting || isWindowCutoutActive || customizeCoverActive ||
-                    snapshotCoverBitmap != null || showDetail || detailSnapshot != null ||
+                    snapshotCoverBitmap != null ||
                     expandedCardRequest != null || showShiftLoading || shiftLoadingActive,
         ) {
             // 浮层主题跟壁纸/应用设置
@@ -266,8 +264,13 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             val heightPx = if (isPasteFlight) {
                                 // 粘贴飞行用几何算高（源课可能不在当前周，draggedCardSize 不适用）
                                 geom?.let {
-                                    courseVisualHeightPx(it, course.startSection, course.endSection, dividerPxFor(it))
-                                } ?: (course.endSection - course.startSection + 1) * sectionH
+                                    courseVisualHeightPx(
+                                        it,
+                                        course.startSection,
+                                        course.endSection,
+                                        dividerPxFor(it)
+                                    )
+                                } ?: ((course.endSection - course.startSection + 1) * sectionH)
                             } else {
                                 draggedCardSize.y
                             }
@@ -311,8 +314,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                 OverlayCourseCard(
                                     course = course,
                                     // 粘贴飞行强制本周样式，避免源课不在当前周飞出灰卡
-                                    isCurrentWeek = if (isPasteFlight) true
-                                    else course.isActiveInWeek(draggedWeek),
+                                    isCurrentWeek = isPasteFlight || course.isActiveInWeek(draggedWeek),
                                     appearance = displayAppearance,
                                     backdrop = overlayGlassBackdrop,
                                     style = overlayGlassStyle,
@@ -402,7 +404,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     val emptyAddDay = activeEmptyTarget?.addDay ?: emptyDay
                     val emptyAddWeek = activeEmptyTarget?.addWeek ?: -1
                     buildList {
-                        if (copiedCourseForPaste != null && activeEmptyTarget != null) {
+                        if (copiedCourseForPaste != null) {
                             add(
                                 ShortcutMenuItem(
                                     icon = NexioIcons.Paste,
@@ -420,26 +422,24 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                 )
                             )
                         }
-                        if (activeEmptyTarget != null) {
-                            add(
-                                ShortcutMenuItem(
-                                    icon = NexioIcons.Add,
-                                    label = CommonStr.add(),
-                                    iconSize = 24.dp,
-                                    onClick = {
-                                        val defaultWeeks =
-                                            if (emptyAddWeek > 0) setOf(emptyAddWeek) else emptySet()
-                                        viewModel.showAddDialog(
-                                            emptyAddDay,
-                                            emptySection,
-                                            null,
-                                            defaultWeeks
-                                        )
-                                        dismissShortcutMenu { emptyCellMenuTarget = null }
-                                    }
-                                )
+                        add(
+                            ShortcutMenuItem(
+                                icon = NexioIcons.Add,
+                                label = CommonStr.add(),
+                                iconSize = 24.dp,
+                                onClick = {
+                                    val defaultWeeks =
+                                        if (emptyAddWeek > 0) setOf(emptyAddWeek) else emptySet()
+                                    viewModel.showAddDialog(
+                                        emptyAddDay,
+                                        emptySection,
+                                        null,
+                                        defaultWeeks
+                                    )
+                                    dismissShortcutMenu { emptyCellMenuTarget = null }
+                                }
                             )
-                        }
+                        )
                     }
                 }
                 AppNexioTheme(colors = overlayPageColors) {
@@ -844,11 +844,10 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
             val expandCardBlurDpDark = 16f
             expandedCardRequest?.let { request ->
                 AppNexioTheme(colors = overlayPageColors) {
-                    val expandCardDark = overlayEffectiveDark
                     val expandCardSurfaceAlpha =
-                        if (expandCardDark) expandCardSurfaceAlphaDark else expandCardSurfaceAlphaLight
+                        if (overlayEffectiveDark) expandCardSurfaceAlphaDark else expandCardSurfaceAlphaLight
                     val expandCardBlurPx = with(density) {
-                        (if (expandCardDark) expandCardBlurDpDark else expandCardBlurDpLight).dp.toPx()
+                        (if (overlayEffectiveDark) expandCardBlurDpDark else expandCardBlurDpLight).dp.toPx()
                     }
                     CourseExpandOverlay(
                         request = request,
@@ -860,11 +859,11 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         glassTintAlpha = displayAppearance.cardAlpha,
                         glassSurfaceAlpha = expandCardSurfaceAlpha,
                         glassBlurSigmaPx = expandCardBlurPx,
-                        isDark = expandCardDark,
+                        isDark = overlayEffectiveDark,
                         // 按钮玻璃在浮层之上再叠页面层，采到浮层下透出的页面内容
                         addButtonBackdrop = state.overlayGlassBackdrop,
                         // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
-                        sectionTimes = settingsViewModel.sectionTimes.value,
+                        sectionTimes = settingsViewModel.sectionTimes.collectAsState().value,
                         // 背景模糊跟形变进度同一条曲线：卡片长多少，底下就糊多少
                         onProgress = { progress ->
                             managePageBlurRadius.snapTo(progress * ExpandOverlayBlurDp)
@@ -890,72 +889,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         },
                     )
                 }
-            }
-        }
-        HostedOverlay(
-            active = showDetail || detailSnapshot != null || detailBackgroundSnapshot != null,
-            abovePopups = true,
-        ) {
-            detailBackgroundSnapshot?.let { background ->
-                MirroredSnapshotBackdrop(
-                    snapshot = background,
-                    shrink = { detailBackgroundScale.value },
-                    modifier = Modifier.fillMaxSize(),
-                    backgroundColor = NexioTheme.colorScheme.surface,
-                    blurRadiusPx = { managePageBlurRadius.value * densityProvider.density },
-                )
-            }
-            if (showDetail) {
-                val windowInfo = LocalWindowInfo.current
-                val sectionTimes by settingsViewModel.sectionTimes.collectAsState()
-                val classStartTime by viewModel.classStartTime.collectAsState()
-                val detailSnapshotImage = detailSnapshot
-                CourseDetailScreen(
-                    courses = detailCourses,
-                    cardLeft = detailCardLeft,
-                    cardTop = detailCardTop,
-                    cardWidth = detailCardWidth,
-                    cardHeight = detailCardHeight,
-                    screenWidth = windowInfo.containerSize.width.toFloat(),
-                    screenHeight = windowInfo.containerSize.height.toFloat(),
-                    screenCornerRadius = screenCornerRadius,
-                    cardSnapshot = detailSnapshotImage,
-                    sectionTimes = sectionTimes,
-                    classStartTime = classStartTime,
-                    teachingWeekReorganizations = teachingWeekRules,
-                    targetWeek = detailTargetWeek,
-                    // 先停在起点卡态：等宿主持源卡藏掉、整页快照上屏后再放行展开
-                    morphStarted = detailMorphStarted,
-                    onBackStart = {
-                        detailExiting = true
-                        coroutineScope.launch {
-                            managePageBlurRadius.animateTo(
-                                0f,
-                                animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing)
-                            )
-                        }
-                        coroutineScope.launch {
-                            detailBackgroundScale.animateTo(
-                                1f,
-                                animationSpec = tween(
-                                    MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
-                                    easing = OobeCubicOutEasing,
-                                )
-                            )
-                        }
-                    },
-                    onBack = {
-                        // 详情页缩回原位时源卡片要重新出现，morph 才落得回去
-                        hiddenCourseIds = emptySet()
-                        coroutineScope.launch {
-                            withFrameNanos { }
-                            showDetail = false
-                            detailExiting = false
-                            detailSnapshot = null
-                            detailBackgroundSnapshot = null
-                        }
-                    }
-                )
             }
         }
         // 卡片形变层要压在原生导航栏之下，不能放进弹窗层

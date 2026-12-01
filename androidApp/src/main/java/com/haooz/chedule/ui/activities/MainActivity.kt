@@ -573,17 +573,6 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
         onSystemBarsChanged = { statusDark, navDark ->
             activity?.syncSystemBars(statusDark, navDark)
         },
-        onImmersiveChange = { immersive ->
-            val window = activity?.window ?: return@CourseScheduleApp
-            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-            controller.systemBarsBehavior =
-                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (immersive) {
-                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            } else {
-                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            }
-        },
         onHolidayDataChanged = { CourseReminderHelper.onHolidayDataChanged(context) },
         onPickWallpaperImage = { onPicked ->
             pendingWallpaperPicked = onPicked
