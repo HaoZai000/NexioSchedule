@@ -21,6 +21,12 @@ internal class AiDirectClient(private val http: HttpService) {
     private companion object {
         /** [AiProviders] 里 OpenAI 的 id；GPT-5.x 的参数与别家不同 */
         const val OPENAI_PROVIDER = "gpt"
+
+        /** 短于这个长度的 key 不按子串脱敏，否则会把普通单词里的字母一起抹掉。 */
+        const val MIN_REDACT_LENGTH = 6
+
+        /** 供应商错误正文最多显示这么多字符，够看出原因又不会撑爆卡片。 */
+        const val MAX_ERROR_DETAIL = 160
     }
 
     // ── 通知精简 ────────────────────────────────────────────────
@@ -316,19 +322,22 @@ internal class AiDirectClient(private val http: HttpService) {
         } catch (e: Exception) {
             return AiResult.Error("网络请求失败：${e.describe()}")
         }
-        if (!result.isSuccessful) return AiResult.Error(apiError(result))
+        if (!result.isSuccessful) return AiResult.Error(apiError(result, cfg))
         val json = runCatching { parseJsonObject(result.text) }.getOrNull()
-            ?: return AiResult.Error("供应商响应不是 JSON：${result.text}")
+            ?: return AiResult.Error("供应商响应不是 JSON：${redact(result.text, cfg)}")
         return AiResult.Ok(json)
     }
 
     /**
-     * 把供应商的错误完整带出来。
+     * 把供应商的错误带出来，但先脱敏。
      *
-     * 优先取 `error.message` / `message` / `msg`；都没有时直接回**原始响应体**，
+     * 优先取 `error.message` / `message` / `msg`；都没有时回**原始响应体**，
      * 不要只留一个状态码 —— 用户排查 401/404/模型名写错时全靠这段文字。
+     *
+     * 但这文字来自第三方，可能把请求地址、甚至 key 片段一起回显到页面上，
+     * 所以先过 [redact] 再把 URL 与 key 抹掉，长度也截断。
      */
-    private fun apiError(result: HttpResult): String {
+    private fun apiError(result: HttpResult, cfg: AiByokConfig): String {
         val body = result.text.trim()
         val detail = runCatching {
             val obj = parseJsonObject(body)
@@ -338,7 +347,24 @@ internal class AiDirectClient(private val http: HttpService) {
                 .ifBlank { obj.optString("error") }
         }.getOrDefault("")
         val text = detail.ifBlank { body }
-        return "AI 返回 ${result.code}" + if (text.isNotBlank()) "：$text" else ""
+        return "AI 返回 ${result.code}" + if (text.isNotBlank()) "：${redact(text, cfg)}" else ""
+    }
+
+    /**
+     * 抹掉第三方正文里可能夹带的凭据，并截断到可读长度。
+     *
+     * 供应商回显请求是常见行为（尤其网关类），而这段文字会直接显示在设置页，
+     * 顺手被截图发出去就泄露了。key 与接口地址整体替换，短于 6 位的 key 不按
+     * 子串匹配 —— 否则会把正常单词里的字母也抹掉。
+     */
+    private fun redact(text: String, cfg: AiByokConfig): String {
+        var out = text
+        val key = cfg.apiKey.trim()
+        if (key.length >= MIN_REDACT_LENGTH) out = out.replace(key, "***")
+        val url = cfg.baseUrl.trim().trimEnd('/')
+        if (url.isNotBlank()) out = out.replace(url, "***")
+        out = out.replace(Regex("\\s+"), " ").trim()
+        return if (out.length <= MAX_ERROR_DETAIL) out else out.take(MAX_ERROR_DETAIL) + "…"
     }
 
     private fun authHeaders(apiKey: String): Map<String, String> =

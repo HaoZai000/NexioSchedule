@@ -27,9 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.ai.AiByokConfig
@@ -46,6 +45,7 @@ import com.haooz.chedule.i18n.L
 import com.haooz.chedule.ui.basic.OverlayDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.progressbar.ProgressBar
+import com.haooz.chedule.ui.components.SettingInputRow
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -57,7 +57,6 @@ import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
-import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.button.FlatTextButton
@@ -73,7 +72,7 @@ import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 
 /**
  * 「AI 功能」页：免费额度 + 自带服务商（BYOK）+ 功能入口。额度来自 `/api/ai/capabilities`（按 device_id 计）；BYOK 只改本机配置，开启后通知精简与教务导入直连用户服务商，不占免费额度。
- * 版式：卡片内部自控 padding（`insideMargin = 0`），卡片间用 [SECTION_GAP]，输入行用无边框 [InlineInputRow]。
+ * 版式：卡片内部自控 padding（`insideMargin = 0`），卡片间用 [SECTION_GAP]，输入行用 [SettingInputRow]。
  */
 @Composable
 fun AiFeaturesScreen(
@@ -336,7 +335,7 @@ fun AiFeaturesScreen(
                             // 自定义 / 预设两段都走展开动画：从预设切到自定义时接口地址不会突然出现
                             CardExpand(visible = isCustomProvider) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
-                                    InlineInputRow(
+                                    SettingInputRow(
                                         label = AiStr.byokBaseUrl(),
                                         value = baseUrl,
                                         onValueChange = {
@@ -345,7 +344,7 @@ fun AiFeaturesScreen(
                                         },
                                         hint = AiStr.byokBaseUrlHint(),
                                     )
-                                    InlineInputRow(
+                                    SettingInputRow(
                                         label = AiStr.byokModel(),
                                         value = model,
                                         onValueChange = {
@@ -353,6 +352,7 @@ fun AiFeaturesScreen(
                                             persistByok(modelName = it)
                                         },
                                         hint = AiStr.byokModelHint(),
+                                        keyboardType = KeyboardType.Text,
                                     )
                                 }
                             }
@@ -388,7 +388,7 @@ fun AiFeaturesScreen(
                                         dropdownColors = dropdownColors,
                                     )
                                     CardExpand(visible = modelCustom) {
-                                        InlineInputRow(
+                                        SettingInputRow(
                                             label = AiStr.byokModel(),
                                             value = model,
                                             onValueChange = {
@@ -396,12 +396,13 @@ fun AiFeaturesScreen(
                                                 persistByok(modelName = it)
                                             },
                                             hint = AiStr.byokModelHint(),
+                                            keyboardType = KeyboardType.Text,
                                         )
                                     }
                                 }
                             }
 
-                            InlineInputRow(
+                            SettingInputRow(
                                 label = AiStr.byokApiKey(),
                                 value = apiKey,
                                 onValueChange = {
@@ -409,6 +410,7 @@ fun AiFeaturesScreen(
                                     persistByok(key = it)
                                 },
                                 hint = AiStr.byokApiKeyHint(),
+                                masked = true,
                             )
 
                             Text(
@@ -489,47 +491,6 @@ private sealed interface AiTestState {
     /** [elapsedMs] 为 null 表示免费额度（没有直连供应商） */
     data class Ok(val elapsedMs: Long?) : AiTestState
     data class Failed(val message: String) : AiTestState
-}
-
-/**
- * 行内输入：左边标签、右边无边框输入区（与「添加课程」弹窗同一种写法）。
- * 不用带底框的 TextField，避免卡片里再套一层卡片。
- */
-@Composable
-private fun InlineInputRow(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    hint: String,
-) {
-    val theme = NexioTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Medium,
-            color = theme.onSurface,
-        )
-        NativeTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 16.dp),
-            hint = hint,
-            singleLine = true,
-            textAlign = TextAlign.End,
-            textStyle = TextStyle(
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-        )
-    }
 }
 
 @Composable

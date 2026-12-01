@@ -45,6 +45,7 @@ fun SettingInputRow(
     hint: String = "",
     enabled: Boolean = true,
     masked: Boolean = false,
+    keyboardType: KeyboardType = if (masked) KeyboardType.Password else KeyboardType.Uri,
 ) {
     var typingVisible by remember { mutableStateOf(false) }
     var typingTick by remember { mutableIntStateOf(0) }
@@ -105,7 +106,7 @@ fun SettingInputRow(
             cursorBrush = SolidColor(theme.primary),
             visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(
-                keyboardType = if (masked) KeyboardType.Password else KeyboardType.Uri,
+                keyboardType = keyboardType,
                 autoCorrectEnabled = false,
             ),
             decorationBox = { inner ->
