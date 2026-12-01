@@ -135,6 +135,8 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.okhttp)
+    // 云端 MCP 客户端单测（OkHttp 拦截器模拟服务器，不发真实请求）
+    testImplementation("junit:junit:4.13.2")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

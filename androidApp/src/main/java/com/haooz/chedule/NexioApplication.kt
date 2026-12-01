@@ -111,6 +111,9 @@ class NexioApplication : Application() {
         warmUpStorage()
         cleanupTransientFiles()
         initWearableSync()
+        // 云端 MCP（可选扩展）：只在本机加密保存配置，未启用时不会发起任何网络请求
+        com.haooz.chedule.data.mcp.CloudMcpBridge.controller =
+            com.haooz.chedule.mcp.AndroidCloudMcpController(this)
         // 本地 MCP 服务：仅监听 127.0.0.1，供手机上的 AI 助手读取课表
         com.haooz.chedule.data.mcp.McpServiceBridge.supported = true
         com.haooz.chedule.data.mcp.McpServiceBridge.start = {
