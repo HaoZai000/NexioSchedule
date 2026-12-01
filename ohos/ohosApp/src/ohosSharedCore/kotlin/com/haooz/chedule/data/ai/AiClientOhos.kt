@@ -1,182 +1,106 @@
-@file:OptIn(ExperimentalForeignApi::class, ExperimentalEncodingApi::class)
+@file:OptIn(
+    ExperimentalForeignApi::class,
+    ExperimentalEncodingApi::class,
+    ExperimentalNativeApi::class,
+)
 
 package com.haooz.chedule.data.ai
 
-import kotlinx.cinterop.CFunction
-import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.invoke
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
+import kotlin.experimental.ExperimentalNativeApi
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.native.ref.createCleaner
+import nexio.nexio_ai_decrypt
+import nexio.nexio_ai_encrypt
+import nexio.nexio_ai_session_create
+import nexio.nexio_ai_session_destroy
+import nexio.nexio_ai_wrap_key
 
 /**
- * 鸿蒙端 AI 会话加密。
- *
- * 实现在 `libentry.so` 的 `ai_crypto.cpp`（CryptoArchitectureKit C API），参数与 Android / 服务端逐项一致：
- * RSA-OAEP(SHA-256/MGF1-SHA256) 包裹 32 字节会话密钥，AES-256-GCM（12 字节 IV、128 位 tag）加密正文。
- * 不走 ArkTS：`AiCryptoSession` 接口同步，而 NAPI 调 JS 必须在 JS 线程；用 NDK C API 拿函数指针可在任意线程调用。
+ * 鸿蒙端的 AI 加密会话，实现全在 Rust（`native/nexio-native/src/ai_crypto.rs`）。
+ * 原先是调 `libentry.so` 里的 C++ 版（CryptoArchitectureKit），靠 C++ 把函数指针
+ * 注册给 Kotlin；现在 Rust 静态库直接链进 `libnexioohos.so`，那层注册已删除。
  */
-private object AiCryptoBridge {
-
-    private var createFn: ((CPointer<UByteVar>?, Int) -> COpaquePointer?)? = null
-    private var destroyFn: ((COpaquePointer?) -> Unit)? = null
-    private var wrapFn: ((COpaquePointer?, CPointer<UByteVar>?, Int) -> Int)? = null
-    private var encryptFn: ((COpaquePointer?, CPointer<UByteVar>?, Int, CPointer<UByteVar>?, Int, CPointer<UByteVar>?, Int) -> Int)? = null
-    private var decryptFn: ((COpaquePointer?, CPointer<UByteVar>?, Int, CPointer<UByteVar>?, Int, CPointer<UByteVar>?, Int) -> Int)? = null
-
-    fun register(
-        create: COpaquePointer?,
-        destroy: COpaquePointer?,
-        wrap: COpaquePointer?,
-        encrypt: COpaquePointer?,
-        decrypt: COpaquePointer?,
-    ) {
-        create?.let {
-            val fn = it.reinterpret<CFunction<(CPointer<UByteVar>?, Int) -> COpaquePointer?>>()
-            createFn = { der, len -> fn.invoke(der, len) }
-        }
-        destroy?.let {
-            val fn = it.reinterpret<CFunction<(COpaquePointer?) -> Unit>>()
-            destroyFn = { handle -> fn.invoke(handle) }
-        }
-        wrap?.let {
-            val fn = it.reinterpret<CFunction<(COpaquePointer?, CPointer<UByteVar>?, Int) -> Int>>()
-            wrapFn = { handle, out, cap -> fn.invoke(handle, out, cap) }
-        }
-        encrypt?.let {
-            val fn = it.reinterpret<
-                CFunction<(
-                    COpaquePointer?, CPointer<UByteVar>?, Int,
-                    CPointer<UByteVar>?, Int,
-                    CPointer<UByteVar>?, Int,
-                ) -> Int>
-                >()
-            encryptFn = { handle, plain, plainLen, iv, ivCap, ct, ctCap ->
-                fn.invoke(handle, plain, plainLen, iv, ivCap, ct, ctCap)
-            }
-        }
-        decrypt?.let {
-            val fn = it.reinterpret<
-                CFunction<(
-                    COpaquePointer?, CPointer<UByteVar>?, Int,
-                    CPointer<UByteVar>?, Int,
-                    CPointer<UByteVar>?, Int,
-                ) -> Int>
-                >()
-            decryptFn = { handle, iv, ivLen, ct, ctLen, out, outCap ->
-                fn.invoke(handle, iv, ivLen, ct, ctLen, out, outCap)
-            }
-        }
-    }
-
-    fun create(der: ByteArray): COpaquePointer? {
-        val fn = createFn ?: throw IllegalStateException("AI 加密桥未就绪")
-        return der.usePinned { pinned -> fn(pinned.addressOf(0).reinterpret(), der.size) }
-    }
-
-    fun destroy(handle: COpaquePointer?) {
-        destroyFn?.invoke(handle)
-    }
-
-    fun wrapKey(handle: COpaquePointer): ByteArray {
-        val fn = wrapFn ?: throw IllegalStateException("AI 加密桥未就绪")
-        val buffer = ByteArray(1024)
-        val written = buffer.usePinned { pinned ->
-            fn(handle, pinned.addressOf(0).reinterpret(), buffer.size)
-        }
-        if (written <= 0) throw IllegalStateException("AI 会话密钥加密失败")
-        return buffer.copyOf(written)
-    }
-
-    fun encrypt(handle: COpaquePointer, plain: ByteArray): Pair<ByteArray, ByteArray> {
-        val fn = encryptFn ?: throw IllegalStateException("AI 加密桥未就绪")
-        val iv = ByteArray(12)
-        val cipherText = ByteArray(plain.size + 32)
-        val written = plain.usePinned { plainPinned ->
-            iv.usePinned { ivPinned ->
-                cipherText.usePinned { ctPinned ->
-                    fn(
-                        handle,
-                        plainPinned.addressOf(0).reinterpret(), plain.size,
-                        ivPinned.addressOf(0).reinterpret(), iv.size,
-                        ctPinned.addressOf(0).reinterpret(), cipherText.size,
-                    )
-                }
-            }
-        }
-        if (written < 0) throw IllegalStateException("AI 请求加密失败")
-        return iv to cipherText.copyOf(written)
-    }
-
-    fun decrypt(handle: COpaquePointer, iv: ByteArray, cipherText: ByteArray): ByteArray {
-        val fn = decryptFn ?: throw IllegalStateException("AI 加密桥未就绪")
-        val out = ByteArray(cipherText.size)
-        val written = iv.usePinned { ivPinned ->
-            cipherText.usePinned { ctPinned ->
-                out.usePinned { outPinned ->
-                    fn(
-                        handle,
-                        ivPinned.addressOf(0).reinterpret(), iv.size,
-                        ctPinned.addressOf(0).reinterpret(), cipherText.size,
-                        outPinned.addressOf(0).reinterpret(), out.size,
-                    )
-                }
-            }
-        }
-        if (written < 0) throw IllegalStateException("AI 响应解密失败")
-        return out.copyOf(written)
-    }
-}
-
-/** C++ 在模块初始化时把五个函数指针交过来（见 `ai_crypto.cpp` / `napi_init.cpp`）。 */
-@CName("NexioOnAiCryptoReady")
-fun NexioOnAiCryptoReady(
-    create: COpaquePointer?,
-    destroy: COpaquePointer?,
-    wrap: COpaquePointer?,
-    encrypt: COpaquePointer?,
-    decrypt: COpaquePointer?,
-) {
-    AiCryptoBridge.register(create, destroy, wrap, encrypt, decrypt)
-}
-
 actual class AiCryptoSession actual constructor(publicKeyPem: String) {
 
-    private val handle: COpaquePointer = AiCryptoBridge.create(decodePem(publicKeyPem))
-        ?: throw IllegalStateException("AI 加密初始化失败（公钥无效或系统加密能力不可用）")
+    private val handle: COpaquePointer = decodePublicKeyPem(publicKeyPem).withBytes { der, len ->
+        nexio_ai_session_create(der, len)
+    } ?: throw IllegalStateException("AI 加密初始化失败（公钥无效或 RSA 运算失败）")
 
-    actual val wrappedKey: String = Base64.Default.encode(AiCryptoBridge.wrapKey(handle))
+    /** 会话是「一次请求一个」，靠 cleaner 在对象被回收时把 Rust 侧的密钥抹掉。 */
+    @Suppress("unused")
+    private val cleaner = createCleaner(handle) { nexio_ai_session_destroy(it) }
+
+    actual val wrappedKey: String = run {
+        val buffer = ByteArray(WRAPPED_KEY_CAPACITY)
+        val written = buffer.usePinned { pinned ->
+            nexio_ai_wrap_key(handle, pinned.addressOf(0).reinterpret(), buffer.size)
+        }
+        if (written <= 0) throw IllegalStateException("会话密钥加密失败")
+        Base64.Default.encode(buffer, 0, written)
+    }
 
     actual fun encrypt(plainText: String): AiEnvelope {
-        val (iv, cipherText) = AiCryptoBridge.encrypt(handle, plainText.encodeToByteArray())
+        val plain = plainText.encodeToByteArray()
+        val iv = ByteArray(IV_LENGTH)
+        val cipherText = ByteArray(plain.size + TAG_LENGTH)
+        val written = plain.withBytes { plainPtr, plainLen ->
+            iv.usePinned { ivPinned ->
+                cipherText.usePinned { ctPinned ->
+                    nexio_ai_encrypt(
+                        handle,
+                        plainPtr, plainLen,
+                        ivPinned.addressOf(0).reinterpret(), iv.size,
+                        ctPinned.addressOf(0).reinterpret(), cipherText.size,
+                    )
+                }
+            }
+        }
+        if (written < 0) throw IllegalStateException("请求加密失败")
         return AiEnvelope(
             ek = wrappedKey,
             iv = Base64.Default.encode(iv),
-            ct = Base64.Default.encode(cipherText),
+            ct = Base64.Default.encode(cipherText, 0, written),
         )
     }
 
     actual fun decrypt(iv: String, ct: String): String {
         val ivBytes = Base64.Default.decode(iv)
-        require(ivBytes.size == 12) { "IV 长度不对：${ivBytes.size}" }
-        val plain = AiCryptoBridge.decrypt(handle, ivBytes, Base64.Default.decode(ct))
-        return plain.decodeToString()
-    }
-
-    /** 只取 PEM 正文再 base64 解码；`\r`、空行与首尾空白都剔掉。 */
-    private fun decodePem(pem: String): ByteArray {
-        val body = pem
-            .replace("\r", "")
-            .lineSequence()
-            .filterNot { it.startsWith("-----") }
-            .joinToString("")
-            .trim()
-        require(body.isNotEmpty()) { "公钥 PEM 为空" }
-        return Base64.Default.decode(body)
+        require(ivBytes.size == IV_LENGTH) { "IV 长度不对：${ivBytes.size}" }
+        val cipherBytes = Base64.Default.decode(ct)
+        require(cipherBytes.size > TAG_LENGTH) { "密文长度不对：${cipherBytes.size}" }
+        // GCM 只在密文尾部加 tag，明文一定更短，按密文长度开缓冲区足够。
+        val plain = ByteArray(cipherBytes.size)
+        val written = ivBytes.withBytes { ivPtr, ivLen ->
+            cipherBytes.withBytes { ctPtr, ctLen ->
+                plain.usePinned { plainPinned ->
+                    nexio_ai_decrypt(
+                        handle,
+                        ivPtr, ivLen,
+                        ctPtr, ctLen,
+                        plainPinned.addressOf(0).reinterpret(), plain.size,
+                    )
+                }
+            }
+        }
+        if (written < 0) throw IllegalStateException("响应解密失败")
+        return plain.decodeToString(0, written)
     }
 }
+
+private const val IV_LENGTH = 12
+private const val TAG_LENGTH = 16
+
+/** 4096 位 RSA 的密文是 512 字节，按上限开一次就够。 */
+private const val WRAPPED_KEY_CAPACITY = 512
+
+/** 空数组没有可固定的地址；C 侧对 `len == 0` 允许空指针，这里如实传 null。 */
+private inline fun <R> ByteArray.withBytes(block: (CPointer<UByteVar>?, Int) -> R): R =
+    if (isEmpty()) block(null, 0) else usePinned { block(it.addressOf(0).reinterpret(), size) }

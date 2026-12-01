@@ -156,4 +156,23 @@ class AiCryptoSessionTest {
         }
         assertEquals(12, Base64.getDecoder().decode(envelope.iv).size, "IV 必须 12 字节")
     }
+
+    @Test
+    fun `与 Rust 实现共用同一组向量`() {
+        // 同一组 key/iv/明文/密文写在 native/nexio-native/src/ai_crypto.rs 的
+        // `aes_gcm_matches_server_vector` 里。两端都通过 = JCA 与 Rust 逐字节等价，
+        // 于是 iOS / 鸿蒙（Rust）和 Android / 桌面（JCA）不可能各自漂移。
+        val key = ByteArray(32) { it.toByte() }
+        val iv = hexToBytes("0f0e0d0c0b0a090807060504")
+        // 11 字节明文 + 16 字节 tag，与服务端 `ct = ciphertext || tag` 一致
+        val cipherText = hexToBytes("cc55dd3034f7c1cb93b6de808aee795c8c23041f3ac3c246ac3998")
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        }
+        assertEquals("hello nexio", String(cipher.doFinal(cipherText), Charsets.UTF_8))
+    }
+
+    private fun hexToBytes(hex: String): ByteArray =
+        hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }

@@ -9,7 +9,15 @@ publish = false
 name = "nexio_native"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
-# 仅 Android 目标需要 JNI；其余平台（iOS / 桌面 / 鸿蒙）走 C ABI，不引入 jni crate。
+[dependencies]
+# AI 信封加密（iOS / 鸿蒙共用），纯 Rust。大版本钉死：rsa 0.10 换了 rand_core
+# 版本，会连带升级整棵依赖树。
+rsa = { version = "0.9", default-features = false, features = ["std"] }
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+sha2 = { version = "0.10", features = ["oid"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+
+# 仅 Android 目标需要 JNI；其余平台走 C ABI，不引入 jni crate。
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 

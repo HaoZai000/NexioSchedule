@@ -15,9 +15,12 @@ import javax.crypto.spec.SecretKeySpec
  * Android 与桌面共用一份实现（`src/jvmShared` 同时挂在 androidMain / jvmMain 上）：
  * 两端的 `javax.crypto` 是同一套 JCA，没有分叉的必要。
  *
- * 参数与服务端 `server/index.js` 必须逐项对齐，改任何一项都要两边一起改：
+ * 参数与服务端 `server/index.js`、以及 iOS / 鸿蒙的 Rust 实现
+ * （`native/nexio-native/src/ai_crypto.rs`）必须逐项对齐：
  * - RSA：`RSA/ECB/OAEPPadding`，OAEP SHA-256，MGF1 用 SHA-256，label 为空
  * - AES：`AES/GCM/NoPadding`，256 位密钥，12 字节 IV，128 位 tag
+ *
+ * 改这里的任何一项，`AiCryptoSessionTest` 里那组共享向量都会在 Rust 侧先红。
  */
 actual class AiCryptoSession actual constructor(publicKeyPem: String) {
 
@@ -27,7 +30,7 @@ actual class AiCryptoSession actual constructor(publicKeyPem: String) {
         init(
             Cipher.ENCRYPT_MODE,
             KeyFactory.getInstance("RSA")
-                .generatePublic(X509EncodedKeySpec(decodePem(publicKeyPem))),
+                .generatePublic(X509EncodedKeySpec(decodePublicKeyPem(publicKeyPem))),
             OAEP_PARAMETER_SPEC,
         )
     }
@@ -71,17 +74,5 @@ actual class AiCryptoSession actual constructor(publicKeyPem: String) {
             MGF1ParameterSpec.SHA256,
             PSource.PSpecified.DEFAULT,
         )
-
-        /** 只取 PEM 正文再 base64 解码；`\r`、空行与首尾空白都剔掉。 */
-        fun decodePem(pem: String): ByteArray {
-            val body = pem
-                .replace("\r", "")
-                .lineSequence()
-                .filterNot { it.startsWith("-----") }
-                .joinToString("")
-                .trim()
-            require(body.isNotEmpty()) { "公钥 PEM 为空" }
-            return Base64.getDecoder().decode(body)
-        }
     }
 }

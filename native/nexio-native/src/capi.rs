@@ -1,9 +1,10 @@
-//! C ABI 绑定层：iOS / 桌面 / 鸿蒙等非 Android 平台经 `include/nexio.h` 调用。
-//!
-//! 与 JNI 层同源同算法，只做指针校验与 panic 兜底；像素格式约定见头文件注释。
+//! C ABI 绑定层：iOS / 桌面 / 鸿蒙经 `include/nexio.h` 调用。
+//! 与 JNI 层同源，只做指针校验与 panic 兜底；失败一律返回 0 / false / -1。
 
+use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+use crate::ai_crypto::{AiSession, IV_LEN};
 use crate::{bitmap, pixels, pyramid};
 
 /// 金字塔单级。`pixels` 由 Rust 分配，调用方用完必须交回 [`nexio_free_levels`]。
@@ -14,9 +15,8 @@ pub struct NexioLevel {
     pub height: u32,
 }
 
-/// 就地两轮盒式模糊。`pixels` 为 `width * height` 个打包 32 位像素。
-///
-/// 返回 false 表示参数非法或内部 panic，调用方保持原图。
+/// 就地两轮盒式模糊；`pixels` 为 `width * height` 个打包 32 位像素。
+/// 返回 false 表示参数非法或 panic，调用方保持原图。
 #[no_mangle]
 pub unsafe extern "C" fn nexio_blur_argb(
     pixels: *mut u32,
@@ -38,9 +38,7 @@ pub unsafe extern "C" fn nexio_blur_argb(
     .is_ok()
 }
 
-/// 16×16 网格加权亮度。返回 1 = 亮、0 = 暗、-1 = 参数非法。
-///
-/// `pixels` 为 RGBA_8888 起始地址（R 在最低地址）。
+/// 16×16 网格加权亮度（RGBA_8888）；返回 1 = 亮、0 = 暗、-1 = 参数非法。
 #[no_mangle]
 pub unsafe extern "C" fn nexio_is_light_rgba(
     pixels: *const u8,
@@ -81,10 +79,8 @@ fn is_light_with(
     }
 }
 
-/// 生成柔光玻璃金字塔的第 1 级至第 `level_count - 1` 级。
-///
-/// `out` 需容纳至少 `level_count - 1` 个 [`NexioLevel`]；返回实际写入的级数，
-/// 0 表示失败（参数非法、容量不足或内部 panic）。
+/// 生成金字塔第 1 级至第 `level_count - 1` 级；`out` 至少容纳 `level_count - 1` 个。
+/// 返回实际写入级数，0 表示失败。
 #[no_mangle]
 pub unsafe extern "C" fn nexio_build_pyramid(
     src: *const u32,
@@ -154,6 +150,121 @@ pub unsafe extern "C" fn nexio_free_levels(levels: *mut NexioLevel, count: u32) 
         drop(Box::from_raw(slice));
         level.pixels = std::ptr::null_mut();
     }
+}
+
+// ── AI 信封加密 ────────────────────────────────────────────────────────────
+//
+// 句柄是 `Box<AiSession>` 裸指针；参数非法、容量不足或 panic 一律返回 -1 / 空指针。
+
+/// 用 SPKI/DER 公钥建一个会话；失败返回空指针。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_ai_session_create(der: *const u8, der_len: i32) -> *mut c_void {
+    if der.is_null() || der_len <= 0 {
+        return std::ptr::null_mut();
+    }
+    let der = std::slice::from_raw_parts(der, der_len as usize);
+    match catch_unwind(AssertUnwindSafe(|| AiSession::new(der))) {
+        Ok(Some(session)) => Box::into_raw(Box::new(session)) as *mut c_void,
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// 销毁 [`nexio_ai_session_create`] 返回的句柄；传空指针是安全的空操作。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_ai_session_destroy(session: *mut c_void) {
+    if session.is_null() {
+        return;
+    }
+    drop(Box::from_raw(session as *mut AiSession));
+}
+
+/// 取出被公钥加密后的会话密钥，写入 `out`；返回字节数，-1 表示容量不足或参数非法。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_ai_wrap_key(
+    session: *const c_void,
+    out: *mut u8,
+    capacity: i32,
+) -> i32 {
+    if session.is_null() || out.is_null() || capacity <= 0 {
+        return -1;
+    }
+    let session = &*(session as *const AiSession);
+    let wrapped = session.wrapped_key();
+    if wrapped.len() > capacity as usize {
+        return -1;
+    }
+    std::ptr::copy_nonoverlapping(wrapped.as_ptr(), out, wrapped.len());
+    wrapped.len() as i32
+}
+
+/// 加密正文：`iv_out` 写 [`IV_LEN`] 字节，`ct_out` 写「密文 || tag」；返回密文长度，-1 失败。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_ai_encrypt(
+    session: *const c_void,
+    plain: *const u8,
+    plain_len: i32,
+    iv_out: *mut u8,
+    iv_capacity: i32,
+    ct_out: *mut u8,
+    ct_capacity: i32,
+) -> i32 {
+    if session.is_null() || iv_out.is_null() || ct_out.is_null() {
+        return -1;
+    }
+    if plain_len < 0 || iv_capacity < IV_LEN as i32 || ct_capacity < 0 {
+        return -1;
+    }
+    let plain: &[u8] = if plain_len == 0 {
+        &[]
+    } else if plain.is_null() {
+        return -1;
+    } else {
+        std::slice::from_raw_parts(plain, plain_len as usize)
+    };
+
+    let session = &*(session as *const AiSession);
+    let (iv, ciphertext) = match catch_unwind(AssertUnwindSafe(|| session.encrypt(plain))) {
+        Ok(Some(sealed)) => sealed,
+        _ => return -1,
+    };
+    if ciphertext.len() > ct_capacity as usize {
+        return -1;
+    }
+    std::ptr::copy_nonoverlapping(iv.as_ptr(), iv_out, IV_LEN);
+    std::ptr::copy_nonoverlapping(ciphertext.as_ptr(), ct_out, ciphertext.len());
+    ciphertext.len() as i32
+}
+
+/// 解密「密文 || tag」，明文写入 `out`；返回明文字节数，-1 表示失败。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_ai_decrypt(
+    session: *const c_void,
+    iv: *const u8,
+    iv_len: i32,
+    ciphertext: *const u8,
+    ct_len: i32,
+    out: *mut u8,
+    out_capacity: i32,
+) -> i32 {
+    if session.is_null() || iv.is_null() || ciphertext.is_null() || out.is_null() {
+        return -1;
+    }
+    if iv_len != IV_LEN as i32 || ct_len <= 0 || out_capacity <= 0 {
+        return -1;
+    }
+    let iv = std::slice::from_raw_parts(iv, IV_LEN);
+    let ciphertext = std::slice::from_raw_parts(ciphertext, ct_len as usize);
+
+    let session = &*(session as *const AiSession);
+    let plain = match catch_unwind(AssertUnwindSafe(|| session.decrypt(iv, ciphertext))) {
+        Ok(Some(plain)) => plain,
+        _ => return -1,
+    };
+    if plain.len() > out_capacity as usize {
+        return -1;
+    }
+    std::ptr::copy_nonoverlapping(plain.as_ptr(), out, plain.len());
+    plain.len() as i32
 }
 
 #[cfg(test)]
@@ -236,5 +347,101 @@ mod tests {
         }
         // SAFETY: 指针来自 Vec，长度与宽高一致
         assert_eq!(unsafe { nexio_is_light_bgra(pixels.as_ptr(), 16, 16, 64) }, 1);
+    }
+
+    #[test]
+    fn ai_session_round_trip_through_c_abi() {
+        use rand_core::OsRng;
+        use rsa::pkcs8::EncodePublicKey;
+        use rsa::RsaPrivateKey;
+
+        let private = RsaPrivateKey::new(&mut OsRng, 2048).expect("生成密钥对失败");
+        let der = private.to_public_key().to_public_key_der().unwrap();
+        let der = der.as_bytes();
+        let plain = b"{\"q\":\"hi\"}";
+
+        // SAFETY: 所有指针都指向活到函数结束的 Vec / 数组，容量按契约给足
+        unsafe {
+            let session = nexio_ai_session_create(der.as_ptr(), der.len() as i32);
+            assert!(!session.is_null());
+
+            let mut wrapped = vec![0u8; 512];
+            let wrapped_len = nexio_ai_wrap_key(session, wrapped.as_mut_ptr(), wrapped.len() as i32);
+            assert!(wrapped_len > 0);
+
+            let mut iv = [0u8; IV_LEN];
+            let mut ciphertext = vec![0u8; plain.len() + 16];
+            let ct_len = nexio_ai_encrypt(
+                session,
+                plain.as_ptr(),
+                plain.len() as i32,
+                iv.as_mut_ptr(),
+                IV_LEN as i32,
+                ciphertext.as_mut_ptr(),
+                ciphertext.len() as i32,
+            );
+            assert_eq!(ct_len, plain.len() as i32 + 16);
+
+            let mut decrypted = vec![0u8; plain.len()];
+            let out_len = nexio_ai_decrypt(
+                session,
+                iv.as_ptr(),
+                IV_LEN as i32,
+                ciphertext.as_ptr(),
+                ct_len,
+                decrypted.as_mut_ptr(),
+                decrypted.len() as i32,
+            );
+            assert_eq!(out_len, plain.len() as i32);
+            assert_eq!(decrypted.as_slice(), plain.as_slice());
+
+            // 容量不足必须报失败而不是越界写。
+            let short = nexio_ai_encrypt(
+                session,
+                plain.as_ptr(),
+                plain.len() as i32,
+                iv.as_mut_ptr(),
+                IV_LEN as i32,
+                ciphertext.as_mut_ptr(),
+                4,
+            );
+            assert_eq!(short, -1);
+
+            nexio_ai_session_destroy(session);
+        }
+    }
+
+    #[test]
+    fn ai_calls_reject_null_arguments() {
+        // SAFETY: 全部传空指针，必须安全返回而不是解引用
+        unsafe {
+            assert!(nexio_ai_session_create(std::ptr::null(), 32).is_null());
+            assert_eq!(nexio_ai_wrap_key(std::ptr::null(), std::ptr::null_mut(), 0), -1);
+            assert_eq!(
+                nexio_ai_encrypt(
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null_mut(),
+                    0
+                ),
+                -1
+            );
+            assert_eq!(
+                nexio_ai_decrypt(
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null_mut(),
+                    0
+                ),
+                -1
+            );
+            nexio_ai_session_destroy(std::ptr::null_mut());
+        }
     }
 }

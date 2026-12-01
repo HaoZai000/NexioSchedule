@@ -219,7 +219,9 @@ object AiServerKey {
  * 一次 AI 调用的加密会话。
  *
  * 构造时就地生成会话密钥并算出 [wrappedKey]（被公钥加密的形态）。
- * 各平台的加密实现都是平台原生的（Android/JVM 走 javax.crypto，iOS 走 Swift 桥）。
+ * 加密实现按平台分两路：iOS 与鸿蒙走 Rust（`native/nexio-native/src/ai_crypto.rs`，
+ * C ABI），Android 与桌面走 JVM 自带的 JCA。两路的参数一致性由
+ * `AiCryptoSessionTest` 里那组共享向量钉住，改任何一端都会有一边变红。
  *
  * @throws IllegalStateException 公钥不可用或这端没有加密能力
  */

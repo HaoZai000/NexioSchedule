@@ -1,58 +1,102 @@
+@file:OptIn(ExperimentalForeignApi::class, ExperimentalEncodingApi::class, ExperimentalNativeApi::class)
+
 package com.haooz.chedule.data.ai
 
-/**
- * Swift 侧注入的加解密实现：Kotlin 定义接口，Swift 用 Security / CryptoKit 实现并在启动时注入闭包。
- *
- * 信封需 RSA-OAEP(SHA-256) 与 AES-256-GCM，Kotlin/Native 无完整绑定，故交给 Swift。
- * 四个闭包均「失败返回 null」不抛异常；会话密钥由 Swift 持有，Kotlin 只拿不透明 handle。
- */
-object IosAiCryptoBridge {
-
-    /** Swift 注入：按公钥 PEM 建一个会话，返回不透明 handle；失败 null。 */
-    var createSession: ((publicKeyPem: String) -> String?)? = null
-
-    /** Swift 注入：取该会话被公钥加密后的会话密钥（base64）。 */
-    var wrappedKey: ((handle: String) -> String?)? = null
-
-    /** Swift 注入：AES-GCM 加密，返回 `iv\nct`（两段各 base64）；失败 null。 */
-    var encrypt: ((handle: String, plainText: String) -> String?)? = null
-
-    /** Swift 注入：AES-GCM 解密；失败 null。 */
-    var decrypt: ((handle: String, iv: String, ct: String) -> String?)? = null
-
-    /** 这端是否已经接好（Swift 启动时注入过）。 */
-    fun isReady(): Boolean = createSession != null && wrappedKey != null &&
-        encrypt != null && decrypt != null
-}
+import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.COpaquePointer
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.UByteVar
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.usePinned
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.native.ref.createCleaner
+import nexio.nexio_ai_decrypt
+import nexio.nexio_ai_encrypt
+import nexio.nexio_ai_session_create
+import nexio.nexio_ai_session_destroy
+import nexio.nexio_ai_wrap_key
 
 /**
- * iOS 的加密会话，实际工作全在 Swift 侧。
- *
- * @throws IllegalStateException Swift 桥没注入或建会话失败
+ * iOS 端的 AI 加密会话，实现全在 Rust（`native/nexio-native/src/ai_crypto.rs`）。
+ * 原先是「Kotlin 定接口、Swift 注入闭包」的桥，但 Swift 侧从未实现，服务端代理的
+ * AI 在 iOS 上一直走不通；改走 C ABI 后与鸿蒙共用同一份实现。
  */
 actual class AiCryptoSession actual constructor(publicKeyPem: String) {
 
-    private val handle: String = run {
-        val create = IosAiCryptoBridge.createSession
-            ?: throw IllegalStateException("iOS 端 AI 加密桥未注入")
-        create(publicKeyPem) ?: throw IllegalStateException("会话密钥生成失败")
-    }
+    private val handle: COpaquePointer = decodePublicKeyPem(publicKeyPem).withBytes { der, len ->
+        nexio_ai_session_create(der, len)
+    } ?: throw IllegalStateException("AI 加密初始化失败（公钥无效或 RSA 运算失败）")
+
+    /** 会话是「一次请求一个」，靠 cleaner 在对象被回收时把 Rust 侧的密钥抹掉。 */
+    @Suppress("unused")
+    private val cleaner = createCleaner(handle) { nexio_ai_session_destroy(it) }
 
     actual val wrappedKey: String = run {
-        val get = IosAiCryptoBridge.wrappedKey ?: throw IllegalStateException("iOS 端 AI 加密桥未注入")
-        get(handle) ?: throw IllegalStateException("会话密钥加密失败")
+        val buffer = ByteArray(WRAPPED_KEY_CAPACITY)
+        val written = buffer.usePinned { pinned ->
+            nexio_ai_wrap_key(handle, pinned.addressOf(0).reinterpret(), buffer.size)
+        }
+        if (written <= 0) throw IllegalStateException("会话密钥加密失败")
+        Base64.Default.encode(buffer, 0, written)
     }
 
     actual fun encrypt(plainText: String): AiEnvelope {
-        val fn = IosAiCryptoBridge.encrypt ?: throw IllegalStateException("iOS 端 AI 加密桥未注入")
-        val out = fn(handle, plainText) ?: throw IllegalStateException("请求加密失败")
-        val sep = out.indexOf('\n')
-        require(sep > 0) { "加密结果格式不对" }
-        return AiEnvelope(ek = wrappedKey, iv = out.substring(0, sep), ct = out.substring(sep + 1))
+        val plain = plainText.encodeToByteArray()
+        val iv = ByteArray(IV_LENGTH)
+        val cipherText = ByteArray(plain.size + TAG_LENGTH)
+        val written = plain.withBytes { plainPtr, plainLen ->
+            iv.usePinned { ivPinned ->
+                cipherText.usePinned { ctPinned ->
+                    nexio_ai_encrypt(
+                        handle,
+                        plainPtr, plainLen,
+                        ivPinned.addressOf(0).reinterpret(), iv.size,
+                        ctPinned.addressOf(0).reinterpret(), cipherText.size,
+                    )
+                }
+            }
+        }
+        if (written < 0) throw IllegalStateException("请求加密失败")
+        return AiEnvelope(
+            ek = wrappedKey,
+            iv = Base64.Default.encode(iv),
+            ct = Base64.Default.encode(cipherText, 0, written),
+        )
     }
 
     actual fun decrypt(iv: String, ct: String): String {
-        val fn = IosAiCryptoBridge.decrypt ?: throw IllegalStateException("iOS 端 AI 加密桥未注入")
-        return fn(handle, iv, ct) ?: throw IllegalStateException("响应解密失败")
+        val ivBytes = Base64.Default.decode(iv)
+        require(ivBytes.size == IV_LENGTH) { "IV 长度不对：${ivBytes.size}" }
+        val cipherBytes = Base64.Default.decode(ct)
+        require(cipherBytes.size > TAG_LENGTH) { "密文长度不对：${cipherBytes.size}" }
+        // GCM 只在密文尾部加 tag，明文一定更短，按密文长度开缓冲区足够。
+        val plain = ByteArray(cipherBytes.size)
+        val written = ivBytes.withBytes { ivPtr, ivLen ->
+            cipherBytes.withBytes { ctPtr, ctLen ->
+                plain.usePinned { plainPinned ->
+                    nexio_ai_decrypt(
+                        handle,
+                        ivPtr, ivLen,
+                        ctPtr, ctLen,
+                        plainPinned.addressOf(0).reinterpret(), plain.size,
+                    )
+                }
+            }
+        }
+        if (written < 0) throw IllegalStateException("响应解密失败")
+        return plain.decodeToString(0, written)
     }
 }
+
+private const val IV_LENGTH = 12
+private const val TAG_LENGTH = 16
+
+/** 4096 位 RSA 的密文是 512 字节，按上限开一次就够。 */
+private const val WRAPPED_KEY_CAPACITY = 512
+
+/** 空数组没有可固定的地址；C 侧对 `len == 0` 允许空指针，这里如实传 null。 */
+private inline fun <R> ByteArray.withBytes(block: (CPointer<UByteVar>?, Int) -> R): R =
+    if (isEmpty()) block(null, 0) else usePinned { block(it.addressOf(0).reinterpret(), size) }

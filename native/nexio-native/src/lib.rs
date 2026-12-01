@@ -1,12 +1,15 @@
-//! 平台无关像素算子与各平台绑定层。
+//! 平台无关算子与各平台绑定层。
 //!
-//! `pixels` / `pyramid` / `bitmap` 只做纯计算，不依赖任何平台 API；
-//! 绑定层按目标平台裁剪：Android 走 JNI（`jni_bridge`），
-//! 其余平台走 C ABI（`capi`，配合 `include/nexio.h` 由各端自行绑定）。
+//! `pixels` / `pyramid` / `bitmap` / `ai_crypto` 是纯计算；绑定层按目标裁剪：
+//! Android 走 JNI，其余走 C ABI（`capi` + `include/nexio.h`）。
+//! `ai_crypto` 只在非 Android 编译——Android 走 JCA，链进 `.so` 白涨 50KB。
 
 pub mod bitmap;
 pub mod pixels;
 pub mod pyramid;
+
+#[cfg(not(target_os = "android"))]
+pub mod ai_crypto;
 
 #[cfg(not(target_os = "android"))]
 pub mod capi;

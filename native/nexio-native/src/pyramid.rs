@@ -9,9 +9,8 @@ pub struct Level {
     pub height: usize,
 }
 
-/// 生成金字塔的第 1 级到第 `level_count - 1` 级（不含第 0 级——调用方已经持有基础像素）。
-///
-/// `blur_radius` 是每级降采样后的盒式模糊半径（与 Kotlin 的 `LEVEL_BLUR_RADIUS` 对应）。
+/// 生成金字塔第 1 级到第 `level_count - 1` 级（第 0 级由调用方持有）。
+/// `blur_radius` 是每级降采样后的盒式模糊半径，与 Kotlin 的 `LEVEL_BLUR_RADIUS` 对应。
 pub fn build_pyramid(
     src: &[u32],
     width: usize,

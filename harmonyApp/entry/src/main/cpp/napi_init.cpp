@@ -9,7 +9,6 @@
 
 // Compose 的 XComponent 桥（实现在 libnexioohos.so，头文件来自 third_party）
 #include "compose/xcomponent_holder.h"
-#include "ai_crypto.h"
 
 #define LOG_DOMAIN 0x0000
 #define LOG_TAG "nexio-host"
@@ -552,7 +551,6 @@ static napi_value Init(napi_env env, napi_value exports) {
     NexioOnCalendarHostReady(HostCalendarRequest);
     NexioOnWebHostReady(HostWebCommand);
     NexioOnReminderHostReady(HostReminderRequest);
-    NexioRegisterAiCrypto();
     return exports;
 }
 

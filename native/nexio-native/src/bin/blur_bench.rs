@@ -1,7 +1,5 @@
-//! 本机基准：`cargo run --release --bin blur_bench`
-//!
-//! 用与小部件一致的分辨率量一遍模糊耗时，方便和 Kotlin 实现对照。
-//! 参数：[iterations] [radius...]
+//! 本机基准：`cargo run --release --bin blur_bench [iterations] [radius...]`
+//! 用小部件的分辨率量一遍模糊耗时，与 Kotlin 实现对照。
 
 use std::time::Instant;
 

@@ -7,10 +7,8 @@ use jni::JNIEnv;
 
 use crate::{bitmap, pyramid};
 
-/// `NativePixels.blurBitmapInPlace(bitmap, radius)`：直接在位图内存上就地模糊。
-///
-/// 省掉 `getPixels → IntArray → setPixels` 三次整图拷贝；位图为硬件位图、
-/// 非 RGBA_8888 或行尾有 padding 时返回 false，由调用方保持原样。
+/// `NativePixels.blurBitmapInPlace(bitmap, radius)`：直接在位图内存上就地模糊，
+/// 省掉 `getPixels → IntArray → setPixels` 三次整图拷贝；不可用时返回 false。
 #[no_mangle]
 pub extern "system" fn Java_com_haooz_chedule_data_NativePixels_blurBitmapInPlace(
     env: JNIEnv,
@@ -34,10 +32,8 @@ pub extern "system" fn Java_com_haooz_chedule_data_NativePixels_blurBitmapInPlac
     }
 }
 
-/// `NativePixels.backdropPyramid(pixels, width, height, levelCount, blurRadius)` 的本地实现。
-///
-/// 返回第 1 级到第 `levelCount-1` 级的像素（`int[][]`，第 0 级由调用方持有）；
-/// 参数非法、数组长度不足或内部 panic 返回 null，由 Kotlin 侧回退到内置实现。
+/// `NativePixels.backdropPyramid(...)` 的本地实现：返回第 1 级到第 `levelCount-1` 级，
+/// 失败返回 null，由 Kotlin 侧回退到内置实现。
 #[no_mangle]
 pub extern "system" fn Java_com_haooz_chedule_data_NativePixels_backdropPyramid(
     mut env: JNIEnv,

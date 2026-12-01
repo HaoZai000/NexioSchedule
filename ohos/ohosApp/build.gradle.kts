@@ -110,7 +110,7 @@ kotlin {
         }
 
         compilations.getByName("main").cinterops.create("nexio") {
-            defFile = rootProject.file("../ui-shared/src/nativeInterop/cinterop/nexio.def")
+            defFile = File(rustCrateDir, "nexio.def")
             includeDirs(File(rustCrateDir, "include"))
             extraOpts("-libraryPath", rustOhosLibDir.absolutePath)
         }

@@ -82,7 +82,9 @@ kotlin {
                 isStatic = true
             }
             target.compilations.getByName("main").cinterops.create("nexio") {
-                definitionFile = project.file("src/nativeInterop/cinterop/nexio.def")
+                // def 与头文件一起放在 crate 目录：core / ui-shared / 鸿蒙三处 cinterop
+                // 引用同一份，`staticLibraries` 里的库名不会各写各的。
+                definitionFile = rustCrateDir.file("nexio.def").asFile
                 includeDirs(rustCrateDir.dir("include").asFile)
                 extraOpts(
                     "-libraryPath",

@@ -1,8 +1,7 @@
 //! 直接读写 Android Bitmap 的原生像素内存（`libjnigraphics`）。
 //!
-//! 目的：壁纸原始缓存是屏幕分辨率的整图（约 14MB）。走 Kotlin 的
-//! `copyPixelsFromBuffer` / `copyPixelsToBuffer` 需要「整图 ByteArray」+「再次拷贝」，
-//! 这里通过 `AndroidBitmap_lockPixels` 直接在位图内存上读写，只保留一次内核→用户拷贝。
+//! 壁纸原始缓存是约 14MB 的整图，走 Kotlin 的 `copyPixelsFromBuffer` 要两次拷贝；
+//! 这里用 `AndroidBitmap_lockPixels` 直接读写，只保留一次内核→用户拷贝。
 
 #[cfg(target_os = "android")]
 use jni::sys::JNIEnv as RawJNIEnv;
@@ -135,8 +134,7 @@ pub fn blur_in_place_bitmap(env: *mut RawJNIEnv, bitmap: jobject, radius: usize)
     true
 }
 
-/// 把原始像素缓存读进位图。文件格式与 Kotlin 侧一致：
-/// 大端 u32 宽、高，随后逐行 RGBA_8888 像素（按位图 stride 排布）。
+/// 把原始像素缓存读进位图。格式与 Kotlin 侧一致：大端 u32 宽、高，随后逐行 RGBA_8888。
 #[cfg(target_os = "android")]
 pub fn read_raw_into(env: *mut RawJNIEnv, bitmap: jobject, path: &str) -> bool {
     let mut file = match File::open(Path::new(path)) {
