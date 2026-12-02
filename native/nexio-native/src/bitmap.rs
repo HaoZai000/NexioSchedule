@@ -10,13 +10,7 @@ use jni::sys::jobject;
 #[cfg(target_os = "android")]
 use std::ffi::c_void;
 #[cfg(target_os = "android")]
-use std::fs::File;
-#[cfg(target_os = "android")]
-use std::io::{Read, Write};
-#[cfg(target_os = "android")]
 use std::marker::PhantomData;
-#[cfg(target_os = "android")]
-use std::path::Path;
 
 #[cfg(target_os = "android")]
 #[repr(C)]
@@ -134,50 +128,15 @@ pub fn blur_in_place_bitmap(env: *mut RawJNIEnv, bitmap: jobject, radius: usize)
     true
 }
 
-/// 把原始像素缓存读进位图。格式与 Kotlin 侧一致：大端 u32 宽、高，随后逐行 RGBA_8888。
+/// 把原始像素缓存读进位图（格式见 [crate::raw_cache]）。
 #[cfg(target_os = "android")]
 pub fn read_raw_into(env: *mut RawJNIEnv, bitmap: jobject, path: &str) -> bool {
-    let mut file = match File::open(Path::new(path)) {
-        Ok(file) => file,
-        Err(_) => return false,
-    };
-    let mut header = [0u8; 8];
-    if file.read_exact(&mut header).is_err() {
-        return false;
-    }
-    let width = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
-    let height = u32::from_be_bytes([header[4], header[5], header[6], header[7]]) as usize;
     let locked = match lock(env, bitmap) {
         Some(locked) => locked,
         None => return false,
     };
-    if locked.width != width || locked.height != height {
-        return false;
-    }
-    let row_bytes = match width.checked_mul(4) {
-        Some(bytes) if bytes <= locked.stride => bytes,
-        _ => return false,
-    };
-    let expected = match width.checked_mul(height).and_then(|n| n.checked_mul(4)) {
-        Some(bytes) => bytes,
-        None => return false,
-    };
-    let file_len = match file.metadata() {
-        Ok(meta) => meta.len(),
-        Err(_) => return false,
-    };
-    if file_len < (8 + expected) as u64 {
-        return false;
-    }
-    for y in 0..locked.height {
-        let dst = unsafe {
-            std::slice::from_raw_parts_mut(locked.ptr.add(y * locked.stride), row_bytes)
-        };
-        if file.read_exact(dst).is_err() {
-            return false;
-        }
-    }
-    true
+    // SAFETY: ptr 由 AndroidBitmap_lockPixels 给出，可写整图；尺寸由 read 比对头部
+    unsafe { crate::raw_cache::read(path, locked.ptr, locked.width, locked.height, locked.stride) }
 }
 
 /// 把位图像素写成原始缓存（与 [read_raw_into] 同一格式）。
@@ -187,30 +146,32 @@ pub fn write_raw_from(env: *mut RawJNIEnv, bitmap: jobject, path: &str) -> bool 
         Some(locked) => locked,
         None => return false,
     };
-    let row_bytes = match locked.width.checked_mul(4) {
-        Some(bytes) if bytes <= locked.stride => bytes,
-        _ => return false,
-    };
-    let mut file = match File::create(Path::new(path)) {
-        Ok(file) => file,
-        Err(_) => return false,
-    };
-    if file
-        .write_all(&(locked.width as u32).to_be_bytes())
-        .and_then(|_| file.write_all(&(locked.height as u32).to_be_bytes()))
-        .is_err()
-    {
-        return false;
+    // SAFETY: 同 read_raw_into，源指针可读整图
+    unsafe { crate::raw_cache::write(path, locked.ptr, locked.width, locked.height, locked.stride) }
+}
+
+/// 顶栏取色：直接读位图内存做直方图。通道序与 [is_light] 一致（内存即 RGBA）。
+#[cfg(target_os = "android")]
+pub fn pick_dominant_color(
+    env: *mut RawJNIEnv,
+    bitmap: jobject,
+    prev: u32,
+    has_prev: bool,
+    scratch: &mut crate::pixels::DominantScratch,
+) -> Option<u32> {
+    let locked = lock(env, bitmap)?;
+    // SAFETY: ptr 由 AndroidBitmap_lockPixels 给出，可读 width * height 像素
+    unsafe {
+        crate::pixels::dominant_color(
+            locked.ptr,
+            locked.width,
+            locked.height,
+            locked.stride,
+            prev,
+            has_prev,
+            scratch,
+        )
     }
-    for y in 0..locked.height {
-        let src = unsafe {
-            std::slice::from_raw_parts(locked.ptr.add(y * locked.stride), row_bytes)
-        };
-        if file.write_all(src).is_err() {
-            return false;
-        }
-    }
-    file.flush().is_ok()
 }
 
 /// 16×16 网格感知加权平均亮度（0.299R + 0.587G + 0.114B），阈值 128。

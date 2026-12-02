@@ -1,11 +1,11 @@
 //! C ABI 绑定层：iOS / 桌面 / 鸿蒙经 `include/nexio.h` 调用。
 //! 与 JNI 层同源，只做指针校验与 panic 兜底；失败一律返回 0 / false / -1。
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::ai_crypto::{AiSession, IV_LEN};
-use crate::{bitmap, pixels, pyramid};
+use crate::{bitmap, pixels, pyramid, raw_cache};
 
 /// 金字塔单级。`pixels` 由 Rust 分配，调用方用完必须交回 [`nexio_free_levels`]。
 #[repr(C)]
@@ -150,6 +150,101 @@ pub unsafe extern "C" fn nexio_free_levels(levels: *mut NexioLevel, count: u32) 
         drop(Box::from_raw(slice));
         level.pixels = std::ptr::null_mut();
     }
+}
+
+/// 搬运像素，`swap_rb` 时交换 R/B（RGBA_8888 ⇄ Skia N32）。失败返回 false，目标内存不动。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_copy_rows(
+    src: *const u8,
+    src_stride: u32,
+    dst: *mut u8,
+    dst_stride: u32,
+    width: u32,
+    height: u32,
+    swap_rb: bool,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        pixels::copy_rows(
+            src,
+            src_stride as usize,
+            dst,
+            dst_stride as usize,
+            width as usize,
+            height as usize,
+            swap_rb,
+        )
+    }))
+    .unwrap_or(false)
+}
+
+/// 写壁纸缓存（8 字节大端宽高 + 逐行像素）；`stride` 的行尾 padding 写出时丢弃。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_write_raw_cache(
+    path: *const c_char,
+    src: *const u8,
+    width: u32,
+    height: u32,
+    stride: u32,
+) -> bool {
+    let path = match c_path(path) {
+        Some(path) => path,
+        None => return false,
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        raw_cache::write(&path, src, width as usize, height as usize, stride as usize)
+    }))
+    .unwrap_or(false)
+}
+
+/// 只读缓存头部拿宽高，不加载正文。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_raw_cache_size(
+    path: *const c_char,
+    width: *mut u32,
+    height: *mut u32,
+) -> bool {
+    if width.is_null() || height.is_null() {
+        return false;
+    }
+    let path = match c_path(path) {
+        Some(path) => path,
+        None => return false,
+    };
+    match catch_unwind(AssertUnwindSafe(|| raw_cache::size(&path))) {
+        Ok(Some((w, h))) => {
+            *width = w as u32;
+            *height = h as u32;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// 把缓存正文读进 `dst`；宽高与头部不符或文件被截断都返回 false。
+#[no_mangle]
+pub unsafe extern "C" fn nexio_read_raw_cache(
+    path: *const c_char,
+    dst: *mut u8,
+    width: u32,
+    height: u32,
+    stride: u32,
+) -> bool {
+    let path = match c_path(path) {
+        Some(path) => path,
+        None => return false,
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        raw_cache::read(&path, dst, width as usize, height as usize, stride as usize)
+    }))
+    .unwrap_or(false)
+}
+
+/// C 字符串 → `String`；非法 UTF-8 返回 None。
+unsafe fn c_path<'a>(path: *const c_char) -> Option<String> {
+    if path.is_null() {
+        return None;
+    }
+    CStr::from_ptr(path).to_str().ok().map(|value| value.to_owned())
 }
 
 // ── AI 信封加密 ────────────────────────────────────────────────────────────
@@ -347,6 +442,91 @@ mod tests {
         }
         // SAFETY: 指针来自 Vec，长度与宽高一致
         assert_eq!(unsafe { nexio_is_light_bgra(pixels.as_ptr(), 16, 16, 64) }, 1);
+    }
+
+    #[test]
+    fn copy_rows_through_c_abi() {
+        let (w, h) = (4, 3);
+        let src = random_image(w, h, 5);
+        let plain: &[u8] = unsafe { std::slice::from_raw_parts(src.as_ptr() as *const u8, w * h * 4) };
+        let mut same = vec![0u8; w * h * 4];
+        let mut swapped = vec![0u8; w * h * 4];
+        // SAFETY: 指针来自 Vec，长度与宽高一致
+        unsafe {
+            assert!(nexio_copy_rows(
+                plain.as_ptr(),
+                (w * 4) as u32,
+                same.as_mut_ptr(),
+                (w * 4) as u32,
+                w as u32,
+                h as u32,
+                false
+            ));
+            assert_eq!(same, plain, "不交换时必须逐字节相等");
+
+            assert!(nexio_copy_rows(
+                plain.as_ptr(),
+                (w * 4) as u32,
+                swapped.as_mut_ptr(),
+                (w * 4) as u32,
+                w as u32,
+                h as u32,
+                true
+            ));
+            for (before, after) in plain.chunks_exact(4).zip(swapped.chunks_exact(4)) {
+                assert_eq!(after, &[before[2], before[1], before[0], before[3]]);
+            }
+
+            // 行跨度容不下一整行：必须拒绝，否则会把相邻像素读串
+            assert!(!nexio_copy_rows(
+                plain.as_ptr(),
+                4,
+                same.as_mut_ptr(),
+                (w * 4) as u32,
+                w as u32,
+                h as u32,
+                false
+            ));
+        }
+    }
+
+    #[test]
+    fn raw_cache_through_c_abi() {
+        let (w, h) = (5, 3);
+        let src = random_image(w, h, 9);
+        let path = std::env::temp_dir().join(format!("nexio_capi_{}.pixels", std::process::id()));
+        let c_path = std::ffi::CString::new(path.to_string_lossy().as_bytes()).unwrap();
+        // SAFETY: 指针来自 Vec / CString，长度与宽高一致
+        unsafe {
+            assert!(nexio_write_raw_cache(
+                c_path.as_ptr(),
+                src.as_ptr() as *const u8,
+                w as u32,
+                h as u32,
+                (w * 4) as u32
+            ));
+            let mut dst = vec![0u8; w * h * 4];
+            assert!(nexio_read_raw_cache(
+                c_path.as_ptr(),
+                dst.as_mut_ptr(),
+                w as u32,
+                h as u32,
+                (w * 4) as u32
+            ));
+            let plain: &[u8] = std::slice::from_raw_parts(src.as_ptr() as *const u8, w * h * 4);
+            assert_eq!(dst, plain);
+
+            // 空路径与非法宽高必须安全返回
+            assert!(!nexio_write_raw_cache(
+                std::ptr::null(),
+                src.as_ptr() as *const u8,
+                1,
+                1,
+                4
+            ));
+            assert!(!nexio_read_raw_cache(c_path.as_ptr(), dst.as_mut_ptr(), 0, 0, 0));
+        }
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

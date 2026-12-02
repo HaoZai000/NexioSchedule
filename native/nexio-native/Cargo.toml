@@ -17,6 +17,14 @@ aes-gcm = { version = "0.10", default-features = false, features = ["aes", "allo
 sha2 = { version = "0.10", features = ["oid"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 
+# 仅基准用：不进 .so，也不影响发布产物体积。
+[dev-dependencies]
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "ops"
+harness = false
+
 # 仅 Android 目标需要 JNI；其余平台走 C ABI，不引入 jni crate。
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

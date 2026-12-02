@@ -1,11 +1,20 @@
 //! JNI 桥接层。只做参数搬运与 panic 兜底，算法在 `pixels` / `pyramid` / `bitmap`。
 
+use std::cell::RefCell;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
 use jni::objects::{JClass, JIntArray, JObject, JObjectArray, ReleaseMode};
 use jni::objects::JString;
 use jni::sys::{jboolean, jint, jobject, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
+use crate::pixels::DominantScratch;
 use crate::{bitmap, pyramid};
+
+thread_local! {
+    /// 直方图缓冲跟着采样线程复用，避免每 120ms 分配 100KB。
+    static DOMINANT_SCRATCH: RefCell<DominantScratch> = RefCell::new(DominantScratch::default());
+}
 
 /// `NativePixels.blurBitmapInPlace(bitmap, radius)`：直接在位图内存上就地模糊，
 /// 省掉 `getPixels → IntArray → setPixels` 三次整图拷贝；不可用时返回 false。
@@ -176,4 +185,32 @@ pub extern "system" fn Java_com_haooz_chedule_data_NativePixels_measureLightness
         Ok(Some(false)) => 0,
         _ => -1,
     }
+}
+
+/// 顶栏条带主色，返回 `0xFFRRGGBB`；0 表示不可用（颜色恒带 alpha，不可能是 0）。
+#[no_mangle]
+pub extern "system" fn Java_com_haooz_chedule_data_NativePixels_pickDominantColorNative(
+    env: JNIEnv,
+    _class: JClass,
+    bitmap: JObject,
+    prev: jint,
+    has_prev: jboolean,
+) -> jint {
+    let raw_env = env.get_raw();
+    let raw_bitmap = bitmap.as_raw();
+    let color = DOMINANT_SCRATCH.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut scratch) => catch_unwind(AssertUnwindSafe(|| {
+            bitmap::pick_dominant_color(
+                raw_env,
+                raw_bitmap,
+                prev as u32,
+                has_prev != JNI_FALSE,
+                &mut scratch,
+            )
+        }))
+        .unwrap_or(None),
+        // 重入时放弃本次，宁可维持原色也不炸主线程
+        Err(_) => None,
+    });
+    color.map(|value| value as jint).unwrap_or(0)
 }

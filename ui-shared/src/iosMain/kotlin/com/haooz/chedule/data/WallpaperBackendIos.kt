@@ -5,10 +5,12 @@ package com.haooz.chedule.data
 import com.haooz.chedule.data.platform.AppFiles
 import com.haooz.chedule.data.platform.AppFile
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlinx.cinterop.useContents
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
@@ -52,58 +54,19 @@ internal class IosWallpaperBackend : WallpaperBackend {
         }
     }
 
-    /** 写原始像素缓存：`宽(4) + 高(4) + ARGB 平铺`；失败静默，只影响下次启动速度 */
+    /** 写原始像素缓存；失败静默，读取侧会按头部宽高校验，写坏只退化成重解一次。 */
     private fun saveRaw(image: ImageBitmap, file: AppFile) {
-        runCatching {
-            val w = image.width
-            val h = image.height
-            if (w <= 0 || h <= 0) return
-            val pixels = IntArray(w * h)
-            image.readPixels(
-                buffer = pixels,
-                startX = 0,
-                startY = 0,
-                width = w,
-                height = h,
-                bufferOffset = 0,
-                stride = w,
-            )
-            val bytes = ByteArray(8 + w * h * 4)
-            bytes[0] = (w shr 24).toByte()
-            bytes[1] = (w shr 16).toByte()
-            bytes[2] = (w shr 8).toByte()
-            bytes[3] = w.toByte()
-            bytes[4] = (h shr 24).toByte()
-            bytes[5] = (h shr 16).toByte()
-            bytes[6] = (h shr 8).toByte()
-            bytes[7] = h.toByte()
-            for (i in pixels.indices) {
-                val p = pixels[i]
-                val o = 8 + i * 4
-                bytes[o] = (p and 0xFF).toByte()
-                bytes[o + 1] = ((p shr 8) and 0xFF).toByte()
-                bytes[o + 2] = ((p shr 16) and 0xFF).toByte()
-                bytes[o + 3] = ((p shr 24) and 0xFF).toByte()
-            }
-            file.writeBytes(bytes)
-        }
+        val n32 = n32Bitmap(image) ?: return
+        NexioNative.writeRaw(file.path, n32)
     }
 
-    /** 读原始像素缓存；不存在/损坏/尺寸对不上都返回 null，由调用方回落到解码 */
+    /** 读原始像素缓存；不存在 / 损坏 / 尺寸对不上返回 null，由调用方回落到解码。 */
     private fun decodeRaw(file: AppFile): ImageBitmap? = runCatching {
         if (!file.exists()) return@runCatching null
-        val bytes = file.readBytes()
-        if (bytes.size < 8) return@runCatching null
-        val w = ((bytes[0].toInt() and 0xFF) shl 24) or ((bytes[1].toInt() and 0xFF) shl 16) or
-            ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
-        val h = ((bytes[4].toInt() and 0xFF) shl 24) or ((bytes[5].toInt() and 0xFF) shl 16) or
-            ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
-        if (w <= 0 || h <= 0 || bytes.size != 8 + w * h * 4) return@runCatching null
-        // toComposeImageBitmap 的接收者是 skia Image，不是 Bitmap（与上面 encode/scale 同一条转换）
-        val bitmap = Bitmap().apply {
-            allocN32Pixels(w, h)
-            installPixels(bytes.copyOfRange(8, bytes.size))
-        }
+        val (w, h) = NexioNative.rawCacheSize(file.path) ?: return@runCatching null
+        val bitmap = Bitmap().apply { allocN32Pixels(w, h) }
+        if (!NexioNative.readRaw(file.path, bitmap)) return@runCatching null
+        // toComposeImageBitmap 的接收者是 skia Image，不是 Bitmap（与 encode/scale 同一条转换）
         Image.makeFromBitmap(bitmap).toComposeImageBitmap()
     }.getOrNull()
 
@@ -117,7 +80,7 @@ internal class IosWallpaperBackend : WallpaperBackend {
         val h = image.height
         if (w <= 0 || h <= 0) return null
         return try {
-            val skiaBitmap = readToSkiaBitmap(image, w, h) ?: return null
+            val skiaBitmap = n32Bitmap(image) ?: return null
             Image.makeFromBitmap(skiaBitmap)
                 .encodeToData(EncodedImageFormat.JPEG, quality.coerceIn(1, 100))
                 ?.bytes
@@ -134,7 +97,7 @@ internal class IosWallpaperBackend : WallpaperBackend {
         if (width <= 0 || height <= 0) return image
         if (image.width == width && image.height == height) return image
         return try {
-            val src = readToSkiaBitmap(image, image.width, image.height) ?: return image
+            val src = n32Bitmap(image) ?: return image
             val dst = Bitmap().apply { allocN32Pixels(width, height) }
             Canvas(dst).drawImageRect(
                 image = Image.makeFromBitmap(src),
@@ -161,12 +124,25 @@ internal class IosWallpaperBackend : WallpaperBackend {
         return w to h
     }
 
-    /**
-     * 把 `ImageBitmap` 像素读进新 skia [Bitmap]（N32 / ARGB_8888）：CMP 只有 `readPixels` 出口，skia 入口只认 `Bitmap`。
-     * 字节序：`readPixels` 给 IntArray、`installPixels` 吃 ByteArray（每像素 4 字节），小端 Int 低位在前 = BGRA，与 N32 布局一致；
-     * `stride` 单位是像素（非字节），须等于 `width`。
-     */
-    private fun readToSkiaBitmap(image: ImageBitmap, w: Int, h: Int): Bitmap? {
+    /** 取 N32 视图供编码 / 缩放 / 写缓存；已是 N32 则零拷贝复用，非常规色彩类型走兜底。 */
+    private fun n32Bitmap(image: ImageBitmap): Bitmap? {
+        // asSkiaBitmap 对非位图支撑的实现会抛，异常一律退回兜底
+        val src = runCatching { image.asSkiaBitmap() }.getOrNull() ?: return n32BitmapSlow(image)
+        val colorType = runCatching { src.peekPixels() }.getOrNull()?.info?.colorInfo?.colorType
+        if (colorType == ColorType.BGRA_8888) return src
+        if (colorType == ColorType.RGBA_8888) {
+            // 小端下 N32 即 BGRA，RGBA 来源要换 R/B
+            val n32 = Bitmap().apply { allocN32Pixels(image.width, image.height) }
+            return if (NexioNative.copyPixels(image, n32, swapRb = true)) n32 else null
+        }
+        return n32BitmapSlow(image)
+    }
+
+    /** 兜底：非常规色彩类型（F16 等）时逐像素打包，正常解码路径不会走到。 */
+    private fun n32BitmapSlow(image: ImageBitmap): Bitmap? {
+        val w = image.width
+        val h = image.height
+        if (w <= 0 || h <= 0) return null
         val pixels = IntArray(w * h)
         image.readPixels(
             buffer = pixels,

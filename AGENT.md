@@ -12,7 +12,7 @@
 | `ui-shared/` | 共享 UI：页面、组件、主题、动效、天气、AI 教务导入、i18n（android + jvm + ios） |
 | `core/` | 共享数据层：SQLDelight 表、仓库、备份编解码、节假日、WebDAV、平台接口 |
 | `desktopApp/` | 桌面宿主（Compose Desktop / JVM），只有 3 个文件：窗口、JNA 原生能力、`ViewModelStoreOwner` |
-| `native/` | Rust 算子 `libnexio_native`：像素金字塔 + AI 信封加密；Android 走 JNI，其余走 C ABI |
+| `native/` | Rust 算子 `libnexio_native`：像素金字塔、模糊、行拷贝、原始像素缓存、顶栏主色、AI 信封加密；Android 走 JNI，其余走 C ABI |
 | `iosApp/` | iOS 宿主（Xcode 工程）+ CourseWidget |
 | `ohos/` | 鸿蒙宿主（独立 Gradle 构建，见 §3.4） |
 | `docs/` | 官网静态页（index / license / privacy）+ 截图素材 |
@@ -71,6 +71,9 @@ Rust 是硬门槛：`androidApp/build.gradle.kts` 在缺工具链时把 `buildRu
 ./gradlew :androidApp:minifyReleaseWithR8    # Release（含 R8 压缩与混淆）
 ./gradlew :desktopApp:compileKotlinJvm       # 桌面端
 ./gradlew :ui-shared:compileKotlinJvm        # 改过 ui-shared / core 后先过这条
+
+cd native/nexio-native && cargo test         # 算子单测（host 目标，不碰 NDK）
+cd native/nexio-native && cargo bench --bench ops   # 算子基线，改算法前后各跑一次
 ```
 
 ### 3.3 门禁清单
@@ -148,6 +151,16 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 
 两套是否等价不靠注释约定，靠同一组向量：`ai_crypto.rs` 的 `aes_gcm_matches_server_vector` 与 `AiCryptoSessionTest` 的「与 Rust 实现共用同一组向量」。**不要再往这加第三套。**
 
+### 4.8 什么该进 Rust
+
+三条同时成立才值得：**逐像素/逐字节的大数组**、**纯函数不碰平台 API**、**每帧或每次进出页面都跑**。
+不够就别搬 —— FFI 边界成本、失去断点、多一套构建，都会盖过那点算力收益。课表布局、日期解析、
+备份 JSON、节假日存储都留在 Kotlin（对象小、语义绑 kotlinx-datetime）；光场在 GPU 上跑，Rust 更慢；
+提醒调度与 MCP 服务卡在系统 API，不在算力。
+
+落地三条：算子配 `cargo test` + `cargo bench --bench ops`；JNI 与 C ABI 必须调同一个 `pub fn`；
+业务侧留降级（`.so` 缺失、色彩类型不支持时退回原行为）。
+
 ## 5. 常见坑
 
 | 坑 | 现象 | 处理 |
@@ -168,6 +181,7 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 | `core/src/jvmTest` | 真 Gson 对拍 `ScheduleCodec`、真 SQLite 验行表、备份往返 |
 | `ui-shared/src/jvmTest` | shader 冒烟、连续曲率几何对拍 |
 | `androidApp/src/test` | 云端 MCP 客户端拦截器单测（不发真实请求） |
+| `native/nexio-native`（`cargo test`） | 算子纯计算逻辑：模糊对拍朴素实现、缓存格式往返、主色取值与滞回 |
 
 `core` 有 3 个测试类依赖设备字段 / `Application` 生命周期，已在 `core/build.gradle.kts` 排除：`PlatformInfoTest`、`StatsReporterPayloadTest`、`DataFetcherLogicTest`。`commonTest` 里 `::class.java`、`String.format`、`java.io.File` 一律编不过，JVM 专用测试放 `jvmTest`。
 

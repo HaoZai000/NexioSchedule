@@ -40,6 +40,24 @@ uint32_t nexio_build_pyramid(const uint32_t *src, uint32_t width, uint32_t heigh
 // 释放 nexio_build_pyramid 写出的各级像素。
 void nexio_free_levels(NexioLevel *levels, uint32_t count);
 
+// 把 width * height 个 4 字节像素从 src 搬到 dst，两边行跨度可不同。
+// swap_rb 交换每像素 R/B 通道（RGBA_8888 ⇄ Skia N32/BGRA_8888）。
+// 返回 false 表示参数非法或 panic，调用方应保持目标内存原样。
+bool nexio_copy_rows(const uint8_t *src, uint32_t src_stride,
+                     uint8_t *dst, uint32_t dst_stride,
+                     uint32_t width, uint32_t height, bool swap_rb);
+
+// 壁纸原始像素缓存：8 字节大端宽高 + 逐行像素（行尾无 padding）。
+// stride 为源/目标行字节跨度，可含行尾 padding；写出时丢弃，读入时保持。
+// 宽高与文件头部不符、文件被截断、路径非法都返回 false。
+bool nexio_write_raw_cache(const char *path, const uint8_t *src,
+                           uint32_t width, uint32_t height, uint32_t stride);
+bool nexio_read_raw_cache(const char *path, uint8_t *dst,
+                          uint32_t width, uint32_t height, uint32_t stride);
+
+// 只读头部拿宽高（不加载正文），用于先分配位图再读正文。
+bool nexio_raw_cache_size(const char *path, uint32_t *width, uint32_t *height);
+
 // ── AI 信封加密 ────────────────────────────────────────────────────────────
 // RSA-OAEP(SHA-256) 包会话密钥 + AES-256-GCM（12 字节 IV、128 位 tag，密文 || tag）。
 // 句柄由 Rust 分配，用完必须交给 nexio_ai_session_destroy。

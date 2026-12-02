@@ -158,7 +158,7 @@
 ./gradlew :androidApp:minifyReleaseWithR8
 ```
 
-构建需要 JDK 25、Android SDK 37，以及 **Rust + cargo-ndk + Android NDK**（原生算子 `libnexio_native.so` 负责柔光玻璃的模糊金字塔，是运行时必需项，缺工具链会直接构建失败）。iOS 与鸿蒙的构建方式见 [AGENT.md](AGENT.md)。
+构建需要 JDK 25、Android SDK 37，以及 **Rust + cargo-ndk + Android NDK**（原生算子 `libnexio_native.so` 负责柔光玻璃的模糊金字塔、壁纸模糊与原始像素缓存、图片明暗采样，是运行时必需项，缺工具链会直接构建失败）。iOS 与鸿蒙的构建方式见 [AGENT.md](AGENT.md)。
 
 ## 技术栈
 

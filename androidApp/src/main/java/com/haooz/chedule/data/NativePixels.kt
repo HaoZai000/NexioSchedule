@@ -67,6 +67,22 @@ object NativePixels {
     fun writeRawFrom(path: String, bitmap: Bitmap): Boolean =
         available && runCatching { writeRawCache(path, bitmap) }.getOrDefault(false)
 
+    /** JNI：顶栏条带主色，直读位图内存做 4bit/通道直方图。 */
+    @JvmStatic
+    external fun pickDominantColorNative(bitmap: Bitmap, prevColor: Int, hasPrev: Boolean): Int
+
+    /**
+     * 取主色 `0xFFRRGGBB`；0 表示未执行，调用方保持原样。
+     *
+     * [hasPrev] 为 false 时不做滞回：颜色作为有符号 int 恒为负（白色即 -1），没法用哨兵表示「没有上一帧」。
+     */
+    fun pickDominantColor(bitmap: Bitmap, prevColor: Int, hasPrev: Boolean): Int =
+        if (!available) {
+            0
+        } else {
+            runCatching { pickDominantColorNative(bitmap, prevColor, hasPrev) }.getOrDefault(0)
+        }
+
     /** JNI：采样位图内存判断明暗（16×16 网格加权亮度）。 */
     @JvmStatic
     external fun measureLightnessIsLight(bitmap: Bitmap): Int

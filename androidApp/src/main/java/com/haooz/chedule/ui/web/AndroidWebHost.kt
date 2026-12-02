@@ -38,13 +38,20 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.haooz.chedule.data.NativePixels
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.SchedStr
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 import kotlinx.coroutines.delay
+
+// ════════════════════════════════════════════════════════════════════════
+//  网页内容宿主 —— Android 实现（android.webkit.WebView）
+//
+//  页面外壳在 :ui-shared（见 ui/web/WebHost.kt），这里只剩网页本体：创建配置、
+//  UA 与视口策略、JS 桥、PixelCopy 采色调度、销毁。取色算法在 libnexio_native。
+// ════════════════════════════════════════════════════════════════════════
 
 /** 顶栏色条采样高度：只取页面最顶部几行，用来统计主导底色 */
 private const val TOP_MIRROR_SAMPLE_HEIGHT_PX = 12
@@ -55,109 +62,11 @@ private const val TOP_MIRROR_START_DELAY_MS = 600L
 /** 采样节流间隔：顶栏色是缓变的大面积底色，逐帧采纯浪费 */
 private const val TOP_MIRROR_SAMPLE_INTERVAL_MS = 120L
 
+/** 首帧就取不到色时的兜底中灰 */
+private const val TOP_MIRROR_FALLBACK_COLOR = 0xFF808080.toInt()
+
 /** JS 报"基础库没定义"的特征：站点脚本没加载全（多因 `X-Requested-With` 被判非浏览器） */
 private val JS_LIB_MISSING = Regex("""(\$|jQuery) is not defined|requires jQuery""")
-
-/** 主导色与上一帧接近时的通道阈值，低于此视为同一颜色 */
-private const val TOP_MIRROR_COLOR_CLOSE_DELTA = 20
-
-// ════════════════════════════════════════════════════════════════════════
-//  网页内容宿主 —— Android 实现（android.webkit.WebView）
-//
-//  页面外壳已迁 :ui-shared（见 ui/web/WebHost.kt 契约），这里只剩网页本体：
-//  创建配置 / UA 与视口策略（委派 WebCompatDelegate）/ JS 桥 / PixelCopy 逐帧采色 / 销毁。
-//  iOS 侧对应 IosWebHost（WKWebView），本文件逻辑一行都复用不了。
-// ════════════════════════════════════════════════════════════════════════
-
-
-private fun pickDominantColor(src: Bitmap, prevColor: Int): Int {
-    // 页面销毁时 onDispose 会回收采样位图，而 PixelCopy 回调可能晚一步才到
-    if (src.isRecycled) return if (prevColor != -1) prevColor else 0xFF808080.toInt()
-    val width = src.width
-    val height = src.height
-    if (width <= 0 || height <= 0) {
-        return if (prevColor != -1) prevColor else 0xFF808080.toInt()
-    }
-
-    val pixels = IntArray(width * height)
-    src.getPixels(pixels, 0, width, 0, 0, width, height)
-    val total = pixels.size
-
-    // 4bit/通道量化：key = 0..4095
-    val counts = IntArray(4096)
-    val sumR = IntArray(4096)
-    val sumG = IntArray(4096)
-    val sumB = IntArray(4096)
-    val touched = IntArray(total.coerceAtMost(4096))
-    var touchedN = 0
-
-    val pr = if (prevColor != -1) (prevColor ushr 16) and 0xFF else -1
-    val pg = if (prevColor != -1) (prevColor ushr 8) and 0xFF else -1
-    val pb = if (prevColor != -1) prevColor and 0xFF else -1
-    var prevNearCount = 0
-
-    for (i in pixels.indices) {
-        val c = pixels[i]
-        val r = (c ushr 16) and 0xFF
-        val g = (c ushr 8) and 0xFF
-        val b = c and 0xFF
-        if (pr >= 0 &&
-            abs(r - pr) <= TOP_MIRROR_COLOR_CLOSE_DELTA &&
-            abs(g - pg) <= TOP_MIRROR_COLOR_CLOSE_DELTA &&
-            abs(b - pb) <= TOP_MIRROR_COLOR_CLOSE_DELTA
-        ) {
-            prevNearCount++
-        }
-        val key = ((r ushr 4) shl 8) or ((g ushr 4) shl 4) or (b ushr 4)
-        if (counts[key] == 0) {
-            if (touchedN < touched.size) {
-                touched[touchedN] = key
-                touchedN++
-            }
-        }
-        counts[key]++
-        sumR[key] += r
-        sumG[key] += g
-        sumB[key] += b
-    }
-
-    if (touchedN == 0) {
-        return if (prevColor != -1) prevColor else 0xFF808080.toInt()
-    }
-
-    var bestKey = touched[0]
-    var bestCount = counts[bestKey]
-    var t = 1
-    while (t < touchedN) {
-        val k = touched[t]
-        val cnt = counts[k]
-        if (cnt > bestCount) {
-            bestCount = cnt
-            bestKey = k
-        }
-        t++
-    }
-
-    val n = bestCount.coerceAtLeast(1)
-    val avgR = (sumR[bestKey] / n).coerceIn(0, 255)
-    val avgG = (sumG[bestKey] / n).coerceIn(0, 255)
-    val avgB = (sumB[bestKey] / n).coerceIn(0, 255)
-    val color = (0xFF shl 24) or (avgR shl 16) or (avgG shl 8) or avgB
-
-    if (prevColor == -1) return color
-
-    val close = abs(pr - avgR) <= TOP_MIRROR_COLOR_CLOSE_DELTA &&
-        abs(pg - avgG) <= TOP_MIRROR_COLOR_CLOSE_DELTA &&
-        abs(pb - avgB) <= TOP_MIRROR_COLOR_CLOSE_DELTA
-    if (close) return color
-
-    // 上一帧色已几乎不在采样里，或新众数比「接近上一帧的像素」多 5% 以上 → 切换
-    // 对半开时两边接近，维持上一帧；页面真变色时 prevNearCount 会掉下去，能切走
-    if (prevNearCount * 20 < total || bestCount * 100 > prevNearCount * 105) {
-        return color
-    }
-    return prevColor
-}
 
 /**
  * 造一个 Android 网页宿主。
@@ -214,8 +123,8 @@ fun rememberAndroidWebHost(
         )
     }
     // 顶栏空白区：采样页面顶部一小段的主导底色（int 表示，无 bitmap 中间层）。
-    // 上一帧主导色（滞回用）
-    val lastTopMirrorColor = remember { intArrayOf(-1) }
+    // 上一帧主导色（滞回用）；0 表示还没有 —— 颜色恒带 alpha 0xFF，不可能是 0
+    val lastTopMirrorColor = remember { intArrayOf(0) }
     val edgeSampleHandler = remember { Handler(Looper.getMainLooper()) }
     val topMirrorVisiblePx = with(density) { currentConfig.contentTopPadding.roundToPx() }
     val pixelCopyInFlight = remember { AtomicBoolean(false) }
@@ -260,14 +169,18 @@ fun rememberAndroidWebHost(
                                 return@listener
                             }
                             if (result == PixelCopy.SUCCESS) {
-                                val target = pickDominantColor(raw, lastTopMirrorColor[0])
+                                // 直方图在 Rust 里直读位图内存；0 = 不可用，维持上一帧
+                                val prev = lastTopMirrorColor[0]
+                                val sampled = NativePixels.pickDominantColor(raw, prev, prev != 0)
+                                val target = if (sampled != 0) sampled else prev
                                 lastTopMirrorColor[0] = target
-                                // 每次采样直接上报采样色
+                                // 每次采样直接上报采样色；连上一帧也没有就给中性灰
+                                val shown = if (target != 0) target else TOP_MIRROR_FALLBACK_COLOR
                                 currentEvents.onTopColor(
                                     Color(
-                                        red = ((target ushr 16) and 0xFF) / 255f,
-                                        green = ((target ushr 8) and 0xFF) / 255f,
-                                        blue = (target and 0xFF) / 255f,
+                                        red = ((shown ushr 16) and 0xFF) / 255f,
+                                        green = ((shown ushr 8) and 0xFF) / 255f,
+                                        blue = (shown and 0xFF) / 255f,
                                         alpha = 1f
                                     )
                                 )
