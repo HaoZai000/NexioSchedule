@@ -27,9 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,21 +45,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -73,10 +64,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -98,10 +86,6 @@ import com.haooz.nexioui.textbutton.TextButton
 import com.haooz.chedule.ui.basic.OverlayDropdownMenu
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.text.miuix.Text
-import com.haooz.nexioui.motion.ArcBendShape
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
-import com.haooz.nexioui.motion.arcBend
-import com.haooz.nexioui.motion.arcBendSupported
 import com.haooz.chedule.ui.navigation.NAV_ENTER_DURATION
 import com.haooz.chedule.ui.navigation.NAV_ENTER_EASING
 import com.haooz.chedule.ui.navigation.NAV_EXIT_DURATION
@@ -113,7 +97,6 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.KEY_TODAY_INFO_CARDS
 import com.haooz.chedule.ui.utils.LocalLocationPermissionRequester
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
-import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.clipDuringTransition
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
@@ -131,9 +114,7 @@ import io.github.alexzhirkevich.compottie.rememberLottieComposition
 import io.github.alexzhirkevich.compottie.rememberLottiePainter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.PI
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.checkbox.Checkbox
 import com.haooz.nexioui.checkbox.CheckboxDefaults
@@ -931,379 +912,6 @@ private fun BasicSettingsCard(
             renderInRootScaffold = false,
             liquidGlassBackdrop = backdrop,
             dropdownColors = glassDropdownColors,
-        )
-    }
-}
-
-// ── 语言卡 → 设置页的横向翻转 ───────────────────────────────────────────────
-// 正反面共用同一套几何（OobeFlipFrame），p = 0.5 交接时两面的尺寸与位置完全重合：
-//   正面：被点的语言卡，绕 Y 轴 0° → 180° 翻出去，同时宽高从卡片长到整屏；
-//   背面：下一页按整屏排版，缩到当前可见窗口后 180° → 360° 翻回来；
-//   横向 U 型侧摆：先摆出去再收回来，像把卡片拎起来翻了个面。
-
-/** 翻转角：整张卡绕自身竖轴翻 180°。 */
-private const val OobeFlipDegrees = 180f
-
-/**
- * 相机距离按屏宽取比例：固定 40dp 在手机上约为屏宽 1/10，pad 上却近了数倍，
- * 翻到 90° 时透视会把正反两面各自撑成宽梯形，两面同时露出。按比例可跨屏宽保持同一透视强度。
- */
-private const val OobeFlipCameraWidthRatio = 0.1f
-
-/** 翻转动效时长（毫秒）。 */
-internal const val OobeFlipMotionMs = 520
-
-/** 起放大相位：从点击（p = 0）就开始从卡片长到整屏。 */
-private const val OobeFlipGrowStart = 0f
-
-/** U 型侧摆幅度（相对卡片宽度）。 */
-private const val OobeFlipDipRatio = 0.5f
-
-/** 卡片圆角（dp），与 miuix Card 一致。 */
-private const val OobeFlipCardCornerDp = 20f
-
-/** 第二段：翻转中上下的最大收缩量（dp），背面协议页专用，保持原值。 */
-private const val OobeFlipMaxCurveDp = 110f
-
-/**
- * 第一段：正面语言卡「左内凹 → 右鼓起」的最大弯曲幅度（相对半高，无量纲）。
- * 用比例而不是 dp：卡片高度远小于屏高，按绝对像素限幅会让两段的弯度对不上。
- */
-private const val OobeFlipFrontBend = 0.35f
-
-/** 降级「模糊切换」的起始模糊（dp）与缩放幅度；落定时都归零。 */
-private const val OobeFallbackBlurDp = 12f
-private const val OobeFallbackShrink = 0.04f
-
-/** 弧度强度：起始与落定为直边，翻到中段最弯。两段曲线共用这条时间线。 */
-private fun oobeFlipCurve(p: Float): Float = sin(PI.toFloat() * p)
-
-/** 展开相位：平滑 0 → 1。正反面的宽高与圆角都读它，保证三者在同一条曲线上。 */
-private fun oobeFlipGrow(p: Float): Float {
-    val t = ((p - OobeFlipGrowStart) / (1f - OobeFlipGrowStart)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
-
-private fun oobeFlipWidth(p: Float, cardWidth: Float, screenWidth: Float): Float =
-    cardWidth + (screenWidth - cardWidth) * oobeFlipGrow(p)
-
-private fun oobeFlipHeight(p: Float, cardHeight: Float, screenHeight: Float): Float =
-    cardHeight + (screenHeight - cardHeight) * oobeFlipGrow(p)
-
-/**
- * 一帧的翻转几何，正反面共用。
- *
- * 每帧都要重算，用可变实例复用以避免逐帧分配。
- */
-private class OobeFlipFrame {
-
-    /** 卡片面在屏幕上的尺寸 */
-    var width = 0f
-    var height = 0f
-
-    /** 背面图层等比缩放 */
-    var scale = 1f
-
-    /** 背面可见窗口（图层像素）与其中中心（屏幕像素） */
-    var visibleWidth = 0f
-    var visibleHeight = 0f
-    var centerX = 0f
-    var centerY = 0f
-
-    /** 横向 U 型侧摆量 */
-    var dip = 0f
-
-    fun update(
-        p: Float,
-        cardLeft: Float,
-        cardTop: Float,
-        cardWidth: Float,
-        cardHeight: Float,
-        screenWidth: Float,
-        screenHeight: Float,
-    ) {
-        val grown = oobeFlipGrow(p)
-        width = oobeFlipWidth(p, cardWidth, screenWidth)
-        height = oobeFlipHeight(p, cardHeight, screenHeight)
-        // 缩放基准取宽度：grow = 0 时正好缩成卡片宽，grow = 1 时正好整屏
-        scale = if (screenWidth > 0f) (width / screenWidth).coerceAtLeast(0.0001f) else 1f
-        dip = cardWidth * OobeFlipDipRatio * sin(PI.toFloat() * p)
-        visibleWidth = width / scale
-        visibleHeight = height / scale
-        // 中心从卡片中心平移到屏幕中心，同时叠 U 型侧摆
-        val startCenterX = cardLeft + cardWidth / 2f
-        val startCenterY = cardTop + cardHeight / 2f
-        centerX = startCenterX + (screenWidth / 2f - startCenterX) * grown + dip
-        centerY = startCenterY + (screenHeight / 2f - startCenterY) * grown
-    }
-}
-
-/**
- * 语言卡 → 设置页的横向 3D 翻转层。
- *
- * @param progress 翻转进度，0 = 语言卡的裸卡态，1 = 设置页铺满整屏
- * @param cardRect 被点击的语言卡在窗口中的矩形
- * @param origin 语言页自身的 root 坐标，用于把 [cardRect] 换算到本层坐标
- * @param language 正面替身卡显示的语言文案
- */
-@Composable
-internal fun OobeFlipLayer(
-    progress: () -> Float,
-    cardRect: Rect,
-    origin: Offset,
-    language: LanguagePref,
-    page: @Composable () -> Unit,
-) {
-    // AGSL/SkSL 是这段转场唯一的实现路径；能力探测（含 shader 编译）只在组合期做一次。
-    val shaderAvailable = remember { arcBendSupported() }
-    // 只有 Android < 33（无 AGSL）或 shader 编译失败才降级成模糊淡入切换；
-    // 桌面 / iOS / 鸿蒙走 SkSL 跑同一份 shader，这里同样拿到 true。
-    if (!shaderAvailable) {
-        OobeBlurCrossfade(progress = progress, content = page)
-        return
-    }
-
-    val densityScope = LocalDensity.current
-    val cornerPx = with(densityScope) { OobeFlipCardCornerDp.dp.toPx() }
-    val maxCurvePx = with(densityScope) { OobeFlipMaxCurveDp.dp.toPx() }
-    val screenCorners = rememberScreenCornerRadiiPx()
-    val frame = remember { OobeFlipFrame() }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val screenWidth = constraints.maxWidth.toFloat()
-        val screenHeight = constraints.maxHeight.toFloat()
-        val screenWidthDp = with(densityScope) { screenWidth.toDp() }
-        val screenHeightDp = with(densityScope) { screenHeight.toDp() }
-
-        val cardLeft = cardRect.left - origin.x
-        val cardTop = cardRect.top - origin.y
-        val cardWidth = cardRect.width.coerceAtLeast(1f)
-        val cardHeight = cardRect.height.coerceAtLeast(1f)
-
-        val revealShape = remember(cardWidth, cardHeight, screenWidth, screenHeight, cornerPx) {
-            OobeFlipRevealShape(
-                progress = progress,
-                cardWidth = cardWidth,
-                cardHeight = cardHeight,
-                screenWidth = screenWidth,
-                screenHeight = screenHeight,
-                screenCorners = screenCorners,
-                cornerPx = cornerPx,
-            )
-        }
-        // 正面卡圆角按两个轴各自反向补偿，见 OobeFlipCardShape
-        val cardCornerShape = remember(cardWidth, cardHeight, screenWidth, screenHeight, cornerPx) {
-            OobeFlipCardShape(progress, cardWidth, cardHeight, screenWidth, screenHeight, cornerPx)
-        }
-
-        // 背景压暗：翻转期间盖一层黑幕，退场的语言页被按下去，卡片面才立得住
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val p = progress()
-                    if (p < 1f) {
-                        val a = MORPH_BACKGROUND_DIM * p
-                        if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
-                    }
-                },
-        )
-
-        // 背面：下一页整页原样画在这里（不另拼一份壳），落定后它就是这一页本身
-        Box(
-            modifier = Modifier
-                .requiredSize(screenWidthDp, screenHeightDp)
-                .graphicsLayer {
-                    val p = progress()
-                    frame.update(
-                        p, cardLeft, cardTop, cardWidth, cardHeight, screenWidth, screenHeight,
-                    )
-                    cameraDistance = screenWidth * OobeFlipCameraWidthRatio
-                    // 轴心跟着可见窗口走，翻转始终绕卡片自身中心
-                    transformOrigin = TransformOrigin(
-                        frame.visibleWidth / 2f / screenWidth,
-                        frame.visibleHeight / 2f / screenHeight,
-                    )
-                    scaleX = frame.scale
-                    scaleY = frame.scale
-                    translationX = frame.centerX - frame.visibleWidth / 2f
-                    translationY = frame.centerY - frame.visibleHeight / 2f
-                    // 左边往后压、右边翘起来 = 负向角；背面接着翻回来
-                    rotationY = -OobeFlipDegrees * (1f + p)
-                    alpha = if (p > 0.5f) 1f else 0f
-                }
-                .arcBend(
-                    shape = ArcBendShape.RightShrink,
-                    amplitude = { maxCurvePx * oobeFlipCurve(progress()) },
-                    visible = { progress() > 0.5f },
-                )
-                .clip(revealShape),
-        ) { page() }
-
-        // 正面：被点的那张语言卡。落定后仍留在页面上方并被拉到整屏大小，
-        // 靠 alpha = 0 退出命中测试；否则它会把下面整页的点击全吃掉
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(cardLeft.roundToInt(), cardTop.roundToInt()) }
-                .size(
-                    with(densityScope) { cardWidth.toDp() },
-                    with(densityScope) { cardHeight.toDp() },
-                )
-                .graphicsLayer {
-                    val p = progress()
-                    frame.update(
-                        p, cardLeft, cardTop, cardWidth, cardHeight, screenWidth, screenHeight,
-                    )
-                    cameraDistance = screenWidth * OobeFlipCameraWidthRatio
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    // 左边往后压、右边翘起来
-                    rotationY = -OobeFlipDegrees * p
-                    // 与背面同一条尺寸曲线，p = 0.5 交接时两面重合
-                    scaleX = frame.width / cardWidth
-                    scaleY = frame.height / cardHeight
-                    translationX = frame.dip
-                    alpha = if (p <= 0.5f) 1f else 0f
-                }
-                // 第一段独立曲线：左内凹、右鼓起，动画里随 oobeFlipCurve 逐渐展开。
-                // 不再按卡片高度限幅，也不再与背面共用曲线。
-                .arcBend(
-                    shape = ArcBendShape.InwardOutward,
-                    amplitude = { OobeFlipFrontBend * oobeFlipCurve(progress()) },
-                    visible = { progress() <= 0.5f },
-                )
-                .clip(cardCornerShape),
-        ) {
-            Box(Modifier.fillMaxSize().background(Color.White)) {
-                OobeRow(
-                    label = when (language) {
-                        LanguagePref.ZH -> OnboardingStr.chinese()
-                        LanguagePref.ZH_TW, LanguagePref.ZH_HANT -> OnboardingStr.chineseTraditionalTw()
-                        LanguagePref.ZH_HK -> OnboardingStr.chineseTraditionalHk()
-                        LanguagePref.JA -> OnboardingStr.japanese()
-                        else -> OnboardingStr.english()
-                    },
-                )
-            }
-        }
-    }
-}
-
-/**
- * 兜底降级（Android < 33 或 shader 编译失败）：不做 3D 翻转和弯曲，
- * 只做引导页常见的「模糊淡入」切换
- */
-@Composable
-private fun OobeBlurCrossfade(
-    progress: () -> Float,
-    content: @Composable () -> Unit,
-) {
-    val density = LocalDensity.current
-    val maxBlurPx = remember(density) { with(density) { OobeFallbackBlurDp.dp.toPx() } }
-    val blurSupported = remember { isRenderEffectSupported() }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .drawBehind {
-                val p = progress()
-                // 压暗比翻转档轻一档；落定帧不画，避免露出黑色直角
-                if (p < 1f) {
-                    val a = MORPH_BACKGROUND_DIM * 0.5f * p
-                    if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
-                }
-            }
-            .graphicsLayer {
-                val p = progress().coerceIn(0f, 1f)
-                alpha = p
-                val scale = 1f - OobeFallbackShrink * (1f - p)
-                scaleX = scale
-                scaleY = scale
-                val radius = maxBlurPx * (1f - p)
-                renderEffect = if (blurSupported && radius > 0.01f) {
-                    BlurEffect(null, radius, radius, TileMode.Clamp)
-                } else {
-                    null
-                }
-            },
-    ) {
-        content()
-    }
-}
-
-/**
- * 正面卡的圆角裁切。
- *
- * 圆角会被外层的 scaleX/scaleY 一起拉长：翻到中段卡片已拉长数倍，20dp 圆角会变成
- * 上百 dp，看起来像被啃掉一块。这里按两个轴各自反向补偿。
- */
-private class OobeFlipCardShape(
-    private val progress: () -> Float,
-    private val cardWidth: Float,
-    private val cardHeight: Float,
-    private val screenWidth: Float,
-    private val screenHeight: Float,
-    private val cornerPx: Float,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val p = progress()
-        val scaleX = oobeFlipWidth(p, cardWidth, screenWidth) / cardWidth.coerceAtLeast(1f)
-        val scaleY = oobeFlipHeight(p, cardHeight, screenHeight) / cardHeight.coerceAtLeast(1f)
-        return Outline.Rounded(
-            RoundRect(
-                Rect(Offset.Zero, size),
-                CornerRadius(
-                    (cornerPx / scaleX).coerceIn(0f, size.width / 2f),
-                    (cornerPx / scaleY).coerceIn(0f, size.height / 2f),
-                ),
-            )
-        )
-    }
-}
-
-/**
- * 翻转落点页的可见窗口：宽度从卡片长到整屏，圆角同步收到屏幕圆角。
- *
- * 页面按整屏排版、由外层图层整体缩放，裁切发生在缩放之前，所以宽高与圆角都要先除以缩放。
- */
-private class OobeFlipRevealShape(
-    private val progress: () -> Float,
-    private val cardWidth: Float,
-    private val cardHeight: Float,
-    private val screenWidth: Float,
-    private val screenHeight: Float,
-    private val screenCorners: ScreenCornerRadiiPx,
-    private val cornerPx: Float,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val p = progress()
-        // 与图层缩放同一条公式
-        val scale = (oobeFlipWidth(p, cardWidth, screenWidth) / screenWidth.coerceAtLeast(1f))
-            .coerceAtLeast(0.0001f)
-        val width = oobeFlipWidth(p, cardWidth, screenWidth) / scale
-        val height = oobeFlipHeight(p, cardHeight, screenHeight) / scale
-        // 收尾是屏幕圆角；缩放后过小时以卡片圆角兜底
-        val corners = screenCorners
-            .coerceAtLeast(cornerPx)
-            .interpolateFrom(cornerPx, oobeFlipGrow(p))
-            .scaled(1f / scale)
-        return Outline.Rounded(
-            RoundRect(
-                left = 0f,
-                top = 0f,
-                right = width,
-                bottom = height,
-                topLeftCornerRadius = CornerRadius(corners.topLeft, corners.topLeft),
-                topRightCornerRadius = CornerRadius(corners.topRight, corners.topRight),
-                bottomRightCornerRadius = CornerRadius(corners.bottomRight, corners.bottomRight),
-                bottomLeftCornerRadius = CornerRadius(corners.bottomLeft, corners.bottomLeft),
-            )
         )
     }
 }
