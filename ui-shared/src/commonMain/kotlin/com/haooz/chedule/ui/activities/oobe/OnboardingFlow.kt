@@ -248,12 +248,8 @@ private fun OnboardingFlowContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                // 收尾图层：背景、页面、按钮一起走，不会露出下层页面
                 .graphicsLayer {
                     alpha = 1f - finishAlpha
-                    val shrink = 1f - OOBE_FINISH_SHRINK * finishScale
-                    scaleX = shrink
-                    scaleY = shrink
                     val radius = finishBlurPx * finishScale
                     renderEffect = if (blurSupported && radius > 0.01f) {
                         BlurEffect(null, radius, radius, TileMode.Clamp)
@@ -261,8 +257,11 @@ private fun OnboardingFlowContent(
                         null
                     }
                 }
-                // 圆角裁切须在缩放前作用于内容（置于 graphicsLayer 内层）；
-                // 若裁全屏圆角再缩到 0.8，内容四角会露出直角。
+                .graphicsLayer {
+                    val shrink = 1f - OOBE_FINISH_SHRINK * finishScale
+                    scaleX = shrink
+                    scaleY = shrink
+                }
                 .then(
                     if (finishing && finishClipShape != null) {
                         Modifier.clip(finishClipShape)
@@ -270,8 +269,6 @@ private fun OnboardingFlowContent(
                         Modifier
                     },
                 )
-                // 引导层独占触摸：这一层成为命中目标，下层应用收不到点击。
-                // 只占位、不消费事件——消费会把页内滚动当成「被父级抢走」而取消
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
