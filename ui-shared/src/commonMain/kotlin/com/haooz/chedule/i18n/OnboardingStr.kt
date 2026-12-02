@@ -15,11 +15,12 @@ object OnboardingStr {
     // ---- 设置语言 ----
     val languageTitle = L("设置语言", "Set language", "設定語言", "設定語言", "言語を設定")
     val languageDesc = L("选择您要使用的语言", "Choose the language you want to use", "選擇您要使用的語言", "選擇您要使用的語言", "使用する言語を選択してください")
-    val chinese = L("简体中文", "简体中文", "簡體中文", "簡體中文", "簡体中国語")
-    val chineseTraditionalTw = L("繁體中文（台灣）", "繁體中文（台灣）", "繁體中文（台灣）", "繁體中文（台灣）", "繁体中国語（台湾）")
-    val chineseTraditionalHk = L("繁體中文（香港）", "繁體中文（香港）", "繁體中文（香港）", "繁體中文（香港）", "繁体中国語（香港）")
-    val japanese = L("日本語", "日本語", "日本語", "日本語", "日本語")
-    val english = L("English", "English", "English", "English", "英語")
+    // 语言名一律用各自语言的原生写法：界面切到任何语言，这五项的写法都保持不变。
+    val chinese = L("简体中文", "简体中文")
+    val chineseTraditionalTw = L("繁體中文（台灣）", "繁體中文（台灣）")
+    val chineseTraditionalHk = L("繁體中文（香港）", "繁體中文（香港）")
+    val japanese = L("日本語", "日本語")
+    val english = L("English", "English")
 
     // ---- 协议与声明 ----
     val termsTitle = L("协议与声明", "Terms & Statements", "協議與宣告", "協議與聲明", "規約と声明")

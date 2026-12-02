@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -75,6 +74,7 @@ import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.i18n.LanguagePref
+import com.haooz.chedule.i18n.OnboardingStr
 import com.haooz.chedule.ui.components.text.miuix.Text
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
@@ -90,9 +90,11 @@ import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.pressfeedback.SinkFeedback
+import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.textbutton.TextButton
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -314,6 +316,15 @@ fun HyperOSActivationScreen(
             Languages.firstOrNull { it.pref == AppLanguage.pref }
                 ?: Languages.first { it.pref == AppLanguage.systemPref },
         )
+    }
+    // 点卡片即刻生效：全局语言一改，标题、列表项与后续设置页文案当场按新语言重组，
+    // 不必等「继续」；同时落盘，退回欢迎页再进也还是这一项。
+    val pickLanguage: (LanguagePref) -> Unit = { pref ->
+        val lang = Languages.firstOrNull { it.pref == pref } ?: Languages.first()
+        if (selected.pref != lang.pref) {
+            selected = lang
+            selectLanguage(lang.pref)
+        }
     }
     // 每张卡的形变起点（矩形 / 圆角 / 内容快照）：点「继续」时用选中那张
     val cardSources = remember { mutableMapOf<LanguagePref, LanguageCardSource>() }
@@ -544,19 +555,15 @@ fun HyperOSActivationScreen(
                 .graphicsLayer(headerAnim),
         )
 
-        Text(
-            text = if (AppLanguage.isZh) "设置语言" else "Choose language",
-            color = Color(0xE6000000),
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.SansSerif,
-            textAlign = TextAlign.Center,
+        // 标题：96dp 定高带内上下居中 + 左右居中。换语言时新旧两条都锁在同一中线上缩放淡变，
+        // 不用通用 TextMotionBox —— 它按「贴顶」落字（多行正文首行不动），标题行数一变就会往上跳。
+        LanguageTitleText(
+            text = OnboardingStr.languageTitle(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = headerTop, start = 12.dp, end = 12.dp)
                 .fillMaxWidth()
                 .height(TitleHeight)
-                .wrapContentHeight(Alignment.CenterVertically)
                 .zIndex(2f)
                 .graphicsLayer(headerAnim),
         )
@@ -578,7 +585,7 @@ fun HyperOSActivationScreen(
                             onClick = { backToWelcome() },
                             backdrop = glassBackdrop,
                             icon = NexioIcons.ChevronBackward,
-                            contentDescription = if (AppLanguage.isZh) "返回" else "Back",
+                            contentDescription = OnboardingStr.back(),
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .padding(start = 16.dp),
@@ -616,7 +623,7 @@ fun HyperOSActivationScreen(
                         LanguageRow(
                             text = language.label(),
                             selected = selected.pref == language.pref,
-                            onClick = { selected = language },
+                            onClick = { pickLanguage(language.pref) },
                             onSource = { cardSources[language.pref] = it },
                             modifier = Modifier
                                 .padding(bottom = CardGap)
@@ -629,7 +636,7 @@ fun HyperOSActivationScreen(
                     LanguageRow(
                         text = language.label(),
                         selected = selected.pref == language.pref,
-                        onClick = { selected = language },
+                        onClick = { pickLanguage(language.pref) },
                         onSource = { cardSources[language.pref] = it },
                         modifier = Modifier
                             .padding(bottom = CardGap)
@@ -693,7 +700,7 @@ fun HyperOSActivationScreen(
                 listWidth = listWidth,
                 listState = listState,
                 selectedPref = selected.pref,
-                onSelect = { selected = Languages.first() },
+                onSelect = { pickLanguage(Languages.first().pref) },
             )
         }
 
@@ -734,7 +741,7 @@ fun HyperOSActivationScreen(
             CompositionLocalProvider(LocalForcedDarkTheme provides false) {
                 AppNexioTheme(colors = rememberAppThemeColors(isDark = false, monetEnabled = false)) {
                     TextButton(
-                        text = if (AppLanguage.isZh) "继续" else "Next",
+                        text = OnboardingStr.next(),
                         backdrop = continueBackdrop,
                         enabled = nextEnabled,
                         minHeight = 50.dp,
@@ -942,6 +949,81 @@ private fun BoxScope.CardMorphOverlay(
     }
 }
 
+/** 标题换字时长（ms） */
+private const val TITLE_MOTION_MILLIS = 280
+/** 标题换字的缩放幅度 */
+private const val TITLE_MOTION_SCALE = 0.05f
+/** 标题换字的模糊峰值（dp） */
+private val TITLE_MOTION_BLUR = 8.dp
+
+/** 语言页标题 */
+@Composable
+private fun LanguageTitleText(text: String, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(text) }
+    var outgoing by remember { mutableStateOf<String?>(null) }
+    val progress = remember { Animatable(1f) }
+    val blurSupported = remember { isRenderEffectSupported() }
+    LaunchedEffect(text) {
+        if (text == shown) return@LaunchedEffect
+        // 连点换语言：接着当前进度走而不是从 0 重来，正在淡入的那条不会闪一下
+        if (progress.value >= 1f) progress.snapTo(0f)
+        outgoing = shown
+        shown = text
+        progress.animateTo(1f, tween(TITLE_MOTION_MILLIS, easing = FastOutSlowInEasing))
+        outgoing = null
+    }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        outgoing?.let { old ->
+            LanguageTitleLayer(
+                text = old,
+                modifier = Modifier.graphicsLayer {
+                    val p = progress.value
+                    alpha = 1f - p
+                    val s = 1f - TITLE_MOTION_SCALE * p
+                    scaleX = s
+                    scaleY = s
+                    val blurPx = TITLE_MOTION_BLUR.toPx() * p
+                    renderEffect = if (blurSupported && blurPx > 0.01f) {
+                        BlurEffect(null, blurPx, blurPx, TileMode.Decal)
+                    } else {
+                        null
+                    }
+                },
+            )
+        }
+        LanguageTitleLayer(
+            text = shown,
+            modifier = Modifier.graphicsLayer {
+                val p = progress.value
+                alpha = p
+                val s = 1f - TITLE_MOTION_SCALE * (1f - p)
+                scaleX = s
+                scaleY = s
+                val blurPx = TITLE_MOTION_BLUR.toPx() * (1f - p)
+                renderEffect = if (blurSupported && blurPx > 0.01f) {
+                    BlurEffect(null, blurPx, blurPx, TileMode.Decal)
+                } else {
+                    null
+                }
+            },
+        )
+    }
+}
+
+/** 标题的一层文字：铺满宽度、逐行居中，配合外层盒子的 Center 对齐即上下左右都居中。 */
+@Composable
+private fun LanguageTitleLayer(text: String, modifier: Modifier = Modifier) {
+    NexioText(
+        text = text,
+        color = Color(0xE6000000),
+        fontSize = 32.sp,
+        fontWeight = FontWeight.Medium,
+        fontFamily = FontFamily.SansSerif,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
 /** 形变按钮 → 语言首项卡片后交给列表项。 */
 
 @Composable
@@ -950,9 +1032,9 @@ private fun LanguageRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: androidx.compose.ui.unit.Dp? = null,
-    height: androidx.compose.ui.unit.Dp? = null,
-    cornerRadius: androidx.compose.ui.unit.Dp? = null,
+    width: Dp? = null,
+    height: Dp? = null,
+    cornerRadius: Dp? = null,
     contentAlpha: Float = 1f,
     /** 上报卡片的形变起点（根坐标矩形 + 实际圆角 + 内容快照）：宿主用它做「卡片 → 全屏」形变。 */
     onSource: ((LanguageCardSource) -> Unit)? = null,

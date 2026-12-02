@@ -52,10 +52,11 @@ object CommonStr {
     val language = L("语言", "Language", "語言", "語言", "言語")
     val appLanguage = L("应用语言", "App Language", "應用語言", "應用語言", "アプリの言語")
     // 语言名称用各自语言的原生写法，不随界面语言变化；「跟随系统」是界面文案，照常本地化。
+    // 五条语言名在每种界面语言下都写同一个原生名称：切换语言时列表只换选中项，不换写法。
     val followSystem = L("跟随系统", "Follow system", "跟隨系統", "跟隨系統", "システムに従う")
-    val simplifiedChinese = L("简体中文", "简体中文", "簡體中文", "簡體中文", "簡体中国語")
-    val traditionalChineseTw = L("繁體中文（台灣）", "繁體中文（台灣）", "繁體中文（台灣）", "繁體中文（台灣）", "繁体中国語（台湾）")
-    val traditionalChineseHk = L("繁體中文（香港）", "繁體中文（香港）", "繁體中文（香港）", "繁體中文（香港）", "繁体中国語（香港）")
-    val japanese = L("日本語", "日本語", "日本語", "日本語", "日本語")
-    val english = L("English", "English", "English", "English", "英語")
+    val simplifiedChinese = L("简体中文", "简体中文")
+    val traditionalChineseTw = L("繁體中文（台灣）", "繁體中文（台灣）")
+    val traditionalChineseHk = L("繁體中文（香港）", "繁體中文（香港）")
+    val japanese = L("日本語", "日本語")
+    val english = L("English", "English")
 }
