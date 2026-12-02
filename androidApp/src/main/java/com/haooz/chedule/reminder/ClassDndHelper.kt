@@ -1,10 +1,12 @@
-// 上课勿扰状态机：
-// - 进课堂快照系统原状态（铃声+勿扰两条通道），写入一次目标档位
-// - 课堂期间只观察：用户改过就不再强行写回，也不销毁快照
-// - 下课/离课堂时校验：状态仍是本应用写入值才还原快照，否则视为用户已接管
-// - 两条通道互联动（静音⇄勿扰），快照与还原都要覆盖两条，只还原一条会把另一条留在勿扰态
-// - 关开关/切档位属应用内明确指令，无条件还原；切档位沿用原快照不重取
-// - 通知/超级岛按钮手动接管：课堂外保持到用户再点一次，进课堂转交课堂生命周期
+// 上课勿扰，只有四个动作：
+// 1. 上课：记下当前铃声 + 勿扰（课前快照），切到设定档位，再记下切换后的实测值
+// 2. 课中：什么都不做——不检查、不对账、不重写
+// 3. 下课：逐通道比对。当前值仍等于切换后的值，说明用户没动过，还原成课前快照；
+//    被改过的那条就跳过，交给用户自己
+// 4. 还原写不回去就保留会话重试：
+//    - 权限还在、只是写失败（Android 17 后台限制）：5 分钟一次，从第一次失败算起超过 15 分钟
+//      仍未成功就强制写回「响铃 + 允许全部」；强写也失败就继续留着会话自愈
+//    - 权限被收回：写什么都不会生效，不排闹钟也不强写，留会话等下一次对账
 package com.haooz.chedule.reminder
 
 import android.app.AlarmManager
@@ -20,10 +22,12 @@ import android.widget.Toast
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.storage.KeyValueEditor
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.util.DndSessionPolicy
 import com.haooz.chedule.i18n.AndroidNotifStr
 import com.haooz.chedule.shizuku.ShizukuManager
+import com.haooz.chedule.ui.utils.ApiCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -34,30 +38,46 @@ object ClassDndHelper {
     private const val TAG = "ClassDndHelper"
     private const val PREFS_NAME = "course_reminder_prefs"
 
-    // —— 会话状态 ——
-    private const val KEY_APPLIED = "dnd_applied_by_app"
-    private const val KEY_APPLIED_MODE = "dnd_applied_mode"
-    // 接管前系统的原始值；只在接管那一刻记一次，用户课中改动不会污染快照
-    private const val KEY_ORIGINAL_RINGER = "dnd_original_ringer_mode"
-    private const val KEY_ORIGINAL_FILTER = "dnd_original_interruption_filter"
-    // 接管后两条通道各自的实际呈现值，用来判断「有没有被用户动过」。
-    // 缺这两个键说明是旧会话，按「次通道未观测」处理 —— 一律还原，否则泄漏没人收。
-    private const val KEY_SET_RINGER = "dnd_set_ringer"
-    private const val KEY_SET_FILTER = "dnd_set_filter"
-    // 旧会话只记了主通道，仅用于兼容读取，新会话不再写
-    private const val KEY_SET_STATE = "dnd_set_state"
-    private const val KEY_APPLIED_AT = "dnd_applied_at"
-    private const val KEY_CLASS_END_AT = "dnd_class_end_at"
-    private const val KEY_TEMP = "dnd_temp_session"
+    // —— 会话：`KEY_MODE` 存在即表示有会话 ——
+    private const val KEY_MODE = "dnd_mode"
+    /** 会话该结束的时刻：真实下课时间，或手动开启的保持期限 */
+    private const val KEY_ENDS_AT = "dnd_ends_at"
+    /** 课前快照，下课还原到这里 */
+    private const val KEY_BEFORE_RINGER = "dnd_before_ringer"
+    private const val KEY_BEFORE_FILTER = "dnd_before_filter"
+    /** 切换后实测值，下课拿它和当前值比对 */
+    private const val KEY_AFTER_RINGER = "dnd_after_ringer"
+    private const val KEY_AFTER_FILTER = "dnd_after_filter"
+
+    /** 手动关掉后本节课内不再自动开启的时刻 */
     private const val KEY_SUPPRESS_UNTIL = "dnd_suppress_until"
-    private const val KEY_MANUAL = "dnd_manual_by_user"
-    private const val KEY_MANUAL_AT = "dnd_manual_at"
-    private const val KEY_DEFER_AT = "dnd_defer_at"
+    /** 第一次还原失败的时刻；从这一刻起算强制写回默认的期限 */
+    private const val KEY_RETRY_FROM = "dnd_retry_from"
+    /** 日志去重：`yyyyMMdd:原因` */
     private const val KEY_WARN_SENT = "dnd_warn_sent"
 
-    private const val MANUAL_HOLD_MAX_MS = 8 * 60 * 60 * 1000L
-    private const val DEFER_ABANDON_MS = 12 * 60 * 60 * 1000L
-    private const val OBSERVE_DELAY_MS = 1500L
+    // —— 旧版本的会话键，只在升级时读一次，迁移完就删 ——
+    private const val KEY_LEGACY_APPLIED = "dnd_applied_by_app"
+    private const val KEY_LEGACY_MODE = "dnd_applied_mode"
+    private const val KEY_LEGACY_ORIG_RINGER = "dnd_original_ringer_mode"
+    private const val KEY_LEGACY_ORIG_FILTER = "dnd_original_interruption_filter"
+    private const val KEY_LEGACY_SET_RINGER = "dnd_set_ringer"
+    private const val KEY_LEGACY_SET_FILTER = "dnd_set_filter"
+    private const val KEY_LEGACY_SET_STATE = "dnd_set_state"
+    private const val KEY_LEGACY_CLASS_END = "dnd_class_end_at"
+    // 下面几个旧键迁移时顺手清掉：新实现不读，留着只会误导下一个改这段的人
+    private const val KEY_LEGACY_APPLIED_AT = "dnd_applied_at"
+    private const val KEY_LEGACY_TEMP = "dnd_temp_session"
+    private const val KEY_LEGACY_MANUAL = "dnd_manual_by_user"
+    private const val KEY_LEGACY_MANUAL_AT = "dnd_manual_at"
+    private const val KEY_LEGACY_DEFER_AT = "dnd_defer_at"
+
+    /** 手动接管最多保持这么久，避免一次误触把勿扰挂一整天 */
+    private const val MANUAL_HOLD_MS = 8 * 60 * 60 * 1000L
+    /** 还原失败后隔这么久再试一次 */
+    private const val RESTORE_RETRY_MS = 5 * 60 * 1000L
+    /** 从第一次还原失败算起，超过这么久还没成功就强制写回默认，不再等 */
+    private const val RESTORE_FORCE_MS = 15 * 60 * 1000L
 
     private const val RC_DND_START_BASE = 30000
     private const val RC_DND_END_BASE = 40000
@@ -65,7 +85,7 @@ object ClassDndHelper {
     private const val RC_DND_TEST_START = 50001
     private const val RC_DND_TEST_END = 50002
     private const val RC_DND_SESSION_END = 50003
-    // 闹钟登记表：课程删除/换课表后 id 变化，只按当前课程取消会留下孤儿闹钟
+    private const val RC_DND_RESTORE_RETRY = 50004
     private const val PREF_ALARM_REGISTRY = "reminder_alarm_registry"
     private const val KEY_DND_RCS = "class_dnd_rcs"
 
@@ -75,8 +95,7 @@ object ClassDndHelper {
     const val MODE_SILENT = 1
     const val MODE_PRIORITY = 2
 
-    /** 提醒设置的存储入口。 */
-    private fun prefs(context: Context): KeyValueStore = AppStorage.store(PREFS_NAME)
+    private fun prefs(): KeyValueStore = AppStorage.store(PREFS_NAME)
 
     private fun notificationManager(context: Context) =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -84,47 +103,140 @@ object ClassDndHelper {
     private fun audioManager(context: Context) =
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-    private fun currentMode(context: Context): Int = CourseRepository().getClassDndMode()
+    private fun currentMode(): Int = CourseRepository().getClassDndMode()
 
-    fun isDndPermissionGranted(context: Context): Boolean {
-        return try {
-            notificationManager(context).isNotificationPolicyAccessGranted
-        } catch (e: Exception) {
-            NexioLog.e(TAG, "Failed to query notification policy access", e)
-            false
-        }
+    fun isDndPermissionGranted(context: Context): Boolean = try {
+        notificationManager(context).isNotificationPolicyAccessGranted
+    } catch (e: Exception) {
+        NexioLog.e(TAG, "Failed to query notification policy access", e)
+        false
     }
 
     /**
      * 三个档位都要「免打扰访问权限」：DND/PRIORITY 走 setInterruptionFilter（M 起受限），
      * SILENT 走 setRingerMode，N 起同样被判定为「切换勿扰」而未授权直接抛 SecurityException。
-     * 所需 API 均低于 minSdk 26，无需版本分支。
      */
     private fun canWriteState(context: Context): Boolean = isDndPermissionGranted(context)
 
-    // 只看本应用是否登记接管，不受用户手动改系统的影响
-    fun isDndAppliedByApp(context: Context): Boolean {
-        return prefs(context).getBoolean(KEY_APPLIED, false)
+    // ————————————————————————— 会话 —————————————————————————
+
+    /** 一次接管：切到哪个档位、什么时候结束、课前是什么、切换后是什么。 */
+    private class Session(
+        val mode: Int,
+        val endsAt: Long,
+        val before: Pair<Int?, Int?>,
+        val after: Pair<Int?, Int?>,
+    ) {
+        fun beforeOf(silent: Boolean) = if (silent) before.first else before.second
+        fun afterOf(silent: Boolean) = if (silent) after.first else after.second
+
+        /** `after` 两条都为空 = 不确定我们写没写成（接管未验证） */
+        val unverified get() = after.first == null && after.second == null
     }
 
-    private fun isTempSession(context: Context): Boolean {
-        val p = prefs(context)
-        return p.getBoolean(KEY_TEMP, false) && p.getBoolean(KEY_APPLIED, false)
+    private fun readSession(): Session? {
+        val p = prefs()
+        if (!p.contains(KEY_MODE)) return null
+        fun intOrNull(key: String) = if (p.contains(key)) p.getInt(key, 0) else null
+        return Session(
+            mode = p.getInt(KEY_MODE, MODE_SILENT),
+            endsAt = p.getLong(KEY_ENDS_AT, 0L),
+            before = intOrNull(KEY_BEFORE_RINGER) to intOrNull(KEY_BEFORE_FILTER),
+            after = intOrNull(KEY_AFTER_RINGER) to intOrNull(KEY_AFTER_FILTER),
+        )
     }
 
-    /** 目标档位对应的系统值 */
-    private fun targetState(mode: Int): Int = when (mode) {
-        MODE_SILENT -> AudioManager.RINGER_MODE_SILENT
-        MODE_DND -> NotificationManager.INTERRUPTION_FILTER_NONE
-        MODE_PRIORITY -> NotificationManager.INTERRUPTION_FILTER_PRIORITY
-        else -> AudioManager.RINGER_MODE_SILENT
+    /** 清掉旧版本残留的会话 */
+    private fun sweepLegacySession(context: Context): Boolean {
+        val p = prefs()
+        if (!p.getBoolean(KEY_LEGACY_APPLIED, false)) return true
+        // 已经有新会话就不可能还留着旧标记，防御性清一下旧键就行
+        if (p.contains(KEY_MODE)) {
+            clearLegacyKeys(p)
+            return true
+        }
+        if (!canWriteState(context)) {
+            warnOnce("legacy_sweep_blocked", "legacy session pending: notification policy access revoked")
+            return false
+        }
+
+        NexioLog.w(TAG, "legacy session found, forcing defaults")
+        // 顺序：先关勿扰，再写铃声。关勿扰时系统会自己恢复铃声，先写会被随后的联动覆盖
+        val filterOk = writeFilter(context, NotificationManager.INTERRUPTION_FILTER_ALL)
+        val ringerOk = writeRingerMode(context, AudioManager.RINGER_MODE_NORMAL)
+        if (!filterOk || !ringerOk) {
+            warnOnce("legacy_sweep_failed", "legacy session: forcing defaults ignored by system, retry later")
+            return false
+        }
+        clearLegacyKeys(p)
+        return true
     }
 
-    // ————————————————————————— 读写两条系统通道 —————————————————————————
+    private fun clearLegacyKeys(p: KeyValueStore) {
+        p.edit {
+            remove(KEY_LEGACY_APPLIED)
+            remove(KEY_LEGACY_MODE)
+            remove(KEY_LEGACY_ORIG_RINGER)
+            remove(KEY_LEGACY_ORIG_FILTER)
+            remove(KEY_LEGACY_SET_RINGER)
+            remove(KEY_LEGACY_SET_FILTER)
+            remove(KEY_LEGACY_SET_STATE)
+            remove(KEY_LEGACY_CLASS_END)
+            remove(KEY_LEGACY_APPLIED_AT)
+            remove(KEY_LEGACY_TEMP)
+            remove(KEY_LEGACY_MANUAL)
+            remove(KEY_LEGACY_MANUAL_AT)
+            remove(KEY_LEGACY_DEFER_AT)
+        }
+    }
 
-    /** 读取主通道（本档位直接写入的那一条）；读不到返回 null，调用方据此放弃干预而非误伤用户设置 */
-    private fun readCurrentState(context: Context, mode: Int): Int? =
-        if (mode == MODE_SILENT) readRingerMode(context) else readFilter(context)
+    private fun commitSession(
+        mode: Int,
+        endsAt: Long,
+        before: Pair<Int?, Int?>,
+        after: Pair<Int?, Int?>,
+    ) {
+        prefs().edit {
+            putInt(KEY_MODE, mode)
+            putLong(KEY_ENDS_AT, endsAt)
+            putPair(KEY_BEFORE_RINGER, KEY_BEFORE_FILTER, before)
+            putPair(KEY_AFTER_RINGER, KEY_AFTER_FILTER, after)
+            remove(KEY_SUPPRESS_UNTIL)
+            remove(KEY_RETRY_FROM)
+        }
+    }
+
+    private fun KeyValueEditor.putPair(ringerKey: String, filterKey: String, values: Pair<Int?, Int?>) {
+        remove(ringerKey)
+        remove(filterKey)
+        values.first?.let { putInt(ringerKey, it) }
+        values.second?.let { putInt(filterKey, it) }
+    }
+
+    private fun clearSession() {
+        prefs().edit {
+            remove(KEY_MODE)
+            remove(KEY_ENDS_AT)
+            remove(KEY_BEFORE_RINGER)
+            remove(KEY_BEFORE_FILTER)
+            remove(KEY_AFTER_RINGER)
+            remove(KEY_AFTER_FILTER)
+            remove(KEY_RETRY_FROM)
+        }
+    }
+
+    /**
+     * 本应用是否（可能）正持有系统状态。
+     *
+     * 旧版本残留的标记也算：那时手机多半正被我们静音，只是新版本还不知道。
+     * 返回 true 才能让界面回到前台时把 [applyCurrentState] 叫起来做清理。
+     */
+    fun isDndAppliedByApp(): Boolean {
+        val p = prefs()
+        return p.contains(KEY_MODE) || p.getBoolean(KEY_LEGACY_APPLIED, false)
+    }
+
+    // ————————————————————————— 读写两条通道 —————————————————————————
 
     private fun readRingerMode(context: Context): Int? = try {
         audioManager(context).ringerMode
@@ -140,29 +252,11 @@ object ClassDndHelper {
         null
     }
 
-    /** 接管后某条通道的实际呈现值；没观测过返回 null，该通道就不参与「用户有没有动过」的判定 */
-    private fun appliedRinger(context: Context): Int? =
-        prefs(context).takeIf { it.contains(KEY_SET_RINGER) }?.getInt(KEY_SET_RINGER, 0)
-
-    private fun appliedFilter(context: Context): Int? =
-        prefs(context).takeIf { it.contains(KEY_SET_FILTER) }?.getInt(KEY_SET_FILTER, 0)
-
-    /** 主通道的期望值：优先用接管时的实测值，旧会话退回 KEY_SET_STATE，都没有则退回理论值 */
-    private fun appliedState(context: Context, mode: Int): Int {
-        val observed = if (mode == MODE_SILENT) appliedRinger(context) else appliedFilter(context)
-        if (observed != null) return observed
-        val p = prefs(context)
-        return if (p.contains(KEY_SET_STATE)) p.getInt(KEY_SET_STATE, targetState(mode)) else targetState(mode)
-    }
-
-    /**
-     * 次通道（被联动带起来的那一条）是否被用户动过。
-     * SILENT 档写的是铃声、勿扰是次通道；DND/PRIORITY 反之。没观测过就不算动过。
-     */
-    private fun secondaryChannelTouched(context: Context, mode: Int): Boolean {
-        val set = if (mode == MODE_SILENT) appliedFilter(context) else appliedRinger(context)
-        val current = if (mode == MODE_SILENT) readFilter(context) else readRingerMode(context)
-        return DndSessionPolicy.secondaryTouched(set, current)
+    private fun targetState(mode: Int): Int = when (mode) {
+        MODE_SILENT -> AudioManager.RINGER_MODE_SILENT
+        MODE_DND -> NotificationManager.INTERRUPTION_FILTER_NONE
+        MODE_PRIORITY -> NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        else -> AudioManager.RINGER_MODE_SILENT
     }
 
     /**
@@ -194,274 +288,164 @@ object ClassDndHelper {
         return applied
     }
 
-    private fun writeState(context: Context, mode: Int): Boolean {
-        return try {
-            when (mode) {
-                MODE_SILENT -> return writeRingerMode(context, AudioManager.RINGER_MODE_SILENT)
-                MODE_DND -> {
-                    notificationManager(context)
-                        .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
-                }
-                MODE_PRIORITY -> {
-                    notificationManager(context)
-                        .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-                }
-            }
-            true
+    /**
+     * 写勿扰过滤器并确认真的生效。
+     *
+     * 和铃声一样读回确认：只看「没抛异常」的话，权限被回收的机型上会静默失败，
+     * 快照随即被清掉，手机就一直挂在勿扰里——这正是用户报的「下课了还静音」。
+     * 读不到就当成功，别把一次读失败放大成整轮重试。
+     */
+    private fun writeFilter(context: Context, target: Int): Boolean {
+        // 已经是目标值就别写：既省一次系统调用，也避免「还原未改动的通道」被误判成失败
+        return readFilter(context) == target || try {
+            notificationManager(context).setInterruptionFilter(target)
+            readFilter(context)?.let { it == target } ?: true
         } catch (e: Exception) {
-            NexioLog.e(TAG, "Failed to write system state for mode=$mode", e)
+            NexioLog.w(TAG, "Failed to write interruption filter $target", e)
             false
         }
     }
 
-    // ————————————————————————— 快照与还原 —————————————————————————
-
-    private fun commitSession(
-        context: Context,
-        mode: Int,
-        windowEnd: Long,
-        original: Pair<Int?, Int?>? = null
-    ) {
-        prefs(context).edit {
-            putBoolean(KEY_APPLIED, true)
-            putInt(KEY_APPLIED_MODE, mode)
-            putLong(KEY_APPLIED_AT, System.currentTimeMillis())
-            putLong(KEY_CLASS_END_AT, windowEnd)
-            remove(KEY_SET_STATE)
-            remove(KEY_SET_RINGER)
-            remove(KEY_SET_FILTER)
-            remove(KEY_TEMP)
-            remove(KEY_MANUAL)
-            remove(KEY_MANUAL_AT)
-            remove(KEY_DEFER_AT)
-            remove(KEY_SUPPRESS_UNTIL)
-            if (original != null) {
-                remove(KEY_ORIGINAL_RINGER)
-                remove(KEY_ORIGINAL_FILTER)
-                original.first?.let { putInt(KEY_ORIGINAL_RINGER, it) }
-                original.second?.let { putInt(KEY_ORIGINAL_FILTER, it) }
-            }
+    private fun writeMode(context: Context, mode: Int): Boolean =
+        if (mode == MODE_SILENT) {
+            writeRingerMode(context, AudioManager.RINGER_MODE_SILENT)
+        } else {
+            writeFilter(context, targetState(mode))
         }
-    }
 
-    /** 还原铃声模式到快照值；没有快照视为无需还原。从静音切回正常同样属于「切换勿扰」 */
-    private fun restoreRinger(context: Context): Boolean {
-        val p = prefs(context)
-        if (!p.contains(KEY_ORIGINAL_RINGER)) return true
-        if (!canWriteState(context)) {
-            warnOnce(context, "restore_ringer", "Cannot restore ringer: notification policy access revoked")
-            return false
-        }
-        val original = p.getInt(KEY_ORIGINAL_RINGER, AudioManager.RINGER_MODE_NORMAL)
-        return writeRingerMode(context, original)
-    }
+    // ————————————————————————— 接管 —————————————————————————
 
-    /** 还原勿扰过滤值到快照值；没有快照视为无需还原。还原快照而非粗暴 ALL，用户可能原本就开着 PRIORITY/ALARMS */
-    private fun restoreFilter(context: Context): Boolean {
-        val p = prefs(context)
-        if (!p.contains(KEY_ORIGINAL_FILTER)) return true
-        if (!canWriteState(context)) {
-            warnOnce(context, "restore_filter", "Cannot restore filter: notification policy access revoked")
-            return false
-        }
-        val original = p.getInt(KEY_ORIGINAL_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
-        return try {
-            notificationManager(context).setInterruptionFilter(original)
-            true
-        } catch (e: Exception) {
-            NexioLog.e(TAG, "Failed to restore filter to $original", e)
-            false
-        }
-    }
-
-    private fun observeChannels(context: Context) {
-        val p = prefs(context)
-        if (p.contains(KEY_SET_RINGER) && p.contains(KEY_SET_FILTER)) return
-        if (System.currentTimeMillis() - p.getLong(KEY_APPLIED_AT, 0L) < OBSERVE_DELAY_MS) return
-        val ringer = readRingerMode(context) ?: return
-        val filter = readFilter(context) ?: return
-        p.edit {
-            putInt(KEY_SET_RINGER, ringer)
-            putInt(KEY_SET_FILTER, filter)
-        }
-    }
-
-    private fun clearSession(context: Context) {
-        prefs(context).edit {
-            putBoolean(KEY_APPLIED, false)
-            remove(KEY_APPLIED_MODE)
-            remove(KEY_APPLIED_AT)
-            remove(KEY_CLASS_END_AT)
-            remove(KEY_ORIGINAL_RINGER)
-            remove(KEY_ORIGINAL_FILTER)
-            remove(KEY_SET_STATE)
-            remove(KEY_SET_RINGER)
-            remove(KEY_SET_FILTER)
-            remove(KEY_TEMP)
-            remove(KEY_MANUAL)
-            remove(KEY_MANUAL_AT)
-            remove(KEY_DEFER_AT)
-        }
-    }
-
-    private fun hasSessionData(p: KeyValueStore): Boolean =
-        p.contains(KEY_APPLIED_MODE) || p.contains(KEY_APPLIED_AT) ||
-            p.contains(KEY_CLASS_END_AT) || p.contains(KEY_ORIGINAL_RINGER) ||
-            p.contains(KEY_ORIGINAL_FILTER) || p.contains(KEY_SET_STATE) ||
-            p.contains(KEY_SET_RINGER) || p.contains(KEY_SET_FILTER) ||
-            p.contains(KEY_TEMP) || p.contains(KEY_MANUAL) ||
-            p.contains(KEY_MANUAL_AT) || p.contains(KEY_DEFER_AT)
-
-    // ————————————————————————— 接管与交还 —————————————————————————
-
-    private fun takeOver(context: Context): Boolean {
-        val mode = currentMode(context)
+    /**
+     * 上课：快照 → 先落会话 → 切档位 → 补实测值。
+     *
+     * 顺序很重要：`setInterruptionFilter` 是跨进程调用，`currentInterruptionFilter` 的读回会滞后
+     * （旧实现专门留了 1.5s 的观测窗口）。如果先写再记账，一旦「写进去了但读回还是旧值」，
+     * 就会返回失败、不落会话，而下课没有任何代码会去还原——手机会永久停在勿扰里。
+     *
+     * 所以先把会话写进去，`after` 留空表示「不确定写没写成」。留空的会话在下课时不比对、
+     * 一律按快照还原：写成了就还原回去，没写成就是空操作，两种结果都安全。
+     *
+     * 两条通道都要记。看起来只需要记写入的那条，但 `setInterruptionFilter(NONE)` 会**连带**把铃声
+     * 改成静音，只还原过滤器会把被带起来的铃声留在静音态。
+     */
+    private fun takeOver(context: Context, endsAt: Long): Boolean {
+        val mode = currentMode()
         if (!canWriteState(context)) {
             NexioLog.d(TAG, "takeOver skipped: mode=$mode requires notification policy access")
             return false
         }
-        val before = readCurrentState(context, mode)
-        val original = readRingerMode(context) to readFilter(context)
-        if (!writeState(context, mode)) return false
+        val before = readRingerMode(context) to readFilter(context)
+        commitSession(mode, endsAt, before, after = null to null)
 
-        val accepted = readCurrentState(context, mode) ?: targetState(mode)
-        if (before != null && accepted == before && accepted != targetState(mode)) {
-            NexioLog.d(TAG, "takeOver rejected by system: mode=$mode state=$accepted target=${targetState(mode)}")
-            return false
+        if (writeMode(context, mode)) {
+            val after = readRingerMode(context) to readFilter(context)
+            commitSession(mode, endsAt, before, after)
+            NexioLog.d(TAG, "takeOver mode=$mode before=$before after=$after endsAt=$endsAt")
+            return true
         }
+        // 没写成：会话留着（after 为空），下次对账按同一份快照补写，下课也一定能还原
+        NexioLog.w(TAG, "takeOver unverified: mode=$mode before=$before, keep session for release")
+        return false
+    }
 
-        commitSession(context, mode, classEndMillis(context), original)
-        NexioLog.d(TAG, "takeOver mode=$mode state=$accepted")
+    /** 上次接管没写成（`after` 为空）：沿用同一个课前快照补写一次，成功后再补实测值。 */
+    private fun finishTakeOver(context: Context, session: Session): Boolean {
+        if (!writeMode(context, session.mode)) return false
+        val after = readRingerMode(context) to readFilter(context)
+        commitSession(session.mode, session.endsAt, session.before, after)
+        NexioLog.d(TAG, "takeOver finished on retry mode=${session.mode} after=$after")
         return true
     }
 
     /**
-     * 交还系统状态。
-     * @param requireConsistency true 用于「下课自动恢复」：系统状态仍等于本应用写入的值才还原快照，
-     *                           用户在课中改过说明已自行接管，保持现状。
-     *                           false 用于用户在应用内的明确指令（关开关 / 切档位），无条件还原。
+     * 下课：逐通道比对后还原。
+     *
+     * 当前值仍等于切换后的值 → 用户没动过，还原成课前快照；被改过 → 跳过这条，交给用户。
+     * 两条通道各判一次，因为切勿扰会连带改铃声，只看主通道会漏掉被带起来的那条。
+     *
+     * @param force true 用于用户在应用内的明确指令（关开关 / 改档位），不比对，直接还原。
+     * @return 会话是否已结束
      */
-    private fun handBack(context: Context, requireConsistency: Boolean) {
-        val p = prefs(context)
-        if (!p.getBoolean(KEY_APPLIED, false)) {
-            // 没有会话就别每分钟提交一遍 SP
-            if (hasSessionData(p)) clearSession(context)
-            return
-        }
-        val mode = p.getInt(KEY_APPLIED_MODE, MODE_DND)
+    private fun release(context: Context, force: Boolean): Boolean {
+        val session = readSession() ?: return true
 
-        // 两条通道都要还原：只还原本档位写的那一条，会把被联动带起来的另一条留在勿扰态。
-        // 次通道若被用户在课中动过则不碰它，主通道是本应用的目标状态，必须还原。
-        var restoreRinger = true
-        var restoreFilter = true
-
-        if (requireConsistency) {
-            val current = readCurrentState(context, mode)
-            if (current == null) {
-                NexioLog.d(TAG, "handBack deferred: cannot read system state")
-                if (shouldAbandonDeferred(context)) clearSession(context)
-                return
-            }
-            // 基准放宽：读回值可能因 ROM 同步延迟失真，目标值同样算「没被用户动过」
-            val expected = appliedState(context, mode)
-            if (!DndSessionPolicy.ownsPrimaryChannel(current, expected, targetState(mode))) {
-                NexioLog.d(TAG, "handBack skipped: user owns state now ($current != $expected)")
-                clearSession(context)
-                return
-            }
-            if (secondaryChannelTouched(context, mode)) {
-                NexioLog.d(TAG, "handBack: secondary channel changed by user, leave it alone")
-                if (mode == MODE_SILENT) restoreFilter = false else restoreRinger = false
-            }
+        val filterOk = restoreChannel(context, session, silent = false, force = force)
+        val ringerOk = restoreChannel(context, session, silent = true, force = force)
+        if (filterOk && ringerOk) {
+            NexioLog.d(TAG, "release restored pre-class state (mode=${session.mode}, force=$force)")
+            clearSession()
+            cancelRestoreRetry(context)
+            return true
         }
 
-        val hasSnapshot = p.contains(KEY_ORIGINAL_RINGER) || p.contains(KEY_ORIGINAL_FILTER)
-        // 顺序固定「先勿扰后铃声」：关勿扰时系统会自己恢复铃声成它记的值，先写铃声会被随后的系统联动覆盖。
-        val filterOk = !restoreFilter || restoreFilter(context)
-        val ringerOk = !restoreRinger || restoreRinger(context)
-
-        // 有快照却写不回去（多半权限被回收）：保留会话等权限恢复，别丢快照，否则手机再无自动退出勿扰机会；无快照则无可还原，正常收尾。
-        if (hasSnapshot && !(filterOk && ringerOk)) {
-            if (shouldAbandonDeferred(context)) {
-                NexioLog.w(TAG, "handBack abandoned: giving up on restoring state after ${DEFER_ABANDON_MS / 3600_000L}h")
-                clearSession(context)
-                return
-            }
-            // 同上：权限被回收时每节课都命中，会把真正的异常刷没。
-            warnOnce(context, "handback_deferred", "handBack deferred: keep session until state can be restored")
-            return
+        // 权限被收回：写什么都会被拒，强写和重试都没有意义。只留会话，
+        // 等下一次对账（打开 App / 小组件刷新 / 下一节课的闹钟）在权限恢复后还原。
+        if (!canWriteState(context)) {
+            warnOnce("release_no_permission", "release blocked: notification policy access revoked, keep session")
+            return false
         }
-        NexioLog.d(TAG, "handBack restored original state mode=$mode")
-        clearSession(context)
-    }
 
-    /** 还原推迟是否已超过上限；首次推迟时顺带记下起始时间 */
-    private fun shouldAbandonDeferred(context: Context): Boolean {
-        val p = prefs(context)
+        // 从第一次失败起算，5 分钟一次共试 3 次；到 15 分钟还没成功就认输，强制写回默认
         val now = System.currentTimeMillis()
-        val first = p.getLong(KEY_DEFER_AT, 0L)
-        if (first <= 0L) {
-            p.edit { putLong(KEY_DEFER_AT, now) }
+        val p = prefs()
+        val firstFailure = p.getLong(KEY_RETRY_FROM, 0L).takeIf { it > 0L }
+            ?: now.also { p.edit { putLong(KEY_RETRY_FROM, it) } }
+
+        if (now - firstFailure >= RESTORE_FORCE_MS) {
+            // 顺序不能反：关勿扰时系统会自己把铃声恢复成它记的值，先写铃声会被随后的联动覆盖
+            val filterOk = writeFilter(context, NotificationManager.INTERRUPTION_FILTER_ALL)
+            val ringerOk = writeRingerMode(context, AudioManager.RINGER_MODE_NORMAL)
+            if (filterOk && ringerOk) {
+                NexioLog.w(TAG, "release forced defaults after ${RESTORE_FORCE_MS / 60_000}min of failures")
+                clearSession()
+                cancelRestoreRetry(context)
+                return true
+            }
+            // 强写也被静默吞掉（Android 17 后台限制）：别清会话，下一轮进来会立刻再强写一次，
+            // 权限/前台条件一恢复就能自愈
+            warnOnce("release_force_failed", "release force-write ignored by system, keep session and retry")
+            scheduleRestoreRetry(context, nextRetryAt(firstFailure, now))
             return false
         }
-        return now - first > DEFER_ABANDON_MS || !isSameDay(first, now)
-    }
-
-    private fun handleManualHold(context: Context): Boolean {
-        val p = prefs(context)
-        if (!p.getBoolean(KEY_MANUAL, false)) return false
-        val at = p.getLong(KEY_MANUAL_AT, 0L)
-        val expired = at <= 0L ||
-            System.currentTimeMillis() - at > MANUAL_HOLD_MAX_MS ||
-            !isSameDay(at, System.currentTimeMillis())
-        if (!expired) return true
-        NexioLog.w(TAG, "Manual hold expired, restoring original state")
-        p.edit {
-            remove(KEY_MANUAL)
-            remove(KEY_MANUAL_AT)
-        }
-        handBack(context, requireConsistency = false)
-        return true
-    }
-
-    private fun isSameDay(a: Long, b: Long): Boolean {
-        val ca = Calendar.getInstance().apply { timeInMillis = a }
-        val cb = Calendar.getInstance().apply { timeInMillis = b }
-        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
-            ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
-    }
-
-    private fun markManual(context: Context, held: Boolean) {
-        prefs(context).edit {
-            putBoolean(KEY_MANUAL, held)
-            putLong(KEY_MANUAL_AT, System.currentTimeMillis())
-        }
+        warnOnce("release_deferred", "release deferred: retrying in ${RESTORE_RETRY_MS / 60_000}min")
+        scheduleRestoreRetry(context, nextRetryAt(firstFailure, now))
+        return false
     }
 
     /**
-     * 同一原因的告警每天只发一条。
-     * 权限被回收这类永久性条件每节课都会命中，全提到 w 会把真正的异常刷没；但整条链路全是 d 的话，
-     * 报「勿扰关不掉」时日志里什么都查不到。每天一条 w 保证可自查，当天其余命中降回 d。
+     * 下一个 [RESTORE_RETRY_MS] 网格点。
+     *
+     * 用「首次失败 + n×5 分钟」而不是「现在 + 5 分钟」：同一时刻反复对账（小组件刷新、回到前台）
+     * 只会算出同一个时刻，不会把待触发的闹钟越推越远。
      */
-    private fun warnOnce(context: Context, reason: String, message: String) {
-        val p = prefs(context)
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-            .format(java.util.Date())
-        val token = "$reason:$today"
-        val sent = p.getStringSet(KEY_WARN_SENT, emptySet()).toMutableSet()
-        if (token in sent) {
-            NexioLog.d(TAG, message)
-            return
+    private fun nextRetryAt(firstFailure: Long, now: Long): Long =
+        firstFailure + ((now - firstFailure) / RESTORE_RETRY_MS + 1) * RESTORE_RETRY_MS
+
+    /**
+     * 还原一条通道。
+     *
+     * `after` 有值才比对——当前值仍等于我们切换后的值，说明用户没动过，才写回快照。
+     * `after` 为空表示「不确定我们写没写成」（接管未验证），此时不比对，一律还原：
+     * 写成了就还原回去，没写成就是空操作，两种结果都安全。
+     */
+    private fun restoreChannel(context: Context, session: Session, silent: Boolean, force: Boolean): Boolean {
+        val after = session.afterOf(silent)
+        if (!force && after != null) {
+            val current = if (silent) readRingerMode(context) else readFilter(context)
+            if (current != after) {
+                NexioLog.d(TAG, "restore ${if (silent) "ringer" else "filter"} skipped: now=$current set=$after")
+                return true
+            }
         }
-        sent.removeAll { !it.endsWith(":$today") }
-        sent.add(token)
-        p.edit { putStringSet(KEY_WARN_SENT, sent) }
-        NexioLog.w(TAG, message)
+        // 课前没读到原值就退回默认：宁可覆盖用户设置，也不把手机留在静音里
+        val target = session.beforeOf(silent)
+            ?: if (silent) AudioManager.RINGER_MODE_NORMAL else NotificationManager.INTERRUPTION_FILTER_ALL
+        return if (silent) writeRingerMode(context, target) else writeFilter(context, target)
     }
 
-    // ————————————————————————— 对账入口 —————————————————————————
+    // ————————————————————————— 入口 —————————————————————————
 
-    // 受课程提醒总开关约束
+    /** 受课程提醒总开关约束 */
     private fun isFeatureAvailable(): Boolean {
         val repository = CourseRepository()
         val masterEnabled = repository.getPreClassReminder() || repository.getNextDayReminder()
@@ -469,16 +453,159 @@ object ClassDndHelper {
     }
 
     /**
+     * 对账入口。加了 Shizuku 回退之后单次最坏要阻塞几秒，而闹钟、小组件刷新、界面回到前台
+     * 会从不同线程同时打进来，必须串行，否则两条链路会各写一次状态、各清一次快照。
+     *
+     * 课堂中只在「还没有会话」「上次没写成」或「档位设置被改了」时才动作，其余一概不碰系统状态。
+     */
+    @Synchronized
+    fun applyCurrentState(context: Context) {
+        // 先清旧版本残留：清不干净就别在它上面叠新会话，否则会把泄漏出来的静音当成课前快照继承
+        if (!sweepLegacySession(context)) return
+
+        if (prefs().getLong(KEY_SUPPRESS_UNTIL, 0L) > System.currentTimeMillis()) return
+
+        val session = readSession()
+        if (!isFeatureAvailable() || !canWriteState(context)) {
+            // 功能被关 / 权限被收回：有会话就收尾（收不掉会保留会话等重试）
+            if (session != null) release(context, force = false)
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val realEnd = classEndMillis(context)
+
+        // 不在真实课堂里：手动保持期内的会话继续挂着，其余一律收尾
+        if (realEnd <= now) {
+            when {
+                session == null -> release(context, force = false)
+                session.endsAt <= now -> release(context, force = false)
+                // 课间手动开启没写成（after 为空）：保持期内也要补写，
+                // 否则会一直 unverified 挂到 8 小时保持期结束
+                session.unverified -> finishTakeOver(context, session)
+            }
+            return
+        }
+
+        if (session == null) {
+            takeOver(context, realEnd)
+            return
+        }
+
+        // 课间点开的会话保持期比这节课长（endsAt = 开启时刻 + 8h）：收紧到下课，
+        // 否则下课铃响时 endsAt 还在未来，会被当成「还在课堂」而一直挂到保持期结束
+        if (session.endsAt > realEnd) {
+            prefs().edit { putLong(KEY_ENDS_AT, realEnd) }
+            NexioLog.d(TAG, "session endsAt tightened to class end $realEnd")
+        }
+
+        when {
+            // 课中改了档位设置：先按旧档位收尾，再按新档位重新接管，快照就是刚还原的状态。
+            // 放在 unverified 之前，否则会把旧档位补写一遍
+            session.mode != currentMode() -> {
+                if (release(context, force = true)) takeOver(context, realEnd)
+            }
+            // 上次接管没写成：按同一份课前快照补写，别重新快照（当前值可能已经是改了一半的状态）
+            session.unverified -> finishTakeOver(context, session)
+            // 档位没变就什么都不做：课中不检查、不对账、不重写
+        }
+    }
+
+    /** 接收器现在跑在后台线程，Toast 必须显式投回主线程。 */
+    private fun showToast(context: Context, text: String, duration: Int) {
+        val app = context.applicationContext
+        Handler(Looper.getMainLooper()).post { Toast.makeText(app, text, duration).show() }
+    }
+
+    @Synchronized
+    fun toggleFromNotification(context: Context) {
+        // 旧版本残留先清掉；清不掉说明权限被收回或系统吞了写入，这时点开关也没意义
+        if (!sweepLegacySession(context)) {
+            val message = if (!canWriteState(context)) {
+                AndroidNotifStr.dndNeedPermission()
+            } else {
+                AndroidNotifStr.dndRestoreFailed()
+            }
+            showToast(context, message, Toast.LENGTH_LONG)
+            return
+        }
+
+        if (isDndAppliedByApp()) {
+            if (!release(context, force = true)) {
+                val message = if (!canWriteState(context)) {
+                    AndroidNotifStr.dndNeedPermission()
+                } else {
+                    AndroidNotifStr.dndRestoreFailed()
+                }
+                showToast(context, message, Toast.LENGTH_LONG)
+                return
+            }
+            // 本节课内不再自动开启；下一条闹钟 / 下次对账都不该把它翻回来
+            prefs().edit { putLong(KEY_SUPPRESS_UNTIL, classEndMillis(context)) }
+            showToast(context, AndroidNotifStr.dndDisabled(), Toast.LENGTH_SHORT)
+            return
+        }
+
+        val repository = CourseRepository()
+        if (!repository.getPreClassReminder() && !repository.getNextDayReminder()) {
+            showToast(context, AndroidNotifStr.dndNeedReminderOn(), Toast.LENGTH_LONG)
+            return
+        }
+        if (!canWriteState(context)) {
+            showToast(context, AndroidNotifStr.dndNeedPermission(), Toast.LENGTH_LONG)
+            return
+        }
+
+        // 课堂内手动开启跟随课堂结束；课堂外保持一段时间，等用户再点一次
+        val inClass = isInClass(context)
+        val endsAt = if (inClass) classEndMillis(context) else System.currentTimeMillis() + MANUAL_HOLD_MS
+        val taken = takeOver(context, endsAt)
+        // 即使接管没验证成功也要排闹钟：会话已经落下了（下课一定会还原），
+        // 不排的话课堂外的手动会话没有结束闹钟，会一直挂到下一次对账
+        scheduleClassDndAlarms(context, context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+        if (!taken) {
+            showToast(context, AndroidNotifStr.dndEnableFailed(), Toast.LENGTH_SHORT)
+            return
+        }
+
+        val what = when (currentMode()) {
+            MODE_SILENT -> AndroidNotifStr.dndModeSilent()
+            MODE_PRIORITY -> AndroidNotifStr.dndModePriority()
+            else -> AndroidNotifStr.dndModeNormal()
+        }
+        val tail = if (inClass) AndroidNotifStr.dndTailInClass() else AndroidNotifStr.dndTailManual()
+        showToast(context, AndroidNotifStr.dndEnabledN(what, tail), Toast.LENGTH_SHORT)
+    }
+
+    /**
+     * 开机 / 改时间后对账：会话还在但系统状态被改过，说明会话期间系统重启过。
+     * 走同一条下课逻辑——对得上就还原，对不上就清掉会话（重启后系统本来就不是静音）。
+     */
+    @Synchronized
+    fun reconcileAfterSystemEvent(context: Context) {
+        if (!sweepLegacySession(context)) return
+        if (isDndAppliedByApp()) release(context, force = false)
+    }
+
+    /** 是否处于「该开勿扰」的窗口：真实课堂，或手动开启的保持期 */
+    fun isInClass(context: Context): Boolean {
+        if (classEndMillis(context) > System.currentTimeMillis()) return true
+        val session = readSession() ?: return false
+        return session.endsAt > System.currentTimeMillis()
+    }
+
+    // ————————————————————————— 课堂窗口 —————————————————————————
+
+    /**
      * 测试课（「测试小米超级岛」/「测试实时活动」）的课堂时间窗。
      * 测试课不在真实课表里，并进来才能让勿扰链路在测试中跑通。
-     * 两条通道二选一：实时活动写 countdown_state，超级岛写 IslandState。
      */
     private fun testClassWindow(context: Context): Pair<Long, Long>? {
         val countdown = AppStorage.store("countdown_state")
         if (countdown.getBoolean("active", false) && countdown.getBoolean("test_mode", false)) {
             val s = countdown.getLong("startMillis", 0L)
             val e = countdown.getLong("endMillis", 0L)
-            if (s > 0L && e > s) return s to e
+            if (s in 1..<e) return s to e
         }
         val island = IslandNotificationHelper.IslandState.snapshot(context, testMode = true)
         if (island != null && island.startMillis > 0L && island.endMillis > island.startMillis) {
@@ -487,6 +614,7 @@ object ClassDndHelper {
         return null
     }
 
+    /** 今天（含跨零点）仍在进行的最后一节课的结束时刻；不在课堂返回 0 */
     private fun classEndMillis(context: Context): Long {
         val now = System.currentTimeMillis()
         val currentMinutes = Calendar.getInstance().let {
@@ -503,118 +631,61 @@ object ClassDndHelper {
             if (candidate > end) end = candidate
         }
         testClassWindow(context)?.let { (start, stop) ->
-            if (now >= start && now < stop && stop > end) end = stop
+            if (now in start..<stop && stop > end) end = stop
         }
         return end
     }
 
-    fun isInClass(context: Context): Boolean {
-        val now = System.currentTimeMillis()
-        if (classEndMillis(context) > now) return true
-        return prefs(context).getLong(KEY_CLASS_END_AT, 0L) > now
-    }
+    // ————————————————————————— 日志去重 —————————————————————————
 
     /**
-     * 对账入口。加了 Shizuku 回退之后单次最坏要阻塞几秒，而闹钟、小组件刷新、界面回到前台
-     * 会从不同线程同时打进来，必须串行，否则两条链路会各写一次状态、各清一次快照。
+     * 同一原因的告警每天只记一条 w。
+     *
+     * 权限被回收这类永久性条件每次对账都会命中，全提到 w 会把真正的异常刷没；但整条链路
+     * 全是 d 的话，报「勿扰关不掉」时日志里什么都查不到。每天一条 w 保证可自查，当天其余降回 d。
      */
-    @Synchronized
-    fun applyCurrentState(context: Context) {
-        val p = prefs(context)
-        if (p.getLong(KEY_SUPPRESS_UNTIL, 0L) > System.currentTimeMillis()) return
-        if (!isTempSession(context) && !isFeatureAvailable()) {
-            handBack(context, requireConsistency = false)
+    private fun warnOnce(reason: String, message: String) {
+        val p = prefs()
+        val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date()) + ":" + reason
+        if (p.getString(KEY_WARN_SENT, "") == stamp) {
+            NexioLog.d(TAG, message)
             return
         }
-        if (!isInClass(context)) {
-            if (handleManualHold(context)) return
-            handBack(context, requireConsistency = true)
-            return
-        }
-        val mode = currentMode(context)
-        if (!canWriteState(context)) {
-            handBack(context, requireConsistency = false)
-            return
-        }
+        p.edit { putString(KEY_WARN_SENT, stamp) }
+        NexioLog.w(TAG, message)
+    }
 
-        if (p.getBoolean(KEY_MANUAL, false)) p.edit { remove(KEY_MANUAL) }
-        if (!p.getBoolean(KEY_APPLIED, false)) {
-            takeOver(context)
-            return
-        }
+    // ————————————————————————— 还原重试 —————————————————————————
 
-        val appliedMode = p.getInt(KEY_APPLIED_MODE, MODE_DND)
-        if (appliedMode != mode) {
-            val wasTemp = p.getBoolean(KEY_TEMP, false)
-            if (appliedMode == MODE_SILENT) restoreRinger(context) else restoreFilter(context)
-            if (writeState(context, mode)) {
-                commitSession(context, mode, classEndMillis(context))
-                if (wasTemp) prefs(context).edit { putBoolean(KEY_TEMP, true) }
-                NexioLog.d(TAG, "mode switched $appliedMode -> $mode")
+    /**
+     * 还原失败时挂一个重试闹钟。
+     *
+     * 下课闹钟已经触发过，不会再来第二次；没有这个重试，会话就只能等小组件刷新或用户回到前台
+     * 才会被捡回来——那正是「下课了还静音」的来源。固定 RC，永远最多只有一个待触发。
+     *
+     * @param triggerAt 绝对触发时刻。传绝对时间而不是延迟，是为了让重复调用幂等：
+     *                  同一时刻反复对账只会覆盖同一个闹钟，不会越推越远。
+     */
+    private fun scheduleRestoreRetry(context: Context, triggerAt: Long) {
+        if (triggerAt <= System.currentTimeMillis()) return
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pendingIntent = dndPendingIntent(context, RC_DND_RESTORE_RETRY, ClassDndReceiver.ACTION_CLASS_END)
+        try {
+            if (ApiCompat.canScheduleExactAlarms(alarmManager)) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
             }
-            return
-        }
-
-        observeChannels(context)
-        val expected = appliedState(context, mode)
-        val current = readCurrentState(context, mode)
-        if (current != null && current != expected) {
-            NexioLog.d(TAG, "In class, user changed state ($current != $expected), leave it alone")
+            NexioLog.d(TAG, "restore retry at " +
+                SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(triggerAt)))
+        } catch (e: Exception) {
+            NexioLog.w(TAG, "Failed to schedule restore retry", e)
         }
     }
 
-    /** 接收器现在跑在后台线程，Toast 必须显式投回主线程。 */
-    private fun showToast(context: Context, text: String, duration: Int) {
-        val app = context.applicationContext
-        Handler(Looper.getMainLooper()).post { Toast.makeText(app, text, duration).show() }
-    }
-
-    @Synchronized
-    fun toggleFromNotification(context: Context) {
-        if (isDndAppliedByApp(context)) {
-            handBack(context, requireConsistency = false)
-            if (isDndAppliedByApp(context)) {
-                val message = if (!canWriteState(context)) {
-                    AndroidNotifStr.dndNeedPermission()
-                } else {
-                    AndroidNotifStr.dndRestoreFailed()
-                }
-                showToast(context, message, Toast.LENGTH_LONG)
-                return
-            }
-            prefs(context).edit { putLong(KEY_SUPPRESS_UNTIL, classEndMillis(context)) }
-            showToast(context, AndroidNotifStr.dndDisabled(), Toast.LENGTH_SHORT)
-            return
-        }
-
-        val repository = CourseRepository()
-        if (!repository.getPreClassReminder() && !repository.getNextDayReminder()) {
-            showToast(context, AndroidNotifStr.dndNeedReminderOn(), Toast.LENGTH_LONG)
-            return
-        }
-        if (!canWriteState(context)) {
-            showToast(context, AndroidNotifStr.dndNeedPermission(), Toast.LENGTH_LONG)
-            return
-        }
-        val mode = repository.getClassDndMode()
-        val inClass = isInClass(context)
-        if (!takeOver(context)) {
-            showToast(context, AndroidNotifStr.dndEnableFailed(), Toast.LENGTH_SHORT)
-            return
-        }
-        prefs(context).edit { putBoolean(KEY_TEMP, true) }
-        markManual(context, !inClass)
-
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        scheduleClassDndAlarms(context, alarmManager)
-
-        val what = when (mode) {
-            MODE_SILENT -> AndroidNotifStr.dndModeSilent()
-            MODE_PRIORITY -> AndroidNotifStr.dndModePriority()
-            else -> AndroidNotifStr.dndModeNormal()
-        }
-        val tail = if (inClass) AndroidNotifStr.dndTailInClass() else AndroidNotifStr.dndTailManual()
-        showToast(context, AndroidNotifStr.dndEnabledN(what, tail), Toast.LENGTH_SHORT)
+    private fun cancelRestoreRetry(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        alarmManager.cancel(dndPendingIntent(context, RC_DND_RESTORE_RETRY, ClassDndReceiver.ACTION_CLASS_END))
     }
 
     // ————————————————————————— 闹钟排期 —————————————————————————
@@ -623,8 +694,8 @@ object ClassDndHelper {
     fun scheduleClassDndAlarms(context: Context, alarmManager: AlarmManager) {
         cancelClassDndAlarms(context, alarmManager)
         val repository = CourseRepository()
-        if (!repository.getClassDndEnabled() && !isTempSession(context)) {
-            writeRcSet(context, emptySet())
+        if (!repository.getClassDndEnabled() && !isDndAppliedByApp()) {
+            writeRcSet(emptySet())
             return
         }
 
@@ -656,12 +727,13 @@ object ClassDndHelper {
             rcs += RC_DND_TEST_END
         }
 
-        val heldEnd = prefs(context).getLong(KEY_CLASS_END_AT, 0L)
-        if (heldEnd > System.currentTimeMillis()) {
-            scheduleOne(context, alarmManager, RC_DND_SESSION_END, ClassDndReceiver.ACTION_CLASS_END, heldEnd)
+        // 会话自己的结束时刻（跨零点 / 手动保持 / 闹钟丢失时的兜底）
+        val sessionEnd = readSession()?.endsAt ?: 0L
+        if (sessionEnd > System.currentTimeMillis()) {
+            scheduleOne(context, alarmManager, RC_DND_SESSION_END, ClassDndReceiver.ACTION_CLASS_END, sessionEnd)
             rcs += RC_DND_SESSION_END
         }
-        writeRcSet(context, rcs)
+        writeRcSet(rcs)
     }
 
     /** 测试课启动后同步勿扰闹钟，让「上课自动开启 / 下课自动关闭」在测试里也能验证 */
@@ -670,17 +742,6 @@ object ClassDndHelper {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         scheduleClassDndAlarms(context, alarmManager)
         applyCurrentState(context)
-    }
-
-    @Synchronized
-    fun reconcileAfterSystemEvent(context: Context) {
-        val p = prefs(context)
-        if (!p.getBoolean(KEY_APPLIED, false)) return
-        val mode = p.getInt(KEY_APPLIED_MODE, MODE_DND)
-        val current = readCurrentState(context, mode) ?: return
-        if (current == appliedState(context, mode) || current == targetState(mode)) return
-        NexioLog.w(TAG, "System state changed outside class session, restoring snapshot")
-        handBack(context, requireConsistency = false)
     }
 
     // 已过去的时间点不注册，避免 AlarmManager 立即触发一堆历史闹钟
@@ -706,13 +767,16 @@ object ClassDndHelper {
      * 取消全部上课勿扰闹钟。
      * 先按登记表取消（覆盖已删除 / 已换 id 的课程），再按当前课程兜底，最后清登记表；
      * 只按当前课程取消会留下孤儿闹钟。
+     *
+     * 不含 `RC_DND_RESTORE_RETRY`：它不是课程边界闹钟。改课表 / 改开关 / 起测试课都会走到这里，
+     * 顺手把它打掉会让待还原的会话失去唯一的定时重试。它只在会话收尾时撤（[cancelRestoreRetry]）。
      */
     fun cancelClassDndAlarms(context: Context, alarmManager: AlarmManager) {
-        for (rc in readRcSet(context)) {
+        for (rc in readRcSet()) {
             cancelOne(context, alarmManager, rc, ClassDndReceiver.ACTION_CLASS_START)
             cancelOne(context, alarmManager, rc, ClassDndReceiver.ACTION_CLASS_END)
         }
-        writeRcSet(context, emptySet())
+        writeRcSet(emptySet())
 
         for (course in CourseRepository().getAllCourses()) {
             cancelOne(context, alarmManager, courseRc(RC_DND_START_BASE, course.id), ClassDndReceiver.ACTION_CLASS_START)
@@ -743,19 +807,19 @@ object ClassDndHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-    private fun readRcSet(context: Context): Set<Int> =
+    private fun readRcSet(): Set<Int> =
         AppStorage.store(PREF_ALARM_REGISTRY)
             .getStringSet(KEY_DND_RCS, emptySet())
             .mapNotNull { it.toIntOrNull() }.toSet()
 
-    private fun writeRcSet(context: Context, rcs: Set<Int>) {
+    private fun writeRcSet(rcs: Set<Int>) {
         AppStorage.store(PREF_ALARM_REGISTRY).edit {
             putStringSet(KEY_DND_RCS, rcs.map { it.toString() }.toSet())
         }
     }
 
     private fun String.toMinutes(): Int? {
-        val parts = this.split(":")
+        val parts = split(":")
         if (parts.size != 2) return null
         val h = parts[0].toIntOrNull() ?: return null
         val m = parts[1].toIntOrNull() ?: return null

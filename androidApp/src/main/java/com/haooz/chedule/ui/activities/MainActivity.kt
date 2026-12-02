@@ -291,7 +291,7 @@ class MainActivity : ComponentActivity() {
         // 那时会话还留着（快照没清），回到前台补一次比等下一节课更早发现
         val app = applicationContext
         lifecycleScope.launch(Dispatchers.IO) {
-            if (ClassDndHelper.isDndAppliedByApp(app)) ClassDndHelper.applyCurrentState(app)
+            if (ClassDndHelper.isDndAppliedByApp()) ClassDndHelper.applyCurrentState(app)
         }
         // 仅"退出即隐藏后台"开启时启用自定义回调，其余交回系统默认返回以保留预测性返回动画。
         syncBackCallback()
