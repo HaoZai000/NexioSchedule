@@ -17,6 +17,7 @@ import com.haooz.chedule.i18n.AppLanguage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.concurrent.thread
 import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
@@ -58,6 +59,19 @@ class AlarmReceiver : BroadcastReceiver() {
         if (AppLanguage.isZh) chineseNumberHour(n) else n.toString()
 
     override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val result = goAsync()
+        // 整条链路要发通知、可能还要经 Shizuku 改铃声，不能压在广播回调的主线程上
+        thread(name = "course-reminder-alarm") {
+            try {
+                handleAlarm(app, intent)
+            } finally {
+                result.finish()
+            }
+        }
+    }
+
+    private fun handleAlarm(context: Context, intent: Intent) {
         val type = intent.getIntExtra(CourseReminderHelper.EXTRA_REMINDER_TYPE, 0)
         NexioLog.d("CourseReminder", "AlarmReceiver: type=$type ${
             SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(

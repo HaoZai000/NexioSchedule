@@ -5,7 +5,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.IBinder
+import android.os.SystemClock
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.i18n.AndroidMiscStr
 import java.io.File
@@ -24,9 +26,15 @@ object ShizukuManager {
     /** shell / pm 子进程等待上限，避免命令卡死时永久阻塞调用线程。 */
     private const val PROCESS_WAIT_TIMEOUT_SECONDS = 60L
 
+    /** 切铃声的等待上限：后台闹钟链路，卡住比失败更糟（失败还能保留快照下次重试）。 */
+    private const val RINGER_WAIT_TIMEOUT_SECONDS = 3L
+
+    /** 冷启动广播里 binder 可能还没就绪，最多等这么久。 */
+    private const val BINDER_READY_TIMEOUT_MS = 500L
+
     private var privilegedService: IPrivilegedService? = null
     private var serviceConnected = false
-    private var shizukuAvailable = false
+    private var initialized = false
     private var bindLatch = CountDownLatch(1)
 
     private val serviceConnection = object : ServiceConnection {
@@ -47,15 +55,60 @@ object ShizukuManager {
         }
     }
 
+    /**
+     * 进程内只做一次。`Application.onCreate` 里调用：后台冷启动广播（闹钟、开机）不会经过
+     * Activity，不在这里初始化的话，那些路径拿到的 binder 是没接上的。
+     */
+    @Synchronized
     fun init(context: Context) {
+        if (initialized) return
         try {
             Sui.init(context.packageName)
-            shizukuAvailable = Shizuku.pingBinder()
-            NexioLog.d(TAG, "Shizuku initialized, available: $shizukuAvailable")
+            initialized = true
+            NexioLog.d(TAG, "Shizuku initialized, running: ${isShizukuRunning()}")
         } catch (e: Exception) {
             NexioLog.e(TAG, "Failed to initialize Shizuku", e)
-            shizukuAvailable = false
         }
+    }
+
+    /** 等 binder 就绪；冷启动后第一次 ping 可能还没连上，短暂重试比直接放弃可靠。 */
+    private fun ensureBinderReady(timeoutMs: Long = BINDER_READY_TIMEOUT_MS): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (!isShizukuRunning()) {
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0) return false
+            SystemClock.sleep(minOf(remaining, 25L))
+        }
+        return true
+    }
+
+    /**
+     * 以 shell 身份改铃声模式。
+     *
+     * Android 17 起，应用在后台且没有合格的 while-in-use 前台服务时，`AudioManager.setRingerMode`
+     * 会被系统静默忽略且不抛异常——只能绕到 shell。
+     */
+    fun setRingerMode(ringerMode: Int): Boolean {
+        val arg = when (ringerMode) {
+            AudioManager.RINGER_MODE_NORMAL -> "NORMAL"
+            AudioManager.RINGER_MODE_SILENT -> "SILENT"
+            AudioManager.RINGER_MODE_VIBRATE -> "VIBRATE"
+            else -> return false
+        }
+        if (!ensureBinderReady()) {
+            NexioLog.w(TAG, "Cannot set ringer mode: Shizuku is unavailable")
+            return false
+        }
+        if (!checkSelfPermission()) {
+            NexioLog.w(TAG, "Cannot set ringer mode: Shizuku is not authorized")
+            return false
+        }
+        val (code, output) = execAsShell(
+            arrayOf("cmd", "audio", "set-ringer-mode", arg),
+            RINGER_WAIT_TIMEOUT_SECONDS,
+        )
+        if (code != 0) NexioLog.w(TAG, "set-ringer-mode $arg failed: exit=$code, $output")
+        return code == 0
     }
 
     fun isShizukuRunning(): Boolean {
@@ -197,9 +250,13 @@ object ShizukuManager {
 
     /**
      * 通过 Shizuku 以 shell 身份执行命令行（如 pm install）。
+     * @param timeoutSeconds 等待上限；后台闹钟链路要传短值，别让它拖过接收器的时限。
      * @return 退出码与输出；退出码 -1 表示 Shizuku 不可用或执行异常。
      */
-    fun execAsShell(arguments: Array<String>): Pair<Int, String> {
+    fun execAsShell(
+        arguments: Array<String>,
+        timeoutSeconds: Long = PROCESS_WAIT_TIMEOUT_SECONDS,
+    ): Pair<Int, String> {
         if (!isShizukuRunning() || !checkSelfPermission()) {
             return Pair(-1, AndroidMiscStr.shizukuUnavailable())
         }
@@ -216,9 +273,9 @@ object ShizukuManager {
             val process = newProcess.invoke(null, arguments, null, null) as java.lang.Process
             // 先带超时等待：若进程卡死，readText() 也会永久阻塞，所以不能在等待前读流。
             // 这些命令输出量小，不会填满管道缓冲区导致 waitFor 死锁。
-            if (!process.waitFor(PROCESS_WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroy()
-                NexioLog.e(TAG, "execAsShell timeout after ${PROCESS_WAIT_TIMEOUT_SECONDS}s: ${arguments.joinToString(" ")}")
+                NexioLog.e(TAG, "execAsShell timeout after ${timeoutSeconds}s: ${arguments.joinToString(" ")}")
                 Pair(-1, AndroidMiscStr.execError())
             } else {
                 val output = StringBuilder()

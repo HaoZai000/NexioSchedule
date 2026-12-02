@@ -16,6 +16,7 @@ import com.haooz.chedule.data.storage.AndroidSqlStorage
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.CourseStorage
 import com.haooz.chedule.platform.AndroidScheduleEffects
+import com.haooz.chedule.shizuku.ShizukuManager
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,8 @@ class NexioApplication : Application() {
         AppStorage.init { name -> AndroidSqlStorage.store(name) }
         // 课程行表接线。取不到就抛，不再退回 JSON。
         CourseStorage.install { AndroidSqlStorage.courseRows() }
+        // 后台冷启动的闹钟 / 开机广播不经过 Activity，Shizuku 必须在这里就接上
+        ShizukuManager.init(this)
         // 小部件/通知在首帧前取词依赖它。
         com.haooz.chedule.i18n.AppLanguage.init(com.haooz.chedule.i18n.LanguageStore.load())
         // :core 只认 showToast(...)，Android 在此接线。用 applicationContext 避免 Toast 挂住 Activity 实例；时长语义与迁移前一致。

@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.ImportStr
+import com.haooz.chedule.reminder.ClassDndHelper
 import com.haooz.chedule.reminder.CourseReminderHelper
 import com.haooz.chedule.reminder.IslandNotificationHelper
 import com.haooz.chedule.ui.activities.main.CourseScheduleApp
@@ -285,6 +287,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeCount++
+        // 回到前台对账一次：Android 17+ 在后台可能把铃声写入静默吞掉，
+        // 那时会话还留着（快照没清），回到前台补一次比等下一节课更早发现
+        val app = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (ClassDndHelper.isDndAppliedByApp(app)) ClassDndHelper.applyCurrentState(app)
+        }
         // 仅"退出即隐藏后台"开启时启用自定义回调，其余交回系统默认返回以保留预测性返回动画。
         syncBackCallback()
     }

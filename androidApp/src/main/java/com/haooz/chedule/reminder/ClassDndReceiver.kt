@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.haooz.chedule.data.platform.NexioLog
+import kotlin.concurrent.thread
+
 class ClassDndReceiver : BroadcastReceiver() {
 
     companion object {
@@ -15,11 +17,26 @@ class ClassDndReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            ClassDndToggleReceiver.ACTION_TOGGLE -> ClassDndHelper.toggleFromNotification(context)
-            ACTION_CLASS_START, ACTION_CLASS_END -> {
-                NexioLog.d(TAG, "Class ${if (intent.action == ACTION_CLASS_START) "start" else "end"} alarm, syncing DND state")
-                ClassDndHelper.applyCurrentState(context)
+        val action = intent.action
+        if (action != ACTION_CLASS_START &&
+            action != ACTION_CLASS_END &&
+            action != ClassDndToggleReceiver.ACTION_TOGGLE
+        ) {
+            return
+        }
+        val app = context.applicationContext
+        val result = goAsync()
+        // 下课还原在 Android 17+ 可能要经 Shizuku 起子进程，绝不能占着主线程
+        thread(name = "class-dnd-alarm") {
+            try {
+                if (action == ClassDndToggleReceiver.ACTION_TOGGLE) {
+                    ClassDndHelper.toggleFromNotification(app)
+                } else {
+                    NexioLog.d(TAG, "Class ${if (action == ACTION_CLASS_START) "start" else "end"} alarm, syncing DND state")
+                    ClassDndHelper.applyCurrentState(app)
+                }
+            } finally {
+                result.finish()
             }
         }
     }

@@ -61,6 +61,7 @@ object AndroidNotifStr {
     val dndDisabled = L("已关闭上课勿扰", "Class mute turned off", "已關閉上課勿擾", "已關閉上課勿擾", "授業中のおやすみモードをオフにしました")
     val dndNeedPermission = L("请先在「课程提醒」中授予勿扰权限", "Grant Do Not Disturb permission in Course reminders first", "請先在「課程提醒」中授予勿擾許可權", "請先在「課程提醒」中授予勿擾權限", "先に「授業リマインダー」でおやすみモードの権限を付与してください")
     val dndEnableFailed = L("开启失败，请检查勿扰权限", "Failed to enable. Check Do Not Disturb permission", "開啟失敗，請檢查勿擾許可權", "開啓失敗，請檢查勿擾權限", "有効化に失敗しました。通知オフの権限を確認してください")
+    val dndRestoreFailed = L("恢复失败，请检查勿扰权限或 Shizuku 状态", "Failed to restore. Check Do Not Disturb permission or Shizuku", "恢復失敗，請檢查勿擾許可權或 Shizuku 狀態", "恢復失敗，請檢查勿擾權限或 Shizuku 狀態", "元に戻せませんでした。通知オフの権限か Shizuku の状態を確認してください")
     val dndModeSilent = L("静音", "Silent", "靜音", "靜音", "サイレント")
     val dndModePriority = L("勿扰模式", "DND", "勿擾模式", "勿擾模式", "通知オフ")
     val dndModeNormal = L("勿扰", "Do Not Disturb", "勿擾", "勿擾", "おやすみモード")
