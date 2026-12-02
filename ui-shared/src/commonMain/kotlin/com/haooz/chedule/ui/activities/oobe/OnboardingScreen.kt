@@ -336,7 +336,7 @@ internal fun OnboardingLanguageScreen(
  * 设置页：协议与声明 → 基础设置 → 位置服务（仅开启天气时）→ 完成页；页内切换与平板主 tab 同套参数（新旧两页交叉缩放、淡变、模糊）。
  * @param onFinishRequest 点击「开始使用」，退场动画由宿主统一处理
  * @param onReachedFinishPage 完成页入场结束后回调，宿主据此开始加载主界面
- * @param settled 翻转是否已落定；未落定时不录玻璃层、底部按钮也不出现
+ * @param settled 形变是否已落定；落定前底部按钮不可点
  * @param playLottie 顶部插图是否可以开播：跟随形变进度提前放行，不必等整段动画落定
  * @param mainContentLoaded 主界面是否已加载完成，完成页的「开始使用」等它加载完才出现
  */
@@ -383,8 +383,9 @@ internal fun OnboardingSetupScreen(
     val requestLocationPermission = LocalLocationPermissionRequester.current
     val blurSupported = remember { isRenderEffectSupported() }
 
-    // 完成页的按钮要等主界面加载完；其它页只看翻页是否落定
-    val buttonVisible = settled && (current.kind != OobeKind.Finish || mainContentLoaded)
+    // 完成页的按钮要等主界面加载完；其它页的按钮跟内容一起淡入，不必等形变落定
+    // （contentAlpha 在形变 60% 就满，等落定会先亮着文字、再单独冒一个按钮出来）
+    val buttonVisible = current.kind != OobeKind.Finish || mainContentLoaded
     val buttonAlpha by animateFloatAsState(
         targetValue = if (buttonVisible) 1f else 0f,
         animationSpec = tween(320),
@@ -639,14 +640,18 @@ internal fun OnboardingSetupScreen(
                         OnboardingStr.next()
                     },
                     backdrop = dropdownBackdrop,
-                    enabled = buttonVisible && (current.kind != OobeKind.Terms || state.agreed),
+                    // 按钮在形变途中就露出来了，但那时页面还没铺满、下层语言页也点得到，
+                    // 所以要等落定才可点
+                    enabled = settled && buttonVisible &&
+                        (current.kind != OobeKind.Terms || state.agreed),
                     // 「开始使用」：白色填充 + 黑色文字
                     primary = true,
                     fillColor = if (current.kind == OobeKind.Finish) Color.White else null,
                     textColor = if (current.kind == OobeKind.Finish) Color(0xFF000000) else null,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        // 出现时轻微上浮淡入，别在翻转尾巴上先冒出来
+                        // 完成页等主界面加载完再轻微上浮淡入；其它页 alpha 早已是 1，
+                        // 跟着外层 contentAlpha 一起露脸
                         .graphicsLayer {
                             alpha = buttonAlpha
                             translationY = (1f - buttonAlpha) * 10.dp.toPx()

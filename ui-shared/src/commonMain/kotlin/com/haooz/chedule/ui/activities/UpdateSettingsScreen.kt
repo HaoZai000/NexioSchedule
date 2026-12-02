@@ -1142,6 +1142,14 @@ internal fun UpdateChangelogMorphLayer(
                     }
                     .graphicsLayer {
                         val p = flip()
+                        // 0.5~1 这段背面从 270° 翻回 360°，是侧立区间：arcBend 的 RuntimeShader
+                        // 若在倾斜画布上执行，HWUI 逆变换裁切框会发散、表面分配失败、整面不绘制。
+                        // 先离屏让滤镜在平面上画完；终值 p = 1 不在范围内，落定后不必再离屏。
+                        compositingStrategy = if (p > 0.5f && p < 1f) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
                         val grown = heroGrowProgress(grow())
                         val scale = (cardWidth + (screenWidth - cardWidth) * grown) / screenWidth
                         // 缩放在裁切之前执行：可见高度要除以缩放，落到屏幕上才是那条矩形
@@ -1203,6 +1211,12 @@ internal fun UpdateChangelogMorphLayer(
                     }
                     .graphicsLayer {
                         val p = flip()
+                        // 同上：正面 0°→90° 同样会走到侧立，p = 0.5 起整块已卸下
+                        compositingStrategy = if (p > 0f && p < 0.5f) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
                         cameraDistance = HeroFlipCamera * density
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
                         rotationX = HeroFlipDegrees * p
