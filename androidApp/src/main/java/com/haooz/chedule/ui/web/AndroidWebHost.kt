@@ -45,6 +45,8 @@ import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.SchedStr
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+import androidx.core.graphics.createBitmap
 
 // ════════════════════════════════════════════════════════════════════════
 //  网页内容宿主 —— Android 实现（android.webkit.WebView）
@@ -74,6 +76,7 @@ private val JS_LIB_MISSING = Regex("""(\$|jQuery) is not defined|requires jQuery
  * `config` / `events` 都随页面状态变，内部用 [rememberUpdatedState] 跟：
  * WebView 的 client 是长生命周期对象，持旧闭包会写到过期的 state 上。
  */
+@SuppressLint("JavascriptInterface", "RequiresFeature")
 @Composable
 fun rememberAndroidWebHost(
     config: WebHostConfig,
@@ -155,7 +158,7 @@ fun rememberAndroidWebHost(
                     var raw = rawBitmapRef[0]
                     if (raw == null || raw.isRecycled || raw.width != width || raw.height != strip) {
                         raw?.takeIf { !it.isRecycled }?.recycle()
-                        raw = Bitmap.createBitmap(width, strip, Bitmap.Config.ARGB_8888)
+                        raw = createBitmap(width, strip)
                         rawBitmapRef[0] = raw
                     }
                     PixelCopy.request(
@@ -227,7 +230,7 @@ fun rememberAndroidWebHost(
     }
     // 顶栏色条采样延后启动：
     LaunchedEffect(Unit) {
-        delay(TOP_MIRROR_START_DELAY_MS)
+        delay(TOP_MIRROR_START_DELAY_MS.milliseconds)
         mirrorFrameRunning.set(true)
     }
     val compatDelegate = remember(webView) { WebCompatDelegate(webView) }
@@ -273,14 +276,15 @@ fun rememberAndroidWebHost(
     }
     LaunchedEffect(config.isDesktopMode) {
         forwardSwitched.set(false)
-        compatDelegate.enhanceSettings(config.isDesktopMode)
+        compatDelegate.enhanceSettings()
         // 视口覆盖必须赶在页面自身脚本之前注册，晚了站点就把像素尺寸写死了（登录弹窗会留在屏外）
         compatDelegate.applyDesktopViewportOverride(config.isDesktopMode)
         webView.settings.userAgentString = if (config.isDesktopMode)
-            com.haooz.chedule.ui.web.buildDesktopUserAgent(context)
+            buildDesktopUserAgent(context)
         else WebSettings.getDefaultUserAgent(context)
 
         webView.webViewClient = compatDelegate.wrapWebViewClient(
+            @SuppressLint("MissingOnRenderProcessGone")
             object : WebViewClient() {
                 @Deprecated("Deprecated in Java")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
@@ -298,7 +302,6 @@ fun rememberAndroidWebHost(
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
-                    val url = request.url.toString()
                     val scheme = request.url.scheme?.lowercase() ?: return false
                     if (scheme == "http" || scheme == "https") return false
                     // 同上：自定义 scheme 外跳
@@ -412,7 +415,7 @@ fun rememberAndroidWebHost(
     }
     DisposableEffect(webView) {
         onDispose {
-            com.haooz.chedule.ui.web.WebViewRequestInterceptor.clearPostData()
+            WebViewRequestInterceptor.clearPostData()
             webView.stopLoading()
             webView.clearCache(true)
             webView.clearHistory()

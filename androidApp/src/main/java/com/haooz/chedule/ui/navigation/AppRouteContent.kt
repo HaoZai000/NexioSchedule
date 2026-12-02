@@ -405,7 +405,7 @@ private fun AndroidAboutRoute(router: AppRouter) {
                 cropped.asImageBitmap()
             }
     }
-    com.haooz.chedule.ui.navigation.AboutRoute(
+    AboutRoute(
         router = router,
         appVersion = remember(AppLanguage.resolved) { packageInfo?.versionName ?: AboutStr.unknownVersion() },
         appName = remember(AppLanguage.resolved) {
@@ -427,7 +427,7 @@ private fun AndroidAboutRoute(router: AppRouter) {
  */
 @Composable
 private fun AndroidEducationalImportRoute(router: AppRouter) {
-    com.haooz.chedule.ui.navigation.EducationalImportRoute(
+    EducationalImportRoute(
         router = router,
         isInFreeformWindow = isInFreeformWindow(),
     )
@@ -436,7 +436,7 @@ private fun AndroidEducationalImportRoute(router: AppRouter) {
 /** 网页导入：教务导入的第二步，独立一层（返回先回学校选择页）。 */
 @Composable
 private fun AndroidWebImportRoute(router: AppRouter) {
-    com.haooz.chedule.ui.navigation.WebImportRoute(
+    WebImportRoute(
         router = router,
         webHostFactory = { config, events -> rememberAndroidWebHost(config, events) },
     )

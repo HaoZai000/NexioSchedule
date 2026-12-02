@@ -211,7 +211,7 @@ class WebCompatDelegate(private val webView: WebView) {
     /**
      * 增强 WebView 基础配置（JS / 存储 / Cookie / 缩放 / 桌面视口两选项）
      */
-    fun enhanceSettings(isDesktopMode: Boolean): WebCompatDelegate {
+    fun enhanceSettings(): WebCompatDelegate {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

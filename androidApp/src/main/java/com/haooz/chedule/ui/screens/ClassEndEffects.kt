@@ -25,6 +25,7 @@ import com.haooz.chedule.ui.activities.today.ClassEndEffectSettings
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 // ClassEndEffectSettings（烟花 / 震动偏好）已迁到 :ui-shared 的同包同名文件
 // （ui-shared/src/commonMain/.../ClassEndEffectSettings.kt）：它只走 :core 的全局存储，
@@ -310,7 +311,7 @@ fun FireworksOverlay(
     var particles by remember { mutableStateOf(emptyList<FireworkParticle>()) }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    var canvasUnit by remember { mutableStateOf(320f) }
+    var canvasUnit by remember { androidx.compose.runtime.mutableFloatStateOf(320f) }
 
     LaunchedEffect(trigger) {
         val random = Random(System.nanoTime() xor trigger.toLong())
@@ -419,7 +420,7 @@ fun FireworksOverlay(
                 }
             }
             particles = nextList
-            kotlinx.coroutines.delay(16L)
+            kotlinx.coroutines.delay(16L.milliseconds)
         }
     }
 

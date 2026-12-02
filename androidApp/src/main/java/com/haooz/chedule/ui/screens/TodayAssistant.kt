@@ -2,10 +2,6 @@ package com.haooz.chedule.ui.screens
 
 // ════════════════════════════════════════════════════════════════════════
 //  今日助手卡 · Android 侧数据来源
-//
-//  卡片本体与纯逻辑在 `:ui-shared` 的 `TodayAssistantCard.kt`，天气抓取与融合在其 `weather/`（全平台一份）。
-//  本文件只做 Android 专有的一件事：拿坐标（LocationManager + 权限）。
-//  宿主用法：`todayAssistantCard = { d -> val (weather, hasPerm, request) = rememberWeather(); TodayAssistantCard(weather, hasPerm, request, d.courses, …) }`
 // ════════════════════════════════════════════════════════════════════════
 
 import android.Manifest
@@ -40,6 +36,7 @@ import com.haooz.chedule.weather.WeatherStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 /** 卡片自己的三种"没有数据"状态，有快照时全被覆盖。 */
 private enum class WeatherPhase { IDLE, NEEDS_LOCATION, FAILED }
@@ -79,7 +76,7 @@ private fun getLastKnownLocation(context: Context, useLocation: Boolean): androi
 }
 
 // 记录上次定位：关掉定位权限后仍能靠它出天气（城市级精度够用很久）
-private fun saveLastLocation(context: Context, lngLat: String, name: String?) {
+private fun saveLastLocation(lngLat: String, name: String?) {
     AppStorage.store("weather_prefs").edit {
         if (!name.isNullOrBlank()) putString("last_location_name", name)
         putString("last_lnglat", lngLat)
@@ -87,7 +84,7 @@ private fun saveLastLocation(context: Context, lngLat: String, name: String?) {
 }
 
 /** 上次定位经纬度（存的是 "lng,lat"，与旧版本键名保持一致，升级不丢定位）。 */
-private fun readLastLngLat(context: Context): Pair<Double, Double>? {
+private fun readLastLngLat(): Pair<Double, Double>? {
     val s = AppStorage.store("weather_prefs").getStringOrNull("last_lnglat") ?: return null
     val parts = s.split(",")
     if (parts.size != 2) return null
@@ -110,14 +107,14 @@ private suspend fun fetchWeather(
     val loc = getLastKnownLocation(context, hasLocationPermission)
     // 无权限时回退上次存下的经纬度：城市级精度够用很久
     val coords = if (loc != null) Pair(loc.latitude, loc.longitude)
-    else readLastLngLat(context)?.let { (lng, lat) -> Pair(lat, lng) }
+    else readLastLngLat()?.let { (lng, lat) -> Pair(lat, lng) }
         ?: return@withContext WeatherPhase.NEEDS_LOCATION
     val (lat, lng) = coords
     val place = WeatherPlace(latitude = lat, longitude = lng)
     val loaded = WeatherStore.ensureLoaded(place, WeatherRepository.Source.from(sourceKey))
     if (loaded != null) {
         // 数据源自己反查的城市名比 Geocoder 稳（海外、离线都不用额外权限）
-        saveLastLocation(context, "$lng,$lat", loaded.placeName)
+        saveLastLocation("$lng,$lat", loaded.placeName)
         WeatherPhase.IDLE
     } else {
         WeatherPhase.FAILED
@@ -153,7 +150,7 @@ fun WeatherBootstrap() {
                 val phase = fetchWeather(context, hasLocationPermission = true)
                 // 连坐标都没有就别空转：等今日卡片的按钮授权，那时 refreshToken 会变、本 effect 重跑
                 if (phase == WeatherPhase.NEEDS_LOCATION) return@repeatOnLifecycle
-                delay(WeatherStore.nextCheckDelayMs())
+                delay(WeatherStore.nextCheckDelayMs().milliseconds)
             }
         }
     }

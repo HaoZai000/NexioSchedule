@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
@@ -17,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,14 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.get
 import androidx.core.graphics.scale
 import com.haooz.chedule.data.platform.PrivacyConsent
 import com.haooz.chedule.data.platform.StatsReporter
@@ -85,22 +85,6 @@ class MainActivity : ComponentActivity() {
         /** 二级页侧栏点选主 tab */
         const val EXTRA_MAIN_TAB = "extra_main_tab"
 
-        // 缓存由 WallpaperStore 统一持有，供跨 Activity 重建复用；这里只读转发，写入走 saveTransform。
-        val cachedWallpaperBitmap: android.graphics.Bitmap?
-            get() = com.haooz.chedule.data.WallpaperStore.currentImageBitmap()?.asAndroidBitmap()
-
-        var cachedWallpaperOffset: Offset
-            get() = com.haooz.chedule.data.WallpaperStore.wallpaperOffset
-            set(value) = com.haooz.chedule.data.WallpaperStore.saveTransform(
-                value, com.haooz.chedule.data.WallpaperStore.transformScale
-            )
-
-        var cachedWallpaperScale: Float
-            get() = com.haooz.chedule.data.WallpaperStore.transformScale
-            set(value) = com.haooz.chedule.data.WallpaperStore.saveTransform(
-                com.haooz.chedule.data.WallpaperStore.wallpaperOffset, value
-            )
-
         fun setTaskExcludedFromRecents(context: Context, hidden: Boolean) {
             runCatching {
                 val manager = context.getSystemService(ActivityManager::class.java)
@@ -112,7 +96,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    var shareIntentUri: android.net.Uri? = null
+    var shareIntentUri: Uri? = null
         private set
     var shareIntentAction: String? = null
         private set
@@ -120,8 +104,6 @@ class MainActivity : ComponentActivity() {
     // Compose State 跟踪 intent，变化时触发重组
     var shareIntentVersion by mutableIntStateOf(0)
         private set
-
-    var titleBarHeight by mutableStateOf(56.dp)
 
     var isInFreeformWindow by mutableStateOf(false)
         private set
@@ -133,13 +115,14 @@ class MainActivity : ComponentActivity() {
      * 由 Intent 触发的待跳转路由（提醒设置深链）。
      * 记成状态交 setContent 的 LaunchedEffect 消费，避免在 Activity 层直接 startActivity 绕过单宿主。
      */
-    var pendingRoute by mutableStateOf<com.haooz.chedule.ui.navigation.AppRoute?>(null)
+    var pendingRoute by mutableStateOf<AppRoute?>(null)
         private set
 
     // 主界面最近一次同步的系统栏深浅；子页退出后据此恢复
     private var lastStatusDark = false
     private var lastNavDark = false
 
+    @RequiresApi(Build.VERSION_CODES.R)
     fun syncSystemBars(statusDark: Boolean, navDark: Boolean) {
         lastStatusDark = statusDark
         lastNavDark = navDark
@@ -166,6 +149,7 @@ class MainActivity : ComponentActivity() {
         setTaskExcludedFromRecents(this, hidden)
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent?.getIntExtra(EXTRA_MAIN_TAB, -1)?.takeIf { it in 0..2 }?.let {
@@ -338,7 +322,7 @@ class MainActivity : ComponentActivity() {
         ) {
             intent.removeExtra(CourseReminderHelper.EXTRA_OPEN_REMINDER_SETTINGS)
             // 提醒设置改走路由，记成待跳转由 LaunchedEffect 消费（onCreate 时 Compose 未起）。
-            pendingRoute = com.haooz.chedule.ui.navigation.AppRoute.CourseReminder
+            pendingRoute = AppRoute.CourseReminder
         }
     }
 
@@ -353,63 +337,12 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> {
                 shareIntentUri = intent.getParcelableExtra(
                     Intent.EXTRA_STREAM,
-                    android.net.Uri::class.java
+                    Uri::class.java
                 )
                 shareIntentAction = Intent.ACTION_SEND
             }
         }
     }
-}
-
-// cover-fill 最小缩放，保证壁纸填满屏幕
-private fun computeWallpaperMinScale(
-    bitmap: android.graphics.Bitmap?,
-    screenWPx: Float,
-    screenHPx: Float
-): Float {
-    if (bitmap == null) return 1f
-    return com.haooz.chedule.data.WallpaperTransform.minScale(bitmap.width, bitmap.height, screenWPx, screenHPx)
-}
-
-/**
- * 将壁纸 offset/scale 从 fromW×fromH 重映射到 toW×toH。
- * 无有效 bitmap/参考尺寸时原样返回，避免横竖屏切换把数据算坏。
- */
-private fun remapWallpaperForScreen(
-    offset: Offset,
-    scale: Float,
-    bitmap: android.graphics.Bitmap?,
-    fromW: Float,
-    fromH: Float,
-    toW: Float,
-    toH: Float,
-): Pair<Offset, Float> {
-    if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) return offset to scale
-    return com.haooz.chedule.data.WallpaperTransform.remap(
-        offset, scale, bitmap.width, bitmap.height, fromW, fromH, toW, toH
-    )
-}
-
-// 16×16 网格感知加权测光，avg≥128 判亮
-@SuppressLint("UseKtx")
-private fun computeWallpaperIsLight(bitmap: android.graphics.Bitmap?): Boolean? {
-    if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) return null
-    val gridW = 16
-    val gridH = 16
-    val small = bitmap.scale(gridW, gridH)
-    var sum = 0L
-    for (x in 0 until gridW) {
-        for (y in 0 until gridH) {
-            val c = small[x, y]
-            val r = (c shr 16) and 0xFF
-            val g = (c shr 8) and 0xFF
-            val b = c and 0xFF
-            sum += (299 * r + 587 * g + 114 * b) / 1000
-        }
-    }
-    val avg = sum / (gridW * gridH)
-    small.recycle()
-    return avg >= 128
 }
 
 /**
@@ -418,7 +351,7 @@ private fun computeWallpaperIsLight(bitmap: android.graphics.Bitmap?): Boolean? 
  */
 internal fun decodeWallpaperSampled(
     context: Context,
-    uri: android.net.Uri,
+    uri: Uri,
     screenWPx: Float,
     screenHPx: Float,
 ): android.graphics.Bitmap? {
@@ -469,7 +402,7 @@ internal fun decodeWallpaperSampled(
     } catch (_: Exception) { }
 
     // 2) ImageDecoder（HEIC/部分云图更稳，API 28+）
-    if (android.os.Build.VERSION.SDK_INT >= 28) {
+    if (Build.VERSION.SDK_INT >= 28) {
         try {
             val decoded = android.graphics.ImageDecoder.decodeBitmap(
                 android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
@@ -505,20 +438,6 @@ internal fun decodeWallpaperSampled(
     return null
 }
 
-/** 释放独立快照位图；与进程级壁纸缓存或 keep 引用共用时不 recycle */
-private fun recycleIndependentBitmap(
-    bitmap: android.graphics.Bitmap?,
-    vararg keep: android.graphics.Bitmap?,
-) {
-    if (bitmap == null || bitmap.isRecycled) return
-    if (bitmap === MainActivity.cachedWallpaperBitmap) return
-    if (keep.any { it === bitmap }) return
-    try {
-        if (!bitmap.isRecycled) bitmap.recycle()
-    } catch (_: Exception) {
-    }
-}
-
 
 // ── Android 装配层 ──────────────────────────────────────────────────────────
 // 系统栏、选壁纸、分享、文件读取、提醒重排、今日卡、更新、位图回收在此注入；共享层只认回调。
@@ -533,6 +452,7 @@ private val SharedBitmapRecycler: (ImageBitmap) -> Unit = { image ->
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.R)
 @Composable
 fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
     val context = LocalContext.current
@@ -549,7 +469,7 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
     var wallpaperDecodeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var pendingWallpaperPicked by remember { mutableStateOf<((ImageBitmap?) -> Unit)?>(null) }
     val wallpaperPickerLauncher = rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri == null) {
             showToast(AndroidMiscStr.noImageSelected())
@@ -559,12 +479,10 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
             showToast(AndroidMiscStr.processingWallpaperWait())
             return@rememberLauncherForActivityResult
         }
-        val decodeW = screenW
-        val decodeH = screenH
         showToast(AndroidMiscStr.processingWallpaper())
         wallpaperDecodeJob = coroutineScope.launch {
             val bitmap = withContext(Dispatchers.IO) {
-                decodeWallpaperSampled(context, uri, decodeW, decodeH)
+                decodeWallpaperSampled(context, uri, screenW, screenH)
             }
             if (bitmap == null) {
                 showToast(AndroidMiscStr.wallpaperDecodeFailed(), longDuration = true)
