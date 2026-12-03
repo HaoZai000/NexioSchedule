@@ -230,6 +230,9 @@ private val ActionButtonGap = 12.dp
 /** 无截图卡入场上浮位移 */
 private val RevealLiftDp = 12.dp
 
+/** 课程详情全屏浮层的高光描边倍率：厚度与方向光都比网格卡 ×1.2，其它材质参数不动。 */
+private const val DETAIL_RIM_GAIN = 1.2f
+
 private const val MinutesPerDay = 24 * 60
 
 // ── 浮层入口 ─────────────────────────────────────────────────────────
@@ -457,14 +460,23 @@ internal fun CourseExpandOverlay(
     // 入场用点按位姿，退场用静止位姿
     val enterRect = anchor.takeIf { it.width > 0f && it.height > 0f } ?: sourceRect
     val morphable = leadShot != null && sourceRect.width > 0f && sourceRect.height > 0f
+    // 全屏详情卡的高光描边比网格卡 ×1.2：edgeWidth 决定描边厚度，两档方向光决定亮度
+    val detailGlassStyle = remember(glassStyle) {
+        glassStyle?.copy(
+            edgeWidth = glassStyle.edgeWidth * DETAIL_RIM_GAIN,
+            lightIntensity = glassStyle.lightIntensity * DETAIL_RIM_GAIN,
+            lightOppositeIntensity = glassStyle.lightOppositeIntensity * DETAIL_RIM_GAIN,
+        )
+    }
+    // 并排卡与列表卡共用同一份提亮后的描边样式，切页时不能跳档
     val (compactGlass, glass) = remember(
-        glassBackdrop, glassStyle, glassBacking, glassTintAlpha,
+        glassBackdrop, detailGlassStyle, glassBacking, glassTintAlpha,
         glassSurfaceAlpha, glassBlurSigmaPx, isDark,
     ) {
         fun build(radius: Float) = courseGlass(
             cornerRadius = radius,
             backdrop = glassBackdrop,
-            style = glassStyle,
+            style = detailGlassStyle,
             tintAlpha = glassTintAlpha,
             surfaceAlpha = glassSurfaceAlpha,
             blurSigmaPx = glassBlurSigmaPx,
@@ -811,6 +823,7 @@ private fun ExpandedCourseCard(
         motion.closing && (isLead || exitShot != null) -> CardMode.MorphOut
         motion.closing -> CardMode.Collapse
         handoffActive -> CardMode.OverlapToList
+        handoff.active -> CardMode.Reveal
         enterShot != null -> CardMode.MorphIn
         else -> CardMode.Reveal
     }
