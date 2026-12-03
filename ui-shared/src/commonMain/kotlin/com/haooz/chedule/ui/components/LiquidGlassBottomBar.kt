@@ -72,6 +72,7 @@ import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.G2CapsuleField
+import com.haooz.softglass.shape.G2CapsuleGeometry
 import com.haooz.softglass.shape.G2SdfCommon
 import kotlin.math.abs
 import kotlin.math.sign
@@ -427,6 +428,43 @@ private val CAPTURE_GLASS_INSET_X = 2.5.dp
 private val CAPTURE_GLASS_INSET_Y = 2.5.dp
 
 /**
+ * 端头几何只由尺寸决定，但求值要解肩部贝塞尔（三角函数 + 开方）。
+ *
+ * uniform 块是逐帧求值的，而底栏与滑块的尺寸在动画之外是稳定的；这里按尺寸记下最近几个结果，
+ * 命中就复用同一份几何 —— 数值不变，只是不再每帧重算。条目数覆盖「底栏 + 滑块」的常见组合。
+ */
+private object LensCapCache {
+    private const val MAX_ENTRIES = 4
+
+    private val widths = FloatArray(MAX_ENTRIES)
+    private val heights = FloatArray(MAX_ENTRIES)
+    private val values = arrayOfNulls<G2CapsuleGeometry>(MAX_ENTRIES)
+    private var count = 0
+    private var cursor = 0
+    private var hint = -1
+
+    fun of(width: Float, height: Float): G2CapsuleGeometry {
+        val last = hint
+        if (last >= 0 && widths[last] == width && heights[last] == height) {
+            return values[last]!!
+        }
+        for (i in 0 until count) {
+            if (widths[i] == width && heights[i] == height) {
+                hint = i
+                return values[i]!!
+            }
+        }
+        val geometry = G2CapsuleField.of(width, height)
+        val slot = if (count < MAX_ENTRIES) count++ else (cursor++ % MAX_ENTRIES)
+        widths[slot] = width
+        heights[slot] = height
+        values[slot] = geometry
+        hint = slot
+        return geometry
+    }
+}
+
+/**
  * 底栏与滑块共用的 lens（移植自 AndroidLiquidGlass 的 `RoundedRectRefractionShaderString`）。
  *
  * 只做折射位移与色散，不调色；静止时 `height` 为 0，等价于原样输出。
@@ -443,7 +481,7 @@ private fun GlassEffectScope.liquidLens(
         uniformShaderName = "content",
     ) {
         // 端头几何与裁剪用的 ContinuousCapsule 同源：肩部是贝塞尔而不是半圆
-        val cap = G2CapsuleField.of(size.width, size.height)
+        val cap = LensCapCache.of(size.width, size.height)
         setFloatUniform("size", size.width, size.height)
         setFloatUniform("uCapEdge", cap.edgeUniform)
         setFloatUniform("uCapR", cap.radiusUniform)
