@@ -21,7 +21,7 @@ import com.haooz.chedule.ui.utils.skipDrawWhen
 import kotlin.math.roundToInt
 
 /** 转场到位时触发玻璃重采样的离散脉冲。 */
-val LocalMainLayerRedrawSignal = staticCompositionLocalOf<() -> Unit> { {} }
+val LocalMainLayerRedrawSignal = staticCompositionLocalOf { {} }
 
 /**
  * 主界面整层的转场位移（px，负 = 左移），供「按窗口坐标采壁纸」的玻璃补回

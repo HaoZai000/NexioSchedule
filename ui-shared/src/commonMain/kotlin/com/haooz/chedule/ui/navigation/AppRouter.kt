@@ -31,8 +31,6 @@ enum class NavDirection { Push, Pop }
 @Stable
 class AppRouter {
 
-    private val stack = mutableStateListOf<AppRoute>()
-
     /** An optional platform owner can consume selected routes without changing this stack. */
     internal var nativeRouteHandler: ((AppRoute) -> Boolean)? = null
 
@@ -40,12 +38,12 @@ class AppRouter {
     internal var nativeBackHandler: (() -> Boolean)? = null
 
     /** 是否有子页叠加在主界面之上。false 时返回键交给 Android 宿主自己处理。 */
-    val hasOverlay: Boolean get() = stack.isNotEmpty()
+    val hasOverlay: Boolean get() = routes.isNotEmpty()
 
     /** 当前叠加的路由；没有子页时为 null（此时主界面直接可见）。 */
-    val current: AppRoute? get() = stack.lastOrNull()
+    val current: AppRoute? get() = routes.lastOrNull()
 
-    val depth: Int get() = stack.size
+    val depth: Int get() = routes.size
 
     var lastDirection: NavDirection = NavDirection.Push
         private set
@@ -57,23 +55,21 @@ class AppRouter {
     var lastPopped: AppRoute? = null
         private set
 
-    /** 栈顶下面那一层；不足两层时为 null（此时下层是主界面，不在路由里）。 */
-    val underTop: AppRoute? get() = if (stack.size >= 2) stack[stack.size - 2] else null
-
     /**
      * 当前路由栈的**只读视图**（下标 0 = 最深的子页，末位 = 栈顶）。
      *
      * 供 [AppNavHost] 整栈常驻渲染。直接改这个 list 是不允许的 —— 走 [navigate] / [popBack]。
      */
-    val routes: List<AppRoute> get() = stack
+    val routes: List<AppRoute>
+        field = mutableStateListOf<AppRoute>()
 
     /**
      * 入栈。只挡「已在栈顶」：A → B → A 合法，非栈顶同名路由照样入栈，故 [layerKeys] 的裸 id/`#2`/`#3` 去重仍需保留。
      */
     fun navigate(route: AppRoute) {
         if (nativeRouteHandler?.invoke(route) == true) return
-        if (stack.lastOrNull() == route) return
-        stack.add(route)
+        if (routes.lastOrNull() == route) return
+        routes.add(route)
         lastDirection = NavDirection.Push
     }
 
@@ -83,13 +79,13 @@ class AppRouter {
      */
     fun popBack(): Boolean {
         if (nativeBackHandler?.invoke() == true) return true
-        if (stack.isEmpty()) return false
-        lastPopped = stack.removeAt(stack.lastIndex)
+        if (routes.isEmpty()) return false
+        lastPopped = routes.removeAt(routes.lastIndex)
         lastDirection = NavDirection.Pop
         return true
     }
 
-    internal fun stackIds(): List<String> = stack.map { it.id }
+    internal fun stackIds(): List<String> = routes.map { it.id }
 }
 
 /** 创建并记住一个空的叠加路由器；栈从空开始，主界面是常驻底座、不是路由。 */

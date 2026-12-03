@@ -309,7 +309,6 @@ private fun AndroidBackupAndMigrationRoute(
         // 导入选文件 / 导出另存为（SAF）
         scheduleFileController = remember { AndroidScheduleFileController(context) },
         // WebDAV 恢复后的提醒重排
-        onHolidayDataChanged = { CourseReminderHelper.onHolidayDataChanged(context) },
         // 分享口令取回（OkHttp + Gson）
         onFetchShareCode = { code ->
             ShareCodeApi.fetchShare(code).map {

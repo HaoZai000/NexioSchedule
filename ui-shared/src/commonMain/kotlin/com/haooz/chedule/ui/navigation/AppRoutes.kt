@@ -1,15 +1,11 @@
 package com.haooz.chedule.ui.navigation
 
-import com.haooz.chedule.ui.components.NoopWatchSyncController
-import com.haooz.chedule.ui.components.WatchSyncController
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -26,6 +22,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -54,10 +52,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -105,10 +103,6 @@ import com.haooz.chedule.i18n.McpStr
 import com.haooz.chedule.i18n.SettingsStr
 import com.haooz.chedule.i18n.WeatherStr
 import com.haooz.chedule.ui.activities.AboutScreen
-import com.haooz.chedule.ui.activities.eduimport.AiEduImportScreen
-import com.haooz.chedule.ui.activities.eduimport.AiEduUrlEntryScreen
-import com.haooz.chedule.ui.activities.eduimport.AiEduImportHistoryScreen
-import com.haooz.chedule.ui.activities.eduimport.AiEduPreviewScreen
 import com.haooz.chedule.ui.activities.AiImportScreen
 import com.haooz.chedule.ui.activities.AppreciateAuthorScreen
 import com.haooz.chedule.ui.activities.BackupAndMigrationScreen
@@ -120,8 +114,6 @@ import com.haooz.chedule.ui.activities.CommunicationScreen
 import com.haooz.chedule.ui.activities.CourseManageScreen
 import com.haooz.chedule.ui.activities.CourseReminderScreen
 import com.haooz.chedule.ui.activities.CourseTimeSettingsScreen
-import com.haooz.chedule.ui.activities.eduimport.EduImportUpdater
-import com.haooz.chedule.ui.activities.eduimport.EducationalImportScreen
 import com.haooz.chedule.ui.activities.FeedbackHistoryScreen
 import com.haooz.chedule.ui.activities.FeedbackRoadmapScreen
 import com.haooz.chedule.ui.activities.FeedbackScreen
@@ -129,11 +121,11 @@ import com.haooz.chedule.ui.activities.HolidaySettingsScreen
 import com.haooz.chedule.ui.activities.LicenseScreen
 import com.haooz.chedule.ui.activities.PreferenceSettingsScreen
 import com.haooz.chedule.ui.activities.PrivacyPolicyScreen
+import com.haooz.chedule.ui.activities.ReminderAppearanceHost
+import com.haooz.chedule.ui.activities.ReminderAppearanceLayer
 import com.haooz.chedule.ui.activities.ReminderPermissionRow
 import com.haooz.chedule.ui.activities.ScheduleDataManageMode
 import com.haooz.chedule.ui.activities.TimeConfigCardBounds
-import com.haooz.chedule.ui.activities.ReminderAppearanceHost
-import com.haooz.chedule.ui.activities.ReminderAppearanceLayer
 import com.haooz.chedule.ui.activities.UpdateChangelogMorphLayer
 import com.haooz.chedule.ui.activities.UpdateChangelogOrigin
 import com.haooz.chedule.ui.activities.UpdateHeroChromeState
@@ -141,43 +133,41 @@ import com.haooz.chedule.ui.activities.UpdatePreferencesScreen
 import com.haooz.chedule.ui.activities.UpdateSettingsScreen
 import com.haooz.chedule.ui.activities.WebDavBottomActionState
 import com.haooz.chedule.ui.activities.WebDavSettingsScreen
-import com.haooz.chedule.ui.activities.eduimport.WebImportScreen
 import com.haooz.chedule.ui.activities.WidgetCustomizeOverlay
 import com.haooz.chedule.ui.activities.WidgetCustomizeRequest
 import com.haooz.chedule.ui.activities.WidgetIntroScreen
+import com.haooz.chedule.ui.activities.eduimport.AiEduImportHistoryScreen
+import com.haooz.chedule.ui.activities.eduimport.AiEduImportScreen
+import com.haooz.chedule.ui.activities.eduimport.AiEduPreviewScreen
+import com.haooz.chedule.ui.activities.eduimport.AiEduUrlEntryScreen
+import com.haooz.chedule.ui.activities.eduimport.EduImportUpdater
+import com.haooz.chedule.ui.activities.eduimport.EducationalImportScreen
+import com.haooz.chedule.ui.activities.eduimport.WebImportScreen
 import com.haooz.chedule.ui.activities.main.RenderSettingsPane
 import com.haooz.chedule.ui.activities.main.SettingsPaneArgs
 import com.haooz.chedule.ui.activities.rememberFeedbackFormState
+import com.haooz.chedule.ui.activities.setting.LocalTabletSettingsPaneChrome
+import com.haooz.chedule.ui.activities.setting.SettingsSearchHeader
+import com.haooz.chedule.ui.activities.setting.rememberSettingsSearchState
 import com.haooz.chedule.ui.activities.weather.SkyPhase
 import com.haooz.chedule.ui.activities.weather.WeatherScreen
 import com.haooz.chedule.ui.activities.weather.skyPhaseOrNow
 import com.haooz.chedule.ui.basic.LiquidGlassDropdownMenu
 import com.haooz.chedule.ui.basic.LiquidGlassDropdownMenuItem
 import com.haooz.chedule.ui.basic.LiquidGlassDropdownShadowPadding
-import com.haooz.nexioui.textbutton.TextButton
-import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.chedule.ui.basic.ShortcutMenu
 import com.haooz.chedule.ui.basic.ShortcutMenuItem
-import com.haooz.nexioui.segmentedcontrol.SegmentedControl
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
+import com.haooz.chedule.ui.components.NoopWatchSyncController
+import com.haooz.chedule.ui.components.WatchSyncController
 import com.haooz.chedule.ui.components.rememberPageSwitchState
-import com.haooz.chedule.ui.components.text.material.Text as Text
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
-import com.haooz.nexioui.motion.OobeCubicOutEasing
-import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.screens.AiFeaturesScreen
 import com.haooz.chedule.ui.screens.CourseEditScreen
 import com.haooz.chedule.ui.screens.McpServiceScreen
 import com.haooz.chedule.ui.screens.ScheduleSettingsScreen
-import com.haooz.chedule.ui.activities.setting.LocalTabletSettingsPaneChrome
-import com.haooz.chedule.ui.activities.setting.SettingsSearchHeader
 import com.haooz.chedule.ui.screens.TimeConfigEditScreen
-import com.haooz.chedule.ui.activities.setting.rememberSettingsSearchState
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -187,6 +177,7 @@ import com.haooz.chedule.ui.utils.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.NativeDocumentAction
 import com.haooz.chedule.ui.utils.NativeDocumentActionEffect
 import com.haooz.chedule.ui.utils.NativeDocumentOverlayEffect
+import com.haooz.chedule.ui.utils.PredictiveBackAnimation
 import com.haooz.chedule.ui.utils.ShareCodeFetchResult
 import com.haooz.chedule.ui.utils.ShiftModeRequest
 import com.haooz.chedule.ui.utils.ThirdPartySharePayload
@@ -205,20 +196,6 @@ import com.haooz.chedule.viewmodel.scheduleViewModel
 import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.chedule.viewmodel.shiftViewModel
 import com.haooz.chedule.weather.WeatherStore
-import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
-import com.haooz.softglass.backdrop.backdrops.layerBackdrop
-import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import com.haooz.softglass.platform.isRenderEffectSupported
-import com.haooz.softglass.shape.addContinuousRoundRect
-import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Delete
@@ -228,16 +205,37 @@ import com.haooz.nexioui.icon.extended.Ok
 import com.haooz.nexioui.icon.extended.Play
 import com.haooz.nexioui.icon.extended.Refresh
 import com.haooz.nexioui.icon.extended.Update
-import com.haooz.nexioui.topbarmaterial.LocalTopBarMaterial
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
+import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
+import com.haooz.nexioui.motion.OobeCubicOutEasing
+import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
-
+import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.scaffold.Scaffold
+import com.haooz.nexioui.segmentedcontrol.SegmentedControl
+import com.haooz.nexioui.textbutton.TextButton
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
-import com.haooz.chedule.ui.utils.PredictiveBackAnimation
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.topbarmaterial.LocalTopBarMaterial
+import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.platform.isRenderEffectSupported
+import com.haooz.softglass.shape.addContinuousRoundRect
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 路由宿主的跨平台部分：路由跳转、状态接线与 Updater 订阅，平台能力全部参数注入。
@@ -530,7 +528,7 @@ fun FeedbackRoute(router: AppRouter) {
         title = FeedbackStr.title(),
         onBack = { router.popBack() },
         // 类型选择挂在标题下方，作为顶栏下的兄弟层随大标题高度上移
-        headerOverlay = { backdrop, scrollBehavior ->
+        headerOverlay = { backdrop, _ ->
             if (state.submittedId == null) {
                 SegmentedControl(
                     options = listOf(FeedbackStr.typeBug(), FeedbackStr.typeFeature()),
@@ -598,7 +596,7 @@ fun FeedbackRoadmapRoute(router: AppRouter) {
     DocumentPageScaffold(
         title = FeedbackStr.roadmapTitle(),
         onBack = { router.popBack() },
-        headerOverlay = { backdrop, scrollBehavior ->
+        headerOverlay = { backdrop, _ ->
             SegmentedControl(
                 // 0 = 全部，1 = 新功能，2 = Bug 修复
                 options = listOf(
@@ -659,7 +657,7 @@ fun WeatherRoute(router: AppRouter) {
     var minuteTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000L)
+            delay(60_000L.milliseconds)
             minuteTick++
         }
     }
@@ -706,7 +704,7 @@ fun WeatherRoute(router: AppRouter) {
 /**
  * 设置二级页；平板（rail）经 pager 内嵌，不走此处。
  * 壳由 [DocumentPageScaffold] 提供返回按钮、折叠标题、页内采样层与 iOS 原生 chrome。
- * @param settingsPane 宿主装配（Android = `AndroidSettingsScreen`，iOS = `IosSettingsScreen`）；为 null 时回落共享 [SettingsScreen] 默认装配。
+ * @param settingsPane 宿主装配（Android = `AndroidSettingsScreen`，iOS = `IosSettingsScreen`）；为 null 时回落共享 [com.haooz.chedule.ui.activities.setting.SettingsScreen] 默认装配。
  */
 @Composable
 fun SettingsRoute(
@@ -1301,7 +1299,7 @@ fun HolidaySettingsRoute(
     DocumentPageScaffold(
         title = ChromeStr.holidaysTitle(),
         onBack = { router.popBack() },
-        headerOverlay = { backdrop, scrollBehavior ->
+        headerOverlay = { backdrop, _ ->
             SegmentedControl(
                 options = listOf(
                     HolidayStr.tabAnnual(),
@@ -1791,7 +1789,6 @@ fun BackupAndMigrationRoute(
     /** 非空时启用胶囊切换页。 */
     switchableModes: List<ScheduleDataManageMode> = emptyList(),
     scheduleFileController: ScheduleFileController = NoopScheduleFileController,
-    onHolidayDataChanged: () -> Unit = {},
     onFetchShareCode: suspend (code: String) -> Result<ShareCodeFetchResult> =
         { Result.failure(IllegalStateException(ChromeStr.platformUnsupported(ChromeStr.shareCodeImport()))) },
     onImportThirdParty: suspend (source: ThirdPartyShareSource, code: String)
@@ -1826,7 +1823,7 @@ fun BackupAndMigrationRoute(
         title = title,
         onBack = { router.popBack() },
         headerOverlay = if (switchable) {
-            { backdrop, scrollBehavior ->
+            { backdrop, _ ->
                 SegmentedControl(
                     options = switchableModes.map { modeTabLabel(it) },
                     selectedIndex = selectedTab.coerceIn(0, switchableModes.lastIndex),
@@ -2139,6 +2136,7 @@ fun CourseTimeSettingsRoute(
  *
  * @param isInFreeformWindow 自由小窗 / 分屏判定，Android 宿主注入。
  */
+@Suppress("UseOfNonLambdaOffsetOverload")
 @Composable
 fun CourseManageRoute(
     router: AppRouter,
