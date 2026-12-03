@@ -163,15 +163,13 @@ internal val OobeBackgroundBrush = Brush.verticalGradient(
 private val OobeBackgroundBase = Color(0xFFEFF6FF)
 
 /**
- * OOBE 左右留白：手机沿用各元素的原值，平板按屏宽渐进加大。
- *
- * 与课程详情等内容页同一口径（600dp 起 20dp，每多 600dp 加 108dp），
- * 只取增量部分叠加到各元素原有的基础上，避免宽屏上卡片和按钮被拉得过散。
+ * OOBE 左右留白：手机沿用各元素的原值，平板按屏宽渐进加大
+ * 600dp 以下不动，600～1200dp 渐进增加最多 216dp
  */
 @Composable
 internal fun oobeHorizontalPadding(base: Dp): Dp {
     if (!isTabletWidth()) return base
-    val extra = ((screenWidthDp() - 600).coerceIn(0, 600) / 600f * 108).dp
+    val extra = ((screenWidthDp() - 600).coerceIn(0, 600) / 600f * 216).dp
     return base + extra
 }
 
@@ -819,7 +817,7 @@ private fun OobeFinishHero(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = maxHeight * 0.41f + 13.dp + 74.dp)
-                .padding(horizontal = 32.dp),
+                .padding(horizontal = oobeHorizontalPadding(32.dp)),
             fontSize = 14.sp,
             lineHeight = 20.sp,
             textAlign = TextAlign.Center,
@@ -974,7 +972,7 @@ private fun OobePrimaryButton(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 28.dp)
+            .padding(horizontal = oobeHorizontalPadding(28.dp))
             .padding(bottom = 38.dp),
     )
 }
@@ -1039,8 +1037,8 @@ private fun StandardPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // 语言页列表左右 28dp，内容区沿用同一口径
-                .padding(horizontal = 28.dp),
+                // 各页卡片左右 28dp 起，宽屏按 OOBE 同一口径渐进加大
+                .padding(horizontal = oobeHorizontalPadding(28.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(20.dp))

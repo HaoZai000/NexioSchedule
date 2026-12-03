@@ -433,7 +433,9 @@ fun HyperOSActivationScreen(
     ) {
         val screenW = maxWidth
         val screenH = maxHeight
-        val listWidth = screenW - ListSidePadding * 2
+        // 卡片左右留白按屏宽渐进加大，与引导页其它元素同一口径
+        val listSidePadding = oobeHorizontalPadding(ListSidePadding)
+        val listWidth = screenW - listSidePadding * 2
         // 列表顶部 = statusBar(46) + actionbar(56) + lottie(10+70+6) + titleArea(96) + contentMarginTop(20)
         val headerTop = StatusBarHeight + ActionBarHeight +
             LottieMarginTop + LottieSize + LottieMarginBottom
@@ -613,8 +615,8 @@ fun HyperOSActivationScreen(
                     },
                 // 底部留白跟着导航栏一起加：白底铺到了屏幕下沿，最后一张卡不能被压在底栏下面
                 contentPadding = PaddingValues(
-                    start = ListSidePadding,
-                    end = ListSidePadding,
+                    start = listSidePadding,
+                    end = listSidePadding,
                     bottom = 140.dp + navBottom,
                 ),
             ) {
@@ -750,9 +752,9 @@ fun HyperOSActivationScreen(
                             val source = cardSources[selected.pref] ?: LanguageCardSource(
                                 bounds = with(density) {
                                     Rect(
-                                        left = ListSidePadding.toPx(),
+                                        left = listSidePadding.toPx(),
                                         top = listTop.toPx(),
-                                        right = (screenW - ListSidePadding).toPx(),
+                                        right = (screenW - listSidePadding).toPx(),
                                         bottom = (listTop + CardHeight).toPx(),
                                     )
                                 },
