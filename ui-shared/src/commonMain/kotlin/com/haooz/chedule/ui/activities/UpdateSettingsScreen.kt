@@ -1,4 +1,4 @@
-/** 应用更新页面 - Screen（更新能力经 UpdateController 注入） */
+/** 应用更新页，更新能力经 UpdateController 注入。 */
 package com.haooz.chedule.ui.activities
 
 import kotlinx.datetime.number
@@ -159,80 +159,73 @@ import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 
-/** 版本卡宽高比（宽 / 高）：横向短卡，和设置页里的普通卡片同呼吸，不做海报式竖版。 */
+/** 版本卡宽高比（宽 / 高）。 */
 private const val HeroCardAspect = 1.0f
 
-/** 版本卡平板端宽度上限：不做满宽，避免短卡被拉成一条横带。 */
+/** 版本卡在平板端的宽度上限。 */
 private val HeroCardMaxWidth = 440.dp
 
-/** 版本卡圆角（dp）：也是它翻成更新日志页时的起始圆角。 */
+/** 版本卡圆角（dp），也是翻成日志页时的起始圆角。 */
 private const val HeroCardCornerDp = 20f
 
-/**
- * 翻转角：整张卡绕自身横轴翻 180°
- */
+/** 翻转角：整张卡绕自身横轴旋转的角度。 */
 private const val HeroFlipDegrees = 180f
 
-/** 翻转时下潜的深度（相对卡片高度）：带一点明显的下潜惯性再翻上来。 */
+/** 翻转时的下潜深度（相对卡片高度）。 */
 private const val HeroFlipDipRatio = 0.5f
 
-/** 缩放在 0.4 起步、1.0 收尾：这段和翻转的后半程叠在一起，中间没有停顿。 */
+/** 展开缩放的起止比例，与翻转后半程重叠。 */
 private const val HeroGrowStart = 0.4f
 private const val HeroGrowEnd = 1f
 
-/** 展开相位：0.4 之前恒为 0，之后平滑长到 1；翻转仍由总进度本身驱动。 */
+/** 展开相位：起点前恒为 0，之后平滑增长到 1。 */
 private fun heroGrowProgress(p: Float): Float {
     val t = ((p - HeroGrowStart) / (HeroGrowEnd - HeroGrowStart)).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
 }
 
-/** 翻到背面后额外增加的高度比例，给更新日志更多空间。 */
+/** 翻到背面后额外增加的高度比例，用于容纳日志内容。 */
 private const val HeroOpenHeightRatio = 0.12f
 
-/** 相机距离（乘以 density 转成像素）：越小透视越猛 */
+/** 相机距离（乘以 density 转成像素），越小透视越强。 */
 private const val HeroFlipCamera = 40f
 
 /**
- * 版本卡 → 日志页的两段弯曲，复用引导页那套通用形变（见 ArcBendShader.kt）。
- * 引导页是绕纵轴（rotationY）左右翻，弯曲按 x 变化；**这里是绕横轴（rotationX）上下翻，
- * 两段都必须传 `ArcBendAxis.Vertical`**，按 y 变化、做横向缩放。
- * 正面卡（flip < 0.5）走 InwardOutward「上内凹 → 下鼓起」，背面日志页（flip > 0.5）
- * 走 RightShrink「下端收缩」。第一段幅度与引导页一致；第二段因为 Vertical 轴分母更小，
- * 补偿后又单独放大，见 HeroChangelogBackCurveBoost，别把两处幅度当成同一个值。
+ * 版本卡 → 日志页的两段弯曲，复用引导页的通用形变。
+ *
+ * 本页绕横轴翻转，两段都必须使用 `ArcBendAxis.Vertical`；正面走 InwardOutward，背面走 RightShrink。
+ * 两段幅度基准不同，第二段的补偿见 [HeroChangelogBackCurveBoost]。
  */
 
-/** 第一段：正面卡的最大弯曲幅度（相对半轴，无量纲）。 */
+/** 正面卡的最大弯曲幅度（相对半轴）。 */
 private const val HeroChangelogFrontBend = 0.35f
 
-/** 第二段：背面日志页的收缩基准（dp），还要按屏幕宽高比补偿、再乘下方倍数。 */
+/** 背面日志页的收缩基准（dp），还需按屏幕宽高比补偿。 */
 private const val HeroChangelogBackCurveDp = 110f
 
-/**
- * 第二段幅度相对引导页基准的放大倍数。
- * 补偿到 Vertical 轴后基准只把宽度收到约 75%，更新页要明显得多才有「翻过去」的形变感；
- * 真机调这一个常量即可，别去改 shader 曲线。
- */
+/** 第二段弯曲相对基准的放大倍数；只调此常量，不改 shader 曲线。 */
 private const val HeroChangelogBackCurveBoost = 2.2f
 
-/** 弯曲强度：两端直边、中段最弯，与 U 型下潜共用同一条 sin(πp) 时间线。 */
+/** 弯曲强度：两端为 0、中段最大，与下潜共用同一条 sin(πp) 时间线。 */
 private fun heroFlipCurve(p: Float): Float = sin(PI.toFloat() * p)
 
-/** 开卡动效时长（位移 + 翻转同一段）。 */
+/** 开卡动效时长（位移 + 翻转）。 */
 private const val HeroOpenMotionMs = 520
 
-/** 收卡动效时长：回程略快，点外面时手感更利落。 */
+/** 收卡动效时长，比开卡略快。 */
 private const val HeroCloseMotionMs = 380
 
-/** 状态胶囊的柔光 shader 缓存键（尺寸与其它玻璃件不同，不能共用 uniform）。 */
+/** 状态胶囊的柔光 shader 缓存键；尺寸与其它玻璃件不同，不能共用 uniform。 */
 private const val HeroPillGlassKey = "NexioSoftGlassLiveHeroPill"
 
-/** 今日日期 `yyyy-MM-dd`（手写零填充，格式与迁移前一致）。 */
+/** 今日日期，格式 `yyyy-MM-dd`。 */
 private fun todayIsoDate(): String {
     val date = todayLocalDate()
     return date.year.toString().padStart(4, '0') +
@@ -240,10 +233,7 @@ private fun todayIsoDate(): String {
         "-${date.day.toString().padStart(2, '0')}"
 }
 
-/**
- * 取版本号的「主.次」两位：`1.7.0` → `1.7`。
- * 解析不出来（如「未知版本」）返回 null，调用方退化成整串小字号显示。
- */
+/** 取版本号的主.次两位；无法解析时返回 null，调用方改用完整版本号。 */
 private fun majorMinorVersion(version: String): String? {
     val parts = version.trim().removePrefix("v").split('.')
     if (parts.size < 2) return null
@@ -256,8 +246,7 @@ private fun majorMinorVersion(version: String): String? {
 /**
  * 版本号去掉前缀与构建号：`1.6.7-1103` / `v1.6.7` → `1.6.7`。
  *
- * 必须带到 patch 位——只按「主.次」匹配的话，1.6.7 和 1.6.8 都会塌成 `1.6`，
- * 点「更新日志」就会拿错版本（比如 1.6.7 的包装机显示 1.6.8 的日志）。
+ * 必须保留 patch 位，否则 1.6.7 与 1.6.8 会共用同一份更新日志。
  */
 private fun versionCore(version: String): String? {
     val core = version.trim().removePrefix("v")
@@ -265,10 +254,7 @@ private fun versionCore(version: String): String? {
     return core.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() || c == '.' } }
 }
 
-/**
- * 当前版本对应的那一条更新日志：先按完整版本号（含 patch）精确匹配，
- * 再退回「主.次」，最后才拿最新一条保底。
- */
+/** 当前版本对应的更新日志：先按完整版本号匹配，再退回「主.次」，最后取最新一条。 */
 private fun changelogFor(version: String): ChangelogEntry? {
     val core = versionCore(version)
     if (core != null) {
@@ -279,28 +265,23 @@ private fun changelogFor(version: String): ChangelogEntry? {
         ?: changelogData.firstOrNull()
 }
 
-/**
- * 带 `v` 前缀的版本号：数字版本（`1.7.0`）补前缀；已经是文字（`未知版本`、`v1.7.0-beta`）就原样返回，
- * 免得降级成「v未知版本」这种别扭写法。
- */
+/** 带 `v` 前缀的版本号；非数字版本原样返回。 */
 private fun displayVersion(version: String): String {
-    // 版本号如果是构建时间戳（2025-11-14T21:37:50+08:00），只留日期部分
+    // 版本号为构建时间戳时只保留日期部分。
     val raw = version.trim().substringBefore('T').trim()
     val first = raw.firstOrNull() ?: return raw
     return if (first.isDigit()) "v$raw" else raw
 }
 
 /**
- * 更新日志卡片翻开期间，顶栏（返回 / 更多）要让位。
+ * 更新日志卡片翻开期间的顶栏拦截状态。
  *
- * 卡片浮在页面内容里，而顶栏是 [com.haooz.chedule.ui.components.DocumentPageScaffold]
- * 后画的一层，天然压在卡片之上：不拦的话点击会穿到返回 / 更多上，把整页退掉。
- * 路由层持有本对象，脚手架读 [blocked] 决定是否拦；页面在翻开 / 收起时更新状态。
+ * 顶栏绘制在页面内容之上，不拦截时点击会穿透到返回 / 更多；脚手架读取 [blocked] 决定是否拦截。
  */
 class UpdateHeroChromeState {
     var blocked by mutableStateOf(false)
 
-    /** 点到被拦住的顶栏区域时执行：与点遮罩同义，退出卡片 */
+    /** 点击被拦截的顶栏区域时执行，等同于点击遮罩退出卡片。 */
     var onBlockedTap: (() -> Unit)? = null
 
     fun dismiss() {
@@ -312,21 +293,20 @@ class UpdateHeroChromeState {
 fun UpdateSettingsScreen(
     scrollBehavior: SharedScrollBehavior? = null,
     liquidGlassBackdrop: GlassBackdrop? = null,
-    /** 更新能力控制器（Android 注入 `AndroidUpdateController`；桌面/iOS 用 [NoopUpdateController]）。 */
+    /** 更新能力控制器；无平台实现时使用 [NoopUpdateController]。 */
     updateController: UpdateController = NoopUpdateController,
-    /** 从版本卡翻进完整更新日志：把卡片当前矩形与内容交出去，由路由层在同一位置翻成整页 */
+    /** 从版本卡翻进完整更新日志，由路由层在卡片位置展开整页。 */
     onOpenChangelog: (UpdateChangelogOrigin) -> Unit = {},
-    /** 日志页已接管屏幕：列表里的卡留坑不画，避免与翻出去的那张重影 */
+    /** 日志页已接管屏幕：列表卡保留占位但不绘制。 */
     heroHidden: Boolean = false,
-    /** 页面级模糊进度（dp） */
+    /** 页面级模糊进度（dp）。 */
     pageBlur: Animatable<Float, AnimationVector1D>? = null,
-    /** 翻开更新日志时接管顶栏点击；与路由层的脚手架共享同一份状态 */
+    /** 翻开更新日志时接管顶栏点击，与路由层的脚手架共享状态。 */
     heroChrome: UpdateHeroChromeState = remember { UpdateHeroChromeState() },
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val prefs = remember { AppStorage.store("update_settings") }
-    // 液态玻璃效果的透明下拉颜色
 
     var autoCheckUpdate by remember { mutableStateOf(prefs.getBoolean("auto_check_update", true)) }
     var updateChannel by remember {
@@ -341,13 +321,13 @@ fun UpdateSettingsScreen(
     }
     val effectiveDownloadSource = if (updateChannel == "beta") "gitee" else downloadSource
 
-    // 版本号取自控制器（取不到显示「未知」）
+    // 版本号取自控制器，取不到时显示「未知」。
     val currentVersion = remember { updateController.currentVersion }
 
     var isChecking by remember { mutableStateOf(false) }
     var hasUpdate by remember { mutableStateOf(prefs.getBoolean("has_update", false)) }
     var latestRelease by remember {
-        // KeyValueStore.getString 收非空默认值，取「键可能不存在」的语义要用 getStringOrNull
+        // getString 需要非空默认值；读取可能不存在的键用 getStringOrNull。
         val savedUrl = prefs.getStringOrNull("latest_url")
         val savedApkUrl = prefs.getStringOrNull("latest_apk_url")
         val savedTag = prefs.getStringOrNull("latest_tag")
@@ -362,7 +342,7 @@ fun UpdateSettingsScreen(
                 savedUrl,
                 savedApkUrl ?: "",
                 savedDate ?: "",
-                // 期望值统一存在 update_settings 里，这里按 tag 回读
+                // 校验值统一存在 update_settings 中，按 tag 回读。
                 updateController.rememberedApkSha256(savedTag),
                 updateController.rememberedApkSize(savedTag)
             )
@@ -372,12 +352,12 @@ fun UpdateSettingsScreen(
 
     var showDownloadDialog by remember { mutableStateOf(false) }
     var isDownloading by remember { mutableStateOf(false) }
-    /** 缓存里的下载地址不可用，正在回源重新解析 */
+    /** 缓存下载地址不可用，正在回源重新解析。 */
     var isResolvingApk by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadComplete by remember { mutableStateOf(false) }
     var isInstalling by remember { mutableStateOf(false) }
-    /** 已下载安装包的句柄（绝对路径；commonMain 无平台文件类型，经 UpdateController 以 String 传递） */
+    /** 已下载安装包的绝对路径；commonMain 无平台文件类型，以 String 传递。 */
     var downloadedFile by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -393,8 +373,7 @@ fun UpdateSettingsScreen(
                 latestRelease = release
                 isChecking = false
                 prefs.edit {
-                    // KeyValueEditor 的 putXxx 返回 Unit（不像 Android KTX 的 Editor 可链式），
-                    // 因此必须逐条写，不能 .putString(...).putBoolean(...)
+                    // KeyValueEditor 不可链式调用，必须逐条写入。
                     putString("last_check_date", today)
                     putBoolean("has_update", update)
                 }
@@ -428,14 +407,13 @@ fun UpdateSettingsScreen(
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
 
-    // 版本卡「新版本打开态」：离位 → 浮到屏幕中央翻转出新版本说明。
-    // 更新日志走另一条路：卡片直接在原位翻成日志页（见 UpdateChangelogMorphLayer），不再浮起来。
+    // 新版本打开态：卡片浮到屏幕中央翻转；更新日志则在原位翻成整页（见 [UpdateChangelogMorphLayer]）。
     var heroOpen by remember { mutableStateOf(false) }
     var heroMounted by remember { mutableStateOf(false) }
-    // 落定后才允许点背面按钮：
+    // 落定后才允许点击背面按钮。
     var heroSettled by remember { mutableStateOf(false) }
     val heroEntry = remember(currentVersion) { changelogFor(currentVersion) }
-    /** 有新版本、拿到了 release、且当前不在检查中，才算「可看新版本日志」 */
+    /** 有新版本、已拿到 release 且不在检查中。 */
     val heroHasUpdate = hasUpdate && latestRelease != null && !isChecking
     val heroRectRef = remember { HeroRectRef() }
     val heroProgress = remember { Animatable(0f) }
@@ -443,9 +421,9 @@ fun UpdateSettingsScreen(
         if (heroOpen) {
             heroMounted = true
             heroSettled = false
-            // 在此置位：heroMounted 只在 Scaffold 内容作用域被读，放 SideEffect 会停在初值使顶栏拦截失效。
+            // 需在此置位：heroMounted 仅在 Scaffold 内容作用域读取，放在 SideEffect 会停留在初值。
             heroChrome.blocked = true
-            // 模糊与翻转并行：模糊套 morph 的口径（16dp / 540ms QuartOut），翻转跟随同一曲线
+            // 模糊与翻转并行，共用同一曲线。
             launch {
                 pageBlur?.animateTo(
                     HostNavigationState.DETAIL_BACKDROP_BLUR_DP,
@@ -464,12 +442,12 @@ fun UpdateSettingsScreen(
             heroMounted = false
         }
     }
-    // 点到被拦住的顶栏区域等同点遮罩
+    // 点击被拦截的顶栏区域等同于点击遮罩。
     SideEffect {
         heroChrome.onBlockedTap = { heroOpen = false }
     }
 
-    // 系统返回先退卡片，而不是把整页退掉
+    // 系统返回优先退出卡片，而非整页。
     NavigationBackHandlerFor(
         enabled = heroOpen,
         onBackCompleted = { heroOpen = false },
@@ -486,8 +464,7 @@ fun UpdateSettingsScreen(
                 .fillMaxSize()
         ) {
             val rootHeightPx = constraints.maxHeight.toFloat()
-            // 只糊「页面内容」这一层：浮层卡与遮罩在外层，不会被糊掉；
-            // 标题由脚手架的顶栏自己糊（那边单独挂了一层）
+            // 仅模糊页面内容层；浮层卡、遮罩与顶栏标题各自处理。
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -565,8 +542,7 @@ fun UpdateSettingsScreen(
                             insideMargin = PaddingValues(0.dp)
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                // 只剩「检查」这一件事：有新版本自己去卡片看（发现新版本 → 翻面 → 开始下载），
-                                // 这里不再顺手拉下载弹窗，点一次就是重查一次
+                                // 此处只负责检查更新；发现新版本后由卡片翻面进入下载流程。
                                 ArrowPreference(
                                     title = AboutStr.checkForUpdates(),
                                     onClick = {
@@ -581,7 +557,7 @@ fun UpdateSettingsScreen(
                                             latestRelease = release
                                             isChecking = false
                                             prefs.edit {
-                                                // KeyValueEditor 不可链式，逐条写
+                                                // KeyValueEditor 不可链式调用，逐条写入。
                                                 putBoolean("has_update", update)
                                                 putString("last_check_date", todayIsoDate())
                                             }
@@ -598,8 +574,7 @@ fun UpdateSettingsScreen(
                                         }
                                     }
                                 )
-                                // 应用商店更新：仅 Android 支持（其余端 canOpenAppStore=false，自动隐藏）。
-                                // 与上面的 Release 下载链路并存，用户可自行选择。
+                                // 应用商店更新：仅 Android 支持，与 Release 下载链路并存。
                                 if (updateController.canOpenAppStore) {
                                     ArrowPreference(
                                         title = AboutStr.updateViaStore(),
@@ -618,8 +593,7 @@ fun UpdateSettingsScreen(
                 }
             }
 
-            // 打开态：整页压暗（模糊在上一层）+ 卡片在屏幕中央翻转。
-            // 顺序即层级：遮罩在页面之上、卡片之下，点遮罩等于「翻回去」。
+            // 打开态：整页压暗，卡片在屏幕中央翻转；遮罩位于页面之上、卡片之下。
             if (heroMounted) {
                 val rect = heroRectRef.rect
                 Box(
@@ -645,12 +619,12 @@ fun UpdateSettingsScreen(
                         checking = isChecking,
                         interactive = heroSettled,
                         onStartUpdate = {
-                            // 下载弹窗的准备工作搬到这里：「检查更新」不再负责开弹窗
+                            // 下载弹窗的准备：校验本地 APK 后打开弹窗。
                             heroOpen = false
                             val tag = latestRelease?.tagName
                             if (!tag.isNullOrBlank()) {
                                 coroutineScope.launch {
-                                    // 校验需解析 APK，放 IO 线程
+                                    // 校验需解析 APK，放到 IO 线程。
                                     val valid = withContext(ioDispatcher) {
                                         updateController.hasValidApk(tag)
                                     }
@@ -684,7 +658,7 @@ fun UpdateSettingsScreen(
                 liquidGlassBackdrop = liquidGlassBackdrop,
 
                 onDismissRequest = {
-                    // 安装/下载都不阻塞关闭：系统安装器被取消后弹窗不能卡在「安装中」
+                    // 关闭不受安装 / 下载阻塞，避免安装器取消后弹窗卡在「安装中」。
                     showDownloadDialog = false
                     if (!isDownloading) {
                         isInstalling = false
@@ -728,7 +702,7 @@ fun UpdateSettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // 始终提供关闭入口：安装中也能关掉弹窗
+                        // 始终提供关闭入口，安装中也可关闭。
                         FlatTextButton(
                             text = if (isInstalling) CommonStr.close() else CommonStr.cancel(),
                             onClick = {
@@ -751,8 +725,7 @@ fun UpdateSettingsScreen(
                                         apkPath = file,
                                         onInstallingChanged = { isInstalling = it },
                                         onFinished = {
-                                            // 安装流程已交棒（静默成功 / 系统安装器已拉起）：
-                                            // 无条件收尾，避免用户取消安装后弹窗锁死
+                                            // 安装流程已交棒，无条件收尾，避免用户取消安装后弹窗锁死。
                                             isInstalling = false
                                             downloadComplete = false
                                             showDownloadDialog = false
@@ -784,8 +757,7 @@ fun UpdateSettingsScreen(
                                     downloadProgress = 0f
                                     downloadComplete = false
                                     coroutineScope.launch {
-                                        // 与启动弹窗走同一套解析逻辑：缓存为空时回源重查，
-                                        // 避免本页能下、弹窗却提示「未找到下载链接」
+                                        // 与启动弹窗共用解析逻辑：缓存为空时回源重查。
                                         val apkUrl = withContext(ioDispatcher) {
                                             updateController.resolveApkUrl(
                                                 tag,
@@ -832,7 +804,7 @@ fun UpdateSettingsScreen(
                                     text = if (isResolvingApk) AboutStr.getLink() else CommonStr.downloading(),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
-                                    // 按钮自己居中内容，换字时按中心收放
+                                    // 按钮内容居中，换字时按中心收放。
                                     textAlign = TextAlign.Center,
                                     color = if (isAppDarkTheme()) ComposeColor.White else ComposeColor.Black
                                 )
@@ -845,15 +817,15 @@ fun UpdateSettingsScreen(
     }
 }
 
-/** 占位卡的位置（只在点击那一刻读，避免滚动时写快照状态）。 */
+/** 占位卡矩形，仅在点击时读取，避免滚动期间写入快照状态。 */
 private class HeroRectRef {
     var rect: Rect? = null
 }
 
 /**
- * 列表里的版本卡只画正面、负责「点我」；翻转由浮层完成。
- * 静态面与浮层面是两套节点，靠 [onBoundsChanged] 记录的矩形对齐；
- * 翻成更新日志页时由 [UpdateChangelogMorphLayer] 按同一矩形重画，这里只留占位。
+ * 列表中的版本卡占位，只绘制正面并接收点击；翻转由浮层完成。
+ *
+ * 浮层通过 [onBoundsChanged] 记录的矩形与占位对齐。
  */
 @Composable
 private fun HeroCardPlaceholder(
@@ -866,7 +838,7 @@ private fun HeroCardPlaceholder(
     onOpenChangelog: () -> Unit,
     onOpenUpdate: () -> Unit,
 ) {
-    // 首帧轻轻抬起：只动内层，外层矩形保持稳定，开卡起点不会跟着抖
+    // 首帧轻微抬起，仅动内层，外层矩形保持稳定。
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         enter.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
@@ -882,7 +854,7 @@ private fun HeroCardPlaceholder(
             modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    // 浮层打开时留坑不画：位置不能变，否则关回来会错位
+                    // 浮层打开时保留占位但不绘制，防止关闭后错位。
                     alpha = if (hidden) 0f else enter.value
                     translationY = (1f - enter.value) * 6.dp.toPx()
                     scaleX = 0.99f + 0.01f * enter.value
@@ -905,8 +877,9 @@ private fun HeroCardPlaceholder(
 }
 
 /**
- * 打开态的浮层卡：从列表里的矩形位置滑到屏幕垂直居中，同时整卡翻 180°。
- * 轨迹只保留一点下潜惯性（`sin(πp)`，两端速度为 0），不做夸张的 U 型绕场。
+ * 打开态的浮层卡：从列表矩形位置滑到屏幕中央，同时整卡翻转 180°。
+ *
+ * 轨迹附加 `sin(πp)` 下潜，两端速度为 0。
  */
 @Composable
 internal fun HeroOpenCard(
@@ -928,7 +901,7 @@ internal fun HeroOpenCard(
     val startTop = rect.top
     val dipPx = rect.height * HeroFlipDipRatio
     val endHeightPx = rect.height * (1f + HeroOpenHeightRatio)
-    // 高度随翻面进度平滑长高；布局和位移用同一条曲线，卡片中心不会跳
+    // 高度随翻面进度平滑增长，布局与位移共用同一曲线以保持中心稳定。
     fun heightAt(p: Float): Float {
         val eased = p * p * (3f - 2f * p)
         return rect.height + (endHeightPx - rect.height) * eased
@@ -958,7 +931,7 @@ internal fun HeroOpenCard(
                 onClick = onClose,
             )
     ) {
-        // 正面：绕自身横轴转（轴心在卡片中心，不挪铰链）
+        // 正面：绕自身横轴旋转，轴心在卡片中心。
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -973,19 +946,19 @@ internal fun HeroOpenCard(
                 HeroCardFront(
                     version = version,
                     entry = entry,
-                    // 用 hasUpdate 而非 release != null：没新版本时也可能回 release，会假报「发现新版本」。
+                    // 用 hasUpdate 而非 release != null：无新版本时也可能返回 release。
                     hasUpdate = hasUpdate,
                     checking = checking,
                     glass = glass,
-                    // 从列表卡接着翻面：正面内容必须保持可见，不能重跑进场淡入
+                    // 从列表卡接着翻面，正面内容不重跑进场动画。
                     animateIn = false,
-                    // 翻开态里正面只在前半程露脸，点它等于把卡翻回去
+                    // 正面只在前半程可见，点击等同翻回。
                     onOpenChangelog = onClose,
                     onOpenUpdate = {},
                 )
             }
         }
-        // 背面：自身再转 180°，落定后是正立的
+        // 背面：再旋转 180°，落定后为正立。
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1008,10 +981,9 @@ internal fun HeroOpenCard(
 }
 
 /**
- * 展开中的日志页可见区域：从卡片大小长到整屏，圆角同步收到屏幕圆角（不是直角）。
+ * 展开中的日志页可见区域：从卡片尺寸长到整屏，圆角同步过渡到屏幕圆角。
  *
- * 页面本身按整屏布局、由外层图层整体缩放，所以裁切发生在这之前——
- * 可见高度与圆角都要先除以当前缩放，落到屏幕上才是「卡片 → 整屏」的那条矩形。
+ * 页面按整屏布局并由外层整体缩放，因此可见高度与圆角都需先除以当前缩放。
  */
 private class ChangelogRevealShape(
     private val grow: () -> Float,
@@ -1029,7 +1001,7 @@ private class ChangelogRevealShape(
         val scale = (cardWidth + (screenWidth - cardWidth) * grown) / screenWidth
         val height = (cardHeight + (size.height - cardHeight) * grown) / scale
         val cardRadius = with(density) { HeroCardCornerDp.dp.toPx() }
-        // 收尾是屏幕圆角；缩放后过小时以卡片圆角兜底，不会收成直角
+        // 收尾取屏幕圆角；缩放后过小时以卡片圆角兜底。
         val corners = screenCorners
             .coerceAtLeast(cardRadius)
             .interpolateFrom(cardRadius, grown)
@@ -1050,10 +1022,9 @@ private class ChangelogRevealShape(
 }
 
 /**
- * 被点开的那张版本卡：矩形 + 当时画在卡上的内容。
+ * 被点开的版本卡：矩形与当时绘制的内容。
  *
- * 翻转要发生在遮罩之上（否则下潜时会被下面的按钮盖住），而遮罩在路由层，
- * 所以交给路由层按同一矩形重画正面——它仍然是被点开的那张卡，不是另一份页面。
+ * 翻转需发生在遮罩之上，因此由路由层按同一矩形重画。
  */
 class UpdateChangelogOrigin(
     val rect: Rect,
@@ -1064,19 +1035,17 @@ class UpdateChangelogOrigin(
 )
 
 /**
- * 更新页 → 更新日志页：同一张卡翻着长成同一个页面。
+ * 更新页 → 更新日志页的形变层：同一张卡翻转并扩展为整页。
  *
- * 正面按 [UpdateChangelogOrigin] 的矩形重画（压在遮罩之上，下潜时不会被列表下面的按钮盖住），
- * 背面就是真正的 [ChangelogScreen]：先按整屏布局，再缩到卡片矩形，随同一个进度翻进来并长满整屏。
- * 背景压暗与模糊也读同一个进度，所以三者是同一条时间线上的连续运动。
- * p = 1 时它就是全屏页面本身（自带顶栏与返回），全程没有路由跳转，也没有第二份页面内容接棒。
+ * 正面按 [UpdateChangelogOrigin] 的矩形重画，背面为按整屏布局后再缩放的 [ChangelogScreen]；
+ * 压暗、模糊与翻转共用同一进度。
  */
 @Composable
 internal fun UpdateChangelogMorphLayer(
     origin: UpdateChangelogOrigin,
     flip: () -> Float,
     grow: () -> Float,
-    /** 展开动画真正播完才置位；由驱动层的 animateTo 完成回调给，不靠 grow 进度阈值近似。 */
+    /** 展开动画播完才置位，由驱动层 animateTo 的完成回调给出。 */
     settled: Boolean,
     pageReady: Boolean = true,
     onPageLaidOut: () -> Unit = {},
@@ -1088,7 +1057,8 @@ internal fun UpdateChangelogMorphLayer(
     val screenCorners = rememberScreenCornerRadiiPx()
     val maxCurvePx = with(densityScope) { HeroChangelogBackCurveDp.dp.toPx() }
     val frontCardGone by remember { derivedStateOf { flip() >= 0.5f } }
-    val dimColor = ComposeColor.Black
+    // 与其它形变页一致：深色用 0xFF2C2C2C。
+    val dimColor = if (isAppDarkTheme()) ComposeColor(0xFF2C2C2C) else ComposeColor.Black
     var originInRoot by remember { mutableStateOf<Offset?>(null) }
 
 
@@ -1097,8 +1067,7 @@ internal fun UpdateChangelogMorphLayer(
             .fillMaxSize()
             .onGloballyPositioned { originInRoot = it.positionInRoot() }
     ) {
-        // 首帧还没量到位置时按 (0,0) 画：更新页是整屏路由，本来就重合；
-        // 宁可差一帧也不能空一帧，否则卡片会在第一帧消失。
+        // 首帧尚未量到位置时按 (0,0) 绘制；更新页为整屏路由，二者重合。
         val layerOrigin = originInRoot ?: Offset.Zero
         val screenWidth = constraints.maxWidth.toFloat()
         val screenHeight = constraints.maxHeight.toFloat()
@@ -1112,11 +1081,11 @@ internal fun UpdateChangelogMorphLayer(
             ChangelogRevealShape(grow, cardWidth, cardHeight, screenWidth, screenCorners)
         }
 
-        // 背景压暗：跟着翻转进度连续加深，同时替更新页接住点击（返回 / 更多 / 列表都点不到）
+        // 背景压暗随翻转加深，并拦截更新页的点击。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (flip() * 0.5f).coerceIn(0f, 0.5f) }
+                .graphicsLayer { alpha = (flip() * MORPH_BACKGROUND_DIM).coerceIn(0f, MORPH_BACKGROUND_DIM) }
                 .background(dimColor)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -1130,21 +1099,19 @@ internal fun UpdateChangelogMorphLayer(
         val cardCenterX = startLeft + cardWidth / 2f
         val cardCenterY = startTop + cardHeight / 2f
 
-        // 页面按整屏布局（只量一次），每帧只改图层的缩放 / 位移 / 翻转与裁切。
-        // pageReady 之前不挂整页：点击那一帧只画卡与遮罩，翻转不必等整页组合完
+        // 页面按整屏布局且只量一次，每帧只改图层变换；pageReady 之前只画卡与遮罩。
         if (pageReady) {
             Box(
                 modifier = Modifier
                     .requiredSize(screenWidthDp, screenHeightDp)
                     .onGloballyPositioned {
-                        // 整页排完第一帧才放动画（路由层据此开跑）
+                        // 整页完成首帧布局后才放行动画。
                         onPageLaidOut()
                     }
                     .graphicsLayer {
                         val p = flip()
-                        // 0.5~1 这段背面从 270° 翻回 360°，是侧立区间：arcBend 的 RuntimeShader
-                        // 若在倾斜画布上执行，HWUI 逆变换裁切框会发散、表面分配失败、整面不绘制。
-                        // 先离屏让滤镜在平面上画完；终值 p = 1 不在范围内，落定后不必再离屏。
+                        // 0.5~1 为侧立区间：arcBend 的 RuntimeShader 在倾斜画布上会使裁切框发散，
+                        // 需先离屏绘制；p = 1 时已落定，无需离屏。
                         compositingStrategy = if (p > 0.5f && p < 1f) {
                             CompositingStrategy.Offscreen
                         } else {
@@ -1152,17 +1119,17 @@ internal fun UpdateChangelogMorphLayer(
                         }
                         val grown = heroGrowProgress(grow())
                         val scale = (cardWidth + (screenWidth - cardWidth) * grown) / screenWidth
-                        // 缩放在裁切之前执行：可见高度要除以缩放，落到屏幕上才是那条矩形
+                        // 缩放先于裁切执行，可见高度需除以缩放。
                         val visibleHeight =
                             (cardHeight + (screenHeight - cardHeight) * grown) / scale
-                        // 中心跟着展开一起从卡片中心滑向屏幕中心
+                        // 中心随展开从卡片中心滑向屏幕中心。
                         val centerX = cardCenterX + (screenWidth / 2f - cardCenterX) * grown
-                        // 与正面同一条 U 型轨迹：先下潜，再翻上来
+                        // 与正面同一条下潜轨迹。
                         val dip = cardHeight * HeroFlipDipRatio * heroFlipCurve(p)
                         val centerY =
                             cardCenterY + (screenHeight / 2f - cardCenterY) * grown + dip
                         cameraDistance = HeroFlipCamera * density
-                        // 翻转轴心 = 可见区域中心（也就是卡片中心），不是整屏中心
+                        // 翻转轴心为可见区域中心，而非整屏中心。
                         transformOrigin = TransformOrigin(
                             0.5f,
                             visibleHeight / 2f / screenHeight,
@@ -1171,18 +1138,18 @@ internal fun UpdateChangelogMorphLayer(
                         scaleY = scale
                         translationX = centerX - screenWidth / 2f
                         translationY = centerY - visibleHeight / 2f
-                        // 与正面同一条时间线：正面 0°→90° 翻走，背面 180°→360° 翻回来
+                        // 与正面同一时间线：背面从 180° 转到 360°。
                         rotationX = HeroFlipDegrees * (1f + p)
                         alpha = if (p > 0.5f) 1f else 0f
                     }
-                    // 第二段：日志页「末段收缩逐渐收」，曲线与引导页同一条
+                    // 第二段弯曲：日志页末段收缩，曲线与引导页一致。
                     .arcBend(
                         shape = ArcBendShape.RightShrink,
                         amplitude = { maxCurvePx * heroFlipCurve(flip()) },
                         axis = ArcBendAxis.Vertical,
                         visible = { flip() > 0.5f },
                     )
-                    // 圆角裁切只服务翻转/展开过程；落定后撤掉，静止的全屏页面不能被裁。
+                    // 圆角裁切仅用于翻转 / 展开过程，落定后撤掉。
                     .then(if (settled) Modifier else Modifier.clip(revealShape))
                     .pointerInput(Unit) { detectTapGestures { } }
             ) {
@@ -1200,7 +1167,7 @@ internal fun UpdateChangelogMorphLayer(
             }
         }
 
-        // 正面：被点开的那张卡，压在遮罩与日志页之上（所以下潜时不会被下面的按钮盖住）
+        // 正面：压在遮罩与日志页之上，避免下潜时被遮挡。
         if (!frontCardGone) {
             Box(
                 modifier = Modifier
@@ -1211,7 +1178,7 @@ internal fun UpdateChangelogMorphLayer(
                     }
                     .graphicsLayer {
                         val p = flip()
-                        // 同上：正面 0°→90° 同样会走到侧立，p = 0.5 起整块已卸下
+                        // 同上：正面 0°→90° 同样经过侧立区间。
                         compositingStrategy = if (p > 0f && p < 0.5f) {
                             CompositingStrategy.Offscreen
                         } else {
@@ -1220,7 +1187,7 @@ internal fun UpdateChangelogMorphLayer(
                         cameraDistance = HeroFlipCamera * density
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
                         rotationX = HeroFlipDegrees * p
-                        // 与背面同一条 U 型轨迹
+                        // 与背面同一条下潜轨迹。
                         translationY = cardHeight * HeroFlipDipRatio * heroFlipCurve(p)
                         alpha = if (p < 0.5f) 1f else 0f
                     }
@@ -1253,24 +1220,21 @@ internal fun UpdateChangelogMorphLayer(
     }
 }
 
-/**
- * 卡片表面：中性底色 + 顶部微光 + 一次掠过的玻璃高光 + 细描边。
- * 正反两面共用，翻面时跟着一起转；不再叠加主色渐变、光斑和巨型水印。
- */
+/** 卡片表面：中性底色、顶部微光、掠过的高光与细描边，正反两面共用。 */
 @Composable
 private fun HeroCardFace(
     sheenOnEnter: Boolean = false,
     highlighted: Boolean = false,
-    /** 浮层替身卡是「同一张卡接着翻面」，不重播任何进场动效 */
+    /** 浮层替身卡不重播进场动效。 */
     replayEnter: Boolean = true,
     content: @Composable (glass: GlassBackdrop?) -> Unit,
 ) {
-    // 与设置页普通卡片同圆角，视觉上属于同一套器件
+    // 与设置页普通卡片使用相同圆角。
     val shape = remember { ContinuousRoundedRectangle(20.dp) }
     val isDark = isAppDarkTheme()
     val baseCardColor = CardDefaults.defaultColors().color
     val primary = NexioTheme.colorScheme.primary
-    // 淡蓝底：纯白上微光几乎不可见，给卡片一点色相才能读出高光扫过
+    // 掺入主色，使高光在浅色底上可见。
     val cardColor = remember(baseCardColor, primary, isDark) {
         lerp(baseCardColor, primary, if (isDark) 0.12f else 0.08f)
     }
@@ -1278,7 +1242,7 @@ private fun HeroCardFace(
     val glassOn = true
     val cardBackdrop = rememberLayerBackdrop { drawContent() }
     val recordKey = remember(isDark, cardColor) { listOf(isDark, cardColor) }
-    // 首次进场一道高光掠过；之后每隔约 9 秒再轻轻扫一次，让玻璃像在呼吸环境光
+    // 首次进场掠过一道高光，之后约每 9 秒重复一次。
     val sheen = remember { Animatable(0f) }
     LaunchedEffect(sheenOnEnter) {
         if (sheenOnEnter) {
@@ -1292,8 +1256,7 @@ private fun HeroCardFace(
             sheen.snapTo(1f)
         }
     }
-    // 课表格线跟随首次高光逐条显影。浮层替身卡直接落到终态：它若重播这段 1s 动画，
-    // 翻转的 600ms 里 drawBehind 每帧读 state、整张卡（含 layerBackdrop）每帧重绘。
+    // 格线随首次高光逐条显影；浮层替身卡直接落到终态，避免翻转期间逐帧重绘。
     val gridReveal = remember { Animatable(if (replayEnter) 0f else 1f) }
     LaunchedEffect(replayEnter) {
         if (replayEnter) {
@@ -1306,7 +1269,7 @@ private fun HeroCardFace(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                // 内容也要裁：整行入口的 ripple 是方的，不裁会从卡片圆角外面漏出来
+                // 内容同样裁切，避免方形 ripple 溢出圆角。
                 .clip(shape)
         ) {
             Box(
@@ -1319,14 +1282,14 @@ private fun HeroCardFace(
                     .clip(shape)
                     .background(cardColor)
                     .drawBehind {
-                        // 顶部一层极淡的白，给平面一点玻璃的受光感
+                        // 顶部叠加极淡白色，模拟玻璃受光。
                         drawRect(
                             Brush.verticalGradient(
                                 0f to Color.White.copy(alpha = if (isDark) 0.045f else 0.06f),
                                 0.55f to Color.Transparent,
                             )
                         )
-                        // 隐约的课表格线：从右上角向卡片内部渐隐，给平面一点专属质感
+                        // 课表格线从右上角向卡片内部渐隐。
                         val gridBrush = Brush.linearGradient(
                             colors = listOf(
                                 onCard.copy(alpha = if (isDark) 0.05f else 0.035f),
@@ -1338,7 +1301,7 @@ private fun HeroCardFace(
                         val gridLeft = size.width * 0.46f
                         val gridBottom = size.height * 0.78f
                         val step = 20.dp.toPx()
-                        // 顺着首次高光的方向逐条显影：竖线从左到右，横线从上到下
+                        // 格线随首次高光逐条显影：竖线从左到右，横线从上到下。
                         fun lineReveal(t: Float): Float =
                             ((gridReveal.value - t * 0.45f) / 0.55f).coerceIn(0f, 1f)
                         var gridX = gridLeft
@@ -1379,7 +1342,7 @@ private fun HeroCardFace(
                                 )
                             )
                         }
-                        // 顶边高光：玻璃件的上沿，比四周描边亮一点
+                        // 顶边高光，比四周描边更亮。
                         drawLine(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
@@ -1401,7 +1364,7 @@ private fun HeroCardFace(
             )
             content(if (glassOn) cardBackdrop else null)
         }
-        // 有新版本时，外圈主色描边缓慢呼吸，作为「待处理」的提示
+        // 有新版本时外圈主色描边缓慢呼吸。
         if (highlighted) {
             val pulse = rememberInfiniteTransition(label = "updateBorderPulse")
             val borderAlpha by pulse.animateFloat(
@@ -1440,9 +1403,7 @@ private fun HeroCardFront(
     val onCard = NexioTheme.colorScheme.onSurface
     val summary = NexioTheme.colorScheme.onSurfaceVariantSummary
     val heroNumber = majorMinorVersion(version)
-    // 内容比卡片晚半拍落定：先看到卡，再看到版本号浮上来。
-    // 但浮层卡是「同一张卡接着翻面」，不是新进场：必须直接落到终态，
-    // 否则版本号 / 日期 / 「共 N 项」会在点下去的瞬间重新从透明淡入，看起来就是立刻消失。
+    // 内容晚于卡片落定；浮层替身卡直接落到终态，避免点击瞬间重新淡入。
     val lift = remember(animateIn) { Animatable(if (animateIn) 0f else 1f) }
     LaunchedEffect(animateIn) {
         if (animateIn) {
@@ -1535,7 +1496,7 @@ private fun HeroCardFront(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        // 底部一行：左边看状态（柔光玻璃胶囊），右边进更新日志
+        // 底部：左侧状态胶囊，右侧更新日志入口。
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1552,10 +1513,7 @@ private fun HeroCardFront(
     }
 }
 
-/**
- * 版本号遮罩上浮：数字从裁切框底部升起，按 30ms 错峰。
- * 只用于 major.minor 形态，避免逐字排版影响完整版本号的可读性。
- */
+/** 版本号逐字上浮，按 30ms 错峰；仅用于主.次版本号。 */
 @Composable
 private fun AnimatedHeroVersion(heroNumber: String, color: Color, animateIn: Boolean = true) {
     val chars = remember(heroNumber) { heroNumber.toList() }
@@ -1592,7 +1550,7 @@ private fun AnimatedHeroVersion(heroNumber: String, color: Color, animateIn: Boo
                 color = color,
                 modifier = Modifier
                     .alignByBaseline()
-                    // 先裁到自身边界，再在内部做位移，形成从下方升起的遮罩
+                    // 先按自身边界裁切，再位移形成上浮遮罩。
                     .clipToBounds()
                     .graphicsLayer {
                         translationY = (1f - rise.value) * 72.dp.toPx()
@@ -1603,10 +1561,7 @@ private fun AnimatedHeroVersion(heroNumber: String, color: Color, animateIn: Boo
     }
 }
 
-/**
- * 左上角应用图标：直接使用打包的应用图标，裁成和卡片同一套连续圆角。
- * 加一圈极细描边，避免浅色模式下图标和卡片底色糊在一起。
- */
+/** 左上角应用图标，裁成与卡片一致的连续圆角并加细描边。 */
 @Composable
 private fun HeroMonogram() {
     val shape = remember { ContinuousRoundedRectangle(11.dp) }
@@ -1632,10 +1587,9 @@ private fun HeroMonogram() {
 }
 
 /**
- * 正面状态胶囊：三态同一个胶囊（尺寸不随状态变，否则一检查整卡版式就跳）。
+ * 正面状态胶囊，三种状态共用同一尺寸，避免检查时版式跳动。
  *
- * - 发现新版本：主色玻璃面 + 主色字，可点（翻到新版本日志）
- * - 暂无更新 / 检查中：中性玻璃面 + summary 字，不可点
+ * 发现新版本时可点击并翻到新版本日志；暂无更新 / 检查中不可点击。
  */
 @Composable
 private fun UpdateStatusAction(
@@ -1676,11 +1630,11 @@ private fun UpdateStatusAction(
     val glassStyle = AppMaterialSettings.chromeGlassStyle(
         base = ScheduleSoftGlassStyle,
         isDark = isDark,
-        // 与顶栏按钮同一个 fill：中性 = ThemeFill（按钮默认），有版本 = CustomizeFill(primary)
+        // 与顶栏按钮同一 fill：中性用 ThemeFill，有新版本用 CustomizeFill(primary)。
         fill = if (actionable) CustomizeFill(colorScheme.primary) else ThemeFill,
         tone = BrightTone,
     )
-    // drawBackdrop 按引用比较这三个 lambda：每帧新建会重录采样层
+    // drawBackdrop 按引用比较 lambda，每帧新建会重录采样层。
     val effects: GlassEffectScope.() -> Unit = remember(effectsOn, glassBlur, glassStyle) {
         {
             if (effectsOn) {
@@ -1701,8 +1655,7 @@ private fun UpdateStatusAction(
             shape = { capsule },
             effects = effects,
             layerBlock = {},
-            // 与顶栏按钮一致：开 shader 时表面全交给 fill（再垫底色会把折射盖住）；
-            // 无材质档不跑 shader，必须留容器色，否则胶囊变成透空
+            // 开 shader 时表面交给 fill，避免底色盖住折射；无材质档必须保留容器色。
             onDrawSurface = if (effectsOn) null else solidSurface,
         )
     } else {
@@ -1753,10 +1706,7 @@ private fun UpdateStatusAction(
     }
 }
 
-/**
- * 状态点：检查中向外扩散一圈涟漪，有新版本时常亮，其余状态压低存在感。
- * 三态都占同样的 5dp 宽度，切换时胶囊宽度不会跳。
- */
+/** 状态点：检查中扩散涟漪；三种状态宽度一致，避免胶囊宽度跳动。 */
 @Composable
 private fun StatusDot(
     pulsing: Boolean,
@@ -1799,7 +1749,7 @@ private fun StatusDot(
     }
 }
 
-/** 底部「更新日志 ›」：整块圆角点击区，别让手指只能点到那几个字。 */
+/** 底部「更新日志」入口，整块圆角区域可点击。 */
 @Composable
 private fun ChangelogLink(onClick: () -> Unit) {
     val summary = NexioTheme.colorScheme.onSurfaceVariantSummary
@@ -1830,10 +1780,7 @@ private fun ChangelogLink(onClick: () -> Unit) {
     }
 }
 
-/**
- * 更新说明轻量清洗：去掉井号标题与星号加粗，列表标记换成 `·`，丢空行。
- * 服务端发的是 markdown 原文，直接当纯文本画会满屏井号和星号。
- */
+/** 更新说明轻量清洗：去掉 Markdown 标记，列表标记换成 `·`，丢弃空行。 */
 private fun prettyReleaseBody(raw: String): String =
     raw.lineSequence()
         .map { it.trim().replace("**", "") }
@@ -1846,7 +1793,7 @@ private fun prettyReleaseBody(raw: String): String =
         }
         .trim()
 
-/** 背面（新版本）：标题 + 新版本号/日期 + 更新说明 + 开始更新。 */
+/** 卡片背面：新版本信息与更新说明。 */
 @Composable
 private fun NewVersionBack(
     release: UpdateRelease?,

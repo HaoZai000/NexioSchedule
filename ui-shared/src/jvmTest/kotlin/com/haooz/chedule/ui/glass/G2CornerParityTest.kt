@@ -1,30 +1,37 @@
 // Copyright (C) 2026 Haooz · AGPL-3.0-only
 //
-// 形状与 shader 光学距离的一致性测试。
-//
-// 可见轮廓由 G2 Path 裁剪，shader 只提供圆弧 SDF 供倒角带与高光计算。
+// 形状与 shader 光学距离的一致性测试：各层必须共用同一个精确 G2 场。
 
 package com.haooz.chedule.ui.glass
 
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
+import com.haooz.softglass.glass.SOFT_GLASS_BODY_SHADER
+import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.shape.Continuity
-import com.haooz.softglass.shape.SdfG2Corner
 import com.haooz.softglass.shape.G2Continuity
+import com.haooz.softglass.shape.G2CornerField
 import com.haooz.softglass.shape.PathSegment
+import com.haooz.softglass.shape.Point
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * 圆角口径的看门测试。
+ * 圆角口径的守护测试。
  *
- * 约束：可见形状只由 G2 Path 决定，玻璃 shader 不参与定形。
- * shader 中复刻 G2 曲线或改用 n>2 的超椭圆，会使角部曲率不连续并出现尖角；
- * 胶囊退化为原生 RoundRect 则失去 G2 连续曲率。本组断言用于防止上述回归。
+ * 可见形状只由 G2 Path 决定，玻璃 shader 的光学距离须与之逐点重合；
+ * 圆弧近似会让玻璃胖出 1px、肩部法线偏 3.6°，自造超椭圆或 p 范数会在切点引入曲率跳变。
  */
 class G2CornerParityTest {
+
+    private val width = 1080.0
+    private val height = 1800.0
+    private val radius = 108.0
 
     /** 默认形状为 G2 连续曲率（圆弧 + 两段三次贝塞尔）。 */
     @Test
@@ -32,48 +39,45 @@ class G2CornerParityTest {
         assertTrue(Continuity.Default is G2Continuity)
     }
 
-    /** 几何 SDF 只允许标准圆弧，不含超椭圆 / p 范数实现。 */
+    /** 两条玻璃光学 shader 都只读精确 G2 场，不含圆弧近似与第二套圆角。 */
     @Test
-    fun shaderDefinesNoShapeOnlyOptics() {
-        assertTrue(SdfG2Corner.shaderSource.contains("float sdRoundRect("))
-        assertTrue(SdfG2Corner.shaderSource.contains("float2 roundRectGrad("))
-        for (forbidden in listOf("g2Pnorm", "g2Ratio", "uCornerExt", "uCornerPow", "G2_EXT", "G2_POW_BONUS")) {
-            assertTrue(!SdfG2Corner.shaderSource.contains(forbidden), "shader 里又冒出第二套圆角：$forbidden")
+    fun glassShadersReadTheExactG2Field() {
+        for (source in listOf(SOFT_GLASS_BODY_SHADER, SOFT_GLASS_LIVE_SHADER)) {
+            assertTrue(source.contains("g2CornerSd("), "玻璃 shader 没接精确场")
+            assertTrue(source.contains("glassSd("), "玻璃 shader 缺世界坐标入口")
+            for (stale in listOf("sdRoundRect", "roundRectGrad", "radiusAt", "uCornerRadii")) {
+                assertTrue(!source.contains(stale), "玻璃 shader 里又冒出圆弧近似：$stale")
+            }
         }
     }
 
     /**
-     * 玻璃圆弧边界恒不比 G2 更圆（`y_glass ≤ y_g2`）：
-     * 玻璃铺满整个 G2 形状，多出部分被裁剪，角上不会露出底色缝。
-     * 参考点取自 G2 路径的逐点采样。
+     * 场的零等值线必须落在真实 Path 上（亚像素级）。
+     *
+     * 静态壁纸路径没有裁剪，偏差会直接在角上溢出。
      */
     @Test
-    fun glassArcNeverCutsInsideG2Shape() {
-        val r = 20.0
-        val g2Reference = listOf(
-            0.000 to 29.464, 3.822 to 8.277, 7.643 to 4.291, 11.465 to 2.008,
-            15.287 to 0.776, 19.108 to 0.241, 22.930 to 0.054, 26.751 to 0.006,
-            30.573 to 0.000,
-        )
-        for ((x, yG2) in g2Reference) {
-            val yGlass = SdfG2Corner.boundaryY(x, r)
-            assertTrue(
-                yGlass <= yG2 + 0.05,
-                "x=$x 处玻璃比 G2 更圆（玻璃=$yGlass, G2=$yG2）⇒ 角上会露缝",
-            )
-        }
+    fun glassFieldFollowsG2Path() {
+        val geom = G2CornerField.of(radius.toFloat(), Size(width.toFloat(), height.toFloat()))
+        var worst = 0.0
+        for (p in cornerSamples()) worst = max(worst, abs(geom.distance(p.x, p.y)))
+        assertTrue(worst < 0.02, "玻璃光学场的零等值线偏离 Path ${worst}px")
     }
 
-    /**
-     * 45° 对角点：圆弧与 G2 路径均为 `r(1-1/√2) = 0.2929r`，
-     * 因此倒角带与方向光仍落在相同位置。
-     */
+    /** 45° 对角点：G2 与圆弧同为 `r(1-1/√2)`，倒角带位置不变。 */
     @Test
     fun highlightDiagonalStaysAtG2Position() {
-        val r = 20.0
-        val diagonal = r * (1.0 - 1.0 / sqrt(2.0))
-        val g2Diagonal = 5.857864  // G2 真实路径在 45° 上的采样值
-        assertTrue(abs(SdfG2Corner.boundaryY(diagonal, r) - g2Diagonal) < 0.05)
+        val geom = G2CornerField.of(radius.toFloat(), Size(width.toFloat(), height.toFloat()))
+        val diagonal = radius * (1.0 - 1.0 / sqrt(2.0))
+        assertTrue(abs(geom.distance(diagonal, diagonal)) < 0.02, "45° 处场值不为零")
+    }
+
+    /** 符号口径：形状中心为负、包围盒角点为正。 */
+    @Test
+    fun fieldSignIsInsideNegative() {
+        val geom = G2CornerField.of(radius.toFloat(), Size(width.toFloat(), height.toFloat()))
+        assertTrue(geom.distance(radius, radius) < 0.0, "角部内侧应为负")
+        assertTrue(geom.distance(0.0, 0.0) > 0.0, "包围盒角点在形状外，应为正")
     }
 
     /** 胶囊保持 G2 连续曲率路径，不退化成原生 RoundRect。 */
@@ -87,16 +91,38 @@ class G2CornerParityTest {
         assertTrue(outline is Outline.Generic, "胶囊被降级成 Outline.Rounded（普通圆角 clip）")
     }
 
-    /** Kotlin 版距离函数与 shader 的 sdRoundRect 自洽：形状中心为负、角外为正。 */
-    @Test
-    fun kotlinDistanceMatchesShaderSdf() {
-        val halfW = 100.0
-        val halfH = 50.0
-        val r = 20.0
-        assertTrue(SdfG2Corner.distance(0.0, 0.0, halfW, halfH, r) < 0.0)
-        assertTrue(SdfG2Corner.distance(-halfW, -halfH, halfW, halfH, r) > 0.0)
-        // 圆心 (r,r)、半径 r 上的点应落在零等值线
-        val d = SdfG2Corner.distance(-halfW + r, -halfH + r - r, halfW, halfH, r)
-        assertTrue(abs(d) < 1e-6, "圆弧上的点不在零等值线：$d")
+    /** 采样右上角曲线段并换算到角部局部系（角点为原点，向内为正）。 */
+    private fun cornerSamples(perSegment: Int = 96): List<Point> {
+        val segments = G2Continuity().createRoundedRectanglePathSegments(
+            width, height, radius, radius, radius, radius,
+        )
+        val raw = mutableListOf<Point>()
+        for (segment in segments) {
+            when (segment) {
+                is PathSegment.Cubic -> repeat(perSegment + 1) { i ->
+                    val t = i.toDouble() / perSegment
+                    val mt = 1.0 - t
+                    raw += Point(
+                        mt * mt * mt * segment.p0.x + 3 * mt * mt * t * segment.p1.x +
+                            3 * mt * t * t * segment.p2.x + t * t * t * segment.p3.x,
+                        mt * mt * mt * segment.p0.y + 3 * mt * mt * t * segment.p1.y +
+                            3 * mt * t * t * segment.p2.y + t * t * t * segment.p3.y,
+                    )
+                }
+
+                is PathSegment.Arc -> repeat(perSegment + 1) { i ->
+                    val angle = segment.startAngle + segment.sweepAngle * i / perSegment
+                    raw += Point(
+                        segment.center.x + segment.radius * cos(angle),
+                        segment.center.y + segment.radius * sin(angle),
+                    )
+                }
+
+                else -> Unit
+            }
+        }
+        val geom = G2CornerField.of(radius.toFloat(), Size(width.toFloat(), height.toFloat()))
+        return raw.map { Point(width - it.x, it.y) }
+            .filter { it.x in 0.0..geom.extentH && it.y in 0.0..geom.extentV }
     }
 }

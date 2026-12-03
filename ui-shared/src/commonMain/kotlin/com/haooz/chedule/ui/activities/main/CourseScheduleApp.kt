@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -112,17 +113,16 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
-/** 宿主注入的位图回收：Android 主动 recycle，其余平台留 null 交 GC；全屏快照较大，靠 GC 会拖慢主界面。 */
+/** 宿主注入的位图回收：Android 主动 recycle，其余平台为 null 交给 GC；全屏快照较大，仅靠 GC 会拖慢主界面。 */
 var bitmapRecycler: ((ImageBitmap) -> Unit)? = null
 
-/** 点「课表外观」到截屏的统一等待（等按压动效结束），所有入口共用，勿重复 delay。 */
+/** 点「课表外观」到截屏的统一等待（等按压动效结束），各入口共用，避免重复 delay。 */
 internal const val CUSTOMIZE_ENTRY_DELAY_MS = 320L
 
 /**
  * 课表主界面外壳：注入宿主能力、搭建采样层，内容交给 [CourseScheduleAppMainContent] 与 [CourseScheduleAppOverlayLayers]。
- * 平台差异走参数（传 null 不渲染）；宿主参数写入 [CourseScheduleAppState] 普通字段，collectAsState 只留在本作用域。
- * @param resumeCount 宿主 resume 次数，>1 才刷新设置与课表，冷启动不重复全量刷新。
- * @param showUpdateSettings 设置页是否显示更新入口（如 iOS 走 App Store 时传 false）。
+ * 平台差异通过可空参数表达，传 null 不渲染；宿主参数写入 [CourseScheduleAppState] 普通字段。
+ * `resumeCount > 1` 才刷新设置与课表，避免冷启动重复全量刷新；`showUpdateSettings` 控制设置页更新入口。
  */
 @Suppress("RememberReturnType")
 @Composable
@@ -144,7 +144,7 @@ fun CourseScheduleApp(
     updateController: UpdateController? = null,
     showUpdateSettings: Boolean = true,
 ) {
-    // 语言偏好只在根组合恢复一次，AppLanguage.set 自己落盘
+    // 语言偏好只在根组合恢复一次，AppLanguage.set 自行落盘
     remember { AppLanguage.init(LanguageStore.load()) }
 
     // 未同意隐私政策则走引导；宿主翻转该参数可触发全员重新同意。
@@ -152,10 +152,10 @@ fun CourseScheduleApp(
     LaunchedEffect(privacyConsented) {
         if (!privacyConsented) showOnboarding = true
     }
-    // 引导末页之前不组合主内容；首帧画完才让「开始使用」出现
+    // 引导到达末页前不组合主内容，首帧绘制完成后才显示「开始使用」
     var mainContentReady by remember { mutableStateOf(!showOnboarding) }
     var mainContentLoaded by remember { mutableStateOf(!showOnboarding) }
-    // 退场：主界面 1.36→1 弹出 + 延迟淡入；裁切跟真实动画走
+    // 退场：主界面 1.36→1 弹出并延迟淡入，裁切跟随真实动画
     var onboardingFinishing by remember { mutableStateOf(false) }
     var mainEnterClipActive by remember { mutableStateOf(false) }
     val mainEnterScale by animateFloatAsState(
@@ -166,10 +166,9 @@ fun CourseScheduleApp(
         ),
         label = "mainEnterScale",
     )
-    // scale 精确到位才撤裁切：掉帧拖长动画时不会提前撤出圆角跳变
     LaunchedEffect(onboardingFinishing) {
         if (!onboardingFinishing) return@LaunchedEffect
-        mainEnterClipActive = true
+        delay(OOBE_HOME_ENTER_MILLIS.toLong().milliseconds)
         snapshotFlow { mainEnterScale }.first { it >= 1f }
         mainEnterClipActive = false
     }
@@ -217,7 +216,7 @@ fun CourseScheduleApp(
         }
     }
 
-    // ── 1. 宿主参数（普通字段，重组期直接覆盖）───────────────────────────────
+    // ── 1. 宿主参数（普通字段，重组期直接覆盖）──
     with(state) {
         this.privacyConsented = privacyConsented
         this.resumeCount = resumeCount
@@ -237,7 +236,7 @@ fun CourseScheduleApp(
     }
 
     with(state) {
-        // ── 2. 组合期上下文 ────────────────────────────────────────────────────
+        // ── 2. 组合期上下文 ──
         router = LocalAppRouter.current
         hostNavigation = LocalHostNavigation.current
         settingsScrollBehavior = rememberSharedScrollBehavior()
@@ -264,7 +263,7 @@ fun CourseScheduleApp(
         hapticFeedback = LocalHapticFeedback.current
         coroutineScope = rememberCoroutineScope()
 
-        // ── 3. 采样层：壁纸与各页内容分层录制，组合在底栏之上 ──
+        // ── 3. 采样层：壁纸与页内容分层录制 ──
         // 壁纸独占一层（屏幕坐标、切页静止）；页层只录本页内容，避免采到 chrome 形成循环。
         wallpaperBackdrop = rememberLayerBackdrop()
         todayContentBackdrop = rememberLayerBackdrop()
@@ -296,7 +295,7 @@ fun CourseScheduleApp(
             )
         }
 
-        // ── 4. 数据订阅 ────────────────────────────────────────────────────────
+        // ── 4. 数据订阅 ──
         // 这些 collect 必须留在根组合：子组合读 state 的普通字段，靠这里的重组带新值。
         totalWeeks = viewModel.totalWeeks.collectAsState().value
         currentWeek = viewModel.currentWeek.collectAsState().value
@@ -315,8 +314,7 @@ fun CourseScheduleApp(
         // 首帧同步装好壁纸 + 卡片参数：首帧就是用户设定，不等下一帧、不做过渡
         ensureInitialCombination()
 
-        // 跟手高光：动画帧只写 glowAlpha，消费者都在 draw 阶段读；
-        // 改用 animateFloatAsState(...).value 会让外壳逐帧重组。
+        // 跟手高光：动画帧只写 glowAlpha，消费方在 draw 阶段读；用 animateFloatAsState().value 会让外壳逐帧重组。
         val glowProgress = remember { Animatable(if (glowShowing) 1f else 0f) }
         LaunchedEffect(glowShowing) {
             glowProgress.animateTo(
@@ -334,7 +332,7 @@ fun CourseScheduleApp(
             )
         }
 
-        // ── 5. 副作用：云同步 / 生命周期刷新 ───────────────────────────────────
+        // ── 5. 副作用：云同步与生命周期刷新 ──
         LaunchedEffect(privacyConsented) {
             if (!privacyConsented) return@LaunchedEffect
             val syncManager = SyncManager.getInstance()
@@ -363,18 +361,18 @@ fun CourseScheduleApp(
             }
         }
 
-        // 节假日/调休不走课程 reload：resume 比版本号，变了才 bump dataVersion
+        // 节假日/调休不触发课程 reload：resume 时比对版本号，变化才 bump dataVersion
         val seenHolidayVersion = remember { mutableLongStateOf(HolidayManager.getVersion()) }
         LaunchedEffect(resumeCount, holidayDataRevision) {
             val version = HolidayManager.getVersion()
             if (version != seenHolidayVersion.longValue) {
                 seenHolidayVersion.longValue = version
-                // 切课表时数据重载自己会 bump；提前 bump 会让界面拿旧 courses 白重组一次
+                // 切课表时数据重载会自行 bump；提前 bump 会让界面以旧 courses 多重组一次
                 if (!showSwitchSchedule) viewModel.bumpDataVersion()
             }
         }
 
-        // ── 6. 副作用：主题 / 系统栏 / 尺寸 ────────────────────────────────────
+        // ── 6. 副作用：主题、系统栏与尺寸 ──
         LaunchedEffect(effectiveIsDark, appSettingDark, showOnboarding) {
             // 引导层锁浅色主题，系统栏图标也锁深色，否则白底栏上会浮出白图标。
             if (showOnboarding) {
@@ -441,7 +439,7 @@ fun CourseScheduleApp(
             blurPx = warmupBlurPx,
         )
 
-        // ── 7. 副作用：排班模式 ────────────────────────────────────────────────
+        // ── 7. 副作用：排班模式 ──
         // 设置页只投递请求，重排在常驻底座执行；用 snapshotFlow 而非 key，避免 pending 变化重组外壳。
         LaunchedEffect(Unit) {
             snapshotFlow { ShiftModeRequest.pending }.collect { pending ->
@@ -454,8 +452,8 @@ fun CourseScheduleApp(
             }
         }
 
-        // ── 8. 副作用：主 tab / 周页 / 今日页的位置 ───────────────────────────
-        // 侧栏伸缩后强制续录 + 顶栏重采样，否则采样停在旧帧、要等切页才恢复
+        // ── 8. 副作用：主 tab、周页与今日页位置 ──
+        // 侧栏伸缩后强制续录并重采样顶栏，避免采样停留在旧帧直到切页
         LaunchedEffect(TabletNavSideState.expanded, navBarStyle) {
             if (navBarStyle != "rail") return@LaunchedEffect
             railForceRecordFrames[0] = 12
@@ -485,7 +483,7 @@ fun CourseScheduleApp(
         LaunchedEffect(mainPagerPageCount) {
             if (shiftModeInitialized && isShiftMode) return@LaunchedEffect
             val lastIndex = (mainPagerPageCount - 1).coerceAtLeast(0)
-            // 页数收口同时看选中 tab 与位置，任一越界都收回
+            // 页数收敛同时检查选中 tab 与当前位置，任一越界即回收
             if (selectedTab > lastIndex || mainTabPosition.currentPage > lastIndex) {
                 selectedTab = lastIndex
                 mainTabPosition.snapTo(lastIndex)
@@ -500,7 +498,7 @@ fun CourseScheduleApp(
                 // 手机/排班的设置是二级页：深链压栈，不碰 pager
                 router.navigate(AppRoute.Settings)
             } else {
-                // 手机端按实际页数收口（普通 2 页 / 排班 1 页）
+                // 手机端按实际页数收敛（普通 2 页、排班 1 页）
                 val target = pending.coerceAtMost(mainPagerPageCount - 1)
                 selectedTab = target
                 mainTabPosition.snapTo(target)
@@ -516,7 +514,7 @@ fun CourseScheduleApp(
             shiftModeInitialized = true
         }
 
-        // ── 9. 副作用：周页 / 今日页的自动落位 ────────────────────────────────
+        // ── 9. 副作用：周页与今日页自动落位 ──
         // 自动跳周的基准页：规则变了重算默认值，但不拉回用户手动浏览的页
         autoAdvancePage = remember(
             currentWeek,
@@ -533,7 +531,7 @@ fun CourseScheduleApp(
 
         // 周页、今日页各自持有位置状态；pageCount 首帧前写入
         weekPageState = rememberPageSwitchState(autoAdvancePage).also { it.pageCount = totalWeeks }
-        // 次日提醒时间到零点前打开应用：今日页默认落在明天那一页，不再从今天翻过去
+        // 次日提醒时间之后打开应用时，今日页默认落在明天，无需从今天翻页
         val todayInitialPage = remember {
             val reminderMinutes =
                 settingsViewModel.nextDayReminderHour.value * 60 +
@@ -610,14 +608,14 @@ fun CourseScheduleApp(
         scheduleScrollState = rememberScrollState()
         todayListState = rememberLazyListState()
 
-        // 位图活不过进程，卡片快照只能从文件读回
+        // 位图不跨进程，卡片快照需从文件读回
         LaunchedEffect(Unit) {
             if (retainedSwitchCardBitmap == null) {
                 retainedSwitchCardBitmap = SwitchCardSnapshotStore.load()
             }
         }
 
-        // ── 10. 副作用：内容区手势与宿主 chrome ────────────────────────────────
+        // ── 10. 副作用：内容区手势与宿主 chrome ──
         latestMainTabSelected = onMainTabSelected
         // 内容区手势会取消未完成的主 tab 平移并吸回当前页；连接对象固定，重建会打断手势判定。
         val cancelMainTabAnim: () -> Unit = {
@@ -658,7 +656,7 @@ fun CourseScheduleApp(
         DisposableEffect(hostNavigation) {
             val host = hostNavigation
             val onTab: (Int) -> Unit = { index ->
-                // 底栏最后一格是设置入口（不是 pager 页）：页号越界即设置，手机 2 页/排班 1 页都靠它收口
+                // 底栏最后一格是设置入口（不是 pager 页）：页号越界即设置，普通 2 页、排班 1 页均由此处理
                 if (index >= mainPagerPageCount) router.navigate(AppRoute.Settings)
                 else latestMainTabSelected(index)
             }
@@ -684,7 +682,7 @@ fun CourseScheduleApp(
                 host.selectedTab = selectedTab
                 host.tabCount = if (isShiftMode) 2 else 3
                 host.shiftMode = isShiftMode
-                // 引导期间收起原生栏：UIKit 画的 UITabBar/导航栏压在 Compose 之上，不收起会浮在引导页上
+                // 引导期间收起原生栏：UIKit 的 UITabBar 与导航栏位于 Compose 之上，不收起会浮在引导页
                 host.showsNativeTabBar = nativeBottomBar && !showOnboarding && expandedCardRequest == null
                 host.isTabletLayout = isTablet
                 host.isDark = effectiveIsDark
@@ -700,7 +698,7 @@ fun CourseScheduleApp(
                 host.showsNativeHeader = nativeBottomBar && !isTablet && !isWindowCutoutActive &&
                         !showCustomizePage && (!showSwitchSchedule || switchExiting) &&
                         !showOnboarding
-                // 外观页不清空原生顶栏：宿主按 cutoutScale 施加同一变换，右上角菜单跟着移动缩小
+                // 外观页不清空原生顶栏：宿主按 cutoutScale 施加同一变换，右上角菜单同步移动缩小
                 host.keepsNativeHeaderDuringCutout = nativeBottomBar && !isTablet &&
                         (showCustomizePage || isWindowCutoutActive)
 
@@ -712,7 +710,7 @@ fun CourseScheduleApp(
             }
         }
 
-        // 宿主底栏画在 Compose 之外、盖不住，只能整条收起
+        // 宿主底栏绘制在 Compose 之外，无法覆盖，只能整条收起
         val nativeBottomBarHost = LocalNativeBottomBarHost.current
         val bottomBarSuppressed = showCustomizePage || showSwitchSchedule ||
                 isWindowCutoutActive || expandedCardRequest != null
@@ -724,12 +722,16 @@ fun CourseScheduleApp(
         }
     }
 
-    // ── 11. 界面 ──────────────────────────────────────────────────────────────
+    // ── 11. 界面 ──
     with(state) {
         // 开洞编辑器要露出下层真实主内容，外壳垫不透明深底
         val shellBackground = if (showCustomizePage) Color(0xFF1A1A1A) else NexioTheme.colorScheme.surface
-        Box(modifier = Modifier.fillMaxSize().background(shellBackground)) {
-            // 材质档位进 remember key：切档当场重算，否则卡片模糊/折射要等重启
+        val enterClipShape = remember(screenCornerRadius, densityProvider) {
+            if (screenCornerRadius.maxRadius > 0f) screenCornerRadius.toShape(densityProvider) else null
+        }
+        val shellShape = if (mainEnterClipActive && enterClipShape != null) enterClipShape else RectangleShape
+        Box(modifier = Modifier.fillMaxSize().background(shellBackground, shellShape)) {
+            // 材质档位进 remember key：切档当场重算，否则卡片模糊/折射需重启才生效
             val materialLevel = AppMaterialSettings.level
             val materialNone = materialLevel == AppMaterialSettings.NONE
             val displayAppearance = remember(
@@ -755,8 +757,8 @@ fun CourseScheduleApp(
                 }
             }
 
-            // 液态玻璃重录指纹：结构量变了才 markNeedsRecord；List 须 remember 稳定实例，
-            // 颜色先读进局部变量，避免每次 equals 强制重录。
+            // 液态玻璃重录指纹：结构量变化才 markNeedsRecord；List 需 remember 稳定实例，
+            // 颜色先读入局部变量，避免 equals 强制重录。
             val dynamicColor = NexioTheme.isDynamicColor
             val scheme = NexioTheme.colorScheme
             val themeBackdropKey = remember(
@@ -792,7 +794,7 @@ fun CourseScheduleApp(
                 TabletNavSideState.expanded,
                 weekPageState.settledPage,
                 themeBackdropKey,
-                // 编辑期宿主已在重组，这些值进 key 让各层独立补录一帧，取代 mustRecord 恒 true
+                // 编辑期这些值进 key，让各层独立补录一帧，无需 mustRecord 恒 true
                 displayAppearance,
                 wallpaperOffset,
                 wallpaperScale,
@@ -808,7 +810,7 @@ fun CourseScheduleApp(
                 )
             }
 
-            // 动画量用 lambda 直读；rememberUpdatedState 只包状态本身，别写 .value（会在组合期读、逐帧重组）
+            // 动画量用 lambda 直读；rememberUpdatedState 只包状态本身，写 .value 会在组合期读并逐帧重组
             val latestShowCustomize by rememberUpdatedState(showCustomizePage)
             val latestIsCustomizeExiting by rememberUpdatedState(isCustomizeExiting)
 
@@ -823,8 +825,8 @@ fun CourseScheduleApp(
                 // 侧栏进度只在 draw 阶段读，不进组合
                 val navSampling = TabletNavSamplingTracker()
                 var lastBlurEpoch = -1
-                // 今日页只在落定后补录：用 settledPage 而非 currentPage（半页补录仍是半页内容）；
-                // 初值 -1 勿在 remember 里读，否则订阅并每翻一页白重组外壳。
+                // 今日页只在落定后补录：用 settledPage 而非 currentPage；
+                // 初值 -1 不能在 remember 里读，否则订阅并导致每翻一页外壳重组。
                 var lastTodayPage = -1
                 {
                     val epoch = railBlurResampleEpoch.intValue
@@ -867,29 +869,22 @@ fun CourseScheduleApp(
             )
 
             if (mainContentReady) {
-                // 引导退场时主界面 1.36→1，弹出中按屏幕圆角裁切
-                val enterClipShape = remember(screenCornerRadius, densityProvider) {
-                    if (screenCornerRadius.maxRadius > 0f) {
-                        screenCornerRadius.toShape(densityProvider)
+                val enterClip: Modifier =
+                    if (mainEnterClipActive && enterClipShape != null) {
+                        Modifier.clip(enterClipShape)
                     } else {
-                        null
+                        Modifier
                     }
-                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(enterClip)
                         .graphicsLayer {
                             alpha = mainEnterAlpha
                             scaleX = mainEnterScale
                             scaleY = mainEnterScale
                         }
-                        .then(
-                            if (mainEnterClipActive && enterClipShape != null) {
-                                Modifier.clip(enterClipShape)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .then(enterClip),
                 ) {
                     CourseScheduleAppMainContent(
                         state = state,
@@ -914,7 +909,11 @@ fun CourseScheduleApp(
             if (showOnboarding) {
                 OnboardingFlow(
                     onFinish = { showOnboarding = false },
-                    onFinishStart = { onboardingFinishing = true },
+                    onFinishStart = {
+                        // 和退场同一拍打开圆角，不等 LaunchedEffect
+                        mainEnterClipActive = true
+                        onboardingFinishing = true
+                    },
                     onReachedFinishPage = { mainContentReady = true },
                     mainContentLoaded = mainContentLoaded,
                 )
@@ -927,8 +926,8 @@ fun CourseScheduleApp(
 }
 
 /**
- * 首帧后开 1dp 全透明采样节点，逼渲染管线先编译模糊 shader；
- * 否则首次开 BlurBottomSheet 会卡在编译上。无材质档或平台不支持时不挂。
+ * 首帧后开 1dp 全透明采样节点，逼渲染管线先编译模糊 shader，否则首次打开 BlurBottomSheet 会卡在编译；
+ * 无材质档或平台不支持时不挂。
  */
 @Composable
 private fun BlurWarmup(enabled: Boolean, backdrop: GlassBackdrop, blurPx: Float) {

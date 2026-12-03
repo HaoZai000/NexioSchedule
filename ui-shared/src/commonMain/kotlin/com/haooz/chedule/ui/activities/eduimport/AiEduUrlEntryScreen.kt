@@ -18,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.platform.showToast
@@ -47,11 +49,8 @@ private const val PREFS_AI_EDU = "ai_edu_import_prefs"
 private const val KEY_LAST_URL = "last_url"
 
 /**
- * AI 教务导入第一步：输入教务网址。
- *
- * 平板内嵌在设置右栏（不进全屏白名单），确定地址后：
- * - 本地已有适配 → 弹适配器选择，走现成导入；
- * - 否则把地址交给 [AiEduUrlHolder]，跳全屏 AI 教务导入网页。
+ * AI 教务导入第一步：输入教务网址，平板内嵌于设置右栏。
+ * 命中本地适配时弹选择面板走现成导入；否则将地址交给 [AiEduUrlHolder] 并打开全屏网页。
  */
 @Composable
 fun AiEduUrlEntryScreen(
@@ -63,6 +62,8 @@ fun AiEduUrlEntryScreen(
     onOpenWeb: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var urlInput by remember {
         mutableStateOf(AppStorage.store(PREFS_AI_EDU).getStringOrNull(KEY_LAST_URL).orEmpty())
     }
@@ -72,6 +73,9 @@ fun AiEduUrlEntryScreen(
 
     fun commitUrl(url: String) {
         haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+        // 页面不会被销毁而是压在栈底，必须主动收键盘，否则焦点会跟到网页页
+        keyboardController?.hide()
+        focusManager.clearFocus()
         AiEduUrlHolder.set(url)
         onOpenWeb()
     }
@@ -169,6 +173,8 @@ fun AiEduUrlEntryScreen(
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 matchedSchool = null
                 pendingUrl = null
+                keyboardController?.hide()
+                focusManager.clearFocus()
                 EduImportSelection.set(school, adapter)
                 onOpenAdapterImport()
             },

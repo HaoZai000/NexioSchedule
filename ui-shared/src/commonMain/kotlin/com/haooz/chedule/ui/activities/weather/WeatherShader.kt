@@ -1,9 +1,7 @@
 /**
- * 天气现象的 1:1 复刻：整页录进图层，由 runtime shader 逐像素采样，只在雨/雪/雷暴时挂载。
- * - 雨/雷暴：移植 `rain_drop.frag`，40 格静态珠阵 + 18×3 列滑动水珠与拖尾，按覆盖度偏移采样坐标形成折射；
- * - 雪：移植 `snow.frag`，程序化噪声代替 `vieweffect_snow.webp`，按 `1 - e^(-(1-y)²)` 自上而下累积；
- * - 霜（冰粒/冻雨）：移植 `frost.frag`，噪声代替 `vieweffect_frost.webp`。
- * 代价是每帧一次全屏录制 + 一次全屏 shader 采样。
+ * 天气现象的 1:1 复刻：整页录进图层，由 runtime shader 逐像素采样，仅在雨、雪、雷暴时挂载。
+ * 雨/雷暴移植 `rain_drop.frag`，雪移植 `snow.frag`，霜移植 `frost.frag`；雪与霜用程序化噪声替代贴图。
+ * 每帧一次全屏录制加一次全屏采样。
  */
 package com.haooz.chedule.ui.activities.weather
 
@@ -26,12 +24,14 @@ import androidx.compose.ui.graphics.RectangleShape
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.shape.G2CornerField
+import com.haooz.softglass.shape.G2SdfCommon
 import kotlinx.coroutines.isActive
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sin
 
-/** 这些现象需要整页采样；晴/多云/雾/沙尘只有矢量层，不付这份开销。 */
+/** 需要整页采样的现象；晴、多云、雾、沙尘只有矢量层，不承担该开销。 */
 internal val WeatherFlowKind.needsShaderPass: Boolean
     get() = this == WeatherFlowKind.Rain ||
         this == WeatherFlowKind.Thunder ||
@@ -41,7 +41,7 @@ internal val WeatherFlowKind.needsShaderPass: Boolean
 
 /**
  * 前 4 张卡片的窗口矩形（px）：水珠只在这些卡上生成。
- * Compose 侧测量、shader 侧读取，因此滚动时水珠跟着卡片走。
+ * Compose 侧测量、shader 侧读取，滚动时水珠跟随卡片。
  */
 internal class CardDropletRects {
     val rects = mutableStateOf(FloatArray(16))
@@ -126,6 +126,8 @@ internal fun WeatherShaderOverlay(
         WeatherFlowKind.Snow -> "NexioWeatherSnow"
         else -> "NexioWeatherFrost"
     }
+    // 卡片远大于 20dp 圆角，角部几何只由半径决定，与每张卡的尺寸无关
+    val corners = remember(cornerRadiusPx) { G2CornerField.fullCorner(cornerRadiusPx) }
     Spacer(
         modifier = modifier
             .fillMaxSize()
@@ -158,7 +160,11 @@ internal fun WeatherShaderOverlay(
                                 setFloatUniform("uRunningDropSpeed", 0.8f + 0.55f * i)
                                 setFloatUniform("uAlpha", 1f)
                                 setFloatUniform("uFadeBase", fadeBasePx)
-                                setFloatUniform("uCornerRadius", cornerRadiusPx)
+                                setFloatUniform("uExt", corners.extentUniform)
+                                setFloatUniform("uBezA", corners.bezierAUniform)
+                                setFloatUniform("uBezB", corners.bezierBUniform)
+                                setFloatUniform("uEnds", corners.endsUniform)
+                                setFloatUniform("uArc", corners.arcUniform)
                                 val rects = dropletRects?.rects?.value ?: FloatArray(16)
                                 val ox = dropletRects?.originX ?: 0f
                                 val oy = dropletRects?.originY ?: 0f
@@ -170,7 +176,7 @@ internal fun WeatherShaderOverlay(
                                 setFloatUniform("uFlash", lightningFlash(clock.floatValue, kind))
                             }
                             WeatherFlowKind.Snow -> {
-                                // 积雪进度：缓慢起伏，像雪一点点堆在顶部
+                                // 积雪进度：缓慢起伏，雪逐渐堆积在顶部
                                 setFloatUniform(
                                     "uProgress",
                                     0.15f + 0.30f * (0.5f + 0.5f * sin(clock.floatValue * 0.05f)),
@@ -178,7 +184,7 @@ internal fun WeatherShaderOverlay(
                                 setFloatUniform("uAlpha", fade)
                             }
                             else -> {
-                                // 结霜进度：缓慢起伏，像玻璃上的霜在生长
+                                // 结霜进度：缓慢起伏，霜逐渐生长
                                 setFloatUniform(
                                     "uProgress",
                                     0.35f + 0.55f * (0.5f + 0.5f * sin(clock.floatValue * 0.12f)),
@@ -212,14 +218,19 @@ private fun hash(a: Int, b: Int): Float {
 }
 
 /**
- * 水珠折射：`rain_drop.frag` 的逐行移植，带雨势参数。六个强度 uniform 与原版一一对应：
- * - 静态珠阵：`uStaticDropSize` 格密度（越大越稀）、`uStaticDropAmount` 可见量、`uStaticDropSpeed` 闪烁频率；
- * - 滑动水珠：`uRunningDropSize` / `uRunningDropAmount` / `uRunningDropSpeed` 同理；
- * - `uAlpha` 整体强度，`uFlash` 为本项目雷暴闪光。
+ * 水珠折射：`rain_drop.frag` 的逐行移植，六个强度 uniform 与原版一一对应 —
+ * `uStaticDropSize/Amount/Speed` 静态珠阵的格密度、可见量与闪烁频率，
+ * `uRunningDropSize/Amount/Speed` 滑动水珠同理，`uAlpha` 为整体强度，`uFlash` 为雷暴闪光。
  */
 internal val WEATHER_RAIN_SHADER = """
 uniform shader content;
 uniform float2 uSize;
+// 卡片圆角：与裁剪用的 G2 轮廓同一套精确场，不再拿圆弧近似去裁水珠
+uniform float2 uExt;
+uniform float4 uBezA;
+uniform float4 uBezB;
+uniform float4 uEnds;
+uniform float4 uArc;
 uniform float uTime;
 uniform float uStaticDropSize;
 uniform float uStaticDropAmount;
@@ -235,7 +246,6 @@ uniform float4 uRect2;
 uniform float4 uRect3;
 uniform float uRectCount;
 uniform float uFadeBase;
-uniform float uCornerRadius;
 
 // 四张卡同步淡出：用最靠上那张卡离静止位置的位移算进度（下滑自动反向）
 float dropletsFade() {
@@ -250,12 +260,29 @@ float dropletsFade() {
     return clamp((minY - (uFadeBase - 360.0)) / 360.0, 0.0, 1.0);
 }
 
-// 圆角矩形有向距离：用来把圆角外的水珠裁掉
-float sdRoundRect(float2 p, float2 halfSize, float r) {
-    float2 q = abs(p) - halfSize + float2(r);
-    return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
+""" + G2SdfCommon.HELPERS_GLSL + G2CornerField.SDF_GLSL + """
+/**
+ * 圆角外的水珠遮罩：`p` 是相对卡片中心的坐标。
+ *
+ * 卡片由 `ContinuousRoundedRectangle` 裁剪，圆角是 G2 的；这里的遮罩必须贴着同一条曲线，
+ * 否则肩部会漏出一圈水珠（圆弧近似比 G2 胖 0.5~1.3px）。离角部两像素以上时直边解析解就够，
+ * 省掉逐像素的贝塞尔求解。
+ */
+float cardCornerFade(float2 p, float2 halfSize) {
+    if (uArc.z <= 0.5) { return 1.0; }
+    float2 ab = halfSize - abs(p);
+    float sd;
+    if (ab.x > uExt.x + 2.0) {
+        sd = -ab.y;
+    } else if (ab.y > uExt.y + 2.0) {
+        sd = -ab.x;
+    } else {
+        float2 ln;
+        sd = g2CornerSd(ab, ln);
+    }
+    return 1.0 - smoothstep(-1.0, 0.5, sd);
 }
-
+""" + """
 float4 pickRect(float2 p) {
     if (uRectCount > 0.5) {
         float4 r = uRect0;
@@ -375,8 +402,7 @@ half4 main(float2 fragCoord) {
     }
     float2 local = fragCoord - rect.xy;
     float2 halfSize = rect.zw * 0.5;
-    float cornerRadius = min(uCornerRadius, min(halfSize.x, halfSize.y));
-    float cornerFade = 1.0 - smoothstep(-1.0, 0.5, sdRoundRect(local - halfSize, halfSize, cornerRadius));
+    float cornerFade = cardCornerFade(local - halfSize, halfSize);
     if (cornerFade <= 0.0) {
         return uiColor;
     }
@@ -411,8 +437,8 @@ half4 main(float2 fragCoord) {
 /**
  * 雪：`snow.frag` 的移植。
  *
- * 原版读 `vieweffect_snow.webp` 的 R/A 当遮罩，`uProgress` 控制积雪范围，
- * 覆盖度按 `1 - e^(-uvY²)` 加权（顶部最厚），白色只按 `w * 0.4` 叠上去。
+ * 遮罩由程序化噪声替代原版贴图，`uProgress` 控制积雪范围，
+ * 顶部按 `1 - e^(-uvY²)` 加权增厚，白色按 `w * 0.4` 叠加。
  */
 internal val WEATHER_SNOW_SHADER = """
 uniform shader content;
@@ -470,8 +496,8 @@ half4 main(float2 fragCoord) {
 /**
  * 霜：`frost.frag` 的移植。
  *
- * 结霜范围由 `uProgress³` 映射到 0..0.6，遮罩取噪声（代替 `vieweffect_frost.webp`），
- * 同样按 `1 - e^(-uvY²)` 让顶部更厚，混入强度是 `0.7 * w * uProgress`。
+ * 结霜范围由 `uProgress³` 映射到 0..0.6，遮罩取程序化噪声，
+ * 同样按 `1 - e^(-uvY²)` 让顶部更厚，混入强度为 `0.7 * w * uProgress`。
  */
 internal val WEATHER_FROST_SHADER = """
 uniform shader content;

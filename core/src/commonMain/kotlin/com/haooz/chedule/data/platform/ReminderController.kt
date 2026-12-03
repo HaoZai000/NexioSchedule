@@ -1,119 +1,104 @@
 package com.haooz.chedule.data.platform
 
-/** 课程提醒的平台能力抽象；companion 中 KEY_/IN_CLASS_TIMING_/MODE_ 常量须与 Android 侧同值。 */
+/**
+ * 课程提醒的平台能力抽象。
+ *
+ * companion 中的 KEY_/IN_CLASS_TIMING_/MODE_ 常量须与 Android 侧实现同值。
+ */
 interface ReminderController {
 
-    // —— 提醒服务（幂等对账）——
-
-    /** 启动/刷新课程提醒服务（内部会按当前开关状态对账，多余提醒会被清掉） */
+    /** 启动或刷新提醒服务；内部按当前开关对账，多余的提醒会被清掉。 */
     fun startReminderService()
 
-    /** 停止课程提醒服务 */
+    /** 停止提醒服务并清除已排期的提醒与通知。 */
     fun stopReminderService()
 
-    // —— 课中提醒（读 course_reminder_prefs）——
-
-    /** 课中提醒开关（超级岛 / 原生实况共用） */
+    /** 课中提醒总开关（超级岛 / 原生实况共用）。 */
     fun isInClassEnabled(): Boolean
 
-    /** 提醒时机：[ReminderController.IN_CLASS_TIMING_FULL]=全程 / [ReminderController.IN_CLASS_TIMING_BEFORE_END]=距下课 */
+    /** 提醒时机：0=全程，1=距下课。 */
     fun getInClassTimingMode(): Int
 
-    /** 距下课分钟数（0..60） */
+    /** 距下课提醒的分钟数，范围 0..60。 */
     fun getInClassLeadMinutes(): Int
 
-    // —— 通知权限能力 ——
-
-    /** 能否发布「实况通知」（API 36+ 的 promoted notifications） */
+    /** 能否发布 API 36+ 的实况通知。 */
     fun canPostPromotedNotifications(): Boolean
 
-    /** 是否已授予 POST_NOTIFICATIONS 通知权限 */
+    /** 是否已授予 POST_NOTIFICATIONS 权限。 */
     fun hasNotificationPermission(): Boolean
 
-    /** 是否已授予「免打扰访问权限」（自动开勿扰的前提） */
+    /** 是否已授予免打扰访问权限。 */
     fun isDndPermissionGranted(): Boolean
 
-    /** 该平台能否改写系统勿扰状态 */
+    /** 该平台能否改写系统勿扰状态。 */
     fun supportsDnd(): Boolean = false
 
-    // —— 超级岛 / Shizuku ——
-
-    /** 设备是否支持超级岛（非 HyperOS 返回 false） */
+    /** 设备是否支持超级岛（非 HyperOS 返回 false）。 */
     fun isIslandSupported(): Boolean
 
-    /** 平台是否有 Live Activity 容器（iOS 26+ 恒 true）；与 [isIslandSupported] 的 HyperOS 探测分开，默认 false。 */
+    /** 平台是否有实时活动容器（iOS 26+），与超级岛探测独立。 */
     fun supportsLiveActivity(): Boolean = false
 
-    /** Shizuku 服务是否在运行 */
+    /** Shizuku 服务是否在运行。 */
     fun isShizukuRunning(): Boolean
 
-    /** Shizuku 是否已授权本应用 */
+    /** Shizuku 是否已授权本应用。 */
     fun isShizukuAuthorized(): Boolean
 
-    /** 请求 Shizuku 授权，结果回调 true=已授权 */
+    /** 请求 Shizuku 授权，true 表示已授权。 */
     fun requestShizukuPermission(onResult: (Boolean) -> Unit)
 
-    // —— 系统能力探测（不发起跳转）——
+    /** 静音档是否需要 Shizuku 才能写入。 */
+    fun silentModeNeedsShizuku(): Boolean = false
 
-    /** 是否允许设置精确闹钟（API 31+ canScheduleExactAlarms；更低版本恒 true） */
+    /** 是否允许设置精确闹钟。 */
     fun canScheduleExactAlarms(): Boolean
 
-    /** 本应用是否已被电池优化白名单忽略 */
+    /** 本应用是否已加入电池优化白名单。 */
     fun isIgnoringBatteryOptimizations(): Boolean
 
-    /** 当前系统版本是否有「实况通知」相关设置入口（Android = SDK_INT >= 36） */
+    /** 当前系统是否有「实况通知」设置入口（Android = SDK 36+）。 */
     val supportsPromotedNotifications: Boolean
 
-    // —— 权限 / 系统设置页（onResult 在返回后触发）——
-
-    /** 申请 POST_NOTIFICATIONS 通知权限（授权弹窗），回调 granted */
+    /** 申请通知权限，回调是否授予。 */
     fun requestNotificationPermission(onResult: (granted: Boolean) -> Unit)
 
-    /** 打开「免打扰访问权限」设置页（ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS） */
+    /** 打开免打扰访问权限设置页。 */
     fun openNotificationAccessSettings(onResult: () -> Unit)
 
-    /** 打开「实况通知」设置页（首选 MANAGE_APP_PROMOTED_NOTIFICATIONS，失败退回应用通知设置） */
+    /** 打开实况通知设置页。 */
     fun openPromotedNotificationSettings(onResult: () -> Unit)
 
-    /** 打开「精确闹钟」授权页（ACTION_REQUEST_SCHEDULE_EXACT_ALARM） */
+    /** 打开精确闹钟授权页。 */
     fun openExactAlarmSettings(onResult: () -> Unit)
 
-    /** 打开「电池优化」授权页（首选 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS，失败退回白名单列表） */
+    /** 打开电池优化授权页。 */
     fun openBatteryOptimizationSettings(onResult: () -> Unit)
 
-    /** 打开本应用详情设置页（ACTION_APPLICATION_DETAILS_SETTINGS，自启动检查入口） */
+    /** 打开应用详情设置页。 */
     fun openAppDetailsSettings(onResult: () -> Unit)
 
     companion object {
-        // —— course_reminder_prefs 键（与 Android 侧 CourseReminderHelper.KEY_* 同值）——
-        /** 课中提醒统一开关 */
         const val KEY_IN_CLASS = "in_class_reminder_enabled"
-        /** 提醒时机档位（0=全程，1=距下课） */
         const val KEY_IN_CLASS_TIMING_MODE = "in_class_timing_mode"
-        /** 距下课分钟数 */
         const val KEY_IN_CLASS_LEAD_MINUTES = "in_class_lead_minutes"
 
-        // —— 提醒时机档位（与 CourseReminderHelper.IN_CLASS_TIMING_* 同值）——
         const val IN_CLASS_TIMING_FULL = 0
         const val IN_CLASS_TIMING_BEFORE_END = 1
 
-        // —— 勿扰档位（与 Android 侧 ClassDndHelper.MODE_* 同值）——
         const val MODE_DND = 0
         const val MODE_SILENT = 1
         const val MODE_PRIORITY = 2
     }
 }
 
-/**
- * 桌面/iOS 的空实现：探测返回 false / 0，发起类方法不动作，权限类回调按「被拒绝」（granted=false），
- * 让页面走到原有的引导文案分支。
- */
+/** 桌面 / iOS 的空实现：探测恒为 false，动作类方法不生效，权限回调按拒绝处理。 */
 object NoopReminderController : ReminderController {
-    override fun startReminderService() {}
-    override fun stopReminderService() {}
+    override fun startReminderService() = Unit
+    override fun stopReminderService() = Unit
     override fun isInClassEnabled(): Boolean = false
     override fun getInClassTimingMode(): Int = ReminderController.IN_CLASS_TIMING_FULL
-    /** 与 Android 侧默认值一致（10 分钟） */
     override fun getInClassLeadMinutes(): Int = 10
     override fun canPostPromotedNotifications(): Boolean = false
     override fun hasNotificationPermission(): Boolean = false
@@ -126,9 +111,9 @@ object NoopReminderController : ReminderController {
     override fun isIgnoringBatteryOptimizations(): Boolean = false
     override val supportsPromotedNotifications: Boolean get() = false
     override fun requestNotificationPermission(onResult: (granted: Boolean) -> Unit) = onResult(false)
-    override fun openNotificationAccessSettings(onResult: () -> Unit) {}
-    override fun openPromotedNotificationSettings(onResult: () -> Unit) {}
-    override fun openExactAlarmSettings(onResult: () -> Unit) {}
-    override fun openBatteryOptimizationSettings(onResult: () -> Unit) {}
-    override fun openAppDetailsSettings(onResult: () -> Unit) {}
+    override fun openNotificationAccessSettings(onResult: () -> Unit) = Unit
+    override fun openPromotedNotificationSettings(onResult: () -> Unit) = Unit
+    override fun openExactAlarmSettings(onResult: () -> Unit) = Unit
+    override fun openBatteryOptimizationSettings(onResult: () -> Unit) = Unit
+    override fun openAppDetailsSettings(onResult: () -> Unit) = Unit
 }

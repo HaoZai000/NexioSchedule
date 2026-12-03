@@ -40,7 +40,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     private val prefs: KeyValueStore = AppStorage.store(PREFS_NAME)
 
-    /** 缓存一律不可变 Map + 整体替换：读不加锁，写持 [cacheLock]。备份与预热在 IO 线程并发读。 */
+    /** 缓存均为不可变 Map 且整体替换：读不加锁，写持 [cacheLock]；备份与预热在 IO 线程并发读取。 */
     private val cacheLock = Any()
 
     @Volatile
@@ -55,9 +55,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     private var globalSectionTimesCache: Map<Int, String>? = null
 
     /**
-     * 当天生效的作息（`TimeConfig.effective()` 的结果）。`effective()` 要把作息方案逐条转成
-     * 对象、排序、再整份 copy 一次；`CourseTimeResolver` 每门课起止时间各取一遍三个时段，
-     * 于是「一门课 6 次深拷贝」。按配置 id 缓存当天的结果后只剩查表。
+     * 当天生效的作息（`TimeConfig.effective()` 的结果）。`effective()` 会转换、排序并整份 copy，
+     * `CourseTimeResolver` 每门课会取 6 次时段表；按配置 id 缓存后只剩查表。
      */
     @Volatile
     private var effectiveConfigCache: Map<Long, EffectiveConfig> = emptyMap()
@@ -70,16 +69,15 @@ class CourseRepository private constructor() : PeriodTimeSource {
     @Volatile
     private var classStartCache: Map<String, String> = emptyMap()
 
-    /** 「配置 id → 编码好的 JSON」。课程每次保存都要拿它当锚点 payload，不能回回重编码整份作息。 */
+    /** 「配置 id → 编码好的 JSON」。课程每次保存都要作为锚点 payload，按配置缓存避免重复编码整份作息。 */
     @Volatile
     private var encodedTimeConfigCache: Map<Long, EncodedTimeConfig> = emptyMap()
 
     /**
-     * 「课表 → 绑定配置 id」，0 表示未绑定。[getScheduleTimeConfigId] 在 draw 期被反复调用。
+     * 「课表 → 绑定配置 id」，0 表示未绑定；[getScheduleTimeConfigId] 在绘制期被反复调用。
      *
-     * 和代次绑成一个不可变快照，不能只存 Map：读线程查表期间写线程改了绑定并清空缓存，
-     * 读线程回来把旧值写回，缓存就永久脏了（表现：改了绑定界面一直显示旧的，重启才好）。
-     * 写入换代次，读线程只在代次没变时落值。
+     * 与代次组成不可变快照：若仅存 Map，读线程查表期间写入并清空缓存后会把旧值写回，导致缓存长期污。
+     * 写入换代次，读线程仅在代次未变时落值。
      */
     @Volatile
     private var bindingSnapshot = BindingSnapshot(0L, emptyMap())
@@ -95,10 +93,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     private var timeConfigsHydrated = false
 
     /**
-     * 协作者（[BackupTransfer] 等）看到的仓库。
-     *
-     * 只递出去它们真正需要的动作：键名规则、缓存失效、变更通知都只有这一份实现。
-     * 声明必须在 [init] 之前 —— init 里就会用到协作者（默认文件夹归档）。
+     * 协作者（[BackupTransfer] 等）看到的仓库：仅暴露所需动作，键名规则、缓存失效与变更通知只有一份实现。
+     * 须声明在 [init] 之前，init 会用到协作者（默认文件夹归档）。
      */
     private val host: RepoHost = object : RepoHost {
         override val prefs: KeyValueStore get() = this@CourseRepository.prefs
@@ -171,8 +167,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 目录协作者。`by lazy` 是因为它自己的 Host 引用了本类的成员，
-     * 而 [init] 里的默认文件夹归档就要用它。
+     * 目录协作者。使用 `by lazy`：其 Host 引用本类成员，而 [init] 中的默认文件夹归档即会用到它。
      */
     private val catalog by lazy { ScheduleCatalog(catalogHost) }
 
@@ -204,14 +199,14 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     init {
-        // 启动清理，均幂等：课表收进默认文件夹；清理闲置 time_config（判据不足时跳过）。
-        // 不在这里补绑 —— 补绑会让只在旧指针里的配置被误判成孤儿。
+        // 启动清理（均幂等）：课表归入默认文件夹；清理闲置 time_config（判据不足时跳过）。
+        // 此处不补绑，避免旧指针中的配置被误判为孤儿。
         catalog.migrateIntoDefaultFolder()
         pruneOrphanTimeConfigsIfNeeded()
     }
 
-    // 变更回调：多播列表，避免后构造的 ViewModel 覆盖先注册的监听。
-    // @Volatile 不可变列表 + 写时复制：读走快照、写不阻塞读。
+    // 变更回调：多播列表，避免后构造的 ViewModel 覆盖已注册的监听。
+    // @Volatile 不可变列表 + 写时复制：读走快照，写不阻塞读。
     @Volatile
     private var courseChangedListeners: List<(action: String, courseId: String) -> Unit> = emptyList()
 
@@ -234,8 +229,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
         }
     }
 
-    /** 绕过本类 setter 直接改写 prefs 后必须调用，否则读到陈旧缓存 */
-    // internal：测试要「清缓存 → 重新解码」来模拟重启（见 NotePersistenceTest）
+    /** 直接改写 prefs 后须调用，否则会读到陈旧缓存 */
+    // internal：供测试「清缓存 → 重新解码」模拟重启（见 NotePersistenceTest）
     internal fun invalidateAllCaches() {
         courseCache = emptyMap()
         timeConfigCache = emptyMap()
@@ -283,10 +278,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         dispatchCourseChanged("settings", changeId)
     }
 
-    /**
-     * 某课表设置变更落库后的缓存失效与 UI 通知。
-     * 仅当写入的是当前课表时才失效时间缓存并通知 UI / 触发重排。
-     */
+    /** 课表设置变更落库后的缓存失效与 UI 通知；仅当写入当前课表时才失效时间缓存并通知。 */
     private fun markScheduleSettingsChanged(scheduleId: String, changeId: String = "") {
         // 该行的设置值已经变了，两个按课表缓存的读取结果必须一起作废
         synchronizedOn(cacheLock) {
@@ -300,6 +292,13 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     companion object {
+        /** 通知样式（[getNotificationStyle]）：普通通知 */
+        const val STYLE_PLAIN = 0
+        /** 通知样式：实况通知（默认） */
+        const val STYLE_LIVE = 1
+        /** 通知样式：超级岛 / 灵动岛 */
+        const val STYLE_ISLAND = 2
+
         private const val TAG = "CourseRepository"
 
         @Volatile
@@ -321,8 +320,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
             date.formatSlashDate()
 
         /**
-         * 解析教务/设置/备份里各种开学日写法（yyyy/MM/dd、yyyy-MM-dd、yyyy/M/d、yyyyMMdd 等）。
-         * 年份限 1970..2100，避免「26/9/1」被当成公元 26 年。
+         * 解析教务、设置与备份中常见的开学日写法（yyyy/MM/dd、yyyy-MM-dd、yyyy/M/d、yyyyMMdd 等）。
+         * 年份限定 1970..2100，避免「26/9/1」被解析为公元 26 年。
          */
         fun parseFlexibleDate(raw: String?): LocalDate? {
             if (raw.isNullOrBlank()) return null
@@ -383,6 +382,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
         internal const val KEY_NEXT_DAY_REMINDER_HOUR = "next_day_reminder_hour"
         internal const val KEY_NEXT_DAY_REMINDER_MINUTE = "next_day_reminder_minute"
         internal const val KEY_ISLAND_NOTIFICATION = "island_notification"
+        /** 通知样式：0=普通通知，1=实况通知，2=超级岛/灵动岛 */
+        internal const val KEY_NOTIFICATION_STYLE = "notification_style"
         internal const val KEY_CLASS_DND = "class_dnd_enabled"
         /** 0=勿扰 (FILTER_NONE)，1=静音 (RINGER_SILENT)，2=优先 (FILTER_PRIORITY) */
         internal const val KEY_CLASS_DND_MODE = "class_dnd_mode"
@@ -398,10 +399,10 @@ class CourseRepository private constructor() : PeriodTimeSource {
         private const val DEFAULT_TOTAL_WEEKS = 20
 
         /**
-         * 小组件 padding 档位的出厂默认档，仅在用户从未手动选过时生效：
-         * 小米系（HyperOS 按 4×6 绘制）默认 4×6，其余机型标准档；用户选过就落盘不再变。
+         * 小组件 padding 档位的出厂默认值，仅在用户从未手动选择时生效：
+         * 小米系（HyperOS 按 4×6 绘制）默认 4×6，其余机型为标准档；用户选择后落盘不再变化。
          */
-        // lazy：避免类首次加载就调平台 API（拖慢启动路径）；首次读 padding 档位时才探测机型。
+        // lazy：避免类首次加载即调用平台 API；首次读取 padding 档位时才探测机型。
         private val defaultWidgetPaddingMode: Int by lazy {
             val xiaomiBrands = setOf("xiaomi", "redmi", "poco")
             val device = currentDeviceInfo()
@@ -421,7 +422,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return courses
     }
 
-    /** 读一个课表的课程。行表是唯一真相，读失败按空表处理（界面宁可空也不能崩）。 */
+    /** 读取一个课表的课程。行表是唯一真相，读取失败按空表处理，避免界面崩溃。 */
     private fun loadCourses(scheduleId: String): List<Course> {
         val rows = CourseStorage.rows ?: run {
             NexioLog.e(TAG, "课程行表没有接线，本次按空表处理：schedule=$scheduleId")
@@ -437,14 +438,14 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 行表的外键锚点：`schedule.time_config_id` 是 NOT NULL 外键，必须指向一份真实存在的作息。 */
     private fun courseRowAnchor(scheduleId: String): CourseRowAnchor =
-        // 只读不补绑。未绑定时用它实际会用到的那套（与 getScheduleTimeConfigId 同一回退）
+        // 只读不补绑；未绑定时使用实际生效的回退配置（与 getScheduleTimeConfigId 一致）
         rowAnchorFor(scheduleId, boundTimeConfigIdOrNull(scheduleId) ?: firstTimeConfigIdOrZero())
 
     /**
      * 按指定绑定构造锚点。
      *
-     * 锚点里的三个设置值只在「行还不存在」时落库（`INSERT OR IGNORE`），
-     * 所以取新表默认值即可；行已存在时设置由 [writeRowSettings] 单独写。
+     * 锚点中的三个设置值仅在行不存在时落库（`INSERT OR IGNORE`），取新表默认值即可；
+     * 行已存在时设置由 [writeRowSettings] 单独写入。
      */
     private fun rowAnchorFor(scheduleId: String, timeConfigId: Long): CourseRowAnchor {
         val config = getTimeConfig(timeConfigId)
@@ -461,9 +462,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 锚点里的作息 payload。`ensureAnchors` 只在行不存在时才真的写它，但每次保存课程都会把
-     * 整份作息重新序列化一遍（含作息方案与节次时间），纯属白跑。
-     * 按实例缓存：配置被替换成新对象时自然重编码。
+     * 锚点中的作息 payload。仅行不存在时才会写入，但每次保存课程都会重新序列化整份作息；
+     * 按实例缓存，配置被替换成新对象时自然重编码。
      */
     private fun encodeTimeConfigCached(config: TimeConfig): String {
         encodedTimeConfigCache[config.id]?.let { cached ->
@@ -538,8 +538,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     fun getAllCourses(): List<Course> = getCoursesForSchedule(getCurrentScheduleId())
 
     /**
-     * 保存整个课表的课程列表。调用点都是「读全量 → 改内存 → 存全量」，
-     * 差分在存储层做，改一门课只写一行。**写失败就抛**，不落第二份副本。
+     * 保存整个课表的课程列表。调用方按「读全量 → 改内存 → 存全量」操作，差分由存储层完成，
+     * 修改一门课只写一行。写失败直接抛出，不写入第二份副本。
      */
     fun saveCourses(courses: List<Course>, notify: Boolean = true) {
         val scheduleId = getCurrentScheduleId()
@@ -548,8 +548,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
             ?: error("课程保存失败：课程行表没有接线 schedule=$scheduleId")
         val anchor = courseRowAnchor(scheduleId)
 
-        // 缓存可能未热（刚切表就保存）：必须拿到真实上一版，否则删掉的课不会被删。
-        // 空表也走 diff —— 上一版是空，差集就是全插入。
+        // 缓存可能未热：须取真实上一版，否则删除的课程不会被同步。
+        // 空表也走 diff，差集即全量插入。
         val previous = courseCache[scheduleId] ?: loadCourses(scheduleId)
         runCatching { rows.writeDiff(anchor, previous, normalized) }
             .onFailure { NexioLog.e(TAG, "课程行写入失败：schedule=$scheduleId", it) }
@@ -669,10 +669,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 调课-移动：仅影响该周。单周直接改位置；多周拆分；
-     * 落点有同源课、且对方**那一周本来没课**时合并周次（否则白并，源课会凭空消失）。
-     * 落点已有别的内容一律留着 —— 允许课程冲突。通知由 ViewModel 统一处理。
-     * @param targetWeek 目标位周次；与源周不同时为跨周移动，默认同周
+     * 调课-移动：仅影响指定周。单周直接改位置，多周拆分；落点存在同源课且该周原本无课时合并周次。
+     * 落点其他内容保留，允许课程冲突。通知由 ViewModel 统一处理。
+     * @param targetWeek 目标周次，与源周不同表示跨周移动
      */
     fun moveCourseForWeek(
         sourceCourseId: String,
@@ -713,8 +712,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
         val tgtWeeks = resolveSelectedWeeks(tgt)
         if (week !in srcWeeks || targetWeek !in tgtWeeks) return courses
 
-        // 同源课（同名/同教室/同教师）在双方都在的该周互换：位置换了、内容一样，视觉不变 → 跳过。
-        // 注意必须再比一次节次跨度：占 2 节的课和占 1 节的同名课互换是有实际效果的，不能跳过
+        // 同源课互换后位置变、内容不变，视觉无差异，直接跳过；
+        // 但须比较节次跨度，2 节与 1 节互换有实际效果。
         val srcAtTarget = src.copy(
             dayOfWeek = tgtPos.first,
             startSection = tgtPos.second,
@@ -738,8 +737,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 按周移动的拆分+合并（原地、不落盘）。
-     * @param targetWeek 目标位周次；与 week 不同时走跨周：源课剔除 week、目标位写入 targetWeek
+     * 按周移动的拆分与合并（原地、不落盘）。
+     * @param targetWeek 目标周次；与 [week] 不同时走跨周，源课剔除 [week]、目标位写入 [targetWeek]
      * @return 新列表；无需改动时返回 null，调用方跳过落盘
      */
     private fun moveWeekInPlace(
@@ -760,18 +759,16 @@ class CourseRepository private constructor() : PeriodTimeSource {
             source.dayOfWeek == targetDayOfWeek &&
                 source.startSection == targetStartSection &&
                 source.endSection == targetEndSection
-        // 同位置同周 = 无事可做
+        // 同位置同周视为无需改动
         if (samePosition && targetWeek == week) return null
 
         val currentSelectedWeeks = resolveSelectedWeeks(source)
         if (week !in currentSelectedWeeks) return null
 
         if (samePosition) {
-            // 目标周本来就有这节课：挪过去是同一格同一内容，净效果只是让源周凭空少一节
-            // （用户视角 = 拖了一下课没了）→ 判为无事可做，不落盘
+            // 目标周已有该课：移动后源周会无端少一节，视为无事可做，不落盘
             if (targetWeek in currentSelectedWeeks) return null
-            // 同位置跨周（调休列：同一天、不同周次）→ 只挪周次，
-            // 不拆成两条同槽记录（拆了也只是并回来，平白多一条）
+            // 同位置跨周仅调整周次，不拆成两条同槽记录
             val newWeeks = (currentSelectedWeeks.filter { it != week } + targetWeek)
                 .distinct().sorted()
             result[sourceIdx] = source.copy(
@@ -790,9 +787,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
             endSection = targetEndSection
         )
 
-        // 同源课合并的前提是「对方那一周本来没课」。对方已经有这一周时，并进去周次集合
-        // 根本不变（等于白并），源课却被摘掉 —— 用户看到的就是「拖一下这节课没了」。
-        // 这种必须走拆分，让两节课并存成一节重课。
+        // 合并同源课的前提是目标课该周原本无课；否则合并后周次不变而源课被删除，须改走拆分。
         val mergeTargetIdx = result.indexOfFirst { existing ->
             existing.id != source.id &&
                 isSameCourseIdentity(existing, targetTemp) &&
@@ -800,7 +795,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         }
 
         if (mergeTargetIdx != -1) {
-            // 合并周次进同源课程
+            // 合并周次至同源课程
             val mergeTarget = result[mergeTargetIdx]
             val mergeWeeks = resolveSelectedWeeks(mergeTarget).toMutableSet()
             mergeWeeks.add(targetWeek)
@@ -827,7 +822,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
                 )
             }
         } else if (currentSelectedWeeks.size == 1 && currentSelectedWeeks.first() == week) {
-            // 源课程只在该周有效，直接改位置；跨周时周次一并换到目标周
+            // 源课程仅在该周有效，直接改位置；跨周时周次一并换到目标周
             result[sourceIdx] = source.copy(
                 dayOfWeek = targetDayOfWeek,
                 startSection = targetStartSection,
@@ -839,7 +834,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
                 lastModified = Clock.System.now().toEpochMilliseconds()
             )
         } else {
-            // 拆分：源课摘掉这一周，另起一条只覆盖目标周的新记录；落点原有的课不动
+            // 拆分：源课移除该周，另建一条仅覆盖目标周的新记录；落点原有课程不动
             val sourceWeeks = currentSelectedWeeks.filter { it != week }
             result[sourceIdx] = source.copy(
                 selectedWeeks = sourceWeeks,
@@ -884,7 +879,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return rowSettingsOf(scheduleId)?.currentWeek ?: 1
     }
 
-    /** Background readers cannot assume the persisted UI week was refreshed after midnight. */
+    /** 后台读取不能假定持久化的当前周已跨零点刷新。 */
     fun getLiveTeachingWeek(date: LocalDate = todayLocalDate(), scheduleId: String = getCurrentScheduleId()): Int =
         teachingWeekPositionForDate(date, scheduleId).week
             .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
@@ -915,7 +910,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         markScheduleSettingsChanged(scheduleId)
     }
 
-    /** 重组规则的原始 JSON。读和备份导出共用这一个口子。 */
+    /** 重组规则的原始 JSON。读取与备份导出共用此入口。 */
     private fun teachingWeekReorganizationsRawOf(scheduleId: String): String? =
         CourseStorage.rows?.let { rows ->
             runCatching { rows.teachingWeekReorganizationsOf(scheduleId) }.getOrNull()
@@ -933,8 +928,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
             emptyList()
         } else {
             runCatching {
-                // Keep a syntactically valid saved rule visible if total_weeks was later reduced;
-                // the editor can then explain/fix it instead of silently hiding the user's data.
+                // 总周数被调小后，语法合法的规则仍需保留可见，便于编辑器提示和修正，
+                // 而不是静默隐藏用户数据。
                 TeachingWeekReorganization.decode(raw, Int.MAX_VALUE)
             }.getOrDefault(emptyList())
         }
@@ -946,9 +941,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 写整份规则 JSON，返回内容是否真的变了（调用方据此决定要不要发变更通知）。
+     * 写整份规则 JSON，返回内容是否实际变化（供调用方决定是否发变更通知）。
      *
-     * 只写表。内容相同时短路，避免一次无谓的写盘 + 通知。
+     * 仅写表；内容相同时短路，避免无谓写盘与通知。
      */
     private fun writeTeachingWeekReorganizationsRaw(scheduleId: String, raw: String): Boolean {
         val rows = CourseStorage.rows
@@ -963,7 +958,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
             .isSuccess
     }
 
-    /** Validate the entire ruleset before one atomic preference write. */
+    /** 写入前整体校验规则集，保证一次原子写入。 */
     fun setTeachingWeekReorganizations(
         rules: List<TeachingWeekReorganizationRule>,
         scheduleId: String = getCurrentScheduleId(),
@@ -1000,7 +995,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return true
     }
 
-    /** Deleting a rule remains possible after the semester week limit was reduced. */
+    /** 总周数调小后仍允许删除已有规则。 */
     fun removeTeachingWeekReorganization(
         rule: TeachingWeekReorganizationRule,
         scheduleId: String = getCurrentScheduleId(),
@@ -1043,7 +1038,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         )
     }
 
-    /** 旧值不是可识别日期时回退当天并写回；兼容 yyyy-MM-dd / yyyy/M/d / yyyyMMdd */
+    /** 旧值不可识别时回退到当天并写回；兼容 yyyy-MM-dd、yyyy/M/d、yyyyMMdd */
     fun getClassStartTime(): String {
         return getClassStartTime(getCurrentScheduleId())
     }
@@ -1051,9 +1046,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
     fun getClassStartTime(scheduleId: String): String {
         // 每次教学周换算都要用：规范化结果只随写入变化，算一遍就够
         classStartCache[scheduleId]?.let { return it }
-        // 只认行；prefs 里那份在迁移成功后已经删了
+        // 只认行；prefs 中的旧副本已不再使用
         val stored = rowSettingsOf(scheduleId)?.classStart
-        // 教务脚本等常写入 yyyy-MM-dd：识别后就地规范化，不能重置成今天
+        // 教务脚本等常写入 yyyy-MM-dd：识别后就地规范化，不能重置为今天
         val normalized = normalizeClassStartDate(stored)
         val resolved = if (normalized != null) {
             if (normalized != stored) writeRowSettings(scheduleId, classStart = normalized)
@@ -1085,7 +1080,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     fun getSmartWeekend(scheduleId: String): Boolean {
-        // 行不存在就是「这张课表没设过」，取默认值
+        // 行不存在表示该课表从未设置，返回默认值
         val row = CourseStorage.rows?.let { rows ->
             runCatching { rows.displaySettingsOf(scheduleId) }.getOrNull()
         }
@@ -1118,9 +1113,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
     data class WorkSwapFollow(val date: LocalDate, val week: Int, val weekday: Int)
 
     /**
-     * 把调休条目的「跟随绝对日期」换算成当前课表的 (周次, 星期)。存的是日期，
-     * 周次按当前课表学期开始时间现算，切换课表后自动改跟随（存周次本身会整体错位）。
-     * @return null = 这条调休还没配跟随日期
+     * 把调休条目的「跟随绝对日期」换算成当前课表的 (周次, 星期)。存储的是日期，
+     * 周次按当前课表的开学日现算，切换课表后自动跟随（存周次会整体错位）。
+     * @return null 表示该调休尚未配置跟随日期
      */
     fun resolveWorkSwapFollow(
         swap: HolidayEntry,
@@ -1146,8 +1141,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     fun hasDisplayableCoursesOnDay(
         dayOfWeek: Int,
         week: Int,
-        // 一次判定连查几天（如周六+周日）时传入共享快照，避免每天各跑一遍 loadAllByYear；
-        // 懒加载：当天有直接课时整段不碰假期数据
+        // 一次判定连查多天（如周六与周日）时传入共享快照，避免每天重复 loadAllByYear；
+        // 懒加载：当天有直接课时不读取假期数据
         holidayEntriesByYear: Lazy<Map<Int, List<HolidayEntry>>> = lazy { HolidayManager.loadAllByYear() },
     ): Boolean {
         if (dayOfWeek !in 1..7) return false
@@ -1207,7 +1202,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun setMorningSections(count: Int) {
         val scheduleId = getCurrentScheduleId()
-        // 写路径一律 ensure：未绑定就走回退会改到别人的配置上
+        // 写路径须走 ensure，未绑定时回退会改到其他课表的配置
         val configId = ensureScheduleTimeConfigId(scheduleId)
         val config = getTimeConfig(configId)
         saveTimeConfig(config.copy(morningSections = count))
@@ -1256,17 +1251,17 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 某配置在**今天**生效的那份作息。`effective()` 每次都把作息方案转对象、排序、整份 copy，
-     * `CourseTimeResolver` 解一门课的起止时间会取 6 次时段表，逐次重算等于每门课 6 次深拷贝。
-     * 缓存在这里，跨天或配置被改写时整批作废（见 [invalidateTimeCaches] / [saveTimeConfig]）。
-     * 条目里带日期：跨天自动重算，条目数恒等于配置数，不会随运行天数增长。
+     * 某配置在今天生效的作息。`effective()` 会转换、排序并整份 copy，
+     * `CourseTimeResolver` 解析一门课时会取 6 次时段表，逐次重算成本较高。
+     * 在此缓存，跨天或配置被改写时整批作废（见 [invalidateTimeCaches] / [saveTimeConfig]）；
+     * 条目带日期，条目数恒等于配置数。
      */
     private fun effectiveConfig(configId: Long): TimeConfig =
         effectiveConfigOn(configId, todayLocalDate())
 
     /**
-     * 同 [effectiveConfig]，但按指定日期算。生产只用今天；测试用它钉「跨天必须重算」——
-     * 缓存条目只比对日期，日期一变就重算，条目数恒等于配置数。
+     * 同 [effectiveConfig]，但按指定日期计算。生产只用今天；测试用它验证「跨天必须重算」，
+     * 缓存条目只比对日期，日期变化即重算。
      */
     internal fun effectiveConfigOn(configId: Long, date: LocalDate): TimeConfig {
         effectiveConfigCache[configId]?.let { cached ->
@@ -1281,12 +1276,12 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 当前课表的全局节次表（未按节数裁剪，与 [com.haooz.chedule.data.model.CourseTimeResolver] 原先逐时段拼出来的内容一致）。
-     * 返回的是 [globalSectionTimesCache] 里的实例，调用方只读。
+     * 当前课表的全局节次表（未按节数裁剪）。
+     * 返回的是 [globalSectionTimesCache] 中的实例，调用方只读。
      */
     override fun getSectionTimes(): Map<Int, String> = getGlobalSectionTimes()
 
-    /** All configured section times, with afternoon and evening keys using global section numbers. */
+    /** 全部节次时间，下午与晚上使用全局绝对节次号。 */
     fun getCurrentSectionTimes(): Map<Int, String> {
         val sectionCount = getMorningSections() + getAfternoonSections() + getEveningSections()
         return getGlobalSectionTimes().filterKeys { it in 1..sectionCount }
@@ -1310,7 +1305,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     fun savePeriodTimes(period: String, times: Map<Int, String>, scheduleId: String) {
         val configId = ensureScheduleTimeConfigId(scheduleId)
         val config = getTimeConfig(configId)
-        // 编辑的是「当天生效的那套作息」，改完只写回它，不影响其它作息方案
+        // 编辑的是当天生效的作息，改完只写回该方案，不影响其他方案
         val activeRoutineId = config.effectiveRoutineId()
         val base = config.effective()
         val existing = base.sectionTimes.toMutableMap()
@@ -1344,8 +1339,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 上课提醒起始节（默认 1，即从第一节开始提醒） */
     fun getPreClassReminderStartSection(): Int {
-        // 节数被调小后旧值可能落在总节数之外（此时按时间窗筛选会一场空），读出时就夹一次；
-        // 只夹返回值，不覆盖存储：节数调回去时用户原来的设置还在
+        // 节数调小后旧值可能超出总节数，读取时钳制返回值但不覆盖存储，便于恢复
         return prefs.getInt(KEY_PRE_CLASS_REMINDER_START_SECTION, 1)
             .coerceIn(1, reminderSectionCount())
     }
@@ -1413,6 +1407,25 @@ class CourseRepository private constructor() : PeriodTimeSource {
         prefs.edit {putBoolean(KEY_ISLAND_NOTIFICATION, enabled) }
     }
 
+    /**
+     * 通知样式：0=普通通知，1=实况通知（默认），2=超级岛/灵动岛。
+     *
+     * 缺省值由旧布尔 [KEY_ISLAND_NOTIFICATION] 推导，兼容旧版本数据。
+     */
+    fun getNotificationStyle(): Int = prefs.getInt(
+        KEY_NOTIFICATION_STYLE,
+        if (prefs.getBoolean(KEY_ISLAND_NOTIFICATION, false)) STYLE_ISLAND else STYLE_LIVE
+    ).coerceIn(STYLE_PLAIN, STYLE_ISLAND)
+
+    /** 写样式时同步维护旧布尔，避免两处状态不一致 */
+    fun setNotificationStyle(style: Int) {
+        val safe = style.coerceIn(STYLE_PLAIN, STYLE_ISLAND)
+        prefs.edit {
+            putInt(KEY_NOTIFICATION_STYLE, safe)
+            putBoolean(KEY_ISLAND_NOTIFICATION, safe == STYLE_ISLAND)
+        }
+    }
+
     /** 「上课自动开启勿扰」总开关；需已授予勿扰权限 */
     fun getClassDndEnabled(): Boolean {
         return prefs.getBoolean(KEY_CLASS_DND, false)
@@ -1432,11 +1445,10 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 待录时段与「已选周次」的重叠提示（非阻断）；`weeks` 为空时不提示。
-     * @param weeks 用户当前选中的周次
-     * @param excludeIds 编辑时排除自身
-     * @param startTime 自定义时间课的开始时间 "HH:mm"
-     * @param endTime 自定义时间课的结束时间 "HH:mm"
+     * 待录时段与已选周次的重叠提示（非阻断），`weeks` 为空时不返回结果。
+     * @param excludeIds 编辑时需排除的课程 id
+     * @param startTime 自定义时间课的起始时间，格式 `HH:mm`
+     * @param endTime 自定义时间课的结束时间，格式 `HH:mm`
      */
     fun getConflictHints(
         dayOfWeek: Int,
@@ -1507,10 +1519,10 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 查与指定槽位时间重叠的课程（点击展开 / 拖拽落点 / 粘贴冲突共用）
+     * 查询与指定槽位时间重叠的课程（点击展开、拖拽落点与粘贴冲突共用）。
      *
-     * @param startTime/endTime 槽位的自定义起止（点击自定义时间课时传入）；
-     *   为 null 时按 startSection/endSection 从节次表换算。
+     * @param startTime 槽位的自定义起始时间；为 null 时按 startSection/endSection 从节次表换算
+     * @param endTime 槽位的自定义结束时间；为 null 时按 startSection/endSection 从节次表换算
      */
     @Suppress("UNUSED_PARAMETER") // week: 槽位共享所有周次，同槽冲突课程无论周次均需展示
     fun getCoursesAtSlot(
@@ -1534,7 +1546,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         }.sortedBy { it.startSection }
     }
 
-    // ── 课表目录与文件夹（实现在 [ScheduleCatalog]）──────────────────────────
+    // ── 课表目录与文件夹 ──
 
     fun getScheduleNames(): List<String> = catalog.getScheduleNames()
 
@@ -1575,7 +1587,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun getRootScheduleNames(): List<String> = catalog.getRootScheduleNames()
 
-    /** 绑定失效时必须回退到旧全局指针的解析值，不能 `firstOrNull()` —— 见 [pruneOrphanTimeConfigsIfNeeded] */
+    /** 绑定失效时回退到全局首个配置，不能使用 `firstOrNull()`；见 [pruneOrphanTimeConfigsIfNeeded] */
     fun getScheduleTimeConfigId(scheduleId: String): Long {
         boundTimeConfigIdOrNull(scheduleId)?.let { return it }
         return firstTimeConfigIdOrZero()
@@ -1599,10 +1611,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 绑定可能变了：换一代，旧值全部作废。
+     * 绑定可能变化：代次自增并作废全部旧值。
      *
-     * 所有会改 `schedule.time_config_id` 的路径都要走这里 —— 不只是「记得清缓存」，
-     * 代次还负责让「查表期间被写入」的读线程丢弃自己那份过期结果。
+     * 所有修改 `schedule.time_config_id` 的路径都须调用；代次同时让查表期间被写入的读线程丢弃过期结果。
      */
     private fun invalidateBindingCache() {
         synchronizedOn(cacheLock) {
@@ -1630,20 +1641,20 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 写入前取这张课表自己的配置 id，未绑定就当场绑上。读取可以回退，写入不能 ——
+     * 写入前取该课表自身的配置 id，未绑定则立即补绑。读取可回退，写入不可，
      * 否则会改到它回退到的那套，即另一张课表的作息。
      */
     private fun ensureScheduleTimeConfigId(scheduleId: String): Long {
         boundTimeConfigIdOrNull(scheduleId)?.let { return it }
         val fallbackId = firstTimeConfigIdOrZero()
-        // 判据读不到时按「已被占用」处理：复制独立配置，不过户别人的作息
+        // 判据读不到时按「已被占用」处理：复制独立配置，避免改写其他课表的作息
         val boundElsewhere = boundTimeConfigIdsInUse()?.let { fallbackId in it } ?: true
         val id = if (boundElsewhere) {
             addTimeConfig(getTimeConfig(fallbackId).copy(id = 0L, name = scheduleId))
         } else {
             fallbackId
         }
-        // 0 是「一个配置都没有」的兜底值，写进绑定会被当成有绑定
+        // 0 表示无配置，写入绑定会被误认为已绑定
         if (id == 0L) return 0L
         NexioLog.w(
             TAG,
@@ -1655,7 +1666,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     /** 改绑作息。`schedule.time_config_id` 是唯一真相。 */
     fun setScheduleTimeConfigId(scheduleId: String, timeConfigId: Long) {
-        // 0 是「一个配置都没有」的兜底值，不写进绑定
+        // 0 表示无配置，不写入绑定
         if (timeConfigId == 0L) return
 
         val rows = CourseStorage.rows
@@ -1669,7 +1680,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
             .isSuccess
         if (!written) return
 
-        // 换代次并只放这一条：其他条目可能是在这次写入之前查的，一起作废
+        // 换代次并只保留这一条：其他条目可能在此次写入前查得，一并作废
         synchronizedOn(cacheLock) {
             bindingSnapshot = BindingSnapshot(
                 generation = bindingSnapshot.generation + 1,
@@ -1681,7 +1692,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun switchToSchedule(scheduleId: String) {
         setCurrentScheduleId(scheduleId)
-        // 补绑必须走 ensure：[getScheduleTimeConfigId] 对未绑定会回退成非 0，不能用它判是否已绑
+        // 补绑须走 ensure：[getScheduleTimeConfigId] 对未绑定会返回非 0，不能用它判断是否已绑
         val timeConfigId = ensureScheduleTimeConfigId(scheduleId)
         if (timeConfigId != 0L) {
             applyTimeConfigToSchedule(getTimeConfig(timeConfigId))
@@ -1716,14 +1727,14 @@ class CourseRepository private constructor() : PeriodTimeSource {
         prefs.edit {putString(KEY_DEFAULT_HOMEPAGE, homepage) }
     }
 
-    // --- 多时间配置支持 ---
+    // ── 多时间配置 ──
 
     /** 获取所有时间配置 ID 列表（按创建顺序）。只认 `time_config` 表。 */
     fun getTimeConfigIds(): List<Long> {
         timeConfigIdsCache?.let { return it }
         hydrateTimeConfigs()
         timeConfigIdsCache?.let { return it }
-        // 表里一条配置都没有（全新安装）：默认配置 id 是 0，由 getTimeConfig 播种
+        // 表内没有任何配置（全新安装）：默认配置 id 为 0，由 getTimeConfig 播种
         val ids = listOf(0L)
         timeConfigIdsCache = ids
         return ids
@@ -1747,7 +1758,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
             synchronizedOn(cacheLock) {
                 timeConfigCache = timeConfigCache + parsed
             }
-            // 0 是「一个配置都没有」的兜底 id，不进 id 列表（进了会被当成一个真配置）
+            // 0 是「无配置」的兜底 id，不进入 id 列表（否则会被当作真实配置）
             all.map { it.id }.filter { it > 0 }.takeIf { it.isNotEmpty() }?.let { timeConfigIdsCache = it }
         }
         timeConfigsHydrated = true
@@ -1761,7 +1772,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     fun getCurrentTimeConfigId(): Long {
         val scheduleId = getCurrentScheduleId()
         boundTimeConfigIdOrNull(scheduleId)?.let { return it }
-        // 未绑定：回退到第一个配置并补绑，避免节数被重置为默认
+        // 未绑定：回退到首个配置并补绑，避免节数被重置为默认值
         val resolved = firstTimeConfigIdOrZero()
         setScheduleTimeConfigId(scheduleId, resolved)
         return resolved
@@ -1772,14 +1783,14 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun getTimeConfig(id: Long): TimeConfig {
         timeConfigCache[id]?.let { return it }
-        // 表是唯一真相：hydrate 一次，之后全走内存缓存
+        // 表是唯一真相：hydrate 一次，之后全部走内存缓存
         hydrateTimeConfigs()
         timeConfigCache[id]?.let { return it }
-        // 兜底配置必须经 sanitize 播种（内部补默认作息）：裸默认配置 routines 为空，
-        // 而 saveRoutine 校验「目标作息是否存在」，两头对不上会静默丢弃保存。
+        // 兜底配置须经 sanitize 播种（补齐默认作息）：裸默认配置 routines 为空，
+        // saveRoutine 会因找不到目标作息而丢弃保存。
         val fallback = TimeConfig.sanitize(id, TimeConfig(id = id, name = "默认配置"))
         if (id != 0L) NexioLog.e(TAG, "time_config $id 不存在，回落默认配置")
-        // 缺行必须落盘自愈，否则 routines 一直是空的
+        // 缺行必须落盘自愈，否则 routines 始终为空
         saveTimeConfig(fallback)
         return fallback
     }
@@ -1796,7 +1807,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         }
         synchronizedOn(cacheLock) {
             timeConfigCache = timeConfigCache + (config.id to config)
-            // 刚编码过就顺手填上，下一次保存课程不必再把整份作息重编码
+            // 刚编码过即写入缓存，下次保存课程无需重新编码整份作息
             encodedTimeConfigCache =
                 encodedTimeConfigCache + (config.id to EncodedTimeConfig(config, json))
         }
@@ -1804,8 +1815,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     fun addTimeConfig(config: TimeConfig): Long {
-        // id 必须按**表**里的最大值算：缓存可能落后于表（迁移 / 恢复备份后重建），
-        // 撞号会 upsert 掉别人的作息 —— 表现是「改一张表的作息，另一张表跟着变」。
+        // id 须按表内最大值计算：缓存可能落后于表（迁移或恢复备份后重建），
+        // 撞号会 upsert 覆盖其他课表的作息。
         val ids = runCatching { CourseStorage.rows?.timeConfigs()?.map { it.id } }.getOrNull()
             ?: getTimeConfigIds()
         val newId = (ids.maxOrNull() ?: 0L) + 1L
@@ -1816,17 +1827,16 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 直接改写 TimeConfig 后广播一次「设置变更」。[saveTimeConfig] 只落盘、不发通知
-     *（它被很多内部批量写调用），所以「改一改再存回去」的路径必须自己补这一下，
-     * 否则课程提醒 / 小部件 / 手表推送仍按改动前的时间工作。
+     * 直接改写 TimeConfig 后广播一次设置变更。[saveTimeConfig] 只落盘、不发通知
+     * （被多处内部批量写调用），「改后存回」的路径须自行调用，否则提醒、小部件与手表推送仍按旧时间运行。
      */
     fun notifyTimeConfigChanged() {
         notifyCourseChanged("settings")
     }
 
     /**
-     * 删除当前课表的一个作息方案；至少保留一个，删不动时返回 false。
-     * 删除后「生效的那套」可能换人（也可能时间变了），必须广播，否则提醒 / 小部件仍按旧作息排时间。
+     * 删除当前课表的一个作息方案；至少保留一个，无法删除时返回 false。
+     * 删除后生效作息可能变化，须广播以重排提醒与小部件。
      */
     fun deleteRoutine(routineId: Long): Boolean {
         val configId = ensureScheduleTimeConfigId(getCurrentScheduleId())
@@ -1839,8 +1849,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 保存某个作息方案的时间数据，并广播变更让课表页重算。节次骨架不在这里改。
-     * @return false 表示没找到目标作息、什么都没写；命中不到时必须留下日志。
+     * 保存某个作息方案的时间数据并广播变更；节次骨架不在此修改。
+     * @return false 表示未找到目标作息、未写入任何数据
      */
     fun saveRoutine(routineId: Long, edited: TimeConfig, nameOverride: String? = null): Boolean {
         val scheduleId = getCurrentScheduleId()
@@ -1901,10 +1911,10 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 当前课表**可写**的配置：未绑定会先补绑（见 `ensureScheduleTimeConfigId`）。
+     * 当前课表可写的配置：未绑定时先补绑（见 `ensureScheduleTimeConfigId`）。
      *
-     * 改作息 / 改节次的页面必须用它取配置 —— 拿 [getScheduleTimeConfigId] 的返回值去
-     * `saveTimeConfig` 时，未绑定的课表会把改动写进它回退到的那套（别人的）配置。
+     * 修改作息或节次的页面须用它取配置：[getScheduleTimeConfigId] 的返回值在未绑定时
+     * 会指向其他课表的配置。
      */
     fun getWritableCurrentTimeConfig(): TimeConfig {
         return getTimeConfig(ensureScheduleTimeConfigId(getCurrentScheduleId()))
@@ -1916,9 +1926,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 跨过作息生效日期后，补一次「设置变更」广播，让课程提醒 / 小部件按新作息重排：
-     * 作息到日期自动切换、切换那一刻没有写操作，而提醒闹钟只在设置变更时重排。
-     * 只在生效作息真的换了时才广播；prefs 里没值时只登记不重排，首次排程交给冷启动链路。
+     * 跨过作息生效日期后补一次设置变更广播，让提醒与小部件按新作息重排：
+     * 日期切换本身没有写操作，而提醒闹钟只在设置变更时重排。
+     * 仅在生效作息确实变化时广播；首次登记只记录不重排。
      */
     fun syncRoutineAfterDateChange(): Boolean {
         val scheduleId = getCurrentScheduleId()
@@ -1927,14 +1937,13 @@ class CourseRepository private constructor() : PeriodTimeSource {
         val prefKey = "${SCHEDULE_KEY_PREFIX}${scheduleId}_active_routine"
         val last = prefs.getStringOrNull(prefKey)
 
-        // 顺带把整行刷成当天生效的那套：跨日期切换本身没有写操作，不刷新的话
-        // 备份导出的还是上一个作息的时间。
+        // 同时把配置刷成当天生效的作息，否则备份导出仍是上一套时间
         val effective = config.effective()
         if (effective != config) saveTimeConfig(effective)
 
         if (last == key) return false
         prefs.edit { putString(prefKey, key) }
-        // 首次登记不重排，避免新装 / 首次升级时白跑一次全量闹钟排程
+        // 首次登记不重排，避免新装或首次升级时执行一次全量闹钟排程
         if (last == null) return false
         notifyCourseChanged("settings")
         return true
@@ -1967,8 +1976,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
         getTimeConfig(getScheduleTimeConfigId(scheduleId)).effective()
 
     /**
-     * 把另一个课表的时间配置（含全部作息方案）完整复制过来直接使用：
-     * 一个课表只绑定一个时间配置，所以这里是「覆盖」而非「新增/切换」。
+     * 把另一个课表的时间配置（含全部作息方案）完整复制过来使用：
+     * 一个课表只绑定一个时间配置，因此这里是覆盖而非新增或切换。
      */
     fun copyTimeConfigFromSchedule(
         sourceScheduleId: String,
@@ -1988,7 +1997,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return true
     }
 
-    /** 软导入：覆盖绑定配置以免之后被旧配置盖回；共享 id0 时新建专属配置 */
+    /** 软导入：覆盖绑定配置，避免之后被旧配置覆盖；共享 id0 时新建专属配置 */
     fun applyTimeImportToCurrentSchedule(
         morningSections: Int, afternoonSections: Int, eveningSections: Int,
         morningTimes: Map<Int, String>, afternoonTimes: Map<Int, String>, eveningTimes: Map<Int, String>
@@ -2003,7 +2012,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         morningSections: Int, afternoonSections: Int, eveningSections: Int,
         morningTimes: Map<Int, String>, afternoonTimes: Map<Int, String>, eveningTimes: Map<Int, String>
     ) {
-        // 未绑定时必须 ensure：直接回退会把时间写进别的课表那套配置
+        // 未绑定时须 ensure，直接回退会把时间写入其他课表的配置
         val configId = ensureScheduleTimeConfigId(scheduleId)
 
         val sectionTimes = buildMap {
@@ -2043,9 +2052,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 教务导入：把脚本下发的默认单节时长 / 课间休息时长落到目标课表的 TimeConfig。
-     * 只改 [TimeConfig.classDuration] / [TimeConfig.shortBreak]，节数、节次时间、作息方案原样保留；
-     * 未绑定时新建并绑定。与「作息时间是否为空」无关，这两个值始终作为骨架参数落库。
+     * 教务导入：把脚本下发的默认单节时长与课间休息时长写入目标课表的 TimeConfig。
+     * 仅修改 [TimeConfig.classDuration] / [TimeConfig.shortBreak]，节数、节次时间与作息方案保持原样；
+     * 未绑定时新建并绑定。两个值始终作为骨架参数落库，与作息时间是否为空无关。
      */
     fun applyImportedDefaultDurationsToSchedule(
         scheduleId: String,
@@ -2075,7 +2084,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 节数变化时保持课程时段相对位置；不向上钳制，缩节数后课暂落网格外。
+     * 节数变化时保持课程时段的相对位置；不向上钳制，缩节后课程暂时落在网格外。
      */
     private fun remapCoursesForNewSectionCounts(
         newMorning: Int, newAfternoon: Int, newEvening: Int,
@@ -2105,7 +2114,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 保持时段内相对位置映射节次号；不向上钳制，缩节数后课暂落网格外，恢复后自动归位。
+     * 保持时段内的相对位置映射节次号；不向上钳制，缩节后课程暂时落在网格外，恢复后自动归位。
      */
     private fun remapSection(
         section: Int,
@@ -2146,8 +2155,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 
     /**
-     * 一次写入完整配置（旧实现 20+ setter 造成多次磁盘提交）。
-     * savePeriodTimes 会静默关掉 quickTimeEnabled，这里显式保持关闭以对齐历史行为。
+     * 一次写入完整配置，避免多次 setter 造成重复磁盘提交。
+     * 与 savePeriodTimes 一致，应用配置时保持 quickTimeEnabled 关闭。
      */
     private fun applyTimeConfigToSchedule(config: TimeConfig) {
         val scheduleId = getCurrentScheduleId()
@@ -2178,7 +2187,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
                 morningSections = config.morningSections,
                     afternoonSections = config.afternoonSections,
                     eveningSections = config.eveningSections,
-                    // 与旧 savePeriodTimes 一致：应用配置时快速时间保持关闭
+                    // 与 savePeriodTimes 一致：应用配置时快速时间保持关闭
                     quickTimeEnabled = false,
                     classDuration = config.classDuration,
                     shortBreak = config.shortBreak,
@@ -2216,7 +2225,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return Triple(config.morningSections, config.afternoonSections, config.eveningSections)
     }
 
-    // ── 备份与恢复（实现在 [BackupTransfer]）─────────────────────────────────
+    // ── 备份与恢复 ──
 
     private val backup by lazy { BackupTransfer(host) }
 
@@ -2253,19 +2262,19 @@ class CourseRepository private constructor() : PeriodTimeSource {
     }
 }
 
-/** 教学周重组规则的解析缓存：原始串一致就直接复用，存储侧写入后自动失效。 */
+/** 教学周重组规则的解析缓存：原始串一致即复用，存储侧写入后自动失效。 */
 private data class CachedReorganizations(
     val raw: String?,
     val rules: List<TeachingWeekReorganizationRule>,
 )
 
-/** [CourseRepository] 生效作息的缓存条目：日期 + 当天生效的作息。跨天自然失效，条目数恒等于配置数。 */
+/** [CourseRepository] 生效作息的缓存条目：日期与当天生效的作息。跨天自然失效，条目数恒等于配置数。 */
 private data class EffectiveConfig(
     val date: LocalDate,
     val config: TimeConfig,
 )
 
-/** 已编码的作息配置。`config` 按引用比对，配置被替换成新实例时自然重编码。 */
+/** 已编码的作息配置。`config` 按引用比较，配置被替换成新实例时自然重编码。 */
 private data class EncodedTimeConfig(
     val config: TimeConfig,
     val json: String,

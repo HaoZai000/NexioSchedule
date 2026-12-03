@@ -1,8 +1,7 @@
 /**
- * AI 教务导入：沿用教务网页导入页的外壳（顶栏、WebView、底部悬浮条），在其上叠一层 AI 对话。
+ * AI 教务导入：沿用网页导入页外壳（顶栏、WebView、底部悬浮条），其上叠加 AI 对话。
  *
- * 对话必须留在本页内、以底部浮层形式出现：工具都在这台 WebView 上执行，
- * 页面一旦离开组合，WebView 就被销毁。
+ * 对话必须留在本页：工具都在这台 WebView 上执行，页面离开组合后 WebView 即被销毁。
  */
 package com.haooz.chedule.ui.activities.eduimport
 
@@ -53,7 +52,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
@@ -80,6 +78,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextLayoutResult
@@ -149,7 +148,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.haooz.nexioui.button.ButtonDefaults
 import androidx.compose.material3.Icon
-import com.haooz.nexioui.textfield.TextField
+import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
@@ -194,34 +193,34 @@ private const val AI_EDU_HISTORY_PATH =
         "a42.368 42.368 0 0 0 60.032-0.298667 42.666667 42.666667 0 0 0 0.298666-60.032" +
         "L554.666667 537.130667z"
 
-/** 对话浮层占屏高比例：上面露出的一截网页就是「悬浮小窗」。 */
+/** 对话浮层占屏高比例；上方露出的网页构成悬浮小窗。 */
 private const val ChatSheetFraction = 0.64f
 
-/** 悬浮输入条的高度估算：列表要靠它留出底部空白，否则最后一条会被压在输入框下面。 */
+/** 悬浮输入条高度估算；列表据此预留底部空白，避免末条被输入框遮挡。 */
 private val ComposerHeight = 52.dp
 private val ComposerButtonSize = 48.dp
 
-/** 对话区统一左右留白：气泡、过程段、输入条、状态条共用一条基准线。 */
+/** 对话区统一左右留白，气泡、过程段、输入条与状态条共用基准线。 */
 private val ChatHPadding = 12.dp
 
 /** 顶部悬浮头 + 渐变遮罩的高度。 */
 private val ChatTopInset = 64.dp
 
-/** 对话浮层离屏幕左/右/下的距离（手机）。 */
+/** 手机浮层距屏幕左、右、下的距离。 */
 private val ChatSheetInset = 4.dp
 
-/** 手机浮层底部圆角相对屏幕物理圆角的收窄量（与 4dp 离屏间距分开，不强制相等）。 */
+/** 手机浮层底部圆角相对屏幕物理圆角的收窄量，与 4dp 离屏间距独立。 */
 private val ChatSheetCornerInset = 2.dp
 
-// ── 平板：对话常驻右侧，口径对齐 pad 侧边导航栏（TabletNavDefaults）──
+// ── 平板：对话常驻右侧，口径对齐侧边导航栏 ──
 /** 平板对话面板占屏宽比例。 */
 private const val ChatPanelWidthFraction = 0.32f
-/** 面板距屏幕边缘：与侧栏 SideInset / BottomInset 一致。 */
+/** 面板距屏幕边缘，与侧栏 SideInset / BottomInset 一致。 */
 private val ChatPanelEdgeInset = 12.dp
 /** 面板圆角 = 屏幕物理圆角 − 10dp；屏幕圆角统一入口保证读不到时也有 20dp。 */
 private val ChatPanelCornerInset = 10.dp
 
-/** 面板推入/退出曲线；面板以浮层盖在网页之上，不引起网页重排。 */
+/** 面板推入/退出曲线；面板浮于网页之上，不引起网页重排。 */
 private val ChatEnterEasing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f)
 private val ChatExitEasing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)
 
@@ -242,16 +241,16 @@ fun AiEduImportScreen(
     val nativeChrome = LocalNativeDocumentChrome.current
     val nativeBarInset = (nativeChrome?.barInset ?: 0.0).dp
     val showNavigationActions = nativeChrome == null
-    // 组合期取好：SideEffect 的 lambda 不是 @Composable，读不了 MiuixTheme
+    // 组合期取好：SideEffect 的 lambda 非 @Composable，无法读取 MiuixTheme
     val chromeTint = NexioTheme.colorScheme.primary.toArgb().toLong()
 
     var stage by remember { mutableStateOf(Stage.Web) }
-    // 地址由入口页（AiEduUrlEntry）经 holder 传入；本页只负责网页与对话，不再输入网址。
+    // 地址由入口页经 holder 传入；本页只负责网页与对话，不再输入网址。
     val openedUrl = remember { AiEduUrlHolder.take() }
     DisposableEffect(Unit) { onDispose { AiEduUrlHolder.clear() } }
-    // 顶栏跟着网页标题走（同 WebImportScreen）：进去以后这条顶栏就是「你在看哪一页」
+    // 顶栏标题跟随网页标题
     var webPageTitle by remember(AppLanguage.resolved) { mutableStateOf(CommonStr.loading()) }
-    // 网页顶部取色：顶栏文字/图标按页面背景反色，不跟应用深浅主题（同 WebImportScreen）
+    // 网页顶部取色：顶栏文字与图标按页面背景反色，不跟随应用深浅主题
     var webTopColor by remember { mutableStateOf<Color?>(null) }
     val themeBarColor = NexioTheme.colorScheme.onSurface
     val webBarContentColor = when {
@@ -266,9 +265,9 @@ fun AiEduImportScreen(
 
     val session = remember { EduAgentSession() }
     val state by session.state.collectAsState()
-    // 拉着同一段对话：用户收起浮层去网页里登录 / 翻课表后，底栏给他回来的入口
+    // 同一段对话常驻：收起浮层后，底栏提供回到对话的入口
     val hasConversation = state.items.isNotEmpty()
-    // WebViewScreen 内部 remember 出来的宿主，通过 onHostReady 交过来 —— agent 的工具都在它上面跑
+    // WebViewScreen 内部创建的宿主经 onHostReady 交出，agent 工具都在其上执行
     var host by remember { mutableStateOf<WebHost?>(null) }
 
     val liquidGlassBackdrop: LayerBackdrop = rememberLayerBackdrop()
@@ -348,12 +347,12 @@ fun AiEduImportScreen(
                 adapterId = "",
                 importUrl = openedUrl,
                 assetJsPath = null,
-                // AI 分析要先看页面自己打过哪些接口：记录器从首个文档的 document-start 就挂上
+                // AI 分析依赖页面请求记录，记录器从首个文档的 document-start 挂载
                 netRecorderEnabled = true,
                 webContentBackdrop = webContentBackdrop,
                 contentTopPadding = (contentTopInset + topBarHeightDp + 12.dp).coerceAtLeast(0.dp),
                 onBack = onBack,
-                // AI 这条路不接原生桥：课程必须过本地预览，直连落库就绕过确认了
+                // 此路径不接原生桥：课程须经本地预览，直连落库会绕过确认
                 onImportComplete = {},
                 onTaskCompleted = {},
                 onPageTitleChanged = { webPageTitle = it },
@@ -362,7 +361,7 @@ fun AiEduImportScreen(
                 webHostFactory = webHostFactory,
                 dockTitle = ImportStr.aiEduImportTitle(),
                 dockSubtitle = if (hasConversation) ImportStr.aiEduResumeHint() else ImportStr.aiEduDockHint(),
-                // 已经聊过就变成「继续对话」：用户登完录 / 翻到课表页后能回到同一段上下文
+                // 已有对话时按钮变为「继续对话」，可回到同一段上下文
                 primaryActionText = if (hasConversation) ImportStr.aiEduResumeChat() else ImportStr.aiEduStart(),
                 primaryActionEnabled = openedUrl != null,
                 onPrimaryAction = {
@@ -374,7 +373,7 @@ fun AiEduImportScreen(
                 },
             )
 
-            // ── 对话：手机底部浮层（上方露网页）；平板常驻右侧，浮层盖过网页与顶栏 ──
+            // ── 对话：手机底部浮层（上方露网页）；平板常驻右侧、浮层盖过网页与顶栏 ──
             // zIndex 置顶：侧栏不参与页面布局避让，直接盖在网页与顶栏之上。
             AnimatedVisibility(
                 visible = stage == Stage.Chat,
@@ -448,7 +447,7 @@ fun AiEduImportScreen(
                                 )
                                 onOpenPreview()
                             } else if (parsed != null) {
-                                // 一门都留不下：必须说清楚为什么，不能静默无反应
+                                // 无一门可用时必须说明原因，不能静默无反馈
                                 showToast(
                                     ImportStr.aiEduDraftNothingUsable(parsed.skipped.size),
                                     longDuration = true,
@@ -468,7 +467,7 @@ fun AiEduImportScreen(
             ) {
                 CollapsibleTopAppBar(
                     title = webPageTitle,
-                    // 折叠标题：本页内容是网页 + 浮层，展开大标题只会把网页挤下去
+                    // 折叠标题：本页为网页加浮层，展开大标题会挤压网页
                     showLargeTitle = false,
                     showShadow = false,
                     titleColor = webBarContentColor,
@@ -542,8 +541,8 @@ private fun ChatSheet(
     val screenCorners = rememberScreenCornerRadiiPx()
     val sheetShape = remember(screenCorners, density, isPad) {
         if (isPad) {
-            // 平板右侧面板：四角同侧栏口径（屏幕物理圆角 − 10dp），
-            // 距屏幕边缘 12dp 已由外层 padding 处理，这里不再收角。
+            // 平板右侧面板：四角同侧栏口径（屏幕物理圆角 − 10dp）；
+            // 边缘间距由外层 padding 处理，这里不再收角。
             val radius = with(density) {
                 (screenCorners.maxRadius.toDp() - ChatPanelCornerInset)
                     .coerceAtLeast(0.dp).toPx()
@@ -610,7 +609,7 @@ private fun ChatSheet(
         while (true) {
             withFrameNanos { }
             if (!followStream) {
-                // 已经滑回底部（没有可继续滚的内容）就恢复跟随
+                // 滑回底部且无更多内容时恢复跟随
                 if (!listState.canScrollForward) followStream = true
                 continue
             }
@@ -624,8 +623,8 @@ private fun ChatSheet(
     }
 
     // 录制层的采样像素由消息内容、计时文字与列表滚动决定。
-    // 滚动位移不进组合，只能在绘制期比对首个可见项的位置；运行中流式文字逐帧揭示、计时每 250ms 变一次，
-    // 这时只能逐帧录，结束（running=false）后自然停下。
+    // 滚动位移不进组合，只能在绘制期比对首个可见项位置；运行中文字逐帧揭示、计时每 250ms 变化，
+    // 此时逐帧录制，running=false 后自然停止。
     val sheetSurface = NexioTheme.colorScheme.surface
     val sheetRecordKey = remember(
         rows, state.running, state.error, state.draft, state.queued.size, sheetSurface,
@@ -655,6 +654,14 @@ private fun ChatSheet(
             .clip(sheetShape)
             .background(NexioTheme.colorScheme.surface)
             .border(0.5.dp, NexioTheme.colorScheme.outline, sheetShape)
+            // 浮层盖在 WebView 上：吞掉落在浮层内的触摸，避免点穿到后面的网页
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            }
             .imePadding()
     ) {
         Box(
@@ -666,8 +673,7 @@ private fun ChatSheet(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
-                // 顶部胶囊 / 收起按钮 / 扶手都是悬浮的，不参与布局：
-                // 靠留白让开它们和渐隐带，内容滑上去时由渐变淡出，不做硬裁断
+                // 顶部胶囊、收起按钮与扶手悬浮不参与布局，靠留白让开；内容上滑时由渐变淡出，不做硬裁断
                 contentPadding = PaddingValues(
                     start = ChatHPadding,
                     end = ChatHPadding,
@@ -710,7 +716,7 @@ private fun ChatSheet(
                         )
                     }
                 }
-                // 预览入口放在滚动区尾部：贴底会让它和输入条抢同一块区域，滚到底就能点到
+                // 预览入口置于滚动区尾部，避免与输入条占用同一区域
                 if (state.draft != null) {
                     item(key = "preview") {
                         FlatTextButton(
@@ -723,7 +729,7 @@ private fun ChatSheet(
                 }
             }
 
-            // 顶部渐变遮罩（照 BlurBottomSheet）：常驻、固定 ChatTopInset、多段色标，向下淡出到透明
+            // 顶部渐变遮罩（同 BlurBottomSheet）：常驻、固定 ChatTopInset、多段色标向下淡出到透明
             val scrimColor = NexioTheme.colorScheme.surface
             Box(
                 modifier = Modifier
@@ -802,7 +808,7 @@ private fun List<EduChatItem>.toChatRows(): List<ChatRow> {
                 while (index < size && this[index] !is EduChatItem.User && this[index] !is EduChatItem.Assistant) {
                     index++
                 }
-                // 一个字都没有的思考块本来就不显示，别让它的留白把卡片撑出一段空档
+                // 空且未流式的思考块不显示，避免其留白撑出空档
                 val process = subList(start, index).filterNot {
                     it is EduChatItem.Thinking && it.empty && !it.streaming
                 }
@@ -814,10 +820,8 @@ private fun List<EduChatItem>.toChatRows(): List<ChatRow> {
 }
 
 /**
- * 过程段：一轮里的思考与工具调用按发生顺序排在一起。
- *
- * 不加卡片底板 —— 这些是过程信息，不该和答案气泡抢视觉层级；
- * 只靠统一的间距把连续的步骤收成一组。
+ * 过程段：一轮内的思考与工具调用按发生顺序排列，不加底板，
+ * 靠统一间距收成一组，避免与答案气泡争抢层级。
  */
 @Composable
 private fun ProcessBlock(items: List<EduChatItem>) {
@@ -930,45 +934,33 @@ private fun Composer(
     val capsule = remember { ContinuousCapsule() }
     val capsuleRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier.weight(1f),
-            textStyle = NexioTheme.textStyles.body1.copy(color = NexioTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(NexioTheme.colorScheme.primary),
-            maxLines = 1,
-            decorationBox = { inner ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(capsule)
-                        .then(
-                            if (glassOn) {
-                                Modifier.softGlassBackdrop(
-                                    backdrop = backdrop,
-                                    shape = capsule,
-                                    style = glassStyle,
-                                    radiusPx = capsuleRadiusPx,
-                                )
-                            } else {
-                                Modifier.background(NexioTheme.colorScheme.surfaceVariant)
-                            }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(capsule)
+                .then(
+                    if (glassOn) {
+                        Modifier.softGlassBackdrop(
+                            backdrop = backdrop,
+                            shape = capsule,
+                            style = glassStyle,
+                            radiusPx = capsuleRadiusPx,
                         )
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
-                    if (value.isEmpty()) {
-                        PlainText(
-                            text = placeholder,
-                            style = NexioTheme.textStyles.body1,
-                            color = NexioTheme.colorScheme.onSurfaceVariantActions,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    } else {
+                        Modifier.background(NexioTheme.colorScheme.surfaceVariant)
                     }
-                    inner()
-                }
-            }
-        )
+                )
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+        ) {
+            NativeTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.fillMaxWidth(),
+                hint = placeholder,
+                textStyle = NexioTheme.textStyles.body1.copy(color = NexioTheme.colorScheme.onSurface),
+                singleLine = true,
+            )
+        }
         Spacer(Modifier.size(10.dp))
         val enabled = value.isNotBlank()
         // 玻璃材质常驻：可用时填主色（白箭头），不可用时填灰，而不是把整块材质降透明
@@ -1036,7 +1028,7 @@ private fun UserBubble(text: String, maxWidth: Dp) {
 
 @Composable
 private fun AssistantBubble(text: String, maxWidth: Dp, streaming: Boolean) {
-    // 模型很爱回 markdown 加粗，这里只做最轻的清洗：留着星号比渲染错更难看
+    // 仅做最轻的 markdown 加粗清洗，保留星号会破坏观感
     val clean = text.stripMarkdownEmphasis()
     val style = LocalTextStyle.current.merge(NexioTheme.textStyles.body1)
         .copy(color = NexioTheme.colorScheme.onSurface)
@@ -1058,18 +1050,18 @@ private fun AssistantBubble(text: String, maxWidth: Dp, streaming: Boolean) {
 }
 
 /**
- * 思考块：过程段里的一段。收起时一行摘要，展开后最高 200dp、超出滚动。
+ * 思考块：收起时一行摘要，展开后最高 200dp、超出滚动。
  *
- * 展开内容交给 [CardExpand]（全站同一条高度 spring + 淡入 + 模糊），箭头用同一条时间线旋转，
- * 头部点击不挂水波纹 —— 这里只是「展开详情」，不是按钮。
+ * 展开内容交给 [CardExpand]（全站统一的高度 spring + 淡入 + 模糊），箭头沿同一时间线旋转，
+ * 头部点击不挂水波纹，因为这里只是展开详情而非按钮。
  */
 @Composable
 private fun ThinkingBlock(item: EduChatItem.Thinking) {
     // streaming 中即使还没有字也要显示（否则用户看到的是空白等待）
     if (item.empty && !item.streaming) return
     var expanded by remember(item.atMs) { mutableStateOf(false) }
-    // 是否真的超过一行：只有超了才给箭头与点击，一行就说完的思考不该假装能展开。
-    // 用实测布局判断（hasVisualOverflow），比按字符数估准。
+    // 是否真的超过一行：超了才给箭头与点击，一行就说完的思考不应假装可展开。
+    // 用实测布局（hasVisualOverflow）判断，比按字符数估算准确。
     var overflows by remember(item.atMs) { mutableStateOf(false) }
     val expandable = overflows || expanded
     val chevronRotation by animateFloatAsState(
@@ -1121,8 +1113,7 @@ private fun ThinkingBlock(item: EduChatItem.Thinking) {
             }
         }
         if (item.streaming) {
-            // 思考正文一直在往后追加：只排版最后一段，底对齐裁掉上面旧的内容，
-            // 新写的行不断把旧行顶出去，就是「一直在滚」；文字本身仍然逐字淡入。
+            // 思考正文持续追加：只排版末尾一段并底对齐裁剪，新行把旧行顶出形成滚动；文字仍逐字淡入。
             val windowStart = remember(item.text) { item.text.streamingWindowStart() }
             val window = remember(item.text, windowStart) { item.text.substring(windowStart) }
             Box(
@@ -1263,10 +1254,8 @@ internal fun normalizeEduUrl(raw: String): String? {
 }
 
 /**
- * 本地适配匹配。
- *
- * 先按「host + path」精确匹配，再退到同 host：同一所学校常有本科 / 研究生两套入口，
- * 精确命中能区分它们；用户只填到域名时也能用同 host 的适配兜住。
+ * 本地适配匹配：先按 host + path 精确匹配，再退到同 host，
+ * 兼容本科/研究生两套入口以及只填域名的情形。
  */
 internal fun findLocalSchoolForUrl(rawUrl: String, schools: List<SchoolData>): SchoolData? {
     val site = normalizedSite(rawUrl) ?: return null
@@ -1295,10 +1284,8 @@ private fun normalizedSite(raw: String?): String? {
 }
 
 /**
- * 状态条的计时：**不带小数**（12s / 1:05）。
- *
- * 它每 250ms 刷一次，带小数时最后一位一直在跳，看着像在抽搐；
- * 思考块里那点耗时是一次性的，所以仍用带小数的 [formatDuration]。
+ * 状态条计时：不带小数（12s / 1:05）。每 250ms 刷新一次，带小数会导致末位持续跳动；
+ * 思考块耗时一次性展示，仍用带小数的 [formatDuration]。
  */
 internal fun formatDurationPlain(ms: Long): String {
     val seconds = (ms.coerceAtLeast(0) + 500) / 1000
@@ -1306,7 +1293,7 @@ internal fun formatDurationPlain(ms: Long): String {
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
-/** 12.4s / 1:05 / <0.1s —— 超过一分钟才用分秒；亚百毫秒的读取不要显示成「0.0s」像没跑。 */
+/** 12.4s / 1:05 / <0.1s：超过一分钟才用分秒，亚百毫秒不显示为 0.0s。 */
 internal fun formatDuration(ms: Long): String {
     val safe = ms.coerceAtLeast(0)
     if (safe < 60_000) {

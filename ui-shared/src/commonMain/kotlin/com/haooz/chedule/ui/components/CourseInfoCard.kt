@@ -24,9 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -40,21 +37,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -79,22 +70,21 @@ import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.card.PressFeedbackType
 import com.haooz.nexioui.material.LocalMaterialNoneEnabled
+import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 
 /**
- * 展开卡的玻璃表面参数。
- *
- * 只做参数载体：着色、表面色与采样模糊均由调用方按当前页面外观给出。
+ * 展开卡的玻璃表面参数载体；着色、表面色与采样模糊由调用方按当前页面外观给出。
  */
 @Immutable
 internal class CourseInfoGlass(
     val softGlassSurface: SoftGlassSurface?,
     val backdrop: GlassBackdrop?,
     val style: SoftGlassStyle?,
-    /** 课程色层的 alpha（本周用课程色，非本周换灰，共用该值） */
+    /** 课程色层 alpha（本周用课程色，非本周换灰） */
     val tintAlpha: Float,
     /** 玻璃之上表面色的 alpha */
     val surfaceAlpha: Float,
@@ -126,10 +116,8 @@ internal class CourseInfoGlass(
 }
 
 /**
- * 课程信息卡。
- *
- * @param glass 非空时使用柔光玻璃表面，与长按浮层同一套参数；为空时使用纯色表面。
- * @param compact 重叠展开用的窄卡，排版与课表卡片一致。
+ * 课程信息卡。`glass` 非空时使用柔光玻璃表面（与长按浮层同参数），为空时用纯色表面；
+ * `compact` 生成重叠展开用的窄卡，排版与课表卡片一致。
  */
 @Composable
 internal fun CourseInfoCard(
@@ -184,7 +172,7 @@ internal fun CourseInfoCard(
     } else {
         null
     }
-    // 卡片自带底色，文字统一使用与网格卡同口径的卡面对比色；详情弹窗无玻璃时走主题色。
+    // 卡片自带底色，文字使用与网格卡同口径的卡面对比色；详情弹窗无玻璃时走主题色。
     val useMonet = NexioTheme.isDynamicColor
     val inactiveColor =
         if (useMonet) NexioTheme.colorScheme.onSurfaceVariantActions else Color(0xFF9E9E9E)
@@ -203,7 +191,7 @@ internal fun CourseInfoCard(
                 cardTextColor = CardTextColor.COLORFUL,
             )
         } else {
-            // 展开大卡上的淡化灰过淡，改用灰底上的高对比色，配合整卡灰化蒙层保证可读
+            // 展开大卡的淡化灰过淡，改用灰底高对比色，配合整卡灰化蒙层保证可读
             if (glass.isDark) Color.White.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.82f)
         }
     } else {
@@ -285,8 +273,8 @@ internal fun CourseInfoCard(
             Box(modifier = Modifier.fillMaxSize()) {
                 OverlapCompactContent(
                     course = course,
-                    // 与课表卡片同一套卡面对比色：有玻璃时要提亮、降饱和（courseCardTextColor），
-                    // 直接拿课程色本体明显偏深偏艳，跟源卡对不上；形变到列表卡时颜色也会跳。
+                    // 与课表卡片同一套卡面对比色：有玻璃时提亮、降饱和（courseCardTextColor），
+                    // 直接用课程色会偏深偏艳且 morph 时跳色。
                     accent = when {
                         glass != null -> cardAccent
                         isCurrentWeek -> courseColors.tint
@@ -519,9 +507,7 @@ private fun WeekBadge(
 private val NoteFieldHeight = 24.dp
 
 /**
- * 卡片底部的备注块：点击就地编辑，保存一律写入当前查看的这一周。
- *
- * 「仅第 X 周 / 所有周」的范围选择已去掉，输入框右侧只挂当前周的徽标。
+ * 卡片底部的备注块：点击就地编辑，保存写入当前查看的这一周，右侧只挂当前周徽标。
  */
 @Composable
 private fun CourseNoteBlock(
@@ -653,62 +639,41 @@ private fun NoteDraftField(
     onDone: () -> Unit,
     onFocusLost: () -> Unit,
 ) {
-    val focusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
     var hadFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-        keyboard?.show()
-    }
-    BasicTextField(
-        value = draft,
-        onValueChange = onDraftChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusRequester(focusRequester)
-            .onFocusChanged { state ->
-                if (state.isFocused) hadFocus = true else if (hadFocus) onFocusLost()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NativeTextField(
+            value = draft,
+            onValueChange = onDraftChange,
+            modifier = Modifier.weight(1f),
+            hint = NoteStr.notePlaceholder(),
+            textStyle = NexioTheme.textStyles.body2.copy(
+                fontSize = 14.sp,
+                // 固定行高，避免 body2 默认行高比外层 24dp 容器还高、把输入框撑起来
+                lineHeight = 18.sp,
+                color = NexioTheme.colorScheme.onSurface,
+            ),
+            singleLine = true,
+            requestFocus = true,
+            onFocusChanged = { focused ->
+                if (focused) hadFocus = true else if (hadFocus) onFocusLost()
             },
-        textStyle = NexioTheme.textStyles.body2.copy(
-            fontSize = 14.sp,
-            // 固定行高，避免 body2 默认行高比外层 28dp 容器还高、把输入框撑起来
-            lineHeight = 18.sp,
-            color = NexioTheme.colorScheme.onSurface,
-        ),
-        singleLine = true,
-        cursorBrush = SolidColor(NexioTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        decorationBox = { inner ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    if (draft.isEmpty()) {
-                        Text(
-                            text = NoteStr.notePlaceholder(),
-                            fontSize = 14.sp,
-                            lineHeight = 18.sp,
-                            color = NexioTheme.colorScheme.onSurfaceVariantActions,
-                        )
-                    }
-                    inner()
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = NoteStr.scopeThisWeek(week),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = NexioTheme.colorScheme.primary,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(ContinuousCapsule())
-                        .background(NexioTheme.colorScheme.primary.copy(alpha = 0.12f))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                )
-            }
-        },
-    )
+            onDone = onDone,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = NoteStr.scopeThisWeek(week),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = NexioTheme.colorScheme.primary,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(ContinuousCapsule())
+                .background(NexioTheme.colorScheme.primary.copy(alpha = 0.12f))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+        )
+    }
 }
