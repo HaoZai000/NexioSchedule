@@ -2150,6 +2150,7 @@ fun CourseManageRoute(
     val courseViewModel = courseViewModel()
     val settingsViewModel = settingsViewModel()
     val sectionTimes by settingsViewModel.sectionTimes.collectAsState()
+    val totalWeeks by courseViewModel.totalWeeks.collectAsState()
     // 采样层指纹：课程增删改、选中或形变态变化时才重录（recordKey 为 null 会每帧录制整页）
     val coursesVersion by courseViewModel.dataVersion.collectAsState()
     // 列表状态提到外壳：滚动中需为顶栏采样层补录，静止后停止录制
@@ -2474,7 +2475,8 @@ fun CourseManageRoute(
                     )
                 },
                 liquidGlassBackdrop = editLiquidGlassBackdrop,
-                sectionTimes = sectionTimes
+                sectionTimes = sectionTimes,
+                totalWeeks = totalWeeks,
             )
         }
 

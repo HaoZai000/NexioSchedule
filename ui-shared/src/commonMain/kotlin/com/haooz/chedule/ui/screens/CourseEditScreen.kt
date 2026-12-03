@@ -184,6 +184,8 @@ fun CourseEditScreen(
     contentTopPadding: androidx.compose.ui.unit.Dp? = null,
     /** false = 先停在起点卡态，等宿主持源卡藏掉、整页快照上屏后再放行展开 */
     morphStarted: Boolean = true,
+    /** 学期总周数，传给课程编辑弹窗生成周次格子 */
+    totalWeeks: Int = 20,
 ) {
     // 弹窗默认跟随自身玻璃层；内嵌时由外层指定全屏层
     val dialogGlass: GlassBackdrop? = dialogBackdrop ?: liquidGlassBackdrop
@@ -843,7 +845,8 @@ fun CourseEditScreen(
                         getConflictHints = { dow, ss, es, weeks, excludeIds, startTime, endTime ->
                             getConflictHints(dow, ss, es, weeks, excludeIds, startTime, endTime)
                         },
-                        sectionTimes = sectionTimes
+                        sectionTimes = sectionTimes,
+                        totalWeeks = totalWeeks,
                     )
 
                     AddEditCourseBottomSheet(
@@ -890,7 +893,8 @@ fun CourseEditScreen(
                         getConflictHints = { dow, ss, es, weeks, excludeIds, startTime, endTime ->
                             getConflictHints(dow, ss, es, weeks, excludeIds, startTime, endTime)
                         },
-                        sectionTimes = sectionTimes
+                        sectionTimes = sectionTimes,
+                        totalWeeks = totalWeeks,
                     )
                 }
             }
