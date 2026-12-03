@@ -18,6 +18,7 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.hardware.HardwareBuffer
 import android.media.ImageReader
+import android.os.Build
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +50,11 @@ internal actual fun HyperOSWelcomeBackdrop(
     modifier: Modifier,
     active: Boolean,
 ) {
+    // MeshSpecification / Mesh 是 API 34 才有的类；低版本构造引擎会直接 NoClassDefFoundError。
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        HyperOSWelcomeBackdropSkia(state, modifier, active)
+        return
+    }
     // Android 走 ROM 原版管线：IntelliLight → Mesh（顶点 shader）→ 0.3x 离屏 →
     // PostProcess → 放大 → 字标 RenderNode 模糊；其余平台走 commonMain 全屏直绘。
     val wordmark = currentWordmarkRes()
