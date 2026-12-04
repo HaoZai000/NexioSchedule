@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -42,11 +43,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.holiday.HolidayCourseExclusion
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.pickNonCurrentWeekCourse
@@ -60,12 +63,13 @@ import com.haooz.chedule.ui.components.scheduleRevealLayer
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /**
  * 课表页的呈现方式。
@@ -107,6 +111,8 @@ internal data class TimelineDay(
     /** 该列实际显示的星期：调休列画的是被调星期的课，加课也要落到它上面 */
     val displayDay: Int = day,
     val courses: List<Course>,
+    /** 当天的日程（按真实日期匹配），与课程同轴绘制 */
+    val agenda: List<AgendaItem> = emptyList(),
     val cancelledIds: Set<String> = emptySet(),
     val exemptIds: Set<String> = emptySet(),
     val isHoliday: Boolean = false,
@@ -132,14 +138,39 @@ internal data class TimelinePendingAdd(
 }
 
 /**
+ * 落在时间轴上的一条日程。
+ *
+ * [lane]/[laneCount] 和课程**共用一套区间分区**算出来：日程与某节课撞在同一时段时自动分栏，
+ * 不撞就占满整列（laneCount = 1）。课程本身仍是整列宽，只有日程按分栏收窄。
+ */
+internal data class TimelineAgendaSlot(
+    val item: AgendaItem,
+    val startMinute: Int,
+    val endMinute: Int,
+    val lane: Int = 0,
+    val laneCount: Int = 1,
+)
+
+/**
+ * 时间轴的刻度范围：固定铺满一整天。
+ *
+ * 不再按「第一节到最后一节」裁窗口 —— 那样一天里只有课的时段能滚，
+ * 想在 20:00 记一条日程得先把课排到那时才看得见；而且同一个学期里
+ * 窗口会随着课表变化忽高忽低，滚动位置每次都不同。固定 24 小时省掉这层心智负担。
+ */
+internal const val TimelineDayStartMinute = 0
+internal const val TimelineDayEndMinute = 24 * 60
+
+/**
  * 整周共用一套刻度：七列各算各的会错行。
  *
- * 窗口从第一节课所在整点起、到最后一节课结束所在整点止，不额外留白。
+ * 窗口恒为 [TimelineDayStartMinute]..[TimelineDayEndMinute]。
  */
 internal data class TimelineWeek(
     val windowStart: Int,
     val windowEnd: Int,
     val byDay: Map<Int, List<TimelineSlot>>,
+    val agendaByDay: Map<Int, List<TimelineAgendaSlot>> = emptyMap(),
 ) {
     val windowMinutes: Int get() = windowEnd - windowStart
 }
@@ -230,11 +261,9 @@ private fun pickRepresentative(
 internal fun buildTimelineWeek(
     days: List<TimelineDay>,
     sectionTimes: Map<Int, String>,
-    specialBlocks: List<SpecialBlock> = emptyList(),
 ): TimelineWeek {
-    var earliest = Int.MAX_VALUE
-    var latest = Int.MIN_VALUE
     val byDay = HashMap<Int, List<TimelineSlot>>(days.size)
+    val agendaByDay = HashMap<Int, List<TimelineAgendaSlot>>(days.size)
 
     days.forEach { day ->
         val representatives = day.courses
@@ -273,29 +302,68 @@ internal fun buildTimelineWeek(
             )
             .map { it.first }
 
-        if (representatives.isNotEmpty()) {
-            earliest = minOf(earliest, representatives.minOf { it.startMinute })
-            latest = maxOf(latest, representatives.maxOf { it.endMinute })
-        }
-
         byDay[day.day] = representatives
+
+        if (day.agenda.isNotEmpty()) {
+            val agendaSlots = buildAgendaSlots(
+                agenda = day.agenda,
+                courseRanges = representatives.map { it.startMinute to it.endMinute },
+            )
+            if (agendaSlots.isNotEmpty()) {
+                agendaByDay[day.day] = agendaSlots
+            }
+        }
     }
 
-    // 特殊时间块（早读/午自习等）也要占时间轴，否则它们落在窗口外画不出来。
-    specialBlocks.forEach { block ->
-        val s = parseHmMinutes(block.startTime) ?: return@forEach
-        val e = parseHmMinutes(block.endTime) ?: return@forEach
-        val end = if (e <= s) s else e
-        earliest = minOf(earliest, s)
-        latest = maxOf(latest, end)
+    // 窗口与内容无关了：没课、没日程、有特殊块，都是同一根 24 小时的轴。
+    return TimelineWeek(TimelineDayStartMinute, TimelineDayEndMinute, byDay, agendaByDay)
+}
+
+/**
+ * 日程分栏：把课程与日程的区间放在一起做区间分区，日程取到的列号决定它的横向位置。
+ *
+ * 课程不参与分栏（时间轴上的课程仍是整列宽），这里用它占位只是为了让撞在同一时刻的日程
+ * 让开一条道 —— 否则日程会整块盖住课程。
+ */
+internal fun buildAgendaSlots(
+    agenda: List<AgendaItem>,
+    courseRanges: List<Pair<Int, Int>>,
+): List<TimelineAgendaSlot> {
+    val timed = agenda.mapNotNull { item ->
+        item.minuteRange()?.let { Triple(item, it.first, it.second) }
     }
+    if (timed.isEmpty()) return emptyList()
 
-    // 整周没课也要有刻度，否则页面一片空白
-    if (earliest == Int.MAX_VALUE) return TimelineWeek(8 * 60, 17 * 60, byDay)
+    // index 指向 timed 里的日程；课程用 -1 占位
+    val intervals = ArrayList<Triple<Int, Int, Int>>(timed.size + courseRanges.size)
+    courseRanges.forEach { (s, e) -> intervals += Triple(s, e, -1) }
+    timed.forEachIndexed { index, (_, s, e) -> intervals += Triple(s, e, index) }
+    intervals.sortBy { it.first }
 
-    val start = (earliest / 60) * 60
-    val end = (((latest + 59) / 60) * 60).coerceAtLeast(start + 60)
-    return TimelineWeek(start, end.coerceAtMost(24 * 60), byDay)
+    val laneEnds = ArrayList<Int>()
+    val laneOfAgenda = IntArray(timed.size) { 0 }
+    intervals.forEach { (s, e, index) ->
+        val reusable = laneEnds.indexOfFirst { it <= s }
+        val lane = if (reusable >= 0) {
+            laneEnds[reusable] = e
+            reusable
+        } else {
+            laneEnds.add(e)
+            laneEnds.lastIndex
+        }
+        if (index >= 0) laneOfAgenda[index] = lane
+    }
+    val laneCount = laneEnds.size.coerceAtLeast(1)
+
+    return timed.mapIndexed { index, (item, s, e) ->
+        TimelineAgendaSlot(
+            item = item,
+            startMinute = s,
+            endMinute = e,
+            lane = laneOfAgenda[index],
+            laneCount = laneCount,
+        )
+    }
 }
 
 // ── 外观参数 ─────────────────────────────────────────────────────────
@@ -346,6 +414,8 @@ internal fun TimelineWeekGrid(
     hiddenSlotsState: DraggingSlotsState? = null,
     /** 加号卡片被点：[TimelineDay] + 卡片实际起始分钟 + 时长 */
     onPendingAddClick: (TimelineDay, Int, Int) -> Unit = { _, _, _ -> },
+    /** 点日程卡片（打开编辑） */
+    onAgendaClick: (AgendaItem) -> Unit = {},
     /** 特殊时间块（早读/午自习等），按真实时间画成横带；默认空。 */
     specialBlocks: List<SpecialBlock> = emptyList(),
     pendingAdd: TimelinePendingAdd? = null,
@@ -361,108 +431,152 @@ internal fun TimelineWeekGrid(
     val appMinuteClock = rememberAppMinuteClock()
 
     // 键取数据本身而不是 lambda：调用方的 lambda 每次重组都是新实例
-    val layout = remember(days, sectionTimes, specialBlocks) {
-        buildTimelineWeek(days, sectionTimes, specialBlocks)
+    val layout = remember(days, sectionTimes) {
+        buildTimelineWeek(days, sectionTimes)
     }
     val gridHeight = MinuteHeight * layout.windowMinutes.toFloat()
     // 横带与课程卡同处 TimelineAxis 的 fillMaxWidth 坐标系，外层 Column 已扣过屏边距，
     // 这里只需跳过左侧时间列；SpecialBandOverlay 内部自己留了 2dp 横缝。
     val dayRange = remember(days) { days.map { it.displayDay } }
 
-    // 进入本页时把「现在」带到顶部下方约一小时处：网格的滚动值按节次算，直接沿用会落在无意义的位置。
-    // 等一帧再滚：测量前 maxValue 还是 0，scrollTo 会被钳回顶部。
-    LaunchedEffect(Unit) {
-        if (!isCurrentWeekView) return@LaunchedEffect
-        val minutesAboveNow = appMinuteClock.minute.intValue - layout.windowStart - 60
-        if (minutesAboveNow <= 0) return@LaunchedEffect
-        val targetPx = with(density) { (MinuteHeight * minutesAboveNow.toFloat()).roundToPx() }
-        withFrameNanos { }
-        scrollState.scrollTo(targetPx.coerceIn(0, scrollState.maxValue.coerceAtLeast(0)))
-    }
+    // 视口高度只在 BoxWithConstraints 里拿得到：纵向滚动的子内容测量时高度是无限的。
+    // 有了它才能把「现在」摆到正中间。
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // 正常情况这里是有限值；万一宿主给了无界高度，退回 0（那就只对齐到「现在」不居中），
+        // 不去 roundToPx 一个 Infinity。
+        val viewportHeightPx = if (maxHeight.value.isFinite()) {
+            with(density) { maxHeight.roundToPx() }
+        } else {
+            0
+        }
+        // 「现在」在**内容坐标系**里的纵向位置：内容顶部先让出顶栏那一整段（layout 修饰符把
+        // 时间轴整体往下推了 topPad），再按分钟推进。漏掉 topPad 的话，滚到位之后时间线会正好
+        // 停在视口中心下方一个顶栏的高度，看起来就是「不居中」。
+        val nowOffsetInContentPx = remember(contentTopPadding, viewportHeightPx) {
+            val topPadPx = with(density) { contentTopPadding.roundToPx() }.coerceAtLeast(0)
+            val minuteHeightPx = with(density) { MinuteHeight.toPx() }
+            topPadPx + (nowMinuteOfDay() * minuteHeightPx).roundToInt()
+        }
+        // 落位目标：当前周把「现在」放视口正中。别的周不动 —— 滚动值是**各页共用**的，
+        // 相邻的周页会预组合，它们若也来滚一次，就会把正在看的那页拽走。
+        val targetScrollPx = remember(nowOffsetInContentPx, viewportHeightPx, isCurrentWeekView) {
+            if (!isCurrentWeekView) return@remember 0
+            (nowOffsetInContentPx - viewportHeightPx / 2).coerceAtLeast(0)
+        }
+        // 首帧就位：ScrollState 的初值由宿主给，这里改不了；而测量前 maxValue 还是 0，
+        // scrollTo 会被钳回顶部 —— 于是第一帧必定画在 00:00，之后才跳到现在。
+        // 解法：把「尚未真正滚过去的那一段」用放置相位位移顶上（位移 + 真实滚动 = 目标值），
+        // 第一帧画的就是最终位置；真滚到位后位移自然为 0，两帧画面完全一致，不闪也不跳。
+        val handoff = remember { intArrayOf(targetScrollPx) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .overScrollVertical()
-            .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-            .then(
-                if (scrollBehavior != null) {
-                    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
-                } else Modifier
-            )
-            .verticalScroll(scrollState)
-            // 顶部避让顶栏、底部留白：与网格同一套算法（高度不进测量链）
-            .layout { measurable, constraints ->
-                val topPad = contentTopPadding.roundToPx().coerceAtLeast(0)
-                val bottomPad = contentBottomPadding.roundToPx().coerceAtLeast(0)
-                val placeable = measurable.measure(
-                    constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
-                )
-                layout(placeable.width, placeable.height + topPad + bottomPad) {
-                    placeable.place(0, topPad)
-                }
+        LaunchedEffect(targetScrollPx) {
+            // 只做一次：已经交接过（handoff 归零）就不再抢用户的滚动位置
+            if (targetScrollPx <= 0 || handoff[0] <= 0) return@LaunchedEffect
+            // 测量还没跑完时 maxValue 是 0，此时 scrollTo 会被钳回顶部；等它能滚这么远再滚。
+            var guard = 0
+            while (scrollState.maxValue < targetScrollPx && guard++ < 8) {
+                withFrameNanos { }
             }
-            .then(
-                if (isTablet) Modifier.padding(horizontal = 24.dp) else Modifier.padding(end = 2.dp)
-            )
-    ) {
-        TimelineAxis(
-            layout = layout,
-            gridHeight = gridHeight,
-            sectionColumnWidth = sectionColumnWidth,
-            isShowNowLine = isCurrentWeekView,
-            nowMinuteState = appMinuteClock.minute,
-            isDark = style.isDark,
-            glassBehindCards = glassBehindCards,
-            specialBands = {
-                specialBlocks.forEach { block ->
-                    val start = parseHmMinutes(block.startTime) ?: return@forEach
-                    val end = parseHmMinutes(block.endTime) ?: return@forEach
-                    val top = MinuteHeight * ((start - layout.windowStart).toFloat())
-                    val height = (MinuteHeight * ((maxOf(end, start) - start).toFloat()))
-                        .value.coerceAtLeast(MIN_CARD_HEIGHT_DP).dp
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(height)
-                            .offset(y = top)
-                            .padding(start = sectionColumnWidth)
-                    ) {
-                        SpecialBandOverlay(
-                            name = block.name,
-                            startTime = block.startTime,
-                            endTime = block.endTime,
-                            hasBlur = style.softGlassSurface != null,
-                            isDark = style.isDark,
-                            cardCornerRadius = style.cardCornerRadius,
-                            cardAlpha = style.cardAlpha,
-                            cardSurfaceAlpha = style.cardSurfaceAlpha,
-                            isTablet = isTablet,
-                            softGlassSurface = style.softGlassSurface,
-                            items = block.safeItems,
-                            dayRange = dayRange,
-                        )
+            scrollState.scrollTo(targetScrollPx.coerceAtMost(scrollState.maxValue.coerceAtLeast(0)))
+            // 交棒：之后位移恒为 0，用户自己滚回顶部也不会被残留位移顶一下
+            handoff[0] = 0
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .scrollEdge(scrollState, scrollBehavior)
+                .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
+                .then(
+                    if (scrollBehavior != null) {
+                        Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                    } else Modifier
+                )
+                .verticalScroll(scrollState)
+                // 顶部避让顶栏、底部留白：与网格同一套算法（高度不进测量链）
+                .layout { measurable, constraints ->
+                    val topPad = contentTopPadding.roundToPx().coerceAtLeast(0)
+                    val bottomPad = contentBottomPadding.roundToPx().coerceAtLeast(0)
+                    val placeable = measurable.measure(
+                        constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+                    )
+                    layout(placeable.width, placeable.height + topPad + bottomPad) {
+                        placeable.place(0, topPad)
                     }
                 }
-            },
-        ) {
-            days.forEach { day ->
-                TimelineDayLane(
-                    slots = layout.byDay[day.day].orEmpty(),
-                    windowStart = layout.windowStart,
-                    windowEnd = layout.windowEnd,
-                    gridHeight = gridHeight,
-                    day = day,
-                    style = style,
-                    isTablet = isTablet,
-                    onCourseClick = onCourseClick,
-                    onCourseLongPress = onCourseLongPress,
-                    onEmptyTap = onEmptyTap,
-                    onPendingAddClick = onPendingAddClick,
-                    isCourseHidden = { it.id in expandedCourseIds || (it.id to day.displayWeek) in activeHiddenSlots },
-                    pendingAdd = pendingAdd?.takeIf { it.day == day.day },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                // 首帧位移单独走 offset：它在**放置阶段**读滚动值，滚起来只会重放置，不会重测量
+                // （把这段判断塞进上面的 layout 里，每滚一像素整条时间轴都要重新测量一遍）。
+                .offset {
+                    // 距离目标还差多少就顶上去多少：位移和真实滚动之和恒等于 targetScrollPx，
+                    // 交接那一刻两边正好相等，画面不会跳。
+                    val pending = handoff[0]
+                    val shift = if (pending > 0) (pending - scrollState.value).coerceAtLeast(0) else 0
+                    IntOffset(0, -shift)
+                }
+                .then(
+                    if (isTablet) Modifier.padding(horizontal = 24.dp) else Modifier.padding(end = 2.dp)
                 )
+        ) {
+            TimelineAxis(
+                layout = layout,
+                gridHeight = gridHeight,
+                sectionColumnWidth = sectionColumnWidth,
+                isShowNowLine = isCurrentWeekView,
+                nowMinuteState = appMinuteClock.minute,
+                isDark = style.isDark,
+                glassBehindCards = glassBehindCards,
+                specialBands = {
+                    specialBlocks.forEach { block ->
+                        val start = parseHmMinutes(block.startTime) ?: return@forEach
+                        val end = parseHmMinutes(block.endTime) ?: return@forEach
+                        val top = MinuteHeight * ((start - layout.windowStart).toFloat())
+                        val height = (MinuteHeight * ((maxOf(end, start) - start).toFloat()))
+                            .value.coerceAtLeast(MIN_CARD_HEIGHT_DP).dp
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(height)
+                                .offset(y = top)
+                                .padding(start = sectionColumnWidth)
+                        ) {
+                            SpecialBandOverlay(
+                                name = block.name,
+                                startTime = block.startTime,
+                                endTime = block.endTime,
+                                hasBlur = style.softGlassSurface != null,
+                                isDark = style.isDark,
+                                cardCornerRadius = style.cardCornerRadius,
+                                cardAlpha = style.cardAlpha,
+                                cardSurfaceAlpha = style.cardSurfaceAlpha,
+                                isTablet = isTablet,
+                                softGlassSurface = style.softGlassSurface,
+                                items = block.safeItems,
+                                dayRange = dayRange,
+                            )
+                        }
+                    }
+                },
+            ) {
+                days.forEach { day ->
+                    TimelineDayLane(
+                        slots = layout.byDay[day.day].orEmpty(),
+                        agendaSlots = layout.agendaByDay[day.day].orEmpty(),
+                        windowStart = layout.windowStart,
+                        windowEnd = layout.windowEnd,
+                        gridHeight = gridHeight,
+                        day = day,
+                        style = style,
+                        isTablet = isTablet,
+                        onCourseClick = onCourseClick,
+                        onCourseLongPress = onCourseLongPress,
+                        onAgendaClick = onAgendaClick,
+                        onEmptyTap = onEmptyTap,
+                        onPendingAddClick = onPendingAddClick,
+                        isCourseHidden = { it.id in expandedCourseIds || (it.id to day.displayWeek) in activeHiddenSlots },
+                        pendingAdd = pendingAdd?.takeIf { it.day == day.day },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
             }
         }
     }
@@ -616,6 +730,7 @@ internal fun TimelineAxis(
 @Composable
 private fun TimelineDayLane(
     slots: List<TimelineSlot>,
+    agendaSlots: List<TimelineAgendaSlot>,
     windowStart: Int,
     windowEnd: Int,
     gridHeight: Dp,
@@ -624,6 +739,7 @@ private fun TimelineDayLane(
     isTablet: Boolean,
     onCourseClick: (Course, Rect, Int) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
+    onAgendaClick: (AgendaItem) -> Unit,
     onEmptyTap: (TimelineDay, Int) -> Unit,
     onPendingAddClick: (TimelineDay, Int, Int) -> Unit,
     pendingAdd: TimelinePendingAdd?,
@@ -635,11 +751,15 @@ private fun TimelineDayLane(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(day.day, slots, windowStart, windowEnd) {
+                .pointerInput(day.day, slots, agendaSlots, windowStart, windowEnd) {
                     detectTapGestures { offset ->
                         val minute = windowStart + (offset.y / MinuteHeight.toPx()).toInt()
                         if (minute !in windowStart..<windowEnd) return@detectTapGestures
                         if (slots.any { minute >= it.startMinute && minute < it.endMinute }) {
+                            return@detectTapGestures
+                        }
+                        // 日程占住的时段同样不算空白，否则会在日程卡下面偷偷立一张加号卡
+                        if (agendaSlots.any { minute >= it.startMinute && minute < it.endMinute }) {
                             return@detectTapGestures
                         }
                         onEmptyTap(day, minute)
@@ -663,6 +783,30 @@ private fun TimelineDayLane(
                 onCourseLongPress(course, cx, cy, w, h, day.displayWeek)
             },
         )
+        // 日程卡：与课程同轴，按分栏宽度落位。画在课程之后：课程仍整列宽，
+        // 撞在同一时段时日程只占其中一列，两者都看得见。
+        if (agendaSlots.isNotEmpty()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                agendaSlots.forEach { slot ->
+                    val top = MinuteHeight * ((slot.startMinute - windowStart).toFloat())
+                    val heightDp = (MinuteHeight * ((slot.endMinute - slot.startMinute).toFloat()))
+                        .value.coerceAtLeast(MIN_CARD_HEIGHT_DP)
+                    val laneWidth = maxWidth / slot.laneCount.toFloat()
+                    AgendaTimelineCard(
+                        item = slot.item,
+                        startMinute = slot.startMinute,
+                        endMinute = slot.endMinute,
+                        isDark = style.isDark,
+                        cardCornerRadius = style.cardCornerRadius,
+                        onClick = { onAgendaClick(slot.item) },
+                        modifier = Modifier
+                            .width(laneWidth)
+                            .offset(x = laneWidth * slot.lane.toFloat(), y = top)
+                            .height(heightDp.dp),
+                    )
+                }
+            }
+        }
         // 加号卡片：上下中心落在点下的那一分钟，高度按一节课的时长。直接显隐，不播动效
         pendingAdd?.let { add ->
             val startMinute = add.startMinuteIn(windowStart, windowEnd)
