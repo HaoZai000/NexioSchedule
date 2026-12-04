@@ -46,20 +46,29 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.deriveWeekFields
+import com.haooz.chedule.data.model.truncateAgendaTitle
 import com.haooz.chedule.ui.components.CardRevealSpec
+import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.data.repo.CourseConflictHint
+import com.haooz.chedule.i18n.AgendaStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.i18n.NoteStr
 import com.haooz.chedule.i18n.SchedStr
 import kotlinx.coroutines.delay
+import kotlinx.datetime.LocalDate
+import kotlin.time.Clock
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.CardReveal
@@ -79,8 +88,14 @@ import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.checkbox.Checkbox
 import com.haooz.nexioui.colorpalette.ColorPalette
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.PaddingValues
+import com.haooz.nexioui.daterangecalendar.CalendarMode
+import com.haooz.nexioui.daterangecalendar.CalendarStrings
+import com.haooz.nexioui.daterangecalendar.DateRangeCalendar
 import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.numberpicker.NumberPicker
+import com.haooz.nexioui.segmentedcontrol.SegmentedControl
+import com.haooz.nexioui.segmentedcontrol.SegmentedControlDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
@@ -100,8 +115,8 @@ import com.haooz.softglass.shape.continuousClip
 import com.haooz.chedule.ui.components.sheetContentBottomInset
 
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 // 字段只在消费它的那张卡片内读取；已在 compose-stability.conf 声明 stable
 private class AddCourseFormState(
@@ -171,15 +186,30 @@ fun AddCourseDialog(
     /** 以自定义时间打开并预填起止（时间轴空白处点开时由调用方算好） */
     defaultCustomStartTime: String? = null,
     defaultCustomEndTime: String? = null,
+    /**
+     * 顶部是否出现「课程 / 日程」分段控件。**只有时间轴视图传 true**：
+     * 网格里点到的是某一格课，那一刻没有「日程」这个选项存在的理由。
+     */
+    showTypeSwitch: Boolean = false,
+    /** 新建日程的日期初值（时间轴点空白的那天）；null 时取今天。 */
+    defaultDate: LocalDate? = null,
+    /** 非空即以「日程」分段打开并带出原值。 */
+    editingAgenda: AgendaItem? = null,
     getConflictHints: (dayOfWeek: Int, startSection: Int, endSection: Int, weeks: Set<Int>, excludeIds: Set<String>, startTime: String?, endTime: String?) -> List<CourseConflictHint> = { _, _, _, _, _, _, _ -> emptyList() },
     onDismiss: () -> Unit,
     onConfirm: (Course) -> Unit,
     onDelete: (String) -> Unit,
+    /** 日程的保存与删除；不接这条回调的宿主（如教务预览）不会出现日程分段。 */
+    onAgendaConfirm: (AgendaItem) -> Unit = {},
+    onAgendaDelete: (String) -> Unit = {},
     sectionTimes: Map<Int, String> = emptyMap(),
 ) {
     val isEdit = course != null
     // 表单状态只随「打开」重建，不能随 show 重置：关闭时还有退出动画
     val openKey = rememberOpenKey(show)
+    // 0 = 课程，1 = 日程。点日程卡片进来（editingAgenda 非空）直接落在日程分段
+    var editorMode by remember(openKey) { mutableIntStateOf(if (editingAgenda != null) 1 else 0) }
+    val isAgendaMode = editorMode == 1
     val hapticFeedback = LocalHapticFeedback.current
     // 关弹窗一律先收键盘：三个输入框都是原生 EditText，键盘不会跟着弹窗一起走
     val dismissKeyboard = rememberImeDismiss()
@@ -224,6 +254,25 @@ fun AddCourseDialog(
             defaultCustomEndTime,
         )
     }
+
+    // 日程表单：与课程表单同时存在、互不回写。切到日程分段只是换一屏内容，
+    // 课程那边填了一半的字段留在 form 里，切回去还在。
+    val agendaForm = remember(openKey) {
+        AgendaFormState(
+            item = editingAgenda,
+            defaultDate = defaultDate ?: todayLocalDate(),
+            defaultStartTime = defaultCustomStartTime,
+            defaultEndTime = defaultCustomEndTime,
+        )
+    }
+    var showAgendaDateDialog by remember(openKey) { mutableStateOf(false) }
+    var showAgendaTimeDialog by remember(openKey) { mutableStateOf(false) }
+    var showAgendaDeleteDialog by remember(openKey) { mutableStateOf(false) }
+    var agendaTimeError by remember(openKey) { mutableStateOf(false) }
+    var agendaTempStartHour by remember(openKey) { mutableIntStateOf(parseTimeHour(agendaForm.startTime)) }
+    var agendaTempStartMinute by remember(openKey) { mutableIntStateOf(parseTimeMinute(agendaForm.startTime)) }
+    var agendaTempEndHour by remember(openKey) { mutableIntStateOf(parseTimeHour(agendaForm.endTime)) }
+    var agendaTempEndMinute by remember(openKey) { mutableIntStateOf(parseTimeMinute(agendaForm.endTime)) }
 
     // 自定义上课时间弹窗暂存值（只在时间弹窗内被读取）
     var showTimeDialog by remember(openKey) { mutableStateOf(false) }
@@ -282,7 +331,7 @@ fun AddCourseDialog(
         SchedStr.overlapHint(hint.courseName, hint.weeks.sorted().joinToString("、"))
     }
 
-    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(14) }
+    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(20) }
     val contentMustRecord: () -> Boolean = remember(contentScroll, contentSnapshot) {
         {
             val now = arrayOf<Any?>(
@@ -290,6 +339,9 @@ fun AddCourseDialog(
                 form.dayOfWeek, form.startSection, form.endSection, form.selectedColor,
                 form.isCustomTime, form.customStartTime, form.customEndTime,
                 form.selectedWeeks.hashCode(), conflictHintText, isDark,
+                // 日程模式换的是整屏内容，不并入比对的话玻璃采样层会停在上一屏
+                editorMode, agendaForm.title, agendaForm.note, agendaForm.date,
+                agendaForm.startTime, agendaForm.endTime,
             )
             val changed = !now.contentEquals(contentSnapshot)
             if (changed) now.copyInto(contentSnapshot)
@@ -307,7 +359,29 @@ fun AddCourseDialog(
 
     val onConfirmClick: () -> Unit = {
         hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-        if (form.name.isBlank()) {
+        if (isAgendaMode) {
+            val title = agendaForm.title.trim().truncateAgendaTitle()
+            when {
+                title.isEmpty() -> showToast(AgendaStr.enterTitle())
+                agendaForm.startTime == agendaForm.endTime ->
+                    showToast(CourseEditStr.timeSameError())
+                else -> {
+                    val item = AgendaItem(
+                        id = editingAgenda?.id ?: randomUuidV4(),
+                        title = title,
+                        date = agendaForm.date,
+                        startTime = agendaForm.startTime,
+                        endTime = agendaForm.endTime,
+                        location = agendaForm.location.trim().truncateAgendaLocation(),
+                        note = agendaForm.note.trim().truncateNote(),
+                        lastModified = Clock.System.now().toEpochMilliseconds(),
+                    )
+                    dismissKeyboard()
+                    onAgendaConfirm(item)
+                    onDismiss()
+                }
+            }
+        } else if (form.name.isBlank()) {
             showToast(CourseEditStr.enterCourseName())
         } else if (form.selectedWeeks.isEmpty()) {
             showToast(CourseEditStr.selectCourseWeeks())
@@ -349,13 +423,92 @@ fun AddCourseDialog(
         }
     }
     val isTablet = isTabletWidth()
+    val sheetTitle = when {
+        isAgendaMode -> if (editingAgenda != null) AgendaStr.editAgenda() else AgendaStr.addAgenda()
+        isEdit -> CourseEditStr.editCourse()
+        else -> CourseEditStr.addCourse()
+    }
+
+    val sheetHeader: (@Composable () -> Unit)? = if (showTypeSwitch) {
+        {
+            val switchBackdrop = LocalSheetContentBackdrop.current ?: liquidGlassBackdrop
+            if (switchBackdrop != null) {
+                SegmentedControl(
+                    options = listOf(AgendaStr.typeCourse(), AgendaStr.typeAgenda()),
+                    selectedIndex = editorMode,
+                    onSelect = { editorMode = it },
+                    backdrop = switchBackdrop,
+                    surfaceAlpha = LocalSheetTopBarMaterial.current.backdropAlpha,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                )
+            }
+        }
+    } else {
+        null
+    }
+
+    // 平板与手机两套 sheet 壳子只有尺寸与边距不同，内容是同一份
+    val sheetContent: @Composable () -> Unit = {
+        AddCourseDialogContent(
+            topInset = (if (isTablet) 56.dp else 58.dp) + SheetContentTopGap +
+                if (showTypeSwitch) {
+                    SheetHeaderTopPadding + SegmentedControlDefaults.ContainerHeight + 12.dp
+                } else {
+                    0.dp
+                },
+            isEdit = isEdit,
+            isDark = isDark,
+            form = form,
+            contentScroll = contentScroll,
+            totalWeeks = totalWeeks,
+            selectableWeeks = allWeeks,
+            selectableOddWeeks = oddWeeks,
+            selectableEvenWeeks = evenWeeks,
+            conflictHintText = conflictHintText,
+            mode = editorMode,
+            agendaForm = agendaForm,
+            agendaIsEdit = editingAgenda != null,
+            onShowAgendaDateDialog = { showAgendaDateDialog = true },
+            onShowAgendaTimeDialog = {
+                agendaTempStartHour = parseTimeHour(agendaForm.startTime)
+                agendaTempStartMinute = parseTimeMinute(agendaForm.startTime)
+                agendaTempEndHour = parseTimeHour(agendaForm.endTime)
+                agendaTempEndMinute = parseTimeMinute(agendaForm.endTime)
+                agendaTimeError = false
+                showAgendaTimeDialog = true
+            },
+            onAgendaDeleteClick = { showAgendaDeleteDialog = true },
+            onShowSectionDialog = {
+                tempStartSection = form.startSection
+                tempEndSection = form.endSection
+                showSectionDialog = true
+            },
+            onShowColorDialog = {
+                customColor = Color(form.selectedColor)
+                showColorDialog = true
+            },
+            onShowTimeDialog = {
+                tempStartHour = parseTimeHour(form.customStartTime)
+                tempStartMinute = parseTimeMinute(form.customStartTime)
+                tempEndHour = parseTimeHour(form.customEndTime)
+                tempEndMinute = parseTimeMinute(form.customEndTime)
+                timeError = false
+                showTimeDialog = true
+            },
+            onDeleteClick = { showDeleteDialog = true },
+        )
+    }
 
     if (isTablet) {
         BlurBottomSheetTablet(
             show = show,
-            title = if (isEdit) CourseEditStr.editCourse() else CourseEditStr.addCourse(),
+            title = sheetTitle,
             dimBackground = true,
             onDismissRequest = dismissSheet,
+            header = sheetHeader,
+            headerTopPadding = SheetHeaderTopPadding,
             onSheetContentBackdropCreated = { sheetContentBackdropHolder.value = it },
             contentRecordKey = true,
             contentMustRecord = contentMustRecord,
@@ -388,42 +541,17 @@ fun AddCourseDialog(
                 )
             },
         ) {
-            AddCourseDialogContent(
-                isEdit = isEdit,
-                isDark = isDark,
-                form = form,
-                contentScroll = contentScroll,
-                totalWeeks = totalWeeks,
-                selectableWeeks = allWeeks,
-                selectableOddWeeks = oddWeeks,
-                selectableEvenWeeks = evenWeeks,
-                conflictHintText = conflictHintText,
-                onShowSectionDialog = {
-                    tempStartSection = form.startSection
-                    tempEndSection = form.endSection
-                    showSectionDialog = true
-                },
-                onShowColorDialog = {
-                    customColor = Color(form.selectedColor)
-                    showColorDialog = true
-                },
-                onShowTimeDialog = {
-                    tempStartHour = parseTimeHour(form.customStartTime)
-                    tempStartMinute = parseTimeMinute(form.customStartTime)
-                    tempEndHour = parseTimeHour(form.customEndTime)
-                    tempEndMinute = parseTimeMinute(form.customEndTime)
-                    timeError = false
-                    showTimeDialog = true
-                },
-                onDeleteClick = { showDeleteDialog = true },
-            )
+            sheetContent()
         }
     } else {
         BlurBottomSheet(
             show = show,
-            title = if (isEdit) CourseEditStr.editCourse() else CourseEditStr.addCourse(),
+            title = sheetTitle,
             dimBackground = true,
             onDismissRequest = dismissSheet,
+            header = sheetHeader,
+            headerTopPadding = SheetHeaderTopPadding,
+            isAlwaysExpanded = true,
             onSheetContentBackdropCreated = { sheetContentBackdropHolder.value = it },
             contentRecordKey = true,
             contentMustRecord = contentMustRecord,
@@ -456,35 +584,7 @@ fun AddCourseDialog(
                 )
             },
         ) {
-            AddCourseDialogContent(
-                isEdit = isEdit,
-                isDark = isDark,
-                form = form,
-                contentScroll = contentScroll,
-                totalWeeks = totalWeeks,
-                selectableWeeks = allWeeks,
-                selectableOddWeeks = oddWeeks,
-                selectableEvenWeeks = evenWeeks,
-                conflictHintText = conflictHintText,
-                onShowSectionDialog = {
-                    tempStartSection = form.startSection
-                    tempEndSection = form.endSection
-                    showSectionDialog = true
-                },
-                onShowColorDialog = {
-                    customColor = Color(form.selectedColor)
-                    showColorDialog = true
-                },
-                onShowTimeDialog = {
-                    tempStartHour = parseTimeHour(form.customStartTime)
-                    tempStartMinute = parseTimeMinute(form.customStartTime)
-                    tempEndHour = parseTimeHour(form.customEndTime)
-                    tempEndMinute = parseTimeMinute(form.customEndTime)
-                    timeError = false
-                    showTimeDialog = true
-                },
-                onDeleteClick = { showDeleteDialog = true },
-            )
+            sheetContent()
         }
     }
 
@@ -744,7 +844,161 @@ fun AddCourseDialog(
             }
         }
     }
+
+    // ── 日程的日期 / 时间 / 删除 ──
+    OverlayDialog(
+        show = showAgendaDateDialog,
+        onDismissRequest = { showAgendaDateDialog = false },
+        insideMargin = DpSize(12.dp, 10.dp),
+        liquidGlassBackdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
+    ) {
+        AppNexioTheme(colors = appDialogColors) {
+            CompositionLocalProvider(LocalForcedDarkTheme provides isDark) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // 单日模式：点一下即选中并收起，不做「确定」二次确认
+                    DateRangeCalendar(
+                        selectedStart = agendaForm.dateValue(),
+                        selectedEnd = agendaForm.dateValue(),
+                        mode = CalendarMode.Single,
+                        resetKey = showAgendaDateDialog,
+                        strings = agendaCalendarStrings(),
+                        modifier = Modifier.fillMaxWidth(),
+                        onRangeSelected = { start, _ ->
+                            agendaForm.date = start.toString()
+                            showAgendaDateDialog = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    OverlayDialog(
+        title = AgendaStr.time(),
+        show = showAgendaTimeDialog,
+        onDismissRequest = { showAgendaTimeDialog = false },
+        liquidGlassBackdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
+    ) {
+        AppNexioTheme(colors = appDialogColors) {
+            CompositionLocalProvider(LocalForcedDarkTheme provides isDark) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TimeRangePickerGroup(
+                        startHour = agendaTempStartHour,
+                        startMinute = agendaTempStartMinute,
+                        endHour = agendaTempEndHour,
+                        endMinute = agendaTempEndMinute,
+                        onStartHourChange = { agendaTempStartHour = it; agendaTimeError = false },
+                        onStartMinuteChange = { agendaTempStartMinute = it; agendaTimeError = false },
+                        onEndHourChange = { agendaTempEndHour = it; agendaTimeError = false },
+                        onEndMinuteChange = { agendaTempEndMinute = it; agendaTimeError = false }
+                    )
+                    if (agendaTimeError) {
+                        Text(
+                            text = CourseEditStr.timeSameError(),
+                            style = NexioTheme.textStyles.footnote1,
+                            color = Color(0xFFF44336),
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        FlatTextButton(
+                            text = CommonStr.cancel(),
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                showAgendaTimeDialog = false
+                                agendaTimeError = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FlatTextButton(
+                            text = CommonStr.ok(),
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                val startMinutes = agendaTempStartHour * 60 + agendaTempStartMinute
+                                val endMinutes = agendaTempEndHour * 60 + agendaTempEndMinute
+                                // 起止相同没有意义（时长 0 的卡也画不出来），其余一律接受，跨午夜同理
+                                if (startMinutes != endMinutes) {
+                                    agendaForm.startTime = formatTime(
+                                        agendaTempStartHour, agendaTempStartMinute
+                                    )
+                                    agendaForm.endTime = formatTime(
+                                        agendaTempEndHour, agendaTempEndMinute
+                                    )
+                                    agendaTimeError = false
+                                    showAgendaTimeDialog = false
+                                } else {
+                                    agendaTimeError = true
+                                }
+                            },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    OverlayDialog(
+        title = AgendaStr.deleteAgenda(),
+        summary = AgendaStr.deleteAgendaConfirm(editingAgenda?.title.orEmpty()),
+        show = showAgendaDeleteDialog,
+        onDismissRequest = { showAgendaDeleteDialog = false },
+        liquidGlassBackdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
+    ) {
+        AppNexioTheme(colors = appDialogColors) {
+            CompositionLocalProvider(LocalForcedDarkTheme provides isDark) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FlatTextButton(
+                        text = CommonStr.cancel(),
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                            showAgendaDeleteDialog = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FlatTextButton(
+                        text = CommonStr.delete(),
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                            editingAgenda?.id?.let { onAgendaDelete(it) }
+                            showAgendaDeleteDialog = false
+                            dismissSheet()
+                        },
+                        textColor = Color(0xFFF44336),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
 }
+
+/** 日程日历的文案：与调休日历同一套「周一开始 + 年月标题」。 */
+private fun agendaCalendarStrings(): CalendarStrings = CalendarStrings(
+    weekdayLabels = CourseEditStr.dayLabels.map { it() },
+    monthTitle = { y, m -> AgendaStr.yearMonth(y, m) },
+    previousMonthContentDescription = AgendaStr.prevMonth(),
+    nextMonthContentDescription = AgendaStr.nextMonth(),
+    pickDateLabel = AgendaStr.date(),
+    formatDate = { date -> agendaDateText(date) },
+)
 
 @Composable
 private fun AddCourseDialogContent(
@@ -757,6 +1011,15 @@ private fun AddCourseDialogContent(
     selectableOddWeeks: List<Int>,
     selectableEvenWeeks: List<Int>,
     conflictHintText: String,
+    /** 顶部常驻层（标题栏 + 分段控件）占掉的高度，滚动内容要让开 */
+    topInset: Dp,
+    /** 0 = 课程，1 = 日程 */
+    mode: Int,
+    agendaForm: AgendaFormState,
+    agendaIsEdit: Boolean,
+    onShowAgendaDateDialog: () -> Unit,
+    onShowAgendaTimeDialog: () -> Unit,
+    onAgendaDeleteClick: () -> Unit,
     onShowSectionDialog: () -> Unit,
     onShowTimeDialog: () -> Unit,
     onShowColorDialog: () -> Unit,
@@ -774,7 +1037,7 @@ private fun AddCourseDialogContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .overScrollVertical()
+            .scrollEdge(contentScroll)
             .scrollEndHaptic(
                 hapticFeedbackType = HapticFeedbackType.TextHandleMove
             )
@@ -783,7 +1046,54 @@ private fun AddCourseDialogContent(
             .sheetContentBottomInset(isTablet, phoneExtra = 65.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Spacer(modifier = Modifier.height(if (isTablet) 56.dp else 58.dp))
+        Spacer(modifier = Modifier.height(topInset))
+
+        if (mode == 1) {
+            // 日程：日期 + 起止时间 + 名称备注。不出现周次、节次、教室、教师 ——
+            // 那几项都属于「课」，混进来只会让人以为日程也要选周。
+            CardReveal(index = 0) {
+                AgendaInfoCard(form = agendaForm)
+            }
+            CardReveal(index = 1) {
+                AgendaScheduleCard(
+                    form = agendaForm,
+                    onShowDateDialog = onShowAgendaDateDialog,
+                    onShowTimeDialog = onShowAgendaTimeDialog,
+                )
+            }
+            if (agendaIsEdit) {
+                CardReveal(index = 2) {
+                    Button(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onAgendaDeleteClick()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            color = if (isDark) Color.White.copy(alpha = 0.04f)
+                            else Color.Black.copy(alpha = 0.04f)
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = NexioIcons.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = Color(0xFFF44336)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            AgendaStr.deleteAgenda(),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFF44336)
+                        )
+                    }
+                }
+            }
+            return@Column
+        }
 
         CardReveal(index = 0) {
             BasicInfoCard(
@@ -1571,3 +1881,9 @@ private fun formatTime(hour: Int, minute: Int): String {
 
 /** 自定义时间弹窗可用分钟值（每 5 分钟一档） */
 private val minuteValues = (0..59 step 5).toList()
+
+/** 标题栏与顶部常驻组件（课程 / 日程滑块）之间的竖向间距 */
+private val SheetHeaderTopPadding = (-4).dp
+
+/** 顶部常驻层（标题栏 + 滑块）与内容首卡之间的额外留白。 */
+private val SheetContentTopGap = 8.dp

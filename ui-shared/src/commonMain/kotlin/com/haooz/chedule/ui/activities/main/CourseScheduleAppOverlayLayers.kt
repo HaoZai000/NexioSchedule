@@ -1159,6 +1159,9 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
         val addDialogSectionTimes by settingsViewModel.sectionTimes.collectAsState()
         val addDialogDefaultWeeks by viewModel.addDialogDefaultWeeks.collectAsState()
         val addDialogCustomTime by viewModel.addDialogCustomTime.collectAsState()
+        val addDialogAllowAgenda by viewModel.addDialogAllowAgenda.collectAsState()
+        val addDialogDate by viewModel.addDialogDate.collectAsState()
+        val addDialogEditingAgenda by viewModel.editingAgenda.collectAsState()
         HostedOverlay(
             active = showAddDialog,
             abovePopups = true,
@@ -1175,6 +1178,10 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 defaultWeeks = addDialogDefaultWeeks,
                 defaultCustomStartTime = addDialogCustomTime?.first,
                 defaultCustomEndTime = addDialogCustomTime?.second,
+                // 时间轴里添加时顶部才出现「课程 / 日程」滑块（见 showAddDialog 的 allowAgenda）
+                showTypeSwitch = addDialogAllowAgenda,
+                defaultDate = addDialogDate,
+                editingAgenda = addDialogEditingAgenda,
                 getConflictHints = { dayOfWeek, startSection, endSection, weeks, excludeIds, startTime, endTime ->
                     viewModel.getConflictHints(
                         dayOfWeek, startSection, endSection, weeks, excludeIds.toSet(), startTime, endTime
@@ -1197,6 +1204,8 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     viewModel.deleteCourse(courseId)
                     expandedCardRequest = null
                 },
+                onAgendaConfirm = { item -> viewModel.upsertAgenda(item) },
+                onAgendaDelete = { id -> viewModel.deleteAgenda(id) },
                 sectionTimes = addDialogSectionTimes,
             )
         }

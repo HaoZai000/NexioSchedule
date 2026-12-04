@@ -143,8 +143,8 @@ import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.overscroll.OverScrollState
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /**
  * 一页课表的几何快照，供长按浮层、落点检测与写库换算。
@@ -1231,15 +1231,21 @@ private fun TimelineWeekPage(
 ) {
     // 空白处点出的待添加槽位（只在本页有效）
     var pendingAdd by remember(page) { mutableStateOf<TimelinePendingAdd?>(null) }
+    val agendaItems by viewModel.agendaItems.collectAsState()
     // 列表身份要稳定：TimelineWeekGrid 按 days 内容做 remember，每次重组新建会重复布局
-    val timelineDays = remember(dayRange, weekData, week) {
+    val timelineDays = remember(dayRange, weekData, week, agendaItems) {
         dayRange.map { day ->
             val info = weekData.day(week, day)
+            // 日程按真实日期匹配：调休列显示的是别的星期的课，但它的日期就是那一格的日子
+            val dateKey = dateForTeachingPosition(week, day)?.toString()
             TimelineDay(
                 day = day,
                 displayWeek = info?.displayWeek ?: week,
                 displayDay = info?.displayDay ?: day,
                 courses = info?.courses.orEmpty(),
+                agenda = if (dateKey == null) emptyList() else {
+                    agendaItems.filter { it.date == dateKey }
+                },
                 cancelledIds = info?.cancelledCourseIds.orEmpty(),
                 exemptIds = info?.exemptCourseIds.orEmpty(),
                 isHoliday = info?.isHoliday ?: false,
@@ -1294,8 +1300,12 @@ private fun TimelineWeekPage(
                 defaultWeeks = if (day.isWorkSwap) setOf(day.displayWeek) else emptySet(),
                 customStartTime = minuteText(startMinute),
                 customEndTime = minuteText((startMinute + durationMinutes) % (24 * 60)),
+                // 时间轴里点空白既能加课也能加日程：滑块默认停在「课程」
+                allowAgenda = true,
+                date = dateForTeachingPosition(week, day.day),
             )
         },
+        onAgendaClick = { item -> viewModel.showEditAgendaDialog(item) },
         onCourseLongPress = onCourseLongPress,
         hiddenSlotsState = draggingSlotsState,
         // 与网格卡片同一入口：调休列用该列映射后的周次查槽位
@@ -1356,7 +1366,7 @@ private fun WeekGridPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .overScrollVertical()
+            .scrollEdge(externalScrollState, scheduleScrollBehavior)
             .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
             .then(
                 if (scheduleScrollBehavior != null) {
