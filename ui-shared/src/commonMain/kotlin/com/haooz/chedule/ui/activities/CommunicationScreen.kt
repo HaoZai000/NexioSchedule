@@ -26,8 +26,8 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.arrowpreference.ArrowPreference
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 @Composable
 fun CommunicationScreen(
@@ -60,7 +60,7 @@ fun CommunicationScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .overScrollVertical()
+                    .scrollEdge(listState, scrollBehavior)
                     .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                     .collapsibleTopInset(scrollBehavior)
                     .then(

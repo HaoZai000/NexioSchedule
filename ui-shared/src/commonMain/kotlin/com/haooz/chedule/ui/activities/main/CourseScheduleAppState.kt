@@ -181,9 +181,10 @@ class CourseScheduleAppState {
     var scheduleScrollBehavior: SharedScrollBehavior? = null
 
     /**
-     * 首页越界状态：顶栏画在 `Scaffold(topBar)` 槽、内容在 content 槽，两者必须读**同一个**
-     * `LocalOverScrollState` 实例，顶栏材质判据的「停在顶部向下回弹」那一支才活。
-     * 只建一份（同一时刻只有一页在滚），由 [CourseScheduleAppMainContent] 提供给整棵 Scaffold。
+     * 首页越界位移：只给「玻璃采样层要不要重录」用（回弹期间内容在动，得跟着重录）。
+     *
+     * 顶栏材质判据不看它 —— 材质只看 [SharedScrollBehavior.edge] 里由滚动容器上报的真实位移，
+     * 下拉回弹不会让材质出现。
      */
     val mainOverScrollState: OverScrollState = OverScrollState()
     lateinit var mainContentNestedScroll: NestedScrollConnection

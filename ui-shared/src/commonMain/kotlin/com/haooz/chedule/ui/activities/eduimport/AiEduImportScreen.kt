@@ -159,7 +159,7 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrolledge.scrollEdge
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.material3.Text as PlainText
@@ -672,7 +672,7 @@ private fun ChatSheet(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
+                modifier = Modifier.fillMaxSize().scrollEdge(listState),
                 // 顶部胶囊、收起按钮与扶手悬浮不参与布局，靠留白让开；内容上滑时由渐变淡出，不做硬裁断
                 contentPadding = PaddingValues(
                     start = ChatHPadding,

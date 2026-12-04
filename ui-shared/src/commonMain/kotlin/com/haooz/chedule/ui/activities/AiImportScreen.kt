@@ -72,8 +72,8 @@ import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 @Composable
 fun AiImportScreen(
@@ -165,15 +165,16 @@ fun AiImportScreen(
     Scaffold(
         topBar = {}
     ) { paddingValues ->
+        val contentScroll = rememberScrollState()
         Column(
             modifier = Modifier.fillMaxSize()
-                .overScrollVertical()
+                .scrollEdge(contentScroll, scrollBehavior)
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                 .collapsibleTopInset(scrollBehavior)
                 .then(
                     scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier
                 )
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(contentScroll)
                 .padding(
                     start = tabletHorizontalPadding,
                     end = tabletHorizontalPadding,

@@ -105,7 +105,7 @@ import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 
 /**
@@ -227,16 +227,17 @@ fun WidgetIntroScreen(
             val smallWidgetSize = previewHeight
             val smallPage = if (isIosPlatform) 1 else 2
 
+            val contentScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .overScrollVertical()
+                    .scrollEdge(contentScroll, scrollBehavior)
                     .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                     .collapsibleTopInset(scrollBehavior)
                     .then(
                         scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier
                     )
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(contentScroll),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Spacer(modifier = Modifier.height(paddingValues.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight + pageTopExtra(isTablet, hasSmallTitle = false)))

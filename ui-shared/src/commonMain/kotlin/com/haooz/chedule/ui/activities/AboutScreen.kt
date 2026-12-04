@@ -98,7 +98,6 @@ import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -107,6 +106,7 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
 import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.launch
@@ -405,7 +405,7 @@ fun AboutScreen(
                     state = lazyListState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .overScrollVertical()
+                        .scrollEdge(lazyListState, scrollBehavior)
                         .scrollEndHaptic(
                             hapticFeedbackType = HapticFeedbackType.TextHandleMove
                         )

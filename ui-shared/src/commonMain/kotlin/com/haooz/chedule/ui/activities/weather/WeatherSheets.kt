@@ -56,6 +56,7 @@ import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
 import com.haooz.nexioui.blurbottomsheet.LocalBlurBottomSheetContentExpanded
 import com.haooz.nexioui.blurbottomsheet.LocalSheetContentBackdrop
 import com.haooz.nexioui.blurbottomsheet.LocalSheetTopBarMaterial
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.theme.NexioTheme
 
 /** 天气页底部详情面板：主页面只留概览，详细数据做成点开的面板。 */
@@ -160,6 +161,7 @@ private fun WeatherSheetContent(
             .then(
                 if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight() else Modifier
             )
+            .scrollEdge(scrollState)
             .verticalScroll(scrollState)
             .padding(horizontal = 16.dp)
             .sheetContentBottomInset(isTablet),

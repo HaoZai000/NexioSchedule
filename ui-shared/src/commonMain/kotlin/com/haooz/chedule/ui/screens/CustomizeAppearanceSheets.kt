@@ -49,10 +49,10 @@ import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.backdrop.GlassBackdrop
 import kotlin.math.roundToInt
 
@@ -164,8 +164,7 @@ internal fun CustomizeSheetHost(
                         else -> Modifier.height(defaultContentHeight)
                     }
                 )
-                // 与列表滚动相关的修饰符必须在外层：否则越界回弹会被计入 contentOffset
-                .overScrollVertical()
+                .scrollEdge(contentScroll)
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                 .verticalScroll(contentScroll)
                 .sheetContentBottomInset(isTablet),

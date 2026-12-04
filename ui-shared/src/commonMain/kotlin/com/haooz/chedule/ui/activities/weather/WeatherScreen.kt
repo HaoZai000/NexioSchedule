@@ -106,8 +106,8 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /**
  * 天气详情页：不接路由参数、不各自抓取，直接读 [WeatherStore]；今日卡先落地，本页只消费，
@@ -188,7 +188,7 @@ fun WeatherScreen(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .overScrollVertical()
+                                .scrollEdge(listState, scrollBehavior)
                                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                                 .collapsibleTopInset(scrollBehavior)
                                 .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier),

@@ -65,8 +65,8 @@ import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /** 课程表（二级页）。 */
 @Composable
@@ -160,7 +160,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
                 modifier = Modifier
                     .then(scrollBehaviorModifier)
                     .fillMaxSize()
-                    .overScrollVertical()
+                    .scrollEdge(listState, scrollBehavior)
                     .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove),
                 contentPadding = PaddingValues(
                     start = tabletHorizontalPadding,

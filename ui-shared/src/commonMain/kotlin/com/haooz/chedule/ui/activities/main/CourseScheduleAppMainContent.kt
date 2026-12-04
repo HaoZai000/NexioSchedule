@@ -1849,7 +1849,7 @@ internal fun CourseScheduleAppMainContent(
                 CompositionLocalProvider(
                     LocalForcedDarkTheme provides effectiveForcedDark,
                     LocalChromeStartInset provides startInsetDp,
-                    // 顶栏槽与内容槽共用一个越界实例：材质判据的「顶部下拉回弹」才成立
+                    // 顶栏槽与内容槽共用一个越界实例，玻璃采样层才能跟着回弹重录（材质判据不看它）。
                     LocalOverScrollState provides mainOverScrollState,
                 ) {
                     scaffoldContent()

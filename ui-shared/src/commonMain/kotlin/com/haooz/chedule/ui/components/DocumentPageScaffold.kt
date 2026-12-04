@@ -59,8 +59,8 @@ import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.LocalOverScrollState
-import com.haooz.nexioui.overscroll.OverScrollState
+import com.haooz.nexioui.scrolledge.LocalScrollEdgeState
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /** 顶部糊带基准高度（不含状态栏）。 */
 internal val PageBlurBaseHeight: Dp = 72.dp
@@ -68,16 +68,10 @@ internal val PageBlurBaseHeight: Dp = 72.dp
 /** 默认采样指纹：页面静止不动，只有折叠动画、内容滚动与 [PageRecordOnChange] 上报会改像素。 */
 private object StaticPageRecordKey
 
-/**
- * 页内采样失效口：页内异步加载、展开折叠、开关等改变采样像素的状态变好后调用。
- * 滚动与折叠动画由脚手架自动跟踪，页内不必重复上报。
- */
+/** 页内采样失效口：滚动与折叠由脚手架自动跟踪，页内状态变化需自己上报。 */
 val LocalPageRecordInvalidator = compositionLocalOf<() -> Unit> { {} }
 
-/**
- * 声明这段内容的采样指纹：任一 [keys] 变化就重录采样层。
- * 必须在读得到这些状态的层级声明——键变了本段才会重组，否则报不上来。
- */
+/** 任一 [keys] 变化就重录采样层。必须在读得到这些状态的层级声明，键变了本段才会重组。 */
 @Composable
 fun PageRecordOnChange(vararg keys: Any?) {
     val invalidate = LocalPageRecordInvalidator.current
@@ -107,12 +101,13 @@ fun PageHeaderContent(
     )
 }
 
-/** 全屏文档页脚手架：折叠大标题顶栏、玻璃返回按钮与内容采样层；内容录制进 [GlassBackdrop] 供顶栏按钮与浮层折射。
- * @param recordKey 采样层结构指纹；默认按静止页处理（只随折叠动画、内容滚动、页内 [PageRecordOnChange] 与重组重录），
- *   传 null 表示每帧重录（确实在逐帧动效的页面）；非空键须覆盖所有改变采样像素的因素。
- * @param mustRecord 调用方的补充录制条件（自动录制已覆盖折叠动画与内容滚动）；与它们一起在绘制期求值。
- * @param pageBlurDp 页面级模糊半径（dp，绘制期取值），0 不模糊；各层独立，不糊掉页内浮层。
- * @param chromeBlocked 浮层是否接管顶栏；为 true 时拦下点击并转给 [onChromeBlockedTap]。
+/**
+ * 全屏文档页脚手架：折叠大标题顶栏、玻璃返回按钮与内容采样层。
+ *
+ * @param recordKey 采样层结构指纹；默认只随折叠动画、内容滚动与 [PageRecordOnChange] 重录，传 null 每帧重录。
+ * @param mustRecord 调用方补充的录制条件，与自动判据一起在绘制期求值。
+ * @param pageBlurDp 页面级模糊半径（dp，绘制期取值），0 不模糊；各层独立，不糊页内浮层。
+ * @param chromeBlocked 浮层接管顶栏；为 true 时拦下点击并转给 [onChromeBlockedTap]。
  * @param endAction 顶栏右侧动作，第三参数为采样层。
  * @param overlay 覆盖整页的浮层，绘制在顶栏之上并跟随页面级模糊。
  * @param headerOverlay 标题下方的固定头部内容，与顶栏按钮共用材质状态。
@@ -151,31 +146,30 @@ fun DocumentPageScaffold(
     }
 
     val liquidGlassBackdrop = rememberLayerBackdrop()
-    // 弹窗采样层统一由 overlayDialogBackdrop 判：分栏宿主提供了整页层就用整页的，
+    // 弹窗采样层统一由 overlayDialogBackdrop 判：分栏宿主提供了整页层就用整页的。
     val pageBackdrop = overlayDialogBackdrop(liquidGlassBackdrop)
     val scrollBehavior = rememberSharedScrollBehavior()
-    // 每页独立的 overscroll 作用域：内容与顶栏必须读同一个实例，否则越界回弹无法驱动顶栏材质。
-    val pageOverScrollState = remember { OverScrollState() }
-    // 折叠动画与内容滚动都会改采样像素：按两个位移量的帧差判断，只在绘制期求值，不触发重组。
-    // 滚动位移不只在折叠阶段变化，折叠后继续滚动也必须重录，否则顶栏玻璃停在上一次录制的内容上。
-    // 调用方还能追加条件（如列表滚动中）。
     val docMustRecord: () -> Boolean = remember(scrollBehavior, mustRecord) {
         var lastHeightOffset = Float.NaN
-        var lastContentOffset = Float.NaN
+        var lastScrolled = Float.NaN
+        var lastOverScroll = Float.NaN
         {
             val heightOffset = scrollBehavior.state.heightOffset
-            val contentOffset = scrollBehavior.state.contentOffset
-            val moved = heightOffset != lastHeightOffset || contentOffset != lastContentOffset
+            val scrolled = scrollBehavior.edge.scrolledPx
+            val overScroll = scrollBehavior.edge.overScrollPx
+            val moved = heightOffset != lastHeightOffset ||
+                scrolled != lastScrolled ||
+                overScroll != lastOverScroll
             lastHeightOffset = heightOffset
-            lastContentOffset = contentOffset
+            lastScrolled = scrolled
+            lastOverScroll = overScroll
             moved || mustRecord?.invoke() == true
         }
     }
     // 两个模糊图层各自持有一份 RenderEffect 缓存，半径不变时复用同一实例。
     val topBarBlur = rememberPageBlurModifier(pageBlurDp)
     val overlayBlur = rememberPageBlurModifier(pageBlurDp)
-    // 页内状态（异步数据、展开态、开关）变化不经过调用方重组，只能在页内用 [PageRecordOnChange] 上报；
-    // 这里把上报次数并进指纹，让采样层跟着重录。
+    // 页内状态变化不经过调用方重组，只能用 [PageRecordOnChange] 上报；把上报次数并进指纹即可重录。
     var pageContentVersion by remember { mutableIntStateOf(0) }
     val invalidatePageRecord = remember { { pageContentVersion += 1 } }
     val resolvedRecordKey: Any? = if (recordKey == null) {
@@ -185,7 +179,8 @@ fun DocumentPageScaffold(
     }
 
     CompositionLocalProvider(
-        LocalOverScrollState provides pageOverScrollState,
+        // 页内滚动容器用 Modifier.scrollEdge(state) 接到这份状态上，材质判据只认它。
+        LocalScrollEdgeState provides scrollBehavior.edge,
         LocalPageRecordInvalidator provides invalidatePageRecord,
     ) {
         // 全站统一的材质判据：按钮玻璃与阴影都从这里取值。
@@ -217,7 +212,7 @@ fun DocumentPageScaffold(
                     content(scrollBehavior, pageBackdrop)
                 }
 
-                // 顶栏独立成层：页面级模糊糊不到标题，而整页共用一个模糊层又会把页内浮层一起糊掉。
+                // 顶栏独立成层：页面级模糊糊不到标题，共用一层又会把页内浮层一起糊掉。
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -72,8 +72,8 @@ import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 private val PreviewDayLabels = listOf(
     SwitchStr.dayHeaderMon,
@@ -126,14 +126,15 @@ fun SemesterSchedulePreviewScreen(
         } else null,
     ) { scrollBehavior, _ ->
         Scaffold(topBar = {}) { paddingValues ->
+            val contentScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .overScrollVertical()
+                    .scrollEdge(contentScroll, scrollBehavior)
                     .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                     .collapsibleTopInset(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(contentScroll)
                     .padding(
                         start = horizontalPadding,
                         end = horizontalPadding,

@@ -159,11 +159,10 @@ import com.haooz.nexioui.icon.extended.Forward
 import com.haooz.nexioui.icon.extended.MoveFile
 import com.haooz.nexioui.icon.extended.Show
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
-import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
+import com.haooz.nexioui.topappbar.topBarContentTopPadding
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
 import com.haooz.nexioui.overlaydialog.OverlayDialog
@@ -172,8 +171,8 @@ import com.haooz.nexioui.checkboxpreference.CheckboxPreference
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.card.PressFeedbackType
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -1030,7 +1029,7 @@ fun SwitchScheduleScreen(
                     }
                 }
             },
-        ) { paddingValues ->
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1135,22 +1134,20 @@ fun SwitchScheduleScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                            .overScrollVertical()
+                            .scrollEdge(listState, scrollBehavior)
                             .scrollEndHaptic(
                                 hapticFeedbackType = HapticFeedbackType.TextHandleMove
                             )
-                            // 内嵌没有手机式折叠顶栏，collapsibleTopInset/nestedScroll 会干扰列表滚动
+                            // 内嵌没有手机式折叠顶栏，折叠让位与 nestedScroll 会干扰列表滚动
                             .then(
                                 if (embedded) Modifier
-                                else Modifier
-                                    .collapsibleTopInset(scrollBehavior)
-                                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                                else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
                             ),
                         contentPadding = PaddingValues(
                             start = tabletHorizontalPadding,
                             end = tabletHorizontalPadding,
-                            top = contentTopPadding
-                                ?: (paddingValues.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight - 70.dp),
+                            // 顶栏在本页 Scaffold 里，按「状态栏 + 顶栏高」算，不用 paddingValues
+                            top = contentTopPadding ?: topBarContentTopPadding(scrollBehavior),
                             bottom = 60.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)

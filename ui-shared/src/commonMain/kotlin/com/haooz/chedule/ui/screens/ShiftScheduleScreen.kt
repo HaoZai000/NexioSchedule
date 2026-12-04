@@ -72,7 +72,7 @@ import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
 import com.haooz.nexioui.blurbottomsheet.LocalBlurBottomSheetContentExpanded
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.card.PressFeedbackType
-import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 
 internal data class ShiftSchedulePageDayRangeKey(
@@ -194,7 +194,11 @@ fun ShiftScheduleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(LocalPageStartPadding.current)
-                .overScrollVertical()
+                // 只让当前页接管材质判据：HorizontalPageSwitch 会预组合邻页，邻页的位置不算数
+                .scrollEdge(
+                    scrollState,
+                    if (page == pageState.currentPage) scheduleScrollBehavior else null,
+                )
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                 .then(
                     if (scheduleScrollBehavior != null) Modifier.nestedScroll(scheduleScrollBehavior.nestedScrollConnection)
@@ -307,7 +311,7 @@ fun ShiftScheduleScreen(
                     if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight()
                     else Modifier,
                 )
-                .overScrollVertical()
+                .scrollEdge(detailScroll)
                 .scrollEndHaptic(
                     hapticFeedbackType = HapticFeedbackType.TextHandleMove
                 )

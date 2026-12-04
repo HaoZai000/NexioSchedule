@@ -50,9 +50,9 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /** 预加载时先排的条目数：够铺满首屏，剩下的等展开到位再补齐。 */
 private const val ChangelogInitialRows = 4
@@ -110,10 +110,11 @@ fun ChangelogScreen(
         Scaffold(
             topBar = {}
         ) { paddingValues ->
+            val contentScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .overScrollVertical()
+                    .scrollEdge(contentScroll, scrollBehavior)
                     .scrollEndHaptic(
                         hapticFeedbackType = HapticFeedbackType.TextHandleMove
                     )
@@ -121,7 +122,7 @@ fun ChangelogScreen(
                     .then(
                         scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier
                     )
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(contentScroll)
                     .padding(
                         start = tabletHorizontalPadding,
                         end = tabletHorizontalPadding,

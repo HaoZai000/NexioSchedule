@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -67,11 +68,12 @@ import com.haooz.nexioui.icon.extended.AddFolder
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
+import com.haooz.nexioui.topbarmaterial.TopBarMaterialThreshold
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /**
  * 平板切换课表：左右分栏。
@@ -158,8 +160,10 @@ fun TabletSwitchSchedulePane(
 
         // 左栏内容层：供顶栏渐变模糊采样
         val leftBackdrop = rememberLayerBackdrop()
-        // 标题栏按钮材质走全站统一判据（含越界污染自愈）；本栏遮罩仍常驻
-        val paneMaterial = rememberTopBarMaterialState(contentOffsetProvider = { -leftScrollPx })
+        // 左栏滚动量由 SwitchScheduleScreen 直接上报真实值（index*8000+offset），
+        // 判据只做阈值比较，不再经过任何累计量。
+        val leftScrollThresholdPx = with(LocalDensity.current) { TopBarMaterialThreshold.toPx() }
+        val paneMaterial = rememberTopBarMaterialState { leftScrollPx > leftScrollThresholdPx }
         val maskAlpha = paneMaterial.alpha
 
         CompositionLocalProvider(
@@ -390,7 +394,7 @@ private fun SemesterSchedulePreview(
         modifier = modifier
             .fillMaxSize()
             .background(NexioTheme.colorScheme.surface)
-            .overScrollVertical()
+            .scrollEdge(scrollState)
             .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
             .verticalScroll(scrollState)
             .padding(start = 20.dp, end = 20.dp, top = contentTopPadding, bottom = 60.dp),

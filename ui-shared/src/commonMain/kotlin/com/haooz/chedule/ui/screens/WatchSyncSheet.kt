@@ -44,8 +44,8 @@ import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /** 扫描到的手表；跨平台层只暴露名称与地址。 */
 data class WatchTarget(val name: String, val address: String)
@@ -193,7 +193,7 @@ fun WatchSyncSheet(
                             else -> Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .overScrollVertical()
+                                    .scrollEdge(contentScroll)
                                     .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                                     .verticalScroll(contentScroll)
                                     .padding(vertical = 4.dp),

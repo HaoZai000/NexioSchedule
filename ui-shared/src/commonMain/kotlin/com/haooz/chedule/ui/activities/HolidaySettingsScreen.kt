@@ -101,7 +101,7 @@ import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.overlaypopup.OverlayPopup
 import com.haooz.nexioui.overlaypopup.PopupAlignment
 import com.haooz.nexioui.overlaypopup.PopupColumn
-import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.smalltitle.SmallTitle
@@ -509,7 +509,7 @@ fun HolidaySettingsScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .overScrollVertical()
+                .scrollEdge(listState, scrollBehavior)
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                 .collapsibleTopInset(scrollBehavior)
                 .then(
@@ -992,7 +992,7 @@ private fun TeachingWeekRuleEditDialog(
             shadowAlpha = material.shadowAlpha,
         )
     }
-    val phoneScroll = rememberScrollState()
+    val contentScroll = rememberScrollState()
     val sheetContent: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Card(
@@ -1095,8 +1095,8 @@ private fun TeachingWeekRuleEditDialog(
             firstEndWeekday, preview, validationError, isEditing, isDark,
         )
     }
-    val contentMustRecord: () -> Boolean = remember(phoneScroll) {
-        { phoneScroll.isScrollInProgress }
+    val contentMustRecord: () -> Boolean = remember(contentScroll) {
+        { contentScroll.isScrollInProgress }
     }
 
     if (isTablet) {
@@ -1116,7 +1116,8 @@ private fun TeachingWeekRuleEditDialog(
                         if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight()
                         else Modifier,
                     )
-                    .verticalScroll(rememberScrollState())
+                    .scrollEdge(contentScroll)
+                    .verticalScroll(contentScroll)
                     .padding(horizontal = 16.dp)
                     .sheetContentBottomInset(true),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1144,7 +1145,8 @@ private fun TeachingWeekRuleEditDialog(
                         if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight()
                         else Modifier,
                     )
-                    .verticalScroll(phoneScroll)
+                    .scrollEdge(contentScroll)
+                    .verticalScroll(contentScroll)
                     .padding(horizontal = 16.dp)
                     .sheetContentBottomInset(false),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1997,7 +1999,7 @@ private fun EntryEditDialog(
             shadowAlpha = material.shadowAlpha,
         )
     }
-    val phoneScroll = rememberScrollState()
+    val contentScroll = rememberScrollState()
     val sheetContent: @Composable () -> Unit = {
         // 一字段一块：控件放 Card，标题走 SmallTitle。
         //
@@ -2132,8 +2134,8 @@ private fun EntryEditDialog(
             followDate, canDelete, dualStartsOnSecondary, isDark,
         )
     }
-    val contentMustRecord: () -> Boolean = remember(phoneScroll) {
-        { phoneScroll.isScrollInProgress }
+    val contentMustRecord: () -> Boolean = remember(contentScroll) {
+        { contentScroll.isScrollInProgress }
     }
 
     if (isTablet) {
@@ -2152,7 +2154,8 @@ private fun EntryEditDialog(
                         if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight()
                         else Modifier,
                     )
-                    .verticalScroll(rememberScrollState())
+                    .scrollEdge(contentScroll)
+                    .verticalScroll(contentScroll)
                     .padding(horizontal = 16.dp)
                     .sheetContentBottomInset(true),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2179,7 +2182,8 @@ private fun EntryEditDialog(
                         if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight()
                         else Modifier,
                     )
-                    .verticalScroll(phoneScroll)
+                    .scrollEdge(contentScroll)
+                    .verticalScroll(contentScroll)
                     .padding(horizontal = 16.dp)
                     .sheetContentBottomInset(false),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

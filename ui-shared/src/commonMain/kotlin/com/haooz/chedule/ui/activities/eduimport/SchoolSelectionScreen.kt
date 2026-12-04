@@ -59,8 +59,8 @@ import com.haooz.nexioui.icon.basic.ArrowRight
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.TopBarMaterialThreshold
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.backdrop.GlassBackdrop
 import kotlin.collections.get
 
@@ -109,26 +109,19 @@ fun SchoolSelectionScreen(
     val listState = rememberLazyListState()
     var isProgrammaticScroll by remember { mutableStateOf(false) }
 
-    // 程序化滚动（字母条/搜索）不经过 nestedScroll，需监听 listState 同步 contentOffset 和标题栏收起
+    // 程序化滚动（字母条/搜索）不经过 nestedScroll，这里只补标题栏收放；材质判据自动跟随真实位移
     val scrollThresholdPx = with(LocalDensity.current) { TopBarMaterialThreshold.toPx() }
     var lastCollapsed by remember { mutableStateOf(false) }
     LaunchedEffect(listState) {
         snapshotFlow {
             listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
         }.collect { (index, offset) ->
-            val state = scrollBehavior?.state ?: return@collect
+            // 材质判据由列表自己上报真实位移，这里只负责程序化滚动时的标题栏收放。
             val shouldShow = index > 0 || offset > scrollThresholdPx
-            // 同步 contentOffset：父级（教务导入）顶栏材质读的就是这个累计量。
-            // 判据是「严格小于阈值」，所以这里多给 1px，保证下一次求值必然翻成 true。
-            if (shouldShow && state.contentOffset >= -scrollThresholdPx) {
-                state.contentOffset = -scrollThresholdPx - 1f
-            } else if (!shouldShow && state.contentOffset < 0f) {
-                state.contentOffset = 0f
-            }
             // 仅程序化滚动时收起/展开标题栏，手动 fling 由 nestedScroll 处理避免冲突
             if (isProgrammaticScroll && shouldShow != lastCollapsed) {
                 lastCollapsed = shouldShow
-                if (shouldShow) scrollBehavior.collapse() else scrollBehavior.expand()
+                if (shouldShow) scrollBehavior?.collapse() else scrollBehavior?.expand()
             } else if (!isProgrammaticScroll) {
                 lastCollapsed = shouldShow
             }
@@ -224,7 +217,7 @@ fun SchoolSelectionScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize()
-                            .overScrollVertical()
+                            .scrollEdge(listState, scrollBehavior)
                             .scrollEndHaptic(
                                 hapticFeedbackType = HapticFeedbackType.TextHandleMove
                             )

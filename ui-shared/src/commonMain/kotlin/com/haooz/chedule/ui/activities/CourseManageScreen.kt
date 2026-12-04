@@ -84,7 +84,6 @@ import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Contacts
 import com.haooz.nexioui.icon.extended.Location
 import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.textfield.TextField
@@ -93,6 +92,7 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.continuousBorder
 import com.haooz.softglass.shape.continuousClip
@@ -273,7 +273,7 @@ fun CourseManageScreen(
                         columns = StaggeredGridCells.Fixed(columnsOverride ?: if (isTablet) 4 else 2),
                         state = gridState,
                         modifier = Modifier.fillMaxSize()
-                            .overScrollVertical()
+                            .scrollEdge(gridState, scrollBehavior)
                             .scrollEndHaptic(
                                 hapticFeedbackType = HapticFeedbackType.TextHandleMove
                             )

@@ -44,8 +44,8 @@ import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /** 「MCP 服务」页：把课表以只读 MCP 工具的形式暴露给 AI 助手。 */
 @Composable
@@ -76,14 +76,15 @@ fun McpServiceScreen(
     }
 
     Scaffold(topBar = {}) { paddingValues ->
+        val contentScroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .overScrollVertical()
+                .scrollEdge(contentScroll, scrollBehavior)
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                 .collapsibleTopInset(scrollBehavior)
                 .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(contentScroll)
                 .padding(
                     start = horizontalPadding,
                     end = horizontalPadding,

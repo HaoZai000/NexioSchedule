@@ -116,8 +116,8 @@ import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.checkboxpreference.CheckboxLocation
 import com.haooz.nexioui.checkboxpreference.CheckboxPreference
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.backdrop.GlassBackdrop
 import androidx.compose.ui.graphics.Color as ComposeColor
 
@@ -546,14 +546,12 @@ fun SettingsScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .overScrollVertical()
+                .scrollEdge(listState, settingsScrollBehavior)
                 .scrollEndHaptic(
                     hapticFeedbackType = HapticFeedbackType.TextHandleMove
                 )
                 .graphicsLayer { alpha = contentAlpha }
-                // 采样连接必须最贴近列表：顺序与备份页 / 节假日页一致。
-                // 反了（nestedScroll 在外、overScroll 在内）会让越界拉伸算进 consumed，
-                // 把 contentOffset 顶成正值，之后要先把这截「还清」材质才亮 —— 就是「滑挺远才出玻璃」。
+                // 顺序固定：scrollEdge 在外、nestedScroll 最贴近列表，与备份页 / 节假日页一致。
                 .then(scrollBehaviorModifier),
             contentPadding = PaddingValues(
                 start = tabletHorizontalPadding,

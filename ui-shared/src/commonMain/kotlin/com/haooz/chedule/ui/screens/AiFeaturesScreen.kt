@@ -67,8 +67,8 @@ import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /**
  * 「AI 功能」页：免费额度 + 自带服务商（BYOK）+ 功能入口。额度来自 `/api/ai/capabilities`（按 device_id 计）；BYOK 只改本机配置，开启后通知精简与教务导入直连用户服务商，不占免费额度。
@@ -183,16 +183,17 @@ fun AiFeaturesScreen(
     }
 
     Scaffold(topBar = {}) { paddingValues ->
+        val contentScroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .overScrollVertical()
+                .scrollEdge(contentScroll, scrollBehavior)
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                 .collapsibleTopInset(scrollBehavior)
                 .then(
                     scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier,
                 )
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(contentScroll)
                 .padding(
                     start = horizontalPadding,
                     end = horizontalPadding,

@@ -157,9 +157,9 @@ import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
+import com.haooz.nexioui.scrolledge.scrollEdge
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -481,7 +481,7 @@ fun UpdateSettingsScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .overScrollVertical()
+                        .scrollEdge(listState, scrollBehavior)
                         .scrollEndHaptic(
                             hapticFeedbackType = HapticFeedbackType.TextHandleMove
                         )

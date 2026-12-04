@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,13 +49,14 @@ import com.haooz.nexioui.searchbar.InputField
 import com.haooz.nexioui.searchbar.SearchBar
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
+import com.haooz.nexioui.scrolledge.LocalScrollEdgeState
 import com.haooz.nexioui.topbarmaterial.LocalTopBarMaterial
+import com.haooz.nexioui.topbarmaterial.TopBarMaterialThreshold
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.LocalOverScrollState
 
 /** 搜索框整块占用的高度（上下间距 + 输入框最小高度），列表按它让位。 */
 internal val SettingsSearchBarBlockHeight = 59.dp
@@ -104,10 +106,12 @@ internal fun SettingsSearchHeader(
 ) {
     val glassDisabled = AppMaterialSettings.isNoneTier()
     // 优先用页面下发的那一份（与返回键同帧）；独立使用时退回自己的判据
-    val overScrollState = LocalOverScrollState.current
+    val pageEdge = LocalScrollEdgeState.current
+    val thresholdPx = with(LocalDensity.current) { TopBarMaterialThreshold.toPx() }
     val material = LocalTopBarMaterial.current
         ?: rememberTopBarMaterialState {
-            state.listScrolled || overScrollState.offset < 0f
+            // 列表滚过阈值，或内容不足一屏被向上顶出边缘（与全站判据同一支）
+            state.listScrolled || pageEdge?.isUnderEdge(thresholdPx) == true
         }
     // 无材质档：搜索框本来就没有玻璃，恒定 0
     val glassAlpha: () -> Float = if (glassDisabled) NoGlassAlpha else material.alpha

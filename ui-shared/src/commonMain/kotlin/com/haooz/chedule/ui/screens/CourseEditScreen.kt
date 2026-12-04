@@ -53,7 +53,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -96,7 +95,6 @@ import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -104,8 +102,10 @@ import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
 import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
+import com.haooz.nexioui.topappbar.topBarContentTopPadding
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.continuousBorder
@@ -206,7 +206,6 @@ fun CourseEditScreen(
         WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
     )
 
-    val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
 
     val morph = rememberMorphTransition(
@@ -410,7 +409,7 @@ fun CourseEditScreen(
                         }
 
                     },
-                ) { paddingValues ->
+                ) {
                     // 列表滚动、顶栏折叠与删除收拢会逐帧改采样像素：绘制期按帧差补录，静止即停；
                     // 课程数据/颜色/删除态进指纹，改动补录一帧。
                     val gridState = rememberLazyStaggeredGridState()
@@ -428,7 +427,7 @@ fun CourseEditScreen(
                             val index = gridState.firstVisibleItemIndex
                             val offset = gridState.firstVisibleItemScrollOffset
                             val heightOffset = scrollBehavior.state.heightOffset
-                            val contentOffset = scrollBehavior.state.contentOffset
+                            val contentOffset = scrollBehavior.edge.scrolledPx
                             val moved = index != lastIndex || offset != lastOffset ||
                                 heightOffset != lastHeightOffset || contentOffset != lastContentOffset
                             lastIndex = index
@@ -503,16 +502,13 @@ fun CourseEditScreen(
                                         listScrollY = offset
                                     }
                             }
-                            val topBarHeightDp = with(density) {
-                                scrollBehavior.currentHeightPx.toDp()
-                            }
                             LazyVerticalStaggeredGrid(
                                 state = gridState,
                                 columns = StaggeredGridCells.Fixed(1),
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(horizontalSafeInsets)
-                                    .overScrollVertical()
+                                    .scrollEdge(gridState, scrollBehavior)
                                     .scrollEndHaptic(
                                         hapticFeedbackType = HapticFeedbackType.TextHandleMove
                                     )
@@ -520,7 +516,7 @@ fun CourseEditScreen(
                                 contentPadding = PaddingValues(
                                     start = tabletHorizontalPadding,
                                     top = contentTopPadding
-                                        ?: (paddingValues.calculateTopPadding() + topBarHeightDp - 74.dp),
+                                        ?: topBarContentTopPadding(scrollBehavior),
                                     end = tabletHorizontalPadding,
                                     bottom = 120.dp
                                 ),
