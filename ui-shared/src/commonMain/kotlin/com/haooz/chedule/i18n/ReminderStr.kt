@@ -13,15 +13,17 @@ object ReminderStr {
     val preClassReminderSummary =
         L("提供下节上课时间、地点等信息，和上课勿扰等操作建议", "Shows next class time, location, and suggestions like in-class Do Not Disturb", "提供下節上課時間、地點等資訊，和上課勿擾等操作建議", "提供下節上課時間、地點等資訊，和上課勿擾等操作建議", "次の授業の時刻や場所などの情報と、授業中の通知オフなどの操作提案を表示します")
     val reminderLeadTime = L("提前提醒时间", "Reminder Lead Time", "提前提醒時間", "提前提醒時間", "事前リマインダーの時間")
+    /** 设置弹窗里夹在分钟滚轮两侧的前后缀。 */
+    val leadTimePrefix = L("提前", "Remind", "提前", "提前", "授業前")
+    val leadTimeSuffix = L("提醒", "before class", "提醒", "提醒", "にリマインド")
     val minutesN = L("%d分钟", "%d min", "%d分鐘", "%d分鐘", "%d分")
-    val reminderSections = L("提醒节次", "Reminder periods", "提醒節次", "提醒節次", "通知する時限")
     val allSections = L("全部节次", "All periods", "全部節次", "全部節次", "すべての時限")
     val sectionRangeN = L("第%d-%d节", "Period %d-%d", "第%d-%d節", "第%d-%d節", "第%d〜%d時限")
     val sectionRangeFromN = L("第%d节起", "From period %d", "第%d節起", "第%d節起", "第%d時限から")
     val sectionRangeUntilN = L("第1-%d节", "Period 1-%d", "第1-%d節", "第1-%d節", "第1〜%d時限")
     val sectionN = L("第%d节", "P%d", "第%d節", "第%d節", "第%d時限")
     val sectionRangeHint =
-        L("只提醒上课时间在「起始节上课 ~ 结束节下课」之间的课程（含自定义时间的课）", "Reminds only classes starting between the first period's start and the last period's end (custom-time classes included)", "只提醒上課時間在「起始節上課 ~ 結束節下課」之間的課程（含自定義時間的課）", "只提醒上課時間在「起始節上課 ~ 結束節下課」之間的課程（含自定義時間的課）", "「開始時限の開始時刻〜終了時限の終了時刻」の間の授業のみ通知します（カスタム時刻の授業を含む）")
+        L("提醒上课时间在「起始节上课 ~ 结束节下课」\n之间的课程（含自定义时间的课）", "Reminds only classes starting between the first period's start and the last period's end (custom-time classes included)", "提醒上課時間在「起始節上課 ~ 結束節下課」\n之間的課程（含自定義時間的課）", "提醒上課時間在「起始節上課 ~ 結束節下課」\n之間的課程（含自定義時間的課）", "「開始時限の開始時刻〜終了時限の終了時刻」の間の授業のみ通知します（カスタム時刻の授業を含む）")
     val nextDayReminder = L("次日课程提醒", "Next-Day Class Reminder", "次日課程提醒", "次日課程提醒", "翌日の授業リマインダー")
     val nextDayReminderSummary =
         L("提供明天课程、首节时间、地点等信息，和定闹钟等操作建议", "Shows tomorrow's classes, first period time and location, with suggestions like setting an alarm", "提供明天課程、首節時間、地點等資訊，和定鬧鐘等操作建議", "提供明天課程、首節時間、地點等資訊，和定鬧鐘等操作建議", "明日の授業、最初の時限の時刻と場所などの情報と、アラーム設定などの提案を表示します")
@@ -56,21 +58,11 @@ object ReminderStr {
     val sectionReminders = L("提醒内容", "Reminders", "提醒內容", "提醒內容", "リマインド内容")
     val sectionDnd = L("上课勿扰", "In-Class DND", "上課勿擾", "上課勿擾", "授業中のおやすみモード")
     val sectionAppearance = L("通知外观", "Notification Look", "通知外觀", "通知外觀", "通知の見た目")
-    val sectionPermission = L("权限与增强", "Permissions", "許可權與增強", "權限與增強", "権限と拡張")
-    val remindersOffHint =
-        L("开启后会在上课前提醒你", "Turn on to be reminded before class", "開啓後會在上課前提醒你", "開啓後會在上課前提醒你", "オンにすると授業前に通知します")
-    val summaryPreClassN = L("课前 %d 分钟", "%d min before", "課前 %d 分鐘", "課前 %d 分鐘", "%d 分前")
-    val summaryNextDayS = L("次日 %s", "Next day %s", "次日 %s", "次日 %s", "翌日 %s")
-    val summaryDnd = L("上课勿扰", "In-class DND", "上課勿擾", "上課勿擾", "授業中は通知オフ")
     val allReady = L("全部已就绪", "All set", "全部已就緒", "全部已就緒", "すべて準備完了")
     val pendingN = L("%d 项待授权", "%d pending", "%d 項待授權", "%d 項待授權", "%d 件が未許可")
     val grantAction = L("去授权", "Grant", "去授權", "去授權", "許可する")
     val dndMissingShort =
         L("未授予勿扰权限", "Do Not Disturb access missing", "未授予勿擾許可權", "未授予勿擾權限", "おやすみモードへのアクセスが未許可")
-    val silentNeedsShizukuShort =
-        L("静音档需要 Shizuku", "Silent level needs Shizuku", "靜音檔需要 Shizuku", "靜音檔需要 Shizuku", "サイレントには Shizuku が必要")
-    val silentNeedsShizukuToast =
-        L("静音档需要 Shizuku 授权，已请求授权", "Silent level needs Shizuku; authorization requested", "靜音檔需要 Shizuku 授權，已請求授權", "靜音檔需要 Shizuku 授權，已請求授權", "サイレントには Shizuku の許可が必要です。許可をリクエストしました")
     val preClassSettings = L("下节课提醒设置", "Pre-class reminder", "下節課提醒設定", "下節課提醒設定", "次の授業のリマインダー設定")
     val shizukuEntry = L("Shizuku", "Shizuku", "Shizuku", "Shizuku", "Shizuku")
 

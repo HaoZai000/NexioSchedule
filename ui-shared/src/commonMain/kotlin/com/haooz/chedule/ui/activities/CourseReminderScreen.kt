@@ -63,6 +63,7 @@ import com.haooz.nexioui.cardexpand.cardContentSize
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -88,8 +89,8 @@ import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /** 提醒流程日志，仅在录制开启时写入。 */
 private fun rlog(event: String, detail: String = "") {
@@ -502,7 +503,7 @@ fun CourseReminderScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize()
-                        .overScrollVertical()
+                        .scrollEdge(listState, scrollBehavior)
                         .scrollEndHaptic(
                             hapticFeedbackType = HapticFeedbackType.TextHandleMove
                         )
@@ -1018,32 +1019,42 @@ fun CourseReminderScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = ReminderStr.reminderLeadTime(),
-                        fontSize = 14.sp,
-                        color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    NumberPicker(
-                        value = tempMinutes,
-                        onValueChange = { tempMinutes = it },
-                        range = 1..60,
-                        visibleItemCount = 3,
-                        itemHeight = 44.dp,
-                        label = { ReminderStr.minutesN(it) },
-                        textStyle = NexioTheme.textStyles.title2,
-                        wrapAround = true,
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(132.dp)
-                    )
-                    Text(
-                        text = ReminderStr.reminderSections(),
-                        fontSize = 14.sp,
-                        color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
+                            .height(132.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = ReminderStr.leadTimePrefix(),
+                            fontSize = 17.sp,
+                            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        NumberPicker(
+                            value = tempMinutes,
+                            onValueChange = { tempMinutes = it },
+                            range = 1..60,
+                            visibleItemCount = 3,
+                            itemHeight = 44.dp,
+                            label = { ReminderStr.minutesN(it) },
+                            textStyle = NexioTheme.textStyles.title2,
+                            wrapAround = true,
+                            modifier = Modifier.width(132.dp),
+                        )
+                        Text(
+                            text = ReminderStr.leadTimeSuffix(),
+                            fontSize = 17.sp,
+                            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = if (isAppDarkTheme()) {
+                            Color.White.copy(alpha = 0.1f)
+                        } else {
+                            Color.Black.copy(alpha = 0.06f)
+                        },
                     )
                     Row(
                         modifier = Modifier
