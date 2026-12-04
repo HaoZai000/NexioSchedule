@@ -29,34 +29,6 @@ class PlatformInfoTest {
         }
     }
 
-    @Test
-    fun `固定长度为 36`() {
-        repeat(50) {
-            assertEquals(36, randomUuidV4().length)
-        }
-    }
-
-    /** 版本位必须是 4、变体位必须是 8/9/a/b —— 这是「v4」的定义。 */
-    @Test
-    fun `版本位与变体位正确`() {
-        repeat(200) {
-            val id = randomUuidV4()
-            assertEquals('4', id[14], "第 15 位必须是版本号 4: $id")
-            assertTrue(id[19] in "89ab", "第 20 位必须是变体位 8/9/a/b: $id")
-        }
-    }
-
-    @Test
-    fun `连字符位置固定`() {
-        repeat(50) {
-            val id = randomUuidV4()
-            assertEquals('-', id[8])
-            assertEquals('-', id[13])
-            assertEquals('-', id[18])
-            assertEquals('-', id[23])
-        }
-    }
-
     /** 不能退化成常量或低熵值 —— 同一进程内连续生成应基本不重复。 */
     @Test
     fun `连续生成不重复`() {

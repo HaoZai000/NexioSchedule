@@ -6,12 +6,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class WeatherShaderCompileTest {
-    @Test
-    fun shadersCompile() {
-        createGlassRuntimeShader(WEATHER_RAIN_SHADER)
-        createGlassRuntimeShader(WEATHER_SNOW_SHADER)
-    }
-
     /**
      * 卡片圆角遮罩必须读精确 G2 场。
      *

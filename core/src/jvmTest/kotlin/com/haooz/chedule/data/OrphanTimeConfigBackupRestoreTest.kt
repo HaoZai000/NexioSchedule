@@ -6,7 +6,6 @@ import com.haooz.chedule.data.backup.withValidatedFullScheduleBackup
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.util.jsonToPlainValue
 import com.haooz.chedule.data.util.parseJsonObject
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -53,26 +52,5 @@ class OrphanTimeConfigBackupRestoreTest {
         withValidatedFullScheduleBackup(normalized) { holidayBackup ->
             assertEquals(setOf<String>(), holidayBackup.values.single().entries.keys, "样例无节假日条目")
         }
-    }
-
-    /**
-     * 真实报障文件的校验全链路（41 键，2026-10-10 报障的那份）。
-     * 文件不在时打印警告并跳过，不静默通过；与 RealBackupRoundTripTest 同惯例。
-     */
-    @Test
-    fun `真实备份_20261009_155910 结构校验与解码通过`() {
-        val backupFile = File("C:/Users/43908/Downloads/全部备份_20261009_155910.json")
-        if (!backupFile.exists()) {
-            println("⚠ 跳过：本机没有 ${backupFile.absolutePath}（这份用例依赖真实报障备份）")
-            return
-        }
-        val root = parse(backupFile.readText())
-        assertEquals(41, root.size, "报障备份应为 41 键（键数漂了说明样本换了，用例要跟）")
-
-        val names = validateFullScheduleBackupStructure(root)
-        assertEquals(listOf("大二上"), names)
-
-        val holiday = HolidayManager.decodeBackupData(root)
-        assertEquals(setOf("entries_2026"), holiday.entries.keys)
     }
 }

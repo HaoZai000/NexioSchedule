@@ -5,12 +5,14 @@ import com.haooz.chedule.data.backup.decodeCourses
 import com.haooz.chedule.data.backup.decodeLongList
 import com.haooz.chedule.data.backup.decodeScheduleFolders
 import com.haooz.chedule.data.backup.decodeStringList
+import com.haooz.chedule.data.backup.decodeTimeConfig
 import com.haooz.chedule.data.backup.encodeCourses
 import com.haooz.chedule.data.backup.encodeScheduleFolders
 import com.haooz.chedule.data.backup.encodeStringList
 import com.haooz.chedule.data.backup.encodeTimeConfig
 import com.haooz.chedule.data.backup.parseTimeConfigSnapshotOrNull
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.storage.ScheduleFolder
 import com.haooz.chedule.data.util.jsonToPlainValue
@@ -21,7 +23,8 @@ import kotlin.test.assertTrue
 
 /**
  * 用本机现场生成的 Gson 产物对拍 [ScheduleCodec]，不依赖外部备份文件，保证「Gson 写的老数据能被新解码器读回」随时可验证。
- * 判据同 [ScheduleCodecGsonParityTest]：语义相等（按名字取值、数字归一为 Double），不是逐字相等 —— 字段顺序不是兼容契约（release R8 会重排）。
+ * 判据为语义相等（按名字取值、数字归一为 Double），不是逐字相等 —— 字段顺序不是兼容契约（release R8 会重排）。
+ * 原先依赖本机 `C:/Users/...` 真实备份的对拍已并入本类：有效断言保留，靠外部文件且一直空跑的用例被删除。
  */
 class GsonParitySyntheticTest {
 
@@ -198,5 +201,87 @@ class GsonParitySyntheticTest {
             runCatching { decodeLongList("0,1,2") }.isFailure,
             "非 JSON 必须由调用方分支处理，codec 侧保持抛异常"
         )
+    }
+
+    // ── 以下用例从 ScheduleCodecGsonParityTest 合并：以前一半依赖本机备份才执行 ──
+
+    @Test
+    fun `空数组与字面量 null 在课程文件夹标量列表上都不炸`() {
+        assertTrue(decodeCourses("[]").isEmpty())
+        assertTrue(decodeCourses("null").isEmpty())
+        assertTrue(runCatching { decodeCourses("not json") }.isFailure)
+        assertTrue(runCatching { decodeCourses("""{"a":1}""") }.isFailure)
+        assertTrue(decodeScheduleFolders("[]").isEmpty())
+        assertTrue(decodeScheduleFolders("null").isEmpty())
+        assertTrue(runCatching { decodeScheduleFolders("nope") }.isFailure)
+        assertEquals(listOf(1L, 4L, 8L, 1234567890123L), decodeLongList(gson.toJson(listOf(1L, 4L, 8L, 1234567890123L))))
+    }
+
+    @Test
+    fun `缺字段的 time_config 恢复路径与 Gson 逐字对齐`() {
+        val cases = listOf(
+            """{}""",
+            """{"id":1}""",
+            """{"id":1,"name":null}""",
+            """{"id":1,"morningSections":3}""",
+            """{"id":1,"afternoonSections":0}""",
+            """{"id":1,"classDuration":0}""",
+            """{"id":1,"classDuration":-5}""",
+            """{"id":1,"shortBreak":-1}""",
+            """{"id":1,"sectionTimes":null}""",
+            """{"id":1,"sectionNames":null}""",
+            """{"id":1,"specialBlocks":null}""",
+            """{"id":1,"specialBlocks":[]}""",
+            """{"id":1,"routines":[]}""",
+            """{"id":1,"routines":[{"id":9}]}""",
+            """{"id":1,"routines":[{"id":9,"name":"夏","effectiveMonth":5,"effectiveDay":1}]}""",
+            """{"id":1,"specialBlocks":[{"id":2,"name":"早读"}]}""",
+            """{"id":1,"specialBlocks":[{"id":2,"name":"早读","items":[{"id":3,"name":"周一"}]}]}""",
+            """{"id":1,"routines":[{"id":9,"specialBlocks":null}]}""",
+            """{"id":1,"routines":[{"id":9,"specialBlocks":[]}]}""",
+        )
+        cases.forEach { json ->
+            val theirs = TimeConfig.sanitize(7L, gson.fromJson(json, TimeConfig::class.java))
+            val mine = TimeConfig.sanitize(7L, decodeTimeConfig(json))
+            assertEquals(theirs, mine, "输入: $json")
+        }
+    }
+
+    @Test
+    fun `routines 显式为 null 时本实现比 Gson 更健壮`() {
+        val json = """{"id":1,"routines":null}"""
+        val theirs = runCatching { TimeConfig.sanitize(7L, gson.fromJson(json, TimeConfig::class.java)) }
+        val mine = runCatching { TimeConfig.sanitize(7L, decodeTimeConfig(json)) }
+
+        assertTrue(theirs.isFailure, "Gson 路径在这种数据上会 NPE（既有行为）")
+        assertTrue(mine.isSuccess, "本实现应当容忍它")
+        assertEquals(
+            TimeConfig.sanitize(7L, gson.fromJson("""{"id":1}""", TimeConfig::class.java)),
+            mine.getOrThrow(),
+        )
+        assertEquals(1, mine.getOrThrow().routines.size, "应补种默认作息")
+    }
+
+    @Test
+    fun `SpecialBlock 的 items 为 null 时字段被省略`() {
+        val block = SpecialBlock.fromRaw(mapOf("id" to 2.0, "name" to "早读"))!!
+        assertEquals(null, block.items)
+        val json = encodeTimeConfig(TimeConfig(id = 1L, specialBlocks = listOf(block)))
+        assertTrue(!json.contains("\"items\""), "items 为 null 时不能写出该字段: $json")
+
+        val withItems = SpecialBlock.fromRaw(
+            mapOf("id" to 2.0, "name" to "早读", "items" to listOf(mapOf("id" to 3.0))),
+        )!!
+        val json2 = encodeTimeConfig(TimeConfig(id = 1L, specialBlocks = listOf(withItems)))
+        assertTrue(json2.contains("\"items\""), "items 非 null 时必须写出: $json2")
+        assertTrue(json2.contains("\"startTime\":\"08:00\""), "缺 startTime 时走 fromRaw 的兜底值")
+    }
+
+    @Test
+    fun `time_config 的非法输入与 Gson 行为对齐`() {
+        for (input in listOf("not json", "[]", "null", "1")) {
+            assertTrue(runCatching { decodeTimeConfig(input) }.isFailure, "codec 应拒绝: $input")
+        }
+        assertTrue(runCatching { gson.fromJson("not json", TimeConfig::class.java) }.isFailure)
     }
 }

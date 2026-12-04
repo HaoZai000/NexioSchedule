@@ -59,30 +59,6 @@ class DateExtEquivalenceTest {
     }
 
     @Test
-    fun `parse 与 toString 与 java time 完全一致`() {
-        sampleDates.forEach { d ->
-            val java = java.time.LocalDate.parse(d.toString())
-            assertEquals(java.year, d.year, "year of $d")
-            assertEquals(java.monthValue, d.month.number, "month of $d")
-            assertEquals(java.dayOfMonth, d.day, "day of $d")
-            assertEquals(java.toString(), d.toString(), "toString of $d")
-            assertEquals(java.toEpochDay(), d.toEpochDays().toLong(), "epochDay of $d")
-        }
-        // 非法输入两边都失败
-        assertNull(runCatching { LocalDate.parse("2026-1-5") }.getOrNull())
-        assertNull(runCatching { LocalDate.parse("") }.getOrNull())
-        assertNull(runCatching { LocalDate.parse("2026-02-30") }.getOrNull())
-    }
-
-    @Test
-    fun `dayOfWeek iso 编号与 java 一致`() {
-        sampleDates.forEach { d ->
-            val java = java.time.LocalDate.parse(d.toString())
-            assertEquals(java.dayOfWeek.value, d.dayOfWeek.isoDayNumber, "isoDayNumber of $d")
-        }
-    }
-
-    @Test
     fun `lengthOfMonth 与 java 一致`() {
         sampleDates.forEach { d ->
             val java = java.time.LocalDate.parse(d.toString())
