@@ -52,10 +52,12 @@ import com.haooz.chedule.ui.utils.rememberAppSettingDark
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.FastForward
+import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Background
 import com.haooz.nexioui.icon.extended.Backup
 import com.haooz.nexioui.icon.extended.More
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
@@ -275,6 +277,9 @@ internal fun PageLockedTopBarTheme(
 /**
  * 今日页顶栏。
  *
+ * 与课表页同一形态：没有折叠大标题，始终一条左对齐的小标题（日期 + 星期）。
+ *
+ * @param title 已排版好的文案，见 [ChromeStr.dayTitle]。
  * @param visible 隐藏时 alpha 归零但仍参与测量，保证「更多」占位槽首帧就有位置。
  * @param blurResampleKey 采样层重录的指纹；[blurSampleTrack] 为当前采样位移。
  * @param onMoreSlotTop 上报「更多」占位槽坐标，由页面换算成相对页面根的局部坐标。
@@ -284,8 +289,7 @@ internal fun PageLockedTopBarTheme(
 internal fun TodayTopBar(
     liquidGlassBackdrop: GlassBackdrop?,
     navBarStyle: String,
-    currentDayOfWeek: Int,
-    isToday: Boolean = true,
+    title: String,
     onJumpToDate: () -> Unit = {},
     onEnterCustomize: () -> Unit = {},
     scrollBehavior: SharedScrollBehavior? = null,
@@ -296,6 +300,9 @@ internal fun TodayTopBar(
     onMoreMaterial: (Float) -> Unit = {},
     onMoreExpand: () -> Unit = {},
     titleEndPadding: Dp = 0.dp,
+    /** 周视图没有「点空白处添加」这个入口，顶栏右上角补一个「添加」按钮 */
+    showAdd: Boolean = false,
+    onAdd: () -> Unit = {},
 ) {
     val backdrop = liquidGlassBackdrop ?: return
     val isRail = navBarStyle == "rail"
@@ -303,23 +310,19 @@ internal fun TodayTopBar(
     val hostOwnsTopRight = LocalHostNavigation.current != null ||
         LocalNativeTopBarHost.current?.ownsTopRight == true
     val nativeBarInset = (LocalHostNavigation.current?.topBarInset ?: 0.0).dp
-    val dayOfWeekName = when (currentDayOfWeek) {
-        1 -> CommonStr.weekdayMon()
-        2 -> CommonStr.weekdayTue()
-        3 -> CommonStr.weekdayWed()
-        4 -> CommonStr.weekdayThu()
-        5 -> CommonStr.weekdayFri()
-        6 -> CommonStr.weekdaySat()
-        7 -> CommonStr.weekdaySun()
-        else -> ""
-    }
-    val titleText = if (isToday) ChromeStr.todayIsDow(dayOfWeekName) else dayOfWeekName
-    // 平板：标题避让左侧栏后左对齐，手机仍居中
+    // 左对齐后标题的位置：
+    // - 平板：避让侧轨后留 12dp，不抵消组件自带的 TitlePadding（抵掉会贴到轨道边）
+    // - 手机：16dp + 8dp = 24dp，必须抵消那 28dp，否则文字跑到 44dp
     val titlePadding = Modifier
         .padding(start = LocalChromeStartInset.current)
         .then(
-            if (isRail) tabletNavRailStartPadding().padding(start = 12.dp)
-            else Modifier
+            if (isRail) {
+                tabletNavRailStartPadding().padding(start = 12.dp)
+            } else {
+                Modifier
+                    .padding(start = 24.dp)
+                    .offset(x = -CollapsibleTopAppBarDefaults.TitlePadding)
+            }
         )
     // 渐变遮罩与按钮玻璃读同一个材质实例
     val material = rememberTopBarMaterialState(scrollBehavior)
@@ -335,12 +338,14 @@ internal fun TodayTopBar(
         maskAlpha = material.alpha,
     ) {
         CollapsibleTopAppBar(
-            title = titleText,
-            largeTitle = titleText,
+            title = title,
+            // 没有大标题：滚动不折叠
+            showLargeTitle = false,
             modifier = Modifier.zIndex(1f),
             scrollBehavior = scrollBehavior,
             materialState = material,
-            titleStartAligned = isRail,
+            // 始终左对齐（手机也不再居中）
+            titleStartAligned = true,
             titleModifier = titlePadding.then(
                 if (titleEndPadding > 0.dp) Modifier.padding(end = titleEndPadding) else Modifier
             ),
@@ -356,13 +361,32 @@ internal fun TodayTopBar(
                             shadowAlpha = shadowAlpha,
                             onJumpToDate = onJumpToDate,
                             onEnterCustomize = onEnterCustomize,
+                            showAdd = showAdd,
+                            onAdd = onAdd,
                         )
                     } else {
-                        MoreSlotPlaceholder(
-                            hostOwnsTopRight = hostOwnsTopRight,
-                            onExpand = onMoreExpand,
-                            onSlotTop = onMoreSlotTop,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (showAdd) {
+                                IconButton(
+                                    onClick = onAdd,
+                                    backdrop = backdrop,
+                                    icon = NexioIcons.Add,
+                                    contentDescription = ChromeStr.addEntry(),
+                                    iconSize = 23.dp,
+                                    backdropAlpha = backdropAlpha,
+                                    shadowAlpha = shadowAlpha,
+                                )
+                            }
+                            // 「更多」始终靠最右，菜单对齐用它上报的位置
+                            MoreSlotPlaceholder(
+                                hostOwnsTopRight = hostOwnsTopRight,
+                                onExpand = onMoreExpand,
+                                onSlotTop = onMoreSlotTop,
+                            )
+                        }
                     }
                 }
             },
@@ -370,7 +394,7 @@ internal fun TodayTopBar(
     }
 }
 
-/** 平板右上角的两个玻璃按钮：课程管理已在侧栏，这里只留跳转日期与课表外观。 */
+/** 平板右上角的玻璃按钮：课程管理已在侧栏，这里留添加、跳转日期与课表外观。 */
 @Composable
 private fun RailTopBarActions(
     backdrop: GlassBackdrop,
@@ -378,11 +402,24 @@ private fun RailTopBarActions(
     shadowAlpha: Float,
     onJumpToDate: () -> Unit,
     onEnterCustomize: () -> Unit,
+    showAdd: Boolean = false,
+    onAdd: () -> Unit = {},
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (showAdd) {
+            IconButton(
+                onClick = onAdd,
+                backdrop = backdrop,
+                icon = NexioIcons.Add,
+                contentDescription = ChromeStr.addEntry(),
+                iconSize = 23.dp,
+                backdropAlpha = backdropAlpha,
+                shadowAlpha = shadowAlpha,
+            )
+        }
         IconButton(
             onClick = onJumpToDate,
             backdrop = backdrop,

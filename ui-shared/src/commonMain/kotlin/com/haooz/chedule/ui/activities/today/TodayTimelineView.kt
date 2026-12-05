@@ -44,9 +44,10 @@ import com.haooz.chedule.ui.activities.classschedule.TimelineDayEndMinute
 import com.haooz.chedule.ui.activities.classschedule.TimelineDayStartMinute
 import com.haooz.chedule.ui.activities.classschedule.TimelineAxis
 import com.haooz.chedule.ui.activities.classschedule.TimelineWeek
-import com.haooz.chedule.ui.activities.classschedule.buildAgendaSlots
 import com.haooz.chedule.ui.activities.classschedule.nowMinuteOfDay
+import com.haooz.chedule.ui.activities.classschedule.parseHmMinutes
 import com.haooz.chedule.ui.activities.classschedule.rememberAppMinuteClock
+import com.haooz.chedule.ui.activities.classschedule.rememberTimelinePlacement
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.utils.CourseCardSource
 import kotlin.math.roundToInt
@@ -96,8 +97,18 @@ private data class TodayTimelineSlot(
     val laneCount: Int,
 )
 
+/** 今日页时间轴上的一条：课程与日程共用同一套区间分区，撞时段各占一列。 */
+private data class TodayLaneEntry(
+    val id: String,
+    val startMinute: Int,
+    val endMinute: Int,
+    val course: Course? = null,
+    val agenda: AgendaItem? = null,
+)
+
 private data class TodayTimelineLayout(
-    val slots: List<TodayTimelineSlot>,
+    val courses: List<TodayTimelineSlot>,
+    val agenda: List<TimelineAgendaSlot>,
 )
 
 /**
@@ -105,49 +116,103 @@ private data class TodayTimelineLayout(
  *
  * 课表页的 `buildTimelineWeek` 会把同槽课折成一张代表卡 + 数字角标；今日页要完整展示，
  * 所以这里不复用那套折叠，只把重叠的课横向分栏，非重叠的课仍占满整行。
+ *
+ * 日程与课程同链同分区：各算各的分栏会在撞时段时互相压掉半张，共用一套列号就一人一半。
  */
 private fun buildTodayTimelineLayout(
     courses: List<Course>,
     sectionTimes: Map<Int, String>,
+    agenda: List<AgendaItem>,
 ): TodayTimelineLayout {
-    val timed = timedCourses(courses, sectionTimes)
-    if (timed.isEmpty()) return TodayTimelineLayout(emptyList())
+    val entries = buildList {
+        timedCourses(courses, sectionTimes).forEach { timed ->
+            add(
+                TodayLaneEntry(
+                    id = timed.course.id,
+                    startMinute = timed.startMinute,
+                    endMinute = timed.endMinute,
+                    course = timed.course,
+                )
+            )
+        }
+        agenda.forEach { item ->
+            val range = item.minuteRange() ?: return@forEach
+            add(
+                TodayLaneEntry(
+                    id = item.id,
+                    startMinute = range.first,
+                    endMinute = range.second,
+                    agenda = item,
+                )
+            )
+        }
+    }.sortedWith(compareBy({ it.startMinute }, { it.endMinute }, { it.id }))
+    if (entries.isEmpty()) return TodayTimelineLayout(emptyList(), emptyList())
 
-    val slots = ArrayList<TodayTimelineSlot>(timed.size)
-    overlapChains(timed).forEach { chain ->
+    // 重叠链：相邻两条相交才算同链，首尾相接不算（与 `overlapChains` 同口径）
+    val chains = ArrayList<List<TodayLaneEntry>>()
+    var chain = ArrayList<TodayLaneEntry>()
+    var chainEnd = -1
+    entries.forEach { entry ->
+        if (chain.isEmpty() || entry.startMinute < chainEnd) {
+            chain += entry
+            if (entry.endMinute > chainEnd) chainEnd = entry.endMinute
+        } else {
+            chains += chain
+            chain = arrayListOf(entry)
+            chainEnd = entry.endMinute
+        }
+    }
+    if (chain.isNotEmpty()) chains += chain
+
+    val courseSlots = ArrayList<TodayTimelineSlot>(entries.size)
+    val agendaSlots = ArrayList<TimelineAgendaSlot>(agenda.size)
+    chains.forEach { group ->
         // 区间分区：能复用空出来的列就复用，不能才新开一列，避免链式重叠全挤成 N 列
         val laneEnds = ArrayList<Int>()
-        val lanes = IntArray(chain.size)
-        chain.forEachIndexed { index, item ->
-            val reusable = laneEnds.indexOfFirst { it <= item.startMinute }
+        val lanes = IntArray(group.size)
+        group.forEachIndexed { index, entry ->
+            val reusable = laneEnds.indexOfFirst { it <= entry.startMinute }
             lanes[index] = if (reusable >= 0) {
-                laneEnds[reusable] = item.endMinute
+                laneEnds[reusable] = entry.endMinute
                 reusable
             } else {
-                laneEnds.add(item.endMinute)
+                laneEnds.add(entry.endMinute)
                 laneEnds.lastIndex
             }
         }
-        chain.forEachIndexed { index, item ->
-            slots += TodayTimelineSlot(
-                course = item.course,
-                startMinute = item.startMinute,
-                endMinute = item.endMinute,
-                lane = lanes[index],
-                laneCount = laneEnds.size,
-            )
+        val laneCount = laneEnds.size.coerceAtLeast(1)
+        group.forEachIndexed { index, entry ->
+            val course = entry.course
+            val agendaItem = entry.agenda
+            when {
+                course != null -> courseSlots += TodayTimelineSlot(
+                    course = course,
+                    startMinute = entry.startMinute,
+                    endMinute = entry.endMinute,
+                    lane = lanes[index],
+                    laneCount = laneCount,
+                )
+
+                agendaItem != null -> agendaSlots += TimelineAgendaSlot(
+                    item = agendaItem,
+                    startMinute = entry.startMinute,
+                    endMinute = entry.endMinute,
+                    lane = lanes[index],
+                    laneCount = laneCount,
+                )
+            }
         }
     }
 
-    return TodayTimelineLayout(slots)
+    return TodayTimelineLayout(courseSlots, agendaSlots)
 }
 
 /**
- * 今日页时间轴的**滚动视口**：时间轴自己滚，页面上方那几块（日期 / 格言卡 / 助手卡）钉住不动。
+ * 今日页时间轴的内容段：00:00–24:00 整段一次铺开，自己不滚动。
  *
- * 内容顶部就是 00:00，没有别的东西垫在前面，所以「把现在摆到正中」的目标滚动量可以在测量前
- * 直接算出来 —— 与课表页同一套落位法：先用放置相位位移顶上还没滚过去的那一段（位移 + 真实滚动
- * 恒等于目标值），`scrollTo` 生效后位移自然归零。首帧画的就是最终位置，不闪也不跳。
+ * 滚动交给页面（手机整页、平板右栏），固定卡片悬浮其上，内容可滚到卡片底下、再滚到顶栏底下；
+ * 落位因此在页面层做，见 [todayTimelineTargetScrollPx]。
  */
 @Composable
 internal fun TodayTimelineViewport(
@@ -155,84 +220,60 @@ internal fun TodayTimelineViewport(
     sectionTimes: Map<Int, String>,
     isToday: Boolean,
     style: TodayTimelineStyle,
-    scrollState: ScrollState,
     onCourseClick: (Course, Rect) -> Unit,
     agenda: List<AgendaItem> = emptyList(),
-    onAgendaClick: (AgendaItem) -> Unit = {},
+    onAgendaExpand: (AgendaItem, Rect) -> Unit = { _, _ -> },
     onPendingAdd: (startMinute: Int, durationMinutes: Int) -> Unit = { _, _ -> },
     expandedSourceId: String? = null,
     /** 右侧页面间距：左侧刻度贴边不动，只给卡片区右边留出边距 */
     endPadding: Dp = 0.dp,
     /**
      * 底部留白：24:00 之后还要能再往上滚这么一段，滚到底时最后一条刻度不会贴着屏幕边。
-     * 取课表页同一个 `endSpacer`，两页滚到底的手感才一致（高度不进居中计算，只在内容尾部补）。
+     * 取课表页同一个 `endSpacer`，两页滚到底的手感才一致。
      */
     bottomPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier) {
-        val density = LocalDensity.current
-        val viewportHeightPx = if (maxHeight.value.isFinite()) {
-            with(density) { maxHeight.roundToPx() }
-        } else {
-            0
-        }
-        // 只有「今天」需要落位：别的日子没有「现在」这条线，老老实实从 00:00 开始
-        val targetScrollPx = remember(viewportHeightPx, isToday) {
-            if (!isToday) return@remember 0
-            val nowOffsetPx = (nowMinuteOfDay() * with(density) { MinuteHeight.toPx() }).roundToInt()
-            (nowOffsetPx - viewportHeightPx / 2).coerceAtLeast(0)
-        }
-        val handoff = remember { intArrayOf(targetScrollPx) }
-
-        LaunchedEffect(targetScrollPx) {
-            if (targetScrollPx <= 0 || handoff[0] <= 0) return@LaunchedEffect
-            // 测量前 maxValue 还是 0，此时 scrollTo 会被钳回顶部
-            var guard = 0
-            while (scrollState.maxValue < targetScrollPx && guard++ < 8) {
-                withFrameNanos { }
-            }
-            scrollState.scrollTo(targetScrollPx.coerceAtMost(scrollState.maxValue.coerceAtLeast(0)))
-            handoff[0] = 0
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .offset {
-                    val pending = handoff[0]
-                    val shift = if (pending > 0) (pending - scrollState.value).coerceAtLeast(0) else 0
-                    IntOffset(0, -shift)
-                }
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                TodayTimelineSection(
-                    courses = courses,
-                    sectionTimes = sectionTimes,
-                    isToday = isToday,
-                    style = style,
-                    onCourseClick = onCourseClick,
-                    agenda = agenda,
-                    onAgendaClick = onAgendaClick,
-                    onPendingAdd = onPendingAdd,
-                    expandedSourceId = expandedSourceId,
-                    modifier = Modifier.padding(end = endPadding),
-                )
-                // 底部留白必须加在**滚动内容**里（视口外加 padding 只会缩视口，滚到底反而更贴边）
-                if (bottomPadding > 0.dp) {
-                    Spacer(modifier = Modifier.fillMaxWidth().height(bottomPadding))
-                }
-            }
+    Column(modifier = modifier.fillMaxWidth()) {
+        TodayTimelineSection(
+            courses = courses,
+            sectionTimes = sectionTimes,
+            isToday = isToday,
+            style = style,
+            onCourseClick = onCourseClick,
+            agenda = agenda,
+            onAgendaExpand = onAgendaExpand,
+            onPendingAdd = onPendingAdd,
+            expandedSourceId = expandedSourceId,
+            modifier = Modifier.padding(end = endPadding),
+        )
+        if (bottomPadding > 0.dp) {
+            Spacer(modifier = Modifier.fillMaxWidth().height(bottomPadding))
         }
     }
+}
+
+/**
+ * 时间轴落位目标：把「现在」摆到可见区（顶栏与固定卡片之下那一段）正中。
+ *
+ * 内容从 00:00 起算，滚动值即「滚出视野的分钟数」，所以只看可见高度；
+ * 顶部留白由页面用 padding 承担。
+ */
+internal fun todayTimelineTargetScrollPx(
+    visibleHeightPx: Int,
+    nowMinute: Int,
+    minuteHeightPx: Float,
+): Int {
+    if (visibleHeightPx <= 0) return 0
+    val nowOffset = (nowMinute * minuteHeightPx).roundToInt()
+    return (nowOffset - visibleHeightPx / 2).coerceAtLeast(0)
 }
 
 /**
  * 今日页的时间轴：单列（当天），左侧整点刻度，卡片按真实时长落位。
  *
  * 刻度骨架与课表页共用 [TimelineAxis]；课程卡直接复用课表页 `CourseCard`，
- * 日程卡用 `AgendaTimelineCard`，两者同轴、撞时段时日程让道分栏。
+ * 日程卡 `AgendaTimelineCard` 是同一张卡，两者同链同分区、撞时段各占一列。
  *
  * 点空白先立一张加号卡片，再点它才打开添加弹窗 —— 与课表页时间轴同一套两步交互，
  * 那一步是「确认这里真的要点」，省掉误触。
@@ -246,7 +287,7 @@ internal fun TodayTimelineSection(
     onCourseClick: (Course, Rect) -> Unit,
     /** 当天的日程，按开始时间排好；调用方按日期过滤后传入。 */
     agenda: List<AgendaItem> = emptyList(),
-    onAgendaClick: (AgendaItem) -> Unit = {},
+    onAgendaExpand: (AgendaItem, Rect) -> Unit = { _, _ -> },
     /** 加号卡片被点：起始分钟 + 时长（打开添加弹窗，滑块默认停在「课程」）。 */
     onPendingAdd: (startMinute: Int, durationMinutes: Int) -> Unit = { _, _ -> },
     /** 宿主形变期间要隐藏的源卡 id；仍参与布局与锚点测量，只是不绘制 */
@@ -256,16 +297,11 @@ internal fun TodayTimelineSection(
     // 加号卡片只在本页有效；翻日/换数据不保留（那已经是另一天了）
     var pendingAdd by remember { mutableStateOf<TodayPendingAdd?>(null) }
 
-    // 今日页不折叠冲突课：自己按真实区间算重叠分栏
-    val courseLayout = remember(courses, sectionTimes) {
-        buildTodayTimelineLayout(courses, sectionTimes)
+    // 今日页不折叠冲突课：按真实区间算重叠分栏，日程与课程同链同分区
+    val courseLayout = remember(courses, sectionTimes, agenda) {
+        buildTodayTimelineLayout(courses, sectionTimes, agenda)
     }
-    val agendaSlots = remember(agenda, courseLayout) {
-        buildAgendaSlots(
-            agenda = agenda,
-            courseRanges = courseLayout.slots.map { it.startMinute to it.endMinute },
-        )
-    }
+    val agendaSlots = courseLayout.agenda
     // 与课表页时间轴同口径：整根轴恒为 00:00–24:00，不随当天有几节课伸缩
     val windowStart = TimelineDayStartMinute
     val windowEnd = TimelineDayEndMinute
@@ -300,7 +336,7 @@ internal fun TodayTimelineSection(
                             val minute =
                                 windowStart + (offset.y / minuteHeightPx).toInt()
                             if (minute !in windowStart..<windowEnd) return@detectTapGestures
-                            if (courseLayout.slots.any {
+                            if (courseLayout.courses.any {
                                     minute >= it.startMinute && minute < it.endMinute
                                 }
                             ) {
@@ -322,18 +358,14 @@ internal fun TodayTimelineSection(
                         }
                     }
             )
-            TodayTimelineCards(
-                slots = courseLayout.slots,
+            TodayTimelineCardLayer(
+                courseSlots = courseLayout.courses,
+                agendaSlots = agendaSlots,
                 windowStart = windowStart,
                 style = style,
                 onCourseClick = onCourseClick,
+                onAgendaExpand = onAgendaExpand,
                 expandedSourceId = expandedSourceId,
-            )
-            TodayAgendaCards(
-                slots = agendaSlots,
-                windowStart = windowStart,
-                style = style,
-                onAgendaClick = onAgendaClick,
             )
             pendingAdd?.let { add ->
                 val startMinute = (add.centerMinute - add.durationMinutes / 2)
@@ -373,8 +405,9 @@ private fun todaySectionMinutes(
     minute: Int,
 ): Int {
     val sections = sectionTimes.values.mapNotNull { text ->
-        val start = parseMinutesOrNull(text.substringBefore('-').trim()) ?: return@mapNotNull null
-        val end = parseMinutesOrNull(text.substringAfter('-').trim()) ?: return@mapNotNull null
+        // 与课表页同口径，允许 24:00（写全天最后一节时不退回 45 分钟）
+        val start = parseHmMinutes(text.substringBefore('-').trim()) ?: return@mapNotNull null
+        val end = parseHmMinutes(text.substringAfter('-').trim()) ?: return@mapNotNull null
         start to end
     }.sortedBy { it.first }
     // 节内取该节；落在节间空隙取紧接着的后一节；晚于末节归末节
@@ -384,72 +417,87 @@ private fun todaySectionMinutes(
     return hit?.let { (it.second - it.first).takeIf { d -> d in 5..300 } } ?: 45
 }
 
-private fun parseMinutesOrNull(text: String): Int? {
-    val parts = text.split(':')
-    if (parts.size != 2) return null
-    val h = parts[0].toIntOrNull() ?: return null
-    val m = parts[1].toIntOrNull() ?: return null
-    if (h !in 0..23 || m !in 0..59) return null
-    return h * 60 + m
-}
+/**
+ * 时间轴卡片层：课程与日程同一层、同一条绘制序列。
+ *
+ * 绘制顺序只认开始时间（越早越晚画、越在上），同时间按 id；浮层 sourceLayerOrder 同规则。
+ */
+private data class TodayLayerEntry(
+    val startMinute: Int,
+    val endMinute: Int,
+    val id: String,
+    val course: TodayTimelineSlot? = null,
+    val agenda: TimelineAgendaSlot? = null,
+)
 
-/** 当天的课按真实时间落位；重叠的课在同一时段左右分栏，各自完整显示。 */
 @Composable
-private fun TodayTimelineCards(
-    slots: List<TodayTimelineSlot>,
+private fun TodayTimelineCardLayer(
+    courseSlots: List<TodayTimelineSlot>,
+    agendaSlots: List<TimelineAgendaSlot>,
     windowStart: Int,
     style: TodayTimelineStyle,
     onCourseClick: (Course, Rect) -> Unit,
+    onAgendaExpand: (AgendaItem, Rect) -> Unit,
     expandedSourceId: String?,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-        slots.forEachIndexed { index, slot ->
-            val top = MinuteHeight * ((slot.startMinute - windowStart).toFloat())
-            val heightDp = (MinuteHeight * ((slot.endMinute - slot.startMinute).toFloat()))
-                .value.coerceAtLeast(MIN_CARD_HEIGHT_DP)
-            val laneWidth = maxWidth / slot.laneCount.toFloat()
-            TodayTimelineCard(
-                slot = slot,
-                style = style,
-                captureOrder = index,
-                // CourseCard 自己上报的是卡面（去内边距后）的 root 矩形，正好给展开形变当起点
-                onClick = { anchor -> onCourseClick(slot.course, anchor) },
-                modifier = Modifier
-                    .alpha(if (slot.course.id == expandedSourceId) 0f else 1f)
-                    .width(laneWidth)
-                    .offset(x = laneWidth * slot.lane.toFloat(), y = top),
-            )
-        }
+    if (courseSlots.isEmpty() && agendaSlots.isEmpty()) return
+    val entries = remember(courseSlots, agendaSlots) {
+        buildList {
+            courseSlots.forEach {
+                add(TodayLayerEntry(it.startMinute, it.endMinute, it.course.id, course = it))
+            }
+            agendaSlots.forEach {
+                add(TodayLayerEntry(it.startMinute, it.endMinute, it.item.id, agenda = it))
+            }
+        }.sortedWith(compareByDescending<TodayLayerEntry> { it.startMinute }.thenBy { it.id })
     }
-}
-
-/** 日程卡层：与课程同轴，撞时段时按分栏让道。 */
-@Composable
-private fun TodayAgendaCards(
-    slots: List<TimelineAgendaSlot>,
-    windowStart: Int,
-    style: TodayTimelineStyle,
-    onAgendaClick: (AgendaItem) -> Unit,
-) {
-    if (slots.isEmpty()) return
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-        slots.forEach { slot ->
-            val top = MinuteHeight * ((slot.startMinute - windowStart).toFloat())
-            val heightDp = (MinuteHeight * ((slot.endMinute - slot.startMinute).toFloat()))
+        entries.forEachIndexed { order, entry ->
+            val top = MinuteHeight * ((entry.startMinute - windowStart).toFloat())
+            val heightDp = (MinuteHeight * ((entry.endMinute - entry.startMinute).toFloat()))
                 .value.coerceAtLeast(MIN_CARD_HEIGHT_DP)
-            val laneWidth = maxWidth / slot.laneCount.toFloat()
-            AgendaTimelineCard(
-                item = slot.item,
-                startMinute = slot.startMinute,
-                endMinute = slot.endMinute,
-                isDark = style.isDark,
-                cardCornerRadius = style.cornerRadius,
-                onClick = { onAgendaClick(slot.item) },
-                modifier = Modifier
-                    .width(laneWidth)
-                    .offset(x = laneWidth * slot.lane.toFloat(), y = top)
-                    .height(heightDp.dp),
-            )
+            val laneCount = (entry.course?.laneCount ?: entry.agenda?.laneCount ?: 1)
+            val lane = entry.course?.lane ?: entry.agenda?.lane ?: 0
+            val laneWidth = maxWidth / laneCount.toFloat()
+            val cardModifier = Modifier
+                .width(laneWidth)
+                .offset(x = laneWidth * lane.toFloat(), y = top)
+            val course = entry.course
+            val agenda = entry.agenda
+            if (course != null) {
+                TodayTimelineCard(
+                    slot = course,
+                    style = style,
+                    captureOrder = order,
+                    onClick = { anchor -> onCourseClick(course.course, anchor) },
+                    modifier = cardModifier
+                        .alpha(if (course.course.id == expandedSourceId) 0f else 1f),
+                )
+            } else if (agenda != null) {
+                AgendaTimelineCard(
+                    item = agenda.item,
+                    startMinute = agenda.startMinute,
+                    endMinute = agenda.endMinute,
+                    isDark = style.isDark,
+                    cardCornerRadius = style.cornerRadius,
+                    cardHeightDp = heightDp,
+                    isTablet = style.isTablet,
+                    softGlassSurface = style.softGlassSurface,
+                    cardAlpha = style.cardAlpha,
+                    cardSurfaceAlpha = style.cardSurfaceAlpha,
+                    solidBackingColor = style.solidBackingColor,
+                    cardContentAlignment = style.cardContentAlignment,
+                    cardTextColor = style.cardTextColor,
+                    cardTextScale = style.cardTextScale,
+                    showLocation = style.showClassroom,
+                    showNote = style.showTeacher,
+                    captureSource = CourseCardSource.Today,
+                    sourceOrder = order,
+                    onClick = { anchor -> onAgendaExpand(agenda.item, anchor) },
+                    modifier = cardModifier
+                        .alpha(if (agenda.item.id == expandedSourceId) 0f else 1f),
+                )
+            }
         }
     }
 }

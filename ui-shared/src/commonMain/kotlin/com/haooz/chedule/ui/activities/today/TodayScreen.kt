@@ -1,5 +1,13 @@
 package com.haooz.chedule.ui.activities.today
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import com.haooz.chedule.ui.activities.classschedule.MinuteHeight
+import com.haooz.chedule.ui.activities.classschedule.nowMinuteOfDay
+import com.haooz.chedule.ui.activities.classschedule.rememberTimelinePlacement
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -47,8 +55,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -72,12 +82,12 @@ import com.haooz.chedule.data.holiday.HolidayCountdown
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.CourseScheduleDateBounds
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.util.coursePeriodCompleted
 import com.haooz.chedule.data.util.coursePeriodOngoing
-import com.haooz.chedule.data.util.formatChineseDate
 import com.haooz.chedule.data.util.lengthOfMonth
 import com.haooz.chedule.data.util.localDateTimeAt
 import com.haooz.chedule.data.util.millisBetween
@@ -85,13 +95,15 @@ import com.haooz.chedule.data.util.nowLocalTime
 import com.haooz.chedule.data.util.parseHourMinute
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.todayLocalDate
-import com.haooz.chedule.i18n.AgendaStr
+import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.i18n.TodayStr
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.classschedule.minuteText
+import com.haooz.chedule.ui.activities.classschedule.parseHmMinutes
 import com.haooz.chedule.ui.activities.classschedule.sectionAtMinute
+import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.activities.main.MorePopupMenus
 import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
 import com.haooz.chedule.ui.activities.main.PageMoreMenuState
@@ -100,6 +112,7 @@ import com.haooz.chedule.ui.activities.main.TodayTopBar
 import com.haooz.chedule.ui.activities.main.jumpToPageSmoothly
 import com.haooz.chedule.ui.screens.CourseExpandRequest
 import com.haooz.chedule.ui.screens.CourseExpandOverlay
+import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.screens.ExpandAxisMode
 import com.haooz.chedule.ui.components.withNoteSaved
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
@@ -109,6 +122,7 @@ import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.tabletNavSamplingSignal
 import com.haooz.chedule.ui.components.LocalPageStartPadding
+import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.LocalSoftGlassSurface
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
@@ -226,6 +240,31 @@ private val HeaderFoldOnlyFling = object : FlingBehavior {
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float = 0f
 }
 
+/**
+ * 时间轴跨天共享的滚动量。
+ *
+ * 时间轴恒为 00:00–24:00，每天的轴一模一样，所以「翻到明天」应当接着当前时刻往下看。
+ * 每页各持一份从 0 起算的滚动状态时，新页要等落位那几帧才到「现在」，看起来就是从 0 点开始。
+ *
+ * [placed] 记「这一轮已经为时间轴定过位」：落过一次之后，任何一页重建（跳日、跨多页翻）
+ * 都读 [value] 复原，不再把用户拽回「现在」。
+ */
+private class TimelineScrollMemory {
+    var placed: Boolean = false
+    var value: Int = 0
+}
+
+/**
+ * 周视图列表跨天共享的滚动位置。
+ *
+ * 列表没有时间刻度，翻到新的一天从原位接着看仍然比从顶部重来自然；
+ * 又没有「落位」这回事，所以不需要 [TimelineScrollMemory.placed] 那样的开关。
+ */
+private class ListScrollMemory {
+    var index: Int = 0
+    var offset: Int = 0
+}
+
 // 冲突组的竖脊 / 圆点共用同一条 6dp 槽位，中心严格对齐
 private val TodayConflictSpineWidth = 3.dp
 private val TodayConflictDotSize = 6.dp
@@ -246,6 +285,8 @@ fun BlurCard(
     captureKey: String? = null,
     /** 本页的绘制序（0 = 最底），浮层还原遮挡关系用；-1 表示不参与。 */
     captureOrder: Int = -1,
+    /** 非空时在卡片左内缘画一道实色竖条（日程卡专用） */
+    leftBarColor: Color? = null,
     content: @Composable () -> Unit
 ) {
     val softGlass = LocalSoftGlassSurface.current
@@ -257,6 +298,19 @@ fun BlurCard(
         rememberCourseCardCapture(captureKey, CourseCardSource.Today, captureOrder)
     }
     val captureModifier = if (capture == null) Modifier else Modifier.courseCardCapture(capture)
+    // 竖条画在内容之后，只占左边 3dp，文字已让开
+    val barShape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
+    val barModifier = if (leftBarColor == null) {
+        Modifier
+    } else {
+        // 先按卡片形状裁一层：方头竖条贴边，溢出被圆角吃掉
+        Modifier
+            .clip(barShape)
+            .drawWithContent {
+                drawContent()
+                drawRect(color = leftBarColor, size = Size(3.dp.toPx(), size.height))
+            }
+    }
 
     if (softGlass != null) {
         val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
@@ -284,13 +338,14 @@ fun BlurCard(
                 .onGloballyPositioned { glassOrigin[0] = it.positionInWindow() }
                 .then(softGlassModifier)
                 .background(flatSurfaceColor, shape)
+                .then(barModifier)
         ) {
             content()
         }
     } else {
         Card(
             cornerRadius = cornerRadius,
-            modifier = modifier.then(captureModifier),
+            modifier = modifier.then(captureModifier).then(barModifier),
             insideMargin = PaddingValues(0.dp)
         ) {
             content()
@@ -453,6 +508,8 @@ fun TodayScreen(
     onCourseExpand: ((
         courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
     ) -> Unit)? = null,
+    /** 点日程卡：与课程同一套展开浮层；null 时本页自建浮层 */
+    onAgendaExpand: ((item: AgendaItem, anchor: Rect, week: Int) -> Unit)? = null,
     expandedCourseIds: Set<String> = emptySet(),
     /** 翻日位置来源。 */
     pageState: PageSwitchState,
@@ -576,11 +633,12 @@ fun TodayScreen(
     var expandedCardRequest by remember { mutableStateOf<CourseExpandRequest?>(null) }
     var ownExpandedIds by remember { mutableStateOf(emptySet<String>()) }
     val expandGeneration = remember { intArrayOf(0) }
+    // 今日页展开始终单卡：一整天摊在眼前，点哪张展开哪张（摊开一摞是课表页的事）
     val expandTodayCourse: (Course, Rect, Int) -> Unit = { course, anchor, week ->
-        val courses = listOf(course)
-        val ids = courses.map { it.id }
+        val cards = listOf(course)
+        val ids = listOf(course.id)
         if (onCourseExpand != null) {
-            onCourseExpand(courses, anchor, week, ids)
+            onCourseExpand(cards, anchor, week, ids)
         } else {
             val generation = ++expandGeneration[0]
             scope.launch {
@@ -593,7 +651,7 @@ fun TodayScreen(
                 )
                 ownExpandedIds = sourceAnchors.keys
                 expandedCardRequest = CourseExpandRequest(
-                    courses = courses,
+                    courses = cards,
                     anchor = anchor,
                     viewingWeek = week,
                     sourceAnchors = sourceAnchors,
@@ -614,6 +672,46 @@ fun TodayScreen(
                     },
                     // 展开窄卡排版跟随原卡片的外观设置
                     cardContentAlignment = effectiveAppearance.cardContentAlignment,
+                    agendas = agendaItems.filter { it.id in ids }.associateBy { it.id },
+                )
+            }
+        }
+    }
+    val expandTodayAgenda: (AgendaItem, Rect, Int) -> Unit = { item, anchor, week ->
+        // 与课程同一条链路，单卡口径也一样
+        val card = item.toExpandCourse(week)
+        val cards = listOf(card)
+        val ids = listOf(card.id)
+        if (onCourseExpand != null) {
+            onCourseExpand(cards, anchor, week, ids)
+        } else {
+            val generation = ++expandGeneration[0]
+            scope.launch {
+                val shots = captureCourseCards(
+                    captureRegistry, ids, anchor, preferredSource = CourseCardSource.Today,
+                )
+                if (generation != expandGeneration[0]) return@launch
+                val sourceAnchors = courseCardRects(
+                    captureRegistry, ids, anchor, preferredSource = CourseCardSource.Today,
+                )
+                ownExpandedIds = sourceAnchors.keys
+                expandedCardRequest = CourseExpandRequest(
+                    courses = cards,
+                    anchor = anchor,
+                    viewingWeek = week,
+                    sourceAnchors = sourceAnchors,
+                    cardShots = shots,
+                    sourceLayerOrder = courseCardLayerOrder(
+                        captureRegistry, ids, anchor, CourseCardSource.Today, ids,
+                    ),
+                    sourceCornerRadius = if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+                        timelineCardCornerRadiusDp
+                    } else {
+                        TodayCardCornerRadius
+                    },
+                    axisMode = ExpandAxisMode.TIMELINE,
+                    cardContentAlignment = effectiveAppearance.cardContentAlignment,
+                    agendas = agendaItems.filter { it.id in ids }.associateBy { it.id },
                 )
             }
         }
@@ -803,6 +901,11 @@ fun TodayScreen(
             NexioTheme.colorScheme.surface
         }
     ) { paddingValues ->
+        // 跨天共享的纵向滚动量。今日页的时间轴恒为 00:00–24:00，每天的轴长得一模一样，
+        // 所以「翻到明天」应当接着当前时刻看；每页各持一份滚动状态的话，新页会从 0 起算，
+        // 落位那几帧就露在 00:00 上。这两个对象活在 pager 之外，页面重建也读得到。
+        val timelineScrollMemory = remember { TimelineScrollMemory() }
+        val listScrollMemory = remember { ListScrollMemory() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -827,14 +930,24 @@ fun TodayScreen(
                 // 邻页停在顶部、位置恒为 0，不能让它抢走「内容已滚到顶栏下面」这个结论。
                 val pageEdge =
                     if (page == pageState.currentPage) settingsScrollBehavior?.edge else null
-                val pageListState = remember(page) { LazyListState() }
-                // 时间轴模式下时间轴自己的滚动状态：上方几块固定，只有它滚
-                val pageTimelineScroll = remember(page) { ScrollState(0) }
+                val isActivePage = page == pageState.currentPage
+                val pageListState = remember(page) {
+                    LazyListState(
+                        firstVisibleItemIndex = listScrollMemory.index,
+                        firstVisibleItemScrollOffset = listScrollMemory.offset,
+                    )
+                }
+                // 时间轴模式下时间轴自己的滚动状态：上方几块固定，只有它滚。
+                // 初值取共享量：重建出来的页（跳日、跨多页翻）直接落在原位置。
+                val pageTimelineScroll = remember(page) {
+                    ScrollState(timelineScrollMemory.value)
+                }
                 // 上方固定卡的手势源：只产出手势、不消费位移（见文件顶部的 HeaderGestureState）。
                 // 拖动卡片只会折叠/展开顶栏，绝不会带动时间轴。
                 SideEffect { currentListState.value = pageListState }
                 SideEffect { currentTimelineScroll.value = pageTimelineScroll }
-                // 只把当前页的滚动状态报给 Activity（顶栏折叠 / 液态玻璃重录）
+                // 只把当前页的滚动状态报给 Activity（顶栏折叠 / 液态玻璃重录），
+                // 顺手把位置记进跨天共享量：翻到别的天接着这一处看。
                 LaunchedEffect(pageListState, page) {
                     snapshotFlow {
                         Triple(
@@ -847,7 +960,26 @@ fun TodayScreen(
                             onListScrollInProgress(scrolling)
                             // 停滑时上报最后一帧 offset
                             onScrollYChanged(offset)
+                            // 只在真正滚动时记：静止的发射也带着「从共享量复制来的」旧值，
+                            // 写回去会把另一页刚存下的位置盖掉
+                            if (scrolling) {
+                                listScrollMemory.index = pageListState.firstVisibleItemIndex
+                                listScrollMemory.offset = offset
+                            }
                         }
+                    }
+                }
+                // 预组合的邻页建得比当前页早，它读到的共享量可能已经过时；
+                // 翻到这一页时把位置对齐过去（首帧就是原位，不用等落位）。
+                LaunchedEffect(page, isActivePage) {
+                    if (!isActivePage) return@LaunchedEffect
+                    val drifted = listScrollMemory.index != pageListState.firstVisibleItemIndex ||
+                        listScrollMemory.offset != pageListState.firstVisibleItemScrollOffset
+                    if (drifted) {
+                        pageListState.scrollToItem(
+                            listScrollMemory.index,
+                            listScrollMemory.offset,
+                        )
                     }
                 }
                 // 时间轴模式同理：滚动发生在时间轴自己身上，顶栏材质 / 玻璃重录照样要跟着它
@@ -862,7 +994,19 @@ fun TodayScreen(
                         if (p == pageState.currentPage) {
                             onListScrollInProgress(scrolling)
                             onScrollYChanged(offset)
+                            // 落位后的位置与用户滚动都记这里。没落位之前的 0 不记 ——
+                            // 那是「还没就位」，不是用户的选择。
+                            if (timelineScrollMemory.placed) {
+                                timelineScrollMemory.value = offset
+                            }
                         }
+                    }
+                }
+                // 与列表同理：落到这一页时把时间轴对到共享位置
+                LaunchedEffect(page, isActivePage) {
+                    if (!isActivePage || !timelineScrollMemory.placed) return@LaunchedEffect
+                    if (pageTimelineScroll.value != timelineScrollMemory.value) {
+                        pageTimelineScroll.scrollTo(timelineScrollMemory.value)
                     }
                 }
                 val pageDate = currentLocalDate.plusDays((page - MAX_DATE_OFFSET).toLong())
@@ -917,19 +1061,43 @@ fun TodayScreen(
                     val key = pageDate.toString()
                     agendaItems.filter { it.date == key }
                 }
-                val coursePeriods = remember(pageCourses, sectionTimes, morningSections, afternoonSections) {
-                    pageCourses.associateWith {
+                // 周视图里日程就是「自定义时间的课」：合成 Course（沿用日程 id，浮层据此认回
+                // 日程语义）后按开始时刻插进当天序列，顺序即时间轴顺序，不再单开日程分区。
+                val agendaById = remember(pageAgenda) { pageAgenda.associateBy { it.id } }
+                val listCards = remember(pageCourses, pageAgenda, displayWeek, sectionTimes) {
+                    (pageCourses + pageAgenda.map { agenda ->
+                        // 列表卡要显示备注；这份 copy 只用于列表渲染，不会流回浮层
+                        agenda.toExpandCourse(displayWeek).copy(note = agenda.note)
+                    })
+                        .sortedWith(
+                            compareBy<Course> {
+                                CourseTimeResolver.minuteRange(it, sectionTimes)?.first
+                                    ?: Int.MAX_VALUE
+                            }.thenBy {
+                                CourseTimeResolver.minuteRange(it, sectionTimes)?.second
+                                    ?: Int.MAX_VALUE
+                            }.thenBy { it.id }
+                        )
+                }
+                val coursePeriods = remember(listCards, sectionTimes, morningSections, afternoonSections) {
+                    listCards.associateWith {
                         it.periodIndex(sectionTimes, morningSections, afternoonSections)
                     }
                 }
-                val morningCourses = remember(pageCourses, coursePeriods) {
-                    pageCourses.filter { coursePeriods[it] == Course.PERIOD_MORNING }
+                val morningCourses = remember(listCards, coursePeriods) {
+                    listCards.filter { coursePeriods[it] == Course.PERIOD_MORNING }
                 }
-                val afternoonCourses = remember(pageCourses, coursePeriods) {
-                    pageCourses.filter { coursePeriods[it] == Course.PERIOD_AFTERNOON }
+                val afternoonCourses = remember(listCards, coursePeriods) {
+                    listCards.filter { coursePeriods[it] == Course.PERIOD_AFTERNOON }
                 }
-                val eveningCourses = remember(pageCourses, coursePeriods) {
-                    pageCourses.filter { coursePeriods[it] == Course.PERIOD_EVENING }
+                val eveningCourses = remember(listCards, coursePeriods) {
+                    listCards.filter { coursePeriods[it] == Course.PERIOD_EVENING }
+                }
+                // 点列表里的卡：日程走日程展开（详情卡带日期徽标与竖条），普通课照旧
+                val openListCard: (Course, Rect, Int) -> Unit = { card, anchor, week ->
+                    val item = agendaById[card.id]
+                    if (item != null) expandTodayAgenda(item, anchor, week)
+                    else expandTodayCourse(card, anchor, week)
                 }
                 // 冲突按全天一起判定；上午 / 下午 / 晚上只决定展示顺序，不参与判定
                 val todayConflicts = remember(pageCourses, sectionTimes) {
@@ -1049,8 +1217,6 @@ fun TodayScreen(
                     }
                 }
 
-                val dateText = remember(pageDate) { pageDate.formatChineseDate() }
-
                 if (isTablet) {
                     Row(
                         modifier = Modifier
@@ -1067,29 +1233,21 @@ fun TodayScreen(
                                 .weight(1f)
                                 .padding(
                                     top = paddingValues.calculateTopPadding() +
-                                        CollapsibleTopAppBarDefaults.CollapsedHeight,
+                                        CollapsibleTopAppBarDefaults.CollapsedHeight +
+                                        pageTopExtra(isTablet, hasSmallTitle = false),
                                     bottom = nativeChromeInset?.plus(8.dp) ?: 60.dp
                                 )
                                 // 布局期补展开高度，避免组合期读 currentHeightPx
                                 .collapsibleTopInset(settingsScrollBehavior)
                         ) {
-                            Column(modifier = Modifier.padding(start = 16.dp, top = 8.dp)) {
+                            if (isPageToday && holidayCountdownText != null) {
                                 Text(
-                                    text = dateText,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = NexioTheme.colorScheme.onSurface,
+                                    text = holidayCountdownText,
+                                    fontSize = 14.sp,
+                                    color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
                                 )
-                                if (isPageToday && holidayCountdownText != null) {
-                                    Text(
-                                        text = holidayCountdownText,
-                                        fontSize = 14.sp,
-                                        color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
-                                }
                             }
-                            Spacer(modifier = Modifier.height(12.dp))
                             QuoteCard(
                                 pageDate = pageDate,
                                 todayCourses = if (isPageToday) pageCourses else emptyList(),
@@ -1112,41 +1270,61 @@ fun TodayScreen(
                                 )
                             }
                         }
-                        if (scheduleViewMode == ScheduleViewMode.TIMELINE &&
-                            (pageCourses.isNotEmpty() || pageAgenda.isNotEmpty())
-                        ) {
-                            // 时间轴模式：左边那列本来就钉住，右列只有时间轴自己滚
-                            Box(
+                        if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+                            BoxWithConstraints(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .overScrollVertical(pageEdge),
                             ) {
-                                TodayTimelineViewport(
-                                    courses = pageCourses,
-                                    sectionTimes = sectionTimes,
-                                    isToday = isPageToday,
-                                    style = timelineCardStyle.copy(
-                                        isHoliday = pageResolution.isHolidayDate,
-                                        isWorkSwap = pageResolution.isWorkSwap,
-                                    ),
-                                    scrollState = pageTimelineScroll,
-                                    onCourseClick = { course, anchor ->
-                                        expandTodayCourse(course, anchor, displayWeek)
-                                    },
-                                    agenda = pageAgenda,
-                                    onAgendaClick = { item -> viewModel.showEditAgendaDialog(item) },
-                                    onPendingAdd = { startMinute, durationMinutes ->
-                                        openTodayPendingAdd(
-                                            viewModel, pageDate, sectionTimes,
-                                            startMinute, durationMinutes,
+                                val density = LocalDensity.current
+                                // 右列没有悬浮卡片，顶距只到 pageTopExtra 档，与左栏第一张卡对齐
+                                val topInset = paddingValues.calculateTopPadding() +
+                                    CollapsibleTopAppBarDefaults.CollapsedHeight +
+                                    pageTopExtra(isTablet, hasSmallTitle = false)
+                                val topInsetPx = with(density) { topInset.toPx() }
+                                val visiblePx = (constraints.maxHeight - topInsetPx).roundToInt()
+                                val minuteHeightPx = with(density) { MinuteHeight.toPx() }
+                                val targetScrollPx = remember(visiblePx, isPageToday) {
+                                    if (!isPageToday) {
+                                        0
+                                    } else {
+                                        todayTimelineTargetScrollPx(
+                                            visibleHeightPx = visiblePx,
+                                            nowMinute = nowMinuteOfDay(),
+                                            minuteHeightPx = minuteHeightPx,
                                         )
+                                    }
+                                }
+                                val handoffPending = rememberTimelinePlacement(
+                                    scrollState = pageTimelineScroll,
+                                    // 已经为这一天（或别的天）落过位：沿用共享量，
+                                    // 不再把用户拽回「现在」
+                                    targetScrollPx = if (timelineScrollMemory.placed) 0 else targetScrollPx,
+                                    onPlaced = { settled ->
+                                        timelineScrollMemory.placed = true
+                                        timelineScrollMemory.value = settled
                                     },
-                                    expandedSourceId = expandedSourceId,
-                                    endPadding = tabletHorizontalPadding,
-                                    bottomPadding = nativeChromeInset?.plus(80.dp) ?: 175.dp,
+                                )
+                                Column(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .verticalScroll(pageTimelineScroll)
+                                        .then(
+                                            if (handoffPending > 0) {
+                                                Modifier.offset {
+                                                    val limit = pageTimelineScroll.maxValue
+                                                    val settled = if (limit > 0) {
+                                                        handoffPending.coerceAtMost(limit)
+                                                    } else {
+                                                        handoffPending
+                                                    }
+                                                    IntOffset(0, pageTimelineScroll.value - settled)
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                         .collapsibleTopInset(settingsScrollBehavior)
                                         // 回弹归外层 Box，这里只把时间轴的真实位置报上去
                                         .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
@@ -1158,11 +1336,34 @@ fun TodayScreen(
                                         .scrollEndHaptic(
                                             hapticFeedbackType = HapticFeedbackType.TextHandleMove
                                         )
-                                        .padding(
-                                            top = paddingValues.calculateTopPadding() +
-                                                CollapsibleTopAppBarDefaults.CollapsedHeight + 14.dp
+                                        .padding(top = topInset)
+                                ) {
+                                    TodayTimelineViewport(
+                                        courses = pageCourses,
+                                        sectionTimes = sectionTimes,
+                                        isToday = isPageToday,
+                                        style = timelineCardStyle.copy(
+                                            isHoliday = pageResolution.isHolidayDate,
+                                            isWorkSwap = pageResolution.isWorkSwap,
                                         ),
-                                )
+                                        onCourseClick = { course, anchor ->
+                                            expandTodayCourse(course, anchor, displayWeek)
+                                        },
+                                        agenda = pageAgenda,
+                                        onAgendaExpand = { item, anchor ->
+                                            expandTodayAgenda(item, anchor, displayWeek)
+                                        },
+                                        onPendingAdd = { startMinute, durationMinutes ->
+                                            openTodayPendingAdd(
+                                                viewModel, pageDate, sectionTimes,
+                                                startMinute, durationMinutes,
+                                            )
+                                        },
+                                        expandedSourceId = expandedSourceId,
+                                        endPadding = tabletHorizontalPadding,
+                                        bottomPadding = nativeChromeInset?.plus(80.dp) ?: 175.dp,
+                                    )
+                                }
                             }
                         } else {
                             LazyColumn(
@@ -1180,170 +1381,225 @@ fun TodayScreen(
                                     ),
                                 contentPadding = PaddingValues(
                                     top = paddingValues.calculateTopPadding() +
-                                        CollapsibleTopAppBarDefaults.CollapsedHeight + 14.dp,
+                                        CollapsibleTopAppBarDefaults.CollapsedHeight +
+                                        pageTopExtra(isTablet, hasSmallTitle = false),
                                     bottom = nativeChromeInset?.plus(24.dp) ?: 120.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                addTodayAgendaSection(
-                                    pageAgenda, courseCardOpacity, 16.dp,
-                                    onAgendaClick = { item -> viewModel.showEditAgendaDialog(item) },
-                                )
                                 addCourseSections(morningCourses, afternoonCourses, eveningCourses, pageCourses, isPageToday, pageDate,
                                     displayWeek, sectionTimes, courseCardOpacity, showClassroom, showTeacher,
                                     conflicts = todayConflicts,
-                                    onCourseExpand = expandTodayCourse,
+                                    onCourseExpand = openListCard,
                                     expandedSourceId = expandedSourceId,
-                                    isHolidayDate = pageResolution.isHolidayDate)
+                                    isHolidayDate = pageResolution.isHolidayDate,
+                                    pageAgenda = pageAgenda,
+                                    agendaById = agendaById)
                             }
                         }
                     }
-                } else if (scheduleViewMode == ScheduleViewMode.TIMELINE &&
-                    (pageCourses.isNotEmpty() || pageAgenda.isNotEmpty())
-                ) {
-                    // 时间轴模式：上面几块（日期 / 格言卡 / 助手卡）钉住不动，只有时间轴自己滚。
-                    // 手势链由内到外：
-                    //   1. 往上滑 → 顶栏先折叠（pre-scroll 被外侧 SharedScrollBehavior 吃掉）
-                    //   2. 折叠完继续往上滑 → 时间轴嵌套滚动
-                    //   3. 时间轴到底还往上滑 → 整个页面越界回弹（最外层 overScrollVertical）
-                    Box(modifier = Modifier.fillMaxSize().overScrollVertical(pageEdge)) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .collapsibleTopInset(settingsScrollBehavior)
-                                .then(
-                                    if (settingsScrollBehavior != null) {
-                                        Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection)
-                                    } else Modifier
+                } else if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        val topInset = paddingValues.calculateTopPadding() +
+                            CollapsibleTopAppBarDefaults.CollapsedHeight +
+                            pageTopExtra(isTablet, hasSmallTitle = false)
+                        var headerHeightPx by remember(page) { mutableIntStateOf(-1) }
+                        if (headerHeightPx >= 0) {
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .overScrollVertical(pageEdge),
+                            ) {
+                                val density = LocalDensity.current
+                                val contentTop = topInset + with(density) { headerHeightPx.toDp() } + 12.dp
+                                val contentTopPx = with(density) { contentTop.toPx() }
+                                // 可见区 = 卡片下沿到屏幕底；「现在」摆在这段的中间
+                                val visiblePx = (constraints.maxHeight - contentTopPx).roundToInt()
+                                val minuteHeightPx = with(density) { MinuteHeight.toPx() }
+                                val targetScrollPx = remember(visiblePx, isPageToday) {
+                                    if (!isPageToday) {
+                                        0
+                                    } else {
+                                        todayTimelineTargetScrollPx(
+                                            visibleHeightPx = visiblePx,
+                                            nowMinute = nowMinuteOfDay(),
+                                            minuteHeightPx = minuteHeightPx,
+                                        )
+                                    }
+                                }
+                                val handoffPending = rememberTimelinePlacement(
+                                    scrollState = pageTimelineScroll,
+                                    // 已经为这一天（或别的天）落过位：沿用共享量，
+                                    // 不再把用户拽回「现在」
+                                    targetScrollPx = if (timelineScrollMemory.placed) 0 else targetScrollPx,
+                                    onPlaced = { settled ->
+                                        timelineScrollMemory.placed = true
+                                        timelineScrollMemory.value = settled
+                                    },
                                 )
-                                .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                                .padding(
-                                    top = paddingValues.calculateTopPadding() +
-                                        CollapsibleTopAppBarDefaults.CollapsedHeight
-                                )
-                        ) {
-                            TodayFixedHeader(
-                                dateText = dateText,
-                                countdownText = if (isPageToday) holidayCountdownText else null,
-                                pageDate = pageDate,
-                                todayCourses = if (isPageToday) pageCourses else emptyList(),
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(pageTimelineScroll)
+                                        .then(
+                                            if (handoffPending > 0) {
+                                                Modifier.offset {
+                                                    val limit = pageTimelineScroll.maxValue
+                                                    val settled = if (limit > 0) {
+                                                        handoffPending.coerceAtMost(limit)
+                                                    } else {
+                                                        handoffPending
+                                                    }
+                                                    IntOffset(0, pageTimelineScroll.value - settled)
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .collapsibleTopInset(settingsScrollBehavior)
+                                        .then(
+                                            if (settingsScrollBehavior != null) {
+                                                Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection)
+                                            } else Modifier
+                                        )
+                                        .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
+                                        // 回弹归外层 Box，这里只把真实的滚动位置报上去
+                                        .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
+                                        .padding(top = contentTop)
+                                ) {
+                                    TodayTimelineViewport(
+                                        courses = pageCourses,
+                                        sectionTimes = sectionTimes,
+                                        isToday = isPageToday,
+                                        style = timelineCardStyle.copy(
+                                            isHoliday = pageResolution.isHolidayDate,
+                                            isWorkSwap = pageResolution.isWorkSwap,
+                                        ),
+                                        onCourseClick = { course, anchor ->
+                                            expandTodayCourse(course, anchor, displayWeek)
+                                        },
+                                        agenda = pageAgenda,
+                                        onAgendaExpand = { item, anchor ->
+                                            expandTodayAgenda(item, anchor, displayWeek)
+                                        },
+                                        onPendingAdd = { startMinute, durationMinutes ->
+                                            openTodayPendingAdd(
+                                                viewModel, pageDate, sectionTimes,
+                                                startMinute, durationMinutes,
+                                            )
+                                        },
+                                        expandedSourceId = expandedSourceId,
+                                        endPadding = tabletHorizontalPadding,
+                                        // 与课表页 endSpacer 同一套：滚到底还留出一屏底部的让位
+                                        bottomPadding = nativeChromeInset?.plus(80.dp) ?: 175.dp,
+                                    )
+                                }
+                            }
+                        }
+                        TodayFixedHeader(
+                            countdownText = if (isPageToday) holidayCountdownText else null,
+                            pageDate = pageDate,
+                            todayCourses = if (isPageToday) pageCourses else emptyList(),
+                            sectionTimes = sectionTimes,
+                            surfaceOpacity = highlightCardOpacity,
+                            horizontalPadding = tabletHorizontalPadding,
+                            showAssistant = isPageToday,
+                            assistant = todayAssistantCard,
+                            assistantData = TodayAssistantCardData(
+                                courses = pageCourses,
+                                tomorrowCourses = tomorrowCourses,
                                 sectionTimes = sectionTimes,
+                                morningSections = morningSections,
+                                afternoonSections = afternoonSections,
+                                showClassroom = showClassroom,
+                                showTeacher = showTeacher,
                                 surfaceOpacity = highlightCardOpacity,
-                                horizontalPadding = tabletHorizontalPadding,
-                                showAssistant = isPageToday,
-                                assistant = todayAssistantCard,
-                                assistantData = TodayAssistantCardData(
-                                    courses = pageCourses,
-                                    tomorrowCourses = tomorrowCourses,
-                                    sectionTimes = sectionTimes,
-                                    morningSections = morningSections,
-                                    afternoonSections = afternoonSections,
-                                    showClassroom = showClassroom,
-                                    showTeacher = showTeacher,
-                                    surfaceOpacity = highlightCardOpacity,
-                                ),
-                                // 卡片不动但能拖动：手势只往上抛给折叠行为。
-                                // 这里**不能**复用 pageTimelineScroll —— 那等于把外部手势直接接到
-                                // 时间轴的滚动上（绕过嵌套滚动，位移被折叠和时间轴各吃一次）；
-                                // 而且同一个 ScrollState 挂两个 scrollable 节点时，两套 overscroll /
-                                // fling 会互相拉扯，回拉看起来就是「反向滚动」。
-                                modifier = Modifier.scrollable(
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset(y = topInset)
+                                .zIndex(1f)
+                                .onGloballyPositioned { headerHeightPx = it.size.height }
+                                .scrollable(
                                     state = HeaderGestureState,
                                     orientation = Orientation.Vertical,
                                     flingBehavior = HeaderFoldOnlyFling,
                                 ),
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            TodayTimelineViewport(
-                                courses = pageCourses,
-                                sectionTimes = sectionTimes,
-                                isToday = isPageToday,
-                                style = timelineCardStyle.copy(
-                                    isHoliday = pageResolution.isHolidayDate,
-                                    isWorkSwap = pageResolution.isWorkSwap,
-                                ),
-                                scrollState = pageTimelineScroll,
-                                onCourseClick = { course, anchor ->
-                                    expandTodayCourse(course, anchor, displayWeek)
-                                },
-                                agenda = pageAgenda,
-                                onAgendaClick = { item -> viewModel.showEditAgendaDialog(item) },
-                                onPendingAdd = { startMinute, durationMinutes ->
-                                    openTodayPendingAdd(
-                                        viewModel, pageDate, sectionTimes,
-                                        startMinute, durationMinutes,
-                                    )
-                                },
-                                expandedSourceId = expandedSourceId,
-                                endPadding = tabletHorizontalPadding,
-                                // 与课表页 endSpacer 同一套：滚到底还留出一屏底部的让位
-                                bottomPadding = nativeChromeInset?.plus(80.dp) ?: 175.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    // 回弹归外层 Box，这里只把时间轴的真实位置报上去
-                                    .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false),
-                            )
-                        }
+                        )
                     }
                 } else {
-                    LazyColumn(
-                        state = pageListState,
-                        modifier = Modifier
-                            .collapsibleTopInset(settingsScrollBehavior)
-                            .fillMaxSize()
-                            .scrollEdge(pageListState, pageEdge)
-                            .scrollEndHaptic(
-                                hapticFeedbackType = HapticFeedbackType.TextHandleMove
-                            )
-                            .then(
-                                if (settingsScrollBehavior != null) Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection) else Modifier
-                            ),
-                        // 左右内边距下沉到各个普通 item：刻度列才不受页面内边距影响；
-                        // LazyColumn 会裁掉超出自身边界的绘制，所以不能靠负 offset 把内容推出去。
-                        contentPadding = PaddingValues(
-                            top = paddingValues.calculateTopPadding() +
-                                CollapsibleTopAppBarDefaults.CollapsedHeight,
-                            bottom = nativeChromeInset?.plus(80.dp) ?: 175.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item {
-                            TodayFixedHeader(
-                                dateText = dateText,
-                                countdownText = if (isPageToday) holidayCountdownText else null,
-                                pageDate = pageDate,
-                                todayCourses = if (isPageToday) pageCourses else emptyList(),
-                                sectionTimes = sectionTimes,
-                                surfaceOpacity = highlightCardOpacity,
-                                horizontalPadding = tabletHorizontalPadding,
-                                showAssistant = isPageToday,
-                                assistant = todayAssistantCard,
-                                assistantData = TodayAssistantCardData(
-                                    courses = pageCourses,
-                                    tomorrowCourses = tomorrowCourses,
-                                    sectionTimes = sectionTimes,
-                                    morningSections = morningSections,
-                                    afternoonSections = afternoonSections,
-                                    showClassroom = showClassroom,
-                                    showTeacher = showTeacher,
-                                    surfaceOpacity = highlightCardOpacity,
+                    // 列表模式：卡片同样悬浮钉在顶栏下，列表用 contentPadding 让出卡片高度，
+                    // 滚上去时内容会滑到卡片底下、再滑到顶栏底下。
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        val topInset = paddingValues.calculateTopPadding() +
+                            CollapsibleTopAppBarDefaults.CollapsedHeight +
+                            pageTopExtra(isTablet, hasSmallTitle = false)
+                        var headerHeightPx by remember(page) { mutableIntStateOf(-1) }
+                        if (headerHeightPx >= 0) {
+                            val headerHeightDp = with(LocalDensity.current) { headerHeightPx.toDp() }
+                            LazyColumn(
+                                state = pageListState,
+                                modifier = Modifier
+                                    .collapsibleTopInset(settingsScrollBehavior)
+                                    .fillMaxSize()
+                                    .scrollEdge(pageListState, pageEdge)
+                                    .scrollEndHaptic(
+                                        hapticFeedbackType = HapticFeedbackType.TextHandleMove
+                                    )
+                                    .then(
+                                        if (settingsScrollBehavior != null) Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection) else Modifier
+                                    ),
+                                // 左右内边距下沉到各个普通 item：刻度列才不受页面内边距影响；
+                                // LazyColumn 会裁掉超出自身边界的绘制，所以不能靠负 offset 把内容推出去。
+                                contentPadding = PaddingValues(
+                                    top = topInset + headerHeightDp + 12.dp,
+                                    bottom = nativeChromeInset?.plus(80.dp) ?: 175.dp
                                 ),
-                            )
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                addCourseSections(
+                                    morningCourses, afternoonCourses, eveningCourses, pageCourses,
+                                    isPageToday, pageDate, displayWeek, sectionTimes, courseCardOpacity,
+                                    showClassroom, showTeacher,
+                                    conflicts = todayConflicts,
+                                    onCourseExpand = openListCard,
+                                    expandedSourceId = expandedSourceId,
+                                    isHolidayDate = pageResolution.isHolidayDate,
+                                    horizontalPadding = tabletHorizontalPadding,
+                                    pageAgenda = pageAgenda,
+                                    agendaById = agendaById,
+                                )
+                            }
                         }
-                        addTodayAgendaSection(
-                            pageAgenda, courseCardOpacity, tabletHorizontalPadding,
-                            onAgendaClick = { item -> viewModel.showEditAgendaDialog(item) },
-                        )
-                        addCourseSections(
-                            morningCourses, afternoonCourses, eveningCourses, pageCourses,
-                            isPageToday, pageDate, displayWeek, sectionTimes, courseCardOpacity,
-                            showClassroom, showTeacher,
-                            conflicts = todayConflicts,
-                            onCourseExpand = expandTodayCourse,
-                            expandedSourceId = expandedSourceId,
-                            isHolidayDate = pageResolution.isHolidayDate,
-                            horizontalPadding = tabletHorizontalPadding
+                        TodayFixedHeader(
+                            countdownText = if (isPageToday) holidayCountdownText else null,
+                            pageDate = pageDate,
+                            todayCourses = if (isPageToday) pageCourses else emptyList(),
+                            sectionTimes = sectionTimes,
+                            surfaceOpacity = highlightCardOpacity,
+                            horizontalPadding = tabletHorizontalPadding,
+                            showAssistant = isPageToday,
+                            assistant = todayAssistantCard,
+                            assistantData = TodayAssistantCardData(
+                                courses = pageCourses,
+                                tomorrowCourses = tomorrowCourses,
+                                sectionTimes = sectionTimes,
+                                morningSections = morningSections,
+                                afternoonSections = afternoonSections,
+                                showClassroom = showClassroom,
+                                showTeacher = showTeacher,
+                                surfaceOpacity = highlightCardOpacity,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset(y = topInset)
+                                .zIndex(1f)
+                                .onGloballyPositioned { headerHeightPx = it.size.height }
+                                .scrollable(
+                                    state = HeaderGestureState,
+                                    orientation = Orientation.Vertical,
+                                    flingBehavior = HeaderFoldOnlyFling,
+                                ),
                         )
                     }
                 }
@@ -1366,24 +1622,54 @@ fun TodayScreen(
                 // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
                 sectionTimes = sectionTimes,
                 onEdit = { course ->
+                    val agenda = expandedCardRequest?.agendas?.get(course.id)
                     expandedCardRequest = null
                     ownExpandedIds = emptySet()
-                    viewModel.showEditDialog(course)
+                    if (agenda != null) {
+                        viewModel.showEditAgendaDialog(agenda)
+                    } else {
+                        viewModel.showEditDialog(course)
+                    }
                 },
                 onAdd = { course ->
-                    viewModel.showAddDialog(
-                        course.dayOfWeek,
-                        course.startSection,
-                        course.endSection,
-                    )
+                    val agenda = expandedCardRequest?.agendas?.get(course.id)
+                    if (agenda != null) {
+                        // 日程详情里的加号：同一天再排一件事，时间交给用户填
+                        viewModel.showAddDialog(
+                            allowAgenda = true,
+                            date = runCatching { LocalDate.parse(agenda.date) }.getOrNull(),
+                        )
+                    } else {
+                        viewModel.showAddDialog(
+                            course.dayOfWeek,
+                            course.startSection,
+                            course.endSection,
+                        )
+                    }
                 },
                 onNoteSave = { course, week, text ->
-                    val updated = course.withNoteSaved(week, text)
-                    viewModel.updateCourse(updated)
-                    expandedCardRequest = expandedCardRequest?.let { current ->
-                        current.copy(courses = current.courses.map {
-                            if (it.id == updated.id) updated else it
-                        })
+                    val agenda = expandedCardRequest?.agendas?.get(course.id)
+                    if (agenda != null) {
+                        // 日程只有一份备注：week 为空就是它
+                        if (week == null) {
+                            val updated = agenda.copy(
+                                note = text,
+                                lastModified = Clock.System.now().toEpochMilliseconds(),
+                            )
+                            viewModel.upsertAgenda(updated)
+                            expandedCardRequest = expandedCardRequest?.copy(
+                                agendas = (expandedCardRequest?.agendas.orEmpty()) +
+                                    (updated.id to updated)
+                            )
+                        }
+                    } else {
+                        val updated = course.withNoteSaved(week, text)
+                        viewModel.updateCourse(updated)
+                        expandedCardRequest = expandedCardRequest?.let { current ->
+                            current.copy(courses = current.courses.map {
+                                if (it.id == updated.id) updated else it
+                            })
+                        }
                     }
                 },
             )
@@ -1497,8 +1783,14 @@ fun TodayScreen(
                 TodayTopBar(
                     liquidGlassBackdrop = chromeBackdrop,
                     navBarStyle = navBarStyle,
-                    currentDayOfWeek = selectedDate.dayOfWeek.isoDayNumber,
-                    isToday = isToday,
+                    // 几月几号 周几，跨年才带年份
+                    title = ChromeStr.dayTitle(
+                        year = selectedDate.year,
+                        month = selectedDate.month.number,
+                        day = selectedDate.day,
+                        dayOfWeek = selectedDate.dayOfWeek.isoDayNumber,
+                        todayYear = todayLocalDate().year,
+                    ),
                     onJumpToDate = c.onJumpToDate,
                     onEnterCustomize = c.onEnterCustomize,
                     scrollBehavior = settingsScrollBehavior,
@@ -1515,6 +1807,17 @@ fun TodayScreen(
                     onMoreMaterial = { moreMaterialAlpha.floatValue = it },
                     onMoreExpand = { c.moreMenu?.onExpand?.invoke() },
                     titleEndPadding = c.titleEndPadding,
+                    // 周视图没有「点空白处添加」，顶栏补一个；时间轴视图点空白就加
+                    showAdd = scheduleViewMode == ScheduleViewMode.WEEK,
+                    onAdd = {
+                        openTodayPendingAdd(
+                            viewModel = viewModel,
+                            pageDate = selectedDate,
+                            sectionTimes = sectionTimes,
+                            startMinute = defaultAgendaStartMinute(isToday, sectionTimes),
+                            durationMinutes = AgendaItem.DEFAULT_DURATION_MINUTES,
+                        )
+                    },
                 )
                 }
                 c.moreMenu?.let { menu ->
@@ -1865,7 +2168,6 @@ private fun CourseSectionTitle(
  */
 @Composable
 private fun TodayFixedHeader(
-    dateText: String,
     countdownText: String?,
     pageDate: LocalDate,
     todayCourses: List<Course>,
@@ -1878,26 +2180,16 @@ private fun TodayFixedHeader(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(
-            modifier = Modifier
-                .padding(horizontal = horizontalPadding)
-                .offset(x = (-15).dp)
-                .padding(start = 28.dp, top = 8.dp)
-        ) {
+        // 日期归顶栏小标题，这里只留倒计时（没有就整块不占位）
+        if (countdownText != null) {
             Text(
-                text = dateText,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = NexioTheme.colorScheme.onSurface,
+                text = countdownText,
+                fontSize = 14.sp,
+                color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                modifier = Modifier
+                    .padding(horizontal = horizontalPadding)
+                    .padding(start = 12.dp, top = 8.dp),
             )
-            if (countdownText != null) {
-                Text(
-                    text = countdownText,
-                    fontSize = 14.sp,
-                    color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
         }
         Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
             QuoteCard(
@@ -1910,76 +2202,6 @@ private fun TodayFixedHeader(
         if (showAssistant && assistant != null) {
             Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                 assistant(assistantData)
-            }
-        }
-    }
-}
-
-/**
- * 列表模式下的日程区段：与时间轴那套数据同源，只是为了在没开时间轴时也看得见。
- *
- * 只列「时间 + 名称 + 备注」，不做冲突分组 —— 日程在设计上就是给人看的提醒，
- * 和课程挤在同一格该显示谁的问题在这里不存在。
- */
-private fun LazyListScope.addTodayAgendaSection(
-    pageAgenda: List<AgendaItem>,
-    surfaceOpacity: Float,
-    horizontalPadding: Dp,
-    onAgendaClick: (AgendaItem) -> Unit,
-) {
-    if (pageAgenda.isEmpty()) return
-    item(key = "today-agenda-section") {
-        Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
-            CourseSectionTitle(
-                text = AgendaStr.typeAgenda(),
-                surfaceOpacity = surfaceOpacity,
-            )
-            pageAgenda.forEach { item ->
-                BlurCard(
-                    surfaceOpacity = surfaceOpacity,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                        .clickable { onAgendaClick(item) },
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.title,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = NexioTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            // 副行：地点在前、备注在后，缺一个就只显示另一个
-                            val secondary = listOf(item.location, item.note)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · ")
-                            if (secondary.isNotBlank()) {
-                                Text(
-                                    text = secondary,
-                                    fontSize = 13.sp,
-                                    color = NexioTheme.colorScheme.onSurfaceVariantActions,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            text = "${item.startTime} - ${item.endTime}",
-                            fontSize = 13.sp,
-                            color = NexioTheme.colorScheme.primary,
-                            maxLines = 1,
-                        )
-                    }
-                }
             }
         }
     }
@@ -2086,6 +2308,7 @@ private fun TodayCourseRows(
     showTeacher: Boolean,
     onCourseExpand: (Course, Rect, Int) -> Unit,
     expandedSourceId: String?,
+    agendaById: Map<String, AgendaItem> = emptyMap(),
 ) {
     val rows = remember(courses, conflicts) { buildTodayCourseRows(courses, conflicts) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2143,6 +2366,7 @@ private fun TodayCourseRows(
                                         showTeacher,
                                         onCourseExpand,
                                         expandedSourceId,
+                                        agendaById,
                                     )
                                 }
                             }
@@ -2159,6 +2383,7 @@ private fun TodayCourseRows(
                         showTeacher,
                         onCourseExpand,
                         expandedSourceId,
+                        agendaById,
                     )
                 }
             }
@@ -2186,6 +2411,10 @@ private fun LazyListScope.addCourseSections(
     isHolidayDate: Boolean = false,
     /** 列表本身无水平 contentPadding 时，由各课程区段自己补页面内边距 */
     horizontalPadding: Dp = 0.dp,
+    /** 当天日程：已并进上面三个分区，这里只用于判断整天是否为空 */
+    pageAgenda: List<AgendaItem> = emptyList(),
+    /** 当天日程按 id 索引：列表卡据此画竖条、点开走日程展开 */
+    agendaById: Map<String, AgendaItem> = emptyMap(),
 ) {
     if (morningCourses.isNotEmpty()) {
         item(key = "today-course-section-morning") {
@@ -2197,6 +2426,7 @@ private fun LazyListScope.addCourseSections(
                 TodayCourseRows(
                     morningCourses, conflicts, sectionTimes, pageDate, pageWeek,
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                    agendaById,
                 )
             }
         }
@@ -2211,6 +2441,7 @@ private fun LazyListScope.addCourseSections(
                 TodayCourseRows(
                     afternoonCourses, conflicts, sectionTimes, pageDate, pageWeek,
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                    agendaById,
                 )
             }
         }
@@ -2225,11 +2456,12 @@ private fun LazyListScope.addCourseSections(
                 TodayCourseRows(
                     eveningCourses, conflicts, sectionTimes, pageDate, pageWeek,
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                    agendaById,
                 )
             }
         }
     }
-    if (pageCourses.isEmpty()) {
+    if (pageCourses.isEmpty() && pageAgenda.isEmpty()) {
         item {
             Box(
                 modifier = Modifier.fillMaxWidth().height(250.dp).padding(horizontal = horizontalPadding),
@@ -2266,11 +2498,18 @@ private fun CourseItemWithClick(
     showTeacher: Boolean = true,
     onCourseExpand: (Course, Rect, Int) -> Unit = { _, _, _ -> },
     expandedSourceId: String? = null,
+    /** 当天日程：列表里日程就是合成过的课程卡，靠 id 认回来画竖条 */
+    agendaById: Map<String, AgendaItem> = emptyMap(),
 ) {
     val anchor = remember { arrayOf(Rect.Zero) }
+    val agenda = agendaById[course.id]
+    val leftBarColor = agenda?.let { item ->
+        if (item.color != AgendaItem.NO_COLOR) Color(item.color) else scheduleAccentColor()
+    }
     BlurCard(
         surfaceOpacity = surfaceOpacity,
         captureKey = course.id,
+        leftBarColor = leftBarColor,
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (course.id == expandedSourceId) 0f else 1f)
@@ -2286,8 +2525,23 @@ private fun CourseItemWithClick(
     }
 }
 
+/** 周视图顶栏「添加」的默认落点：今天落到下一个整半点，别的日子落到上午第一节。 */
+private fun defaultAgendaStartMinute(
+    isToday: Boolean,
+    sectionTimes: Map<Int, String>,
+): Int {
+    if (isToday) {
+        // 15:26 → 15:30；23:40 → 23:30（不跨日，跨日请去表单改）
+        return (((nowMinuteOfDay() + 29) / 30) * 30).coerceIn(0, 23 * 60 + 30)
+    }
+    val firstSection = sectionTimes.keys.minOrNull()?.let { section ->
+        parseHmMinutes(sectionTimes[section]?.substringBefore("-")?.trim())
+    }
+    return firstSection ?: (9 * 60)
+}
+
 /**
- * 今日页时间轴点出的加号卡片 → 添加弹窗。
+ * 今日页时间轴点出的加号卡片 / 周视图顶栏的「添加」按钮 → 添加弹窗。
  *
  * 与课表页时间轴同一套参数：节次由落点换算（课程表单要用），起止时间由落点 + 时长给出
  * （日程表单直接拿去当初始时间），日期固定为这一页的日期 —— 日程按真实日期落位，

@@ -25,9 +25,31 @@ object ChromeStr {
 
     val jumpToWeek = L("跳转周数", "Jump to Week", "跳轉週數", "跳轉週數", "週へ移動")
     val jumpToDate = L("跳转日期", "Jump to Date", "跳轉日期", "跳轉日期", "日付に移動")
+    /** 今日页周视图顶栏的「添加」（课程 / 日程共用入口） */
+    val addEntry = L("添加", "Add", "新增", "添加", "追加")
     val courseManage = L("课程管理", "Course Management", "課程管理", "課程管理", "授業の管理")
     val scheduleAppearance = L("课表外观", "Appearance", "課表外觀", "課表外觀", "時間割の外観")
-    val todayIsDow = L("今天是%s", "Today is %s", "今天是%s", "今天是%s", "今日は%s")
+
+    /** 跨年年份前缀：中文「2027年」直接贴日期，其它语言留空格。 */
+    private val yearPrefix = L("%d年", "%d ", "%d年", "%d年", "%d年")
+
+    /**
+     * 今日页顶栏标题：「12月5日 周六」，只在跨年时补年份。
+     *
+     * 日期与星期复用 [AgendaStr.dateWithWeek]，与日程卡同一写法；跨年比的是真实今天，
+     * 不是当前翻到的那一页。
+     */
+    fun dayTitle(
+        year: Int,
+        month: Int,
+        day: Int,
+        dayOfWeek: Int,
+        todayYear: Int,
+    ): String {
+        val weekday = AgendaStr.weekdayPrefix() + CourseEditStr.dayLabels[dayOfWeek - 1]()
+        val date = AgendaStr.dateWithWeek(month, day, weekday)
+        return if (year == todayYear) date else yearPrefix(year) + date
+    }
 
     // ── 主内容层 ──
 
