@@ -1,12 +1,12 @@
 package com.haooz.chedule.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.AgendaItem
+import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.i18n.AgendaStr
@@ -26,12 +27,16 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.theme.NexioTheme
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
+
+/** 新建日程的默认色：课程色板里的蓝。放文件级是因为 [AgendaFormState] 构造时就要拿到（不依赖主题）。 */
+internal val DefaultAgendaColor = Course.courseColors[1]
 
 /**
  * 日程表单状态：随弹窗「打开」重建，关闭动画期间保持原值（与课程表单同一套 openKey 机制）。
@@ -52,6 +57,10 @@ internal class AgendaFormState(
     var date by mutableStateOf(item?.date ?: defaultDate.toString())
     var startTime by mutableStateOf(item?.startTime ?: defaultStartTime ?: "09:00")
     var endTime by mutableStateOf(item?.endTime ?: defaultEndTime ?: "10:00")
+    /** 卡片颜色（ARGB 打包 Long，与课程 `colorRes` 同口径）。老数据的 [AgendaItem.NO_COLOR] 落成默认蓝。 */
+    var selectedColor by mutableLongStateOf(
+        item?.color?.takeIf { it != AgendaItem.NO_COLOR } ?: DefaultAgendaColor
+    )
 
     fun dateValue(): LocalDate =
         runCatching { LocalDate.parse(date) }.getOrElse { defaultDate }
@@ -99,7 +108,7 @@ internal fun AgendaInfoCard(form: AgendaFormState) {
     }
 }
 
-/** 日期 / 时间两行，点开各自的二级弹窗。 */
+/** 日期 / 时间两行，点开各自的二级弹窗。用的是设置页同一套带箭头行。 */
 @Composable
 internal fun AgendaScheduleCard(
     form: AgendaFormState,
@@ -108,19 +117,29 @@ internal fun AgendaScheduleCard(
 ) {
     Card(modifier = Modifier.fillMaxWidth(), colors = agendaCardColors()) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            AgendaValueRow(
-                label = AgendaStr.date(),
-                value = agendaDateText(form.dateValue()),
+            ArrowPreference(
+                title = AgendaStr.date(),
+                endActions = {
+                    Text(
+                        text = agendaDateText(form.dateValue()),
+                        fontSize = 14.5.sp,
+                        color = NexioTheme.colorScheme.onSurfaceVariantActions,
+                        textAlign = TextAlign.End,
+                    )
+                },
                 onClick = onShowDateDialog,
-                topPadding = 17.dp,
-                bottomPadding = 17.dp,
             )
-            AgendaValueRow(
-                label = AgendaStr.time(),
-                value = "${form.startTime} - ${form.endTime}",
+            ArrowPreference(
+                title = AgendaStr.time(),
+                endActions = {
+                    Text(
+                        text = "${form.startTime} - ${form.endTime}",
+                        fontSize = 14.5.sp,
+                        color = NexioTheme.colorScheme.onSurfaceVariantActions,
+                        textAlign = TextAlign.End,
+                    )
+                },
                 onClick = onShowTimeDialog,
-                topPadding = 14.dp,
-                bottomPadding = 17.dp,
             )
         }
     }
@@ -180,38 +199,6 @@ private fun AgendaTextFieldRow(
             singleLine = true,
             textAlign = TextAlign.End,
             textStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium),
-        )
-    }
-}
-
-/** 「标签 + 右侧可点值」一行：与设置页 ArrowPreference 同一观感，但不带箭头（这里没有下一级页面）。 */
-@Composable
-private fun AgendaValueRow(
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-    topPadding: Dp,
-    bottomPadding: Dp,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(interactionSource = null, indication = null, onClick = onClick)
-            .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Medium,
-            color = NexioTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = value,
-            fontSize = 14.5.sp,
-            color = NexioTheme.colorScheme.onSurfaceVariantActions,
-            textAlign = TextAlign.End,
         )
     }
 }

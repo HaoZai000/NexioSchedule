@@ -22,6 +22,7 @@ object AgendaStr {
     val date = L("日期", "Date", "日期", "日期", "日付")
     val time = L("时间", "Time", "時間", "時間", "時刻")
     val note = L("备注", "Note", "備註", "備註", "メモ")
+    val color = L("日程颜色", "Event Color", "日程顏色", "日程顏色", "予定の色")
 
     // ── 校验与删除 ──
     val enterTitle = L("请填写日程名称", "Enter a title", "請填寫日程名稱", "請填寫日程名稱", "予定のタイトルを入力してください")

@@ -106,9 +106,11 @@ class AgendaRepository private constructor() {
                     "date" to JsonPrimitive(item.date),
                     "start" to JsonPrimitive(item.startTime),
                     "end" to JsonPrimitive(item.endTime),
-                    // location 后加字段：老数据没有这个键，读的时候按空串兜住
+                    // 后加字段：老数据缺键，读时兜空串
                     "location" to JsonPrimitive(item.location),
                     "note" to JsonPrimitive(item.note),
+                    // 后加字段：缺键 = NO_COLOR（跟随主题）
+                    "color" to JsonPrimitive(item.color),
                     "modified" to JsonPrimitive(item.lastModified),
                 )
             )
@@ -151,6 +153,9 @@ class AgendaRepository private constructor() {
                 .orEmpty().truncateAgendaLocation(),
             note = runCatching { this["note"]!!.jsonPrimitive.content }.getOrNull()
                 .orEmpty().truncateNote(),
+            // 老数据无 color 键：按 NO_COLOR，别把 0 当黑色
+            color = runCatching { this["color"]!!.jsonPrimitive.content.toLong() }.getOrNull()
+                ?: AgendaItem.NO_COLOR,
             lastModified = runCatching { this["modified"]!!.jsonPrimitive.content.toLong() }
                 .getOrNull() ?: 0L,
         )

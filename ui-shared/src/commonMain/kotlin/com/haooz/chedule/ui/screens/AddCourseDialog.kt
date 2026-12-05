@@ -331,7 +331,7 @@ fun AddCourseDialog(
         SchedStr.overlapHint(hint.courseName, hint.weeks.sorted().joinToString("、"))
     }
 
-    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(20) }
+    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(21) }
     val contentMustRecord: () -> Boolean = remember(contentScroll, contentSnapshot) {
         {
             val now = arrayOf<Any?>(
@@ -341,7 +341,7 @@ fun AddCourseDialog(
                 form.selectedWeeks.hashCode(), conflictHintText, isDark,
                 // 日程模式换的是整屏内容，不并入比对的话玻璃采样层会停在上一屏
                 editorMode, agendaForm.title, agendaForm.note, agendaForm.date,
-                agendaForm.startTime, agendaForm.endTime,
+                agendaForm.startTime, agendaForm.endTime, agendaForm.selectedColor,
             )
             val changed = !now.contentEquals(contentSnapshot)
             if (changed) now.copyInto(contentSnapshot)
@@ -374,6 +374,7 @@ fun AddCourseDialog(
                         endTime = agendaForm.endTime,
                         location = agendaForm.location.trim().truncateAgendaLocation(),
                         note = agendaForm.note.trim().truncateNote(),
+                        color = agendaForm.selectedColor,
                         lastModified = Clock.System.now().toEpochMilliseconds(),
                     )
                     dismissKeyboard()
@@ -429,7 +430,12 @@ fun AddCourseDialog(
         else -> CourseEditStr.addCourse()
     }
 
-    val sheetHeader: (@Composable () -> Unit)? = if (showTypeSwitch) {
+    // 编辑已有日程时不显示「课程 / 日程」滑块：类型早已确定，这里既没有可选项，
+    // 也和编辑课程的顶部对不上（那条路径的 showTypeSwitch 恒为 false）。
+    // 只有新建时才有「二选一」这回事。
+    val typeSwitchVisible = showTypeSwitch && !isEdit && editingAgenda == null
+
+    val sheetHeader: (@Composable () -> Unit)? = if (typeSwitchVisible) {
         {
             val switchBackdrop = LocalSheetContentBackdrop.current ?: liquidGlassBackdrop
             if (switchBackdrop != null) {
@@ -453,7 +459,7 @@ fun AddCourseDialog(
     val sheetContent: @Composable () -> Unit = {
         AddCourseDialogContent(
             topInset = (if (isTablet) 56.dp else 58.dp) + SheetContentTopGap +
-                if (showTypeSwitch) {
+                if (typeSwitchVisible) {
                     SheetHeaderTopPadding + SegmentedControlDefaults.ContainerHeight + 12.dp
                 } else {
                     0.dp
@@ -487,6 +493,10 @@ fun AddCourseDialog(
             },
             onShowColorDialog = {
                 customColor = Color(form.selectedColor)
+                showColorDialog = true
+            },
+            onShowAgendaColorDialog = {
+                customColor = Color(agendaForm.selectedColor)
                 showColorDialog = true
             },
             onShowTimeDialog = {
@@ -829,11 +839,17 @@ fun AddCourseDialog(
                             text = CommonStr.ok(),
                             onClick = {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                form.selectedColor =
+                                // 调色板共用：按当前分段写回各自表单
+                                val packed =
                                     (customColor.alpha * 255).toInt().toLong() shl 24 or
                                             ((customColor.red * 255).toInt().toLong() shl 16) or
                                             ((customColor.green * 255).toInt().toLong() shl 8) or
                                             (customColor.blue * 255).toInt().toLong()
+                                if (isAgendaMode) {
+                                    agendaForm.selectedColor = packed
+                                } else {
+                                    form.selectedColor = packed
+                                }
                                 showColorDialog = false
                             },
                             colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -896,7 +912,9 @@ fun AddCourseDialog(
                         onStartHourChange = { agendaTempStartHour = it; agendaTimeError = false },
                         onStartMinuteChange = { agendaTempStartMinute = it; agendaTimeError = false },
                         onEndHourChange = { agendaTempEndHour = it; agendaTimeError = false },
-                        onEndMinuteChange = { agendaTempEndMinute = it; agendaTimeError = false }
+                        onEndMinuteChange = { agendaTempEndMinute = it; agendaTimeError = false },
+                        // 日程是「几点几分」的真实时刻，分钟逐格选（课程自定义时间仍 5 分一档）
+                        minuteStep = AgendaMinuteStep,
                     )
                     if (agendaTimeError) {
                         Text(
@@ -1023,6 +1041,8 @@ private fun AddCourseDialogContent(
     onShowSectionDialog: () -> Unit,
     onShowTimeDialog: () -> Unit,
     onShowColorDialog: () -> Unit,
+    /** 日程颜色走同一调色板，暂存值从日程表单取 */
+    onShowAgendaColorDialog: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -1061,8 +1081,18 @@ private fun AddCourseDialogContent(
                     onShowTimeDialog = onShowAgendaTimeDialog,
                 )
             }
+            // 日程也有卡片颜色，色板与课程同一套
+            CardReveal(index = 2) {
+                ColorCard(
+                    title = AgendaStr.color(),
+                    isDark = isDark,
+                    selectedColor = { agendaForm.selectedColor },
+                    onSelectColor = { agendaForm.selectedColor = it },
+                    onShowColorDialog = onShowAgendaColorDialog,
+                )
+            }
             if (agendaIsEdit) {
-                CardReveal(index = 2) {
+                CardReveal(index = 3) {
                     Button(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1132,8 +1162,10 @@ private fun AddCourseDialogContent(
 
         CardReveal(index = 4) {
             ColorCard(
+                title = CourseEditStr.courseColor(),
                 isDark = isDark,
-                form = form,
+                selectedColor = { form.selectedColor },
+                onSelectColor = { form.selectedColor = it },
                 onShowColorDialog = stableOnShowColorDialog,
             )
         }
@@ -1608,11 +1640,14 @@ private fun WeekSettingCard(
     }
 }
 
-/** 课程颜色选择卡片 */
+/** 颜色选择卡片：课程与日程共用一套色板，只有标题不同 */
 @Composable
 private fun ColorCard(
+    title: String,
     isDark: Boolean,
-    form: AddCourseFormState,
+    /** 读成 lambda：色块各自订阅，换色只重组那一格 */
+    selectedColor: () -> Long,
+    onSelectColor: (Long) -> Unit,
     onShowColorDialog: () -> Unit,
 ) {
     Card(
@@ -1630,7 +1665,7 @@ private fun ColorCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = CourseEditStr.courseColor(),
+                    text = title,
                     modifier = Modifier.weight(1f),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Medium,
@@ -1660,12 +1695,13 @@ private fun ColorCard(
                             if (colorIndex < allColors.size) {
                                 ColorSwatch(
                                     color = allColors[colorIndex],
-                                    form = form,
+                                    selectedColor = selectedColor,
+                                    onSelectColor = onSelectColor,
                                     isDark = isDark,
                                 )
                             } else if (colorIndex == allColors.size) {
                                 CustomColorSwatch(
-                                    form = form,
+                                    selectedColor = selectedColor,
                                     isDark = isDark,
                                     onShowColorDialog = onShowColorDialog,
                                 )
@@ -1680,14 +1716,15 @@ private fun ColorCard(
     }
 }
 
-/** 预设颜色格子：内部读写 form.selectedColor，切换颜色只重组本格 */
+/** 预设颜色格子：内部订阅 selectedColor，切换颜色只重组本格 */
 @Composable
 private fun RowScope.ColorSwatch(
     color: Long,
-    form: AddCourseFormState,
+    selectedColor: () -> Long,
+    onSelectColor: (Long) -> Unit,
     isDark: Boolean,
 ) {
-    val isSelected = color == form.selectedColor
+    val isSelected = color == selectedColor()
     val primaryColor = NexioTheme.colorScheme.primary
     val borderAlpha by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
@@ -1699,7 +1736,7 @@ private fun RowScope.ColorSwatch(
             .weight(1f)
             .aspectRatio(1f)
             .pointerInput(color) {
-                detectTapGestures { form.selectedColor = color }
+                detectTapGestures { onSelectColor(color) }
             },
         contentAlignment = Alignment.Center
     ) {
@@ -1721,12 +1758,13 @@ private fun RowScope.ColorSwatch(
 /** 自定义颜色格子（最后一个 "+"）：点击打开调色板 */
 @Composable
 private fun RowScope.CustomColorSwatch(
-    form: AddCourseFormState,
+    selectedColor: () -> Long,
     isDark: Boolean,
     onShowColorDialog: () -> Unit,
 ) {
     val allColors = remember { Course.courseColors }
-    val isCustomColor = form.selectedColor !in allColors
+    val current = selectedColor()
+    val isCustomColor = current !in allColors
     val hintColor = NexioTheme.colorScheme.onSurfaceVariantSummary
     val primaryColor = NexioTheme.colorScheme.primary
     val customBorderAlpha by animateFloatAsState(
@@ -1754,7 +1792,7 @@ private fun RowScope.CustomColorSwatch(
                 .padding(4.dp)
                 .continuousClip(8.dp)
                 .background(
-                    if (isCustomColor) Color(form.selectedColor).copy(alpha = if (isDark) 0.22f else 0.16f)
+                    if (isCustomColor) Color(current).copy(alpha = if (isDark) 0.22f else 0.16f)
                     else if (isDark) Color(0xFF424242) else Color(0xFFF0F0F0)
                 ),
             contentAlignment = Alignment.Center
@@ -1771,7 +1809,12 @@ private fun RowScope.CustomColorSwatch(
     }
 }
 
-/** 时间段 时:分 双滚轮选择器 */
+/**
+ * 时间段 时:分 双滚轮选择器。
+ *
+ * @param minuteStep 分钟档位间隔。日程要「几点几分」这种真实时刻，用 1（每分钟一档）；
+ *   课程的自定义时间仍按 5 分钟一档的排课习惯用 5。
+ */
 @Composable
 private fun TimeRangePickerGroup(
     startHour: Int,
@@ -1781,8 +1824,17 @@ private fun TimeRangePickerGroup(
     onStartHourChange: (Int) -> Unit,
     onStartMinuteChange: (Int) -> Unit,
     onEndHourChange: (Int) -> Unit,
-    onEndMinuteChange: (Int) -> Unit
+    onEndMinuteChange: (Int) -> Unit,
+    minuteStep: Int = CourseMinuteStep,
 ) {
+    // 起止各自的档位表：当前值若不在步长上（老数据 / 换过步长）也要补进去，
+    // 否则滚轮显示的是相邻档位，与表单里真正存着的分钟数不是一回事。
+    val startMinuteOptions = remember(minuteStep, startMinute) {
+        minuteOptions(minuteStep, startMinute)
+    }
+    val endMinuteOptions = remember(minuteStep, endMinute) {
+        minuteOptions(minuteStep, endMinute)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1808,14 +1860,14 @@ private fun TimeRangePickerGroup(
                 .padding()
                 .offset(y = (-2).dp)
         )
-        val sMinIdx = minuteValues.indexOf(startMinute).coerceAtLeast(0)
+        val sMinIdx = startMinuteOptions.indexOf(startMinute).coerceAtLeast(0)
         NumberPicker(
             value = sMinIdx,
-            onValueChange = { onStartMinuteChange(minuteValues[it]) },
-            range = minuteValues.indices,
+            onValueChange = { onStartMinuteChange(startMinuteOptions[it]) },
+            range = startMinuteOptions.indices,
             visibleItemCount = 3,
             itemHeight = 60.dp,
-            label = { minuteValues[it].toString().padStart(2, '0') },
+            label = { startMinuteOptions[it].toString().padStart(2, '0') },
             wrapAround = true,
             textStyle = NexioTheme.textStyles.title2,
             modifier = Modifier.weight(1f)
@@ -1846,14 +1898,14 @@ private fun TimeRangePickerGroup(
                 .padding()
                 .offset(y = (-2).dp)
         )
-        val eMinIdx = minuteValues.indexOf(endMinute).coerceAtLeast(0)
+        val eMinIdx = endMinuteOptions.indexOf(endMinute).coerceAtLeast(0)
         NumberPicker(
             value = eMinIdx,
-            onValueChange = { onEndMinuteChange(minuteValues[it]) },
-            range = minuteValues.indices,
+            onValueChange = { onEndMinuteChange(endMinuteOptions[it]) },
+            range = endMinuteOptions.indices,
             visibleItemCount = 3,
             itemHeight = 60.dp,
-            label = { minuteValues[it].toString().padStart(2, '0') },
+            label = { endMinuteOptions[it].toString().padStart(2, '0') },
             wrapAround = true,
             textStyle = NexioTheme.textStyles.title2,
             modifier = Modifier.weight(1f)
@@ -1879,8 +1931,17 @@ private fun formatTime(hour: Int, minute: Int): String {
     return hour.toString().padStart(2, '0') + ":" + minute.toString().padStart(2, '0')
 }
 
-/** 自定义时间弹窗可用分钟值（每 5 分钟一档） */
-private val minuteValues = (0..59 step 5).toList()
+/** 自定义时间弹窗可用分钟值：课程按 5 分钟一档排课，够用且不用滚太久。 */
+private const val CourseMinuteStep = 5
+
+/** 日程是真实时刻，分钟必须逐格可选。 */
+private const val AgendaMinuteStep = 1
+
+/** 分钟档位表；当前值不在步长上时补进去，滚轮才不会显示成别的分钟。 */
+private fun minuteOptions(step: Int, current: Int): List<Int> {
+    val base = (0..59 step step).toList()
+    return if (current in base) base else (base + current).sorted()
+}
 
 /** 标题栏与顶部常驻组件（课程 / 日程滑块）之间的竖向间距 */
 private val SheetHeaderTopPadding = (-4).dp

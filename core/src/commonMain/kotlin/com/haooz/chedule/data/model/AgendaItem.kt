@@ -22,6 +22,8 @@ data class AgendaItem(
     /** 地点：日程常见于「去某处做某事」，与课程教室同位但独立——日程不必属于某个教学地点。 */
     val location: String = "",
     val note: String = "",
+    /** 卡片颜色（ARGB 打包 Long，与课程 `colorRes` 同口径）。[NO_COLOR] = 跟随主题强调色。 */
+    val color: Long = NO_COLOR,
     val lastModified: Long = Clock.System.now().toEpochMilliseconds(),
 ) {
     companion object {
@@ -33,6 +35,9 @@ data class AgendaItem(
 
         /** 新建日程的默认时长（分钟）：一小时最像「安排一件事」而不是「一节课」。 */
         const val DEFAULT_DURATION_MINUTES = 60
+
+        /** 「未设置颜色」：0 不与任何合法 ARGB 冲突（alpha=0 的透明色无意义）。 */
+        const val NO_COLOR = 0L
     }
 
     fun occursOn(date: LocalDate): Boolean = this.date == date.toString()
