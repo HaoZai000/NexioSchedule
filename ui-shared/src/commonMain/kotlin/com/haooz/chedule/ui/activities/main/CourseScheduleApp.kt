@@ -845,6 +845,9 @@ fun CourseScheduleApp(
                             navSampling.moved() ||
                             forceRail ||
                             epochBumped ||
+                            // 回弹是内容图层的平移：滚动状态不动，不读边缘位移整页采样会停在回弹前那一帧
+                            (todayScrollBehavior?.edge?.overScrollPx ?: 0f) != 0f ||
+                            (scheduleScrollBehavior?.edge?.overScrollPx ?: 0f) != 0f ||
                             (latestShowCustomize && latestIsCustomizeExiting) ||
                             shortcutMenuBlurRadius.value > 0.01f ||
                             // 非静止端点视为动画进行中

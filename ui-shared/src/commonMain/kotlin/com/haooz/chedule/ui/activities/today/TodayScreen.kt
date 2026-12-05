@@ -516,6 +516,8 @@ fun TodayScreen(
             // 标题折叠不走 LazyListState：heightOffset 与 edge.scrolledPx 才是这一段的位移来源
             settingsScrollBehavior?.state?.heightOffset
             settingsScrollBehavior?.edge?.scrolledPx
+            // 回弹是图层平移，列表状态不动；不读它玻璃会停在回弹前那一帧
+            settingsScrollBehavior?.edge?.overScrollPx
             settingsScrollBehavior?.currentHeightPx
             pageState.offsetFraction
             overScrollState.offset

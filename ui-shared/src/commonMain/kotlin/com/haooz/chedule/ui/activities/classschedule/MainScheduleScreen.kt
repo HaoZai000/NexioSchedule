@@ -268,11 +268,16 @@ fun MainScheduleScreen(
     val screenHeightPx = with(density) { screenHeightDp().dp.toPx() }
 
     // 位置信号：卡片玻璃在各自 draw 里画，滚动/翻页/回弹只平移祖先图层
-    val glassRedrawSignal: () -> Unit = remember(pageState, externalScrollState, overScrollState, tabRedraw) {
+    val glassRedrawSignal: () -> Unit = remember(
+        pageState, externalScrollState, overScrollState, scheduleScrollBehavior, tabRedraw,
+    ) {
         {
             externalScrollState.value
             pageState.offsetFraction
             overScrollState.offset
+            // 回弹由 scrollEdge 自己的弹簧做，位移写在边缘状态上：
+            // externalScrollState 在回弹期间不动，只读它玻璃会停在回弹前那一帧
+            scheduleScrollBehavior?.edge?.overScrollPx
             tabletNavSamplingSignal()
             tabRedraw()
         }
