@@ -30,9 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.compositeOver
@@ -63,6 +65,7 @@ import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.rememberScheduleRevealState
 import com.haooz.chedule.ui.components.softGlassBackdrop
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.theme.CourseColors
 import com.haooz.chedule.ui.theme.courseCardTextColor
 import com.haooz.chedule.ui.theme.rememberCourseColors
 import com.haooz.chedule.ui.theme.scheduleAccentColor
@@ -115,6 +118,10 @@ val LocalOngoingCourseIds = compositionLocalOf { DefaultOngoingCourseIds }
 /** 描边画在卡片外沿，内缘贴卡片边界。 */
 private val OngoingOutlineWidth = 2.dp
 
+/** 日程卡左边缘实色竖条：宽度与内容让位（dp）。 */
+private const val CardBarWidthDp = 3f
+private const val CardBarContentInsetDp = 9f
+
 /** 轻点后保持按压姿位的兜底时长：正常流程浮层几十毫秒就接手，超时说明展开被打断。 */
 private const val PressHoldFallbackMs = 600L
 
@@ -154,6 +161,10 @@ fun CourseCard(
     cardContentAlignment: CardContentAlignment = CardContentAlignment.CENTER_CENTER,
     cardTextColor: CardTextColor = CardTextColor.COLORFUL,
     cardTextScale: Float = 1f,
+    /** 覆盖课程色：日程卡这种没有课程色板的卡用；null = 按课程自身颜色/主题派生。 */
+    tintOverride: Color? = null,
+    /** 卡片左内缘实色竖条的颜色；null = 不画。用卡色本身，不叠 alpha（否则被壁纸吃掉）。 */
+    leftBarColor: Color? = null,
     /**
      * 时间轴视图传卡片真实起止分钟：这张卡的顶部/底部时间角标会始终显示。
      * null 时只有自定义时间课显示自己的起止时间（不再受卡片高度限制）。
@@ -260,7 +271,15 @@ fun CourseCard(
         }
     }
 
-    val courseColors = rememberCourseColors(course, isDark)
+    val baseCourseColors = rememberCourseColors(course, isDark)
+    // 只换「课程色」那层，文字色仍走同一套对比度推导
+    val courseColors = if (tintOverride == null) {
+        baseCourseColors
+    } else {
+        remember(tintOverride, baseCourseColors) {
+            CourseColors(tintOverride, baseCourseColors.onTint)
+        }
+    }
 
     // 只订阅「本卡是否正在上课」，30 秒节拍换集合时其余卡完全 skip
     val ongoingIdsState = LocalOngoingCourseIds.current
@@ -438,6 +457,23 @@ fun CourseCard(
                 isDark = isDark,
                 isCourseCancelled = isCourseCancelled,
                 courseTint = courseColors.tint,
+                // 左侧要让出竖条的位置，否则线压在文字上
+                startPaddingDp = if (leftBarColor != null) CardBarContentInsetDp else 4f,
+            )
+        }
+        // 实色竖条：方头、紧贴左边缘、通到底。先按卡片形状裁一层，
+        // 溢出被圆角吃掉，看着就是从边缘长出来的一条直边
+        if (leftBarColor != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(cardShape)
+                    .drawBehind {
+                        drawRect(
+                            color = leftBarColor,
+                            size = Size(CardBarWidthDp.dp.toPx(), size.height),
+                        )
+                    },
             )
         }
         if (layeredSurface) {
@@ -706,6 +742,8 @@ private fun BoxScope.CardContent(
     isDark: Boolean,
     isCourseCancelled: Boolean,
     courseTint: Color,
+    /** 左侧内容让位：给左内缘实色竖条腾位置 */
+    startPaddingDp: Float = 4f,
 ) {
     val textScale = cardTextScale.coerceIn(0.5f, 2.0f)
     val infoFontSize = 11.sp * textScale
@@ -764,7 +802,12 @@ private fun BoxScope.CardContent(
         modifier = Modifier
             .fillMaxWidth()
             .align(contentAlignment)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(
+                start = startPaddingDp.dp,
+                end = 4.dp,
+                top = 6.dp,
+                bottom = 6.dp,
+            ),
         horizontalAlignment = horizontalAlignment,
     ) {
         Text(

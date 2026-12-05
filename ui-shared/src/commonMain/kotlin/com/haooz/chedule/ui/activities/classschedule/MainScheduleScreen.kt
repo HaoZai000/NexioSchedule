@@ -83,6 +83,7 @@ import com.haooz.chedule.data.holiday.HolidayEndCourseExclusion
 import com.haooz.chedule.data.holiday.HolidayEntry
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.SpecialBlock
@@ -124,6 +125,8 @@ import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
+import com.haooz.chedule.ui.screens.buildExpandCardChain
+import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
@@ -178,6 +181,8 @@ fun MainScheduleScreen(
     onCourseExpand: (
         courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
     ) -> Unit = { _, _, _, _ -> },
+    /** 点日程卡：与课程同一套全屏展开浮层 */
+    onAgendaExpand: (item: AgendaItem, anchor: Rect, week: Int) -> Unit = { _, _, _ -> },
     expandedCourseIds: Set<String> = emptySet(),
     // 空白格长按：返回 Root 绝对坐标供上层定位快捷菜单
     onEmptyLongPress: (
@@ -706,6 +711,7 @@ fun MainScheduleScreen(
                 onGridGeometryChange = onGridGeometryChange,
                 onCourseLongPress = onCourseLongPress,
                 onCourseExpand = onCourseExpand,
+                onAgendaExpand = onAgendaExpand,
                 expandedCourseIds = expandedCourseIds,
                 onEmptyLongPress = onEmptyLongPress,
                 dateForTeachingPosition = dateForTeachingPosition,
@@ -1133,6 +1139,7 @@ private fun ScheduleWeekPage(
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
+    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
@@ -1179,6 +1186,7 @@ private fun ScheduleWeekPage(
                         dateForTeachingPosition = dateForTeachingPosition,
                         onCourseLongPress = onCourseLongPress,
                         onCourseExpand = onCourseExpand,
+                        onAgendaExpand = onAgendaExpand,
                         expandedCourseIds = expandedCourseIds,
                         draggingSlotsState = draggingSlotsState,
                     )
@@ -1205,6 +1213,7 @@ private fun ScheduleWeekPage(
                         onGridGeometryChange = onGridGeometryChange,
                         onCourseLongPress = onCourseLongPress,
                         onCourseExpand = onCourseExpand,
+                        onAgendaExpand = onAgendaExpand,
                         expandedCourseIds = expandedCourseIds,
                         onEmptyLongPress = onEmptyLongPress,
                         dateForTeachingPosition = dateForTeachingPosition,
@@ -1231,6 +1240,7 @@ private fun TimelineWeekPage(
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
+    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     draggingSlotsState: DraggingSlotsState,
 ) {
@@ -1310,23 +1320,51 @@ private fun TimelineWeekPage(
                 date = dateForTeachingPosition(week, day.day),
             )
         },
-        onAgendaClick = { item -> viewModel.showEditAgendaDialog(item) },
+        // 与课程卡同一入口：把这一格叠着的一摞（课程 + 日程）一起摊开
+        onAgendaExpand = { item, anchor ->
+            val day = timelineDays.firstOrNull { d -> d.agenda.any { it.id == item.id } }
+            val chain = buildExpandCardChain(
+                target = item.toExpandCourse(week),
+                courses = day?.courses.orEmpty(),
+                agenda = day?.agenda.orEmpty(),
+                week = week,
+                sectionTimes = config.sectionTimes,
+            )
+            onCourseExpand(chain.courses, anchor, week, chain.sourceOrder)
+        },
         onCourseLongPress = onCourseLongPress,
         hiddenSlotsState = draggingSlotsState,
         // 与网格卡片同一入口：调休列用该列映射后的周次查槽位
         onCourseClick = { course, anchor, displayWeek ->
-            val coursesAtSlot = viewModel.getCoursesAtSlot(
-                displayWeek,
-                course.dayOfWeek,
-                course.startSection,
-                course.endSection,
-                startTime = course.customStartTime.takeIf { course.hasValidCustomTime() },
-                endTime = course.customEndTime.takeIf { course.hasValidCustomTime() },
-            )
-            onCourseExpand(
-                coursesAtSlot.orderFrom(course), anchor, displayWeek,
-                coursesAtSlot.sourceLayerOrder(displayWeek, viewModel.courses.value, config.sectionTimes),
-            )
+            val day = timelineDays.firstOrNull { d ->
+                d.courses.any { it.id == course.id } || d.agenda.any { it.id == course.id }
+            }
+            if (day == null) {
+                // 找不到所属日（调休列映射到别的星期）时退回槽位查询
+                val coursesAtSlot = viewModel.getCoursesAtSlot(
+                    displayWeek,
+                    course.dayOfWeek,
+                    course.startSection,
+                    course.endSection,
+                    startTime = course.customStartTime.takeIf { course.hasValidCustomTime() },
+                    endTime = course.customEndTime.takeIf { course.hasValidCustomTime() },
+                )
+                onCourseExpand(
+                    coursesAtSlot.orderFrom(course), anchor, displayWeek,
+                    coursesAtSlot.sourceLayerOrder(
+                        displayWeek, viewModel.courses.value, config.sectionTimes
+                    ),
+                )
+            } else {
+                val chain = buildExpandCardChain(
+                    target = course,
+                    courses = day.courses,
+                    agenda = day.agenda,
+                    week = displayWeek,
+                    sectionTimes = config.sectionTimes,
+                )
+                onCourseExpand(chain.courses, anchor, displayWeek, chain.sourceOrder)
+            }
         },
         expandedCourseIds = expandedCourseIds,
         modifier = Modifier.fillMaxSize(),
@@ -1360,6 +1398,7 @@ private fun WeekGridPage(
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
+    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
@@ -1367,6 +1406,10 @@ private fun WeekGridPage(
 ) {
     val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
+
+    // 日程按真实日期落到列上，与时间轴视图同一口径
+    val agendaItems by viewModel.agendaItems.collectAsState()
+    val agendaByDate = remember(agendaItems) { agendaItems.groupBy { it.date } }
 
     Column(
         modifier = Modifier
@@ -1709,11 +1752,34 @@ private fun WeekGridPage(
                             onCourseLongPress(course, left, top, width, height, cWeek)
                         }
                     }
+                    // 当天日程按真实日期匹配（调休列显示别的星期的课，日程跟这一格的日期）
+                    val dayAgenda = remember(dayOfWeek, week, agendaByDate, dateForTeachingPosition) {
+                        val dateKey = dateForTeachingPosition(week, dayOfWeek)?.toString()
+                        if (dateKey == null) emptyList() else agendaByDate[dateKey].orEmpty()
+                    }
+                    val stableOnAgendaClick: (AgendaItem, Rect) -> Unit = remember(
+                        onCourseExpand, dayInfo, dayAgenda, week, displayWeekForDay,
+                        config.sectionTimes
+                    ) {
+                        { item, anchor ->
+                            // 同时间轴视图：把这一格叠着的一摞一起摊开
+                            val chain = buildExpandCardChain(
+                                target = item.toExpandCourse(week),
+                                courses = dayInfo?.courses.orEmpty(),
+                                agenda = dayAgenda,
+                                week = displayWeekForDay,
+                                sectionTimes = config.sectionTimes,
+                            )
+                            onCourseExpand(chain.courses, anchor, displayWeekForDay, chain.sourceOrder)
+                        }
+                    }
 
                     DayColumn(
                         dayOfWeek = dayOfWeek,
                         touchState = touchState,
                         courses = dayInfo?.courses.orEmpty(),
+                        agenda = dayAgenda,
+                        onAgendaClick = stableOnAgendaClick,
                         onCourseClick = stableOnCourseClick,
                         expandedCourseIds = expandedCourseIds,
                         onCourseLongPress = stableOnCourseLongPress,

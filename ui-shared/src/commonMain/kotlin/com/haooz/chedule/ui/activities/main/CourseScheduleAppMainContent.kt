@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.AppearanceConfig
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NoopUpdateController
 import com.haooz.chedule.data.platform.Notice
@@ -122,6 +123,8 @@ import com.haooz.chedule.ui.navigation.LocalMainLayerRedrawSignal
 import com.haooz.chedule.ui.screens.ShiftScheduleScreen
 import com.haooz.chedule.ui.screens.TabletCourseManagePane
 import com.haooz.chedule.ui.screens.TabletSwitchSchedulePane
+import com.haooz.chedule.ui.screens.buildExpandCardChain
+import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -196,14 +199,12 @@ internal fun CourseScheduleAppMainContent(
         // 自己原位形变到新位。今日页与课表页共用这一份，Card 在布局后上报。
         val courseCardCaptures = rememberCourseCardCaptures()
         val expandGeneration = remember { intArrayOf(0) }
+        // 展开叠着的一摞要按真实时间判重叠（课程与日程混算），用当前作息
+        val currentSectionTimes by settingsViewModel.sectionTimes.collectAsState()
         // 网格卡片的实际圆角（与 CourseCard 内的算法一致）：形变缩略图要跟它同形
         val cardCornerRadiusDp =
             (displayAppearance.cardCornerRadius * if (isTablet) 1.3f else 1f).dp
         // ── 采样源 ────────────────────────────────────────────────────────────
-        // 柔光采样源由外壳统一创建：网格、分界带、落点遮罩、长按/交换浮层共用同一实例。
-        // 卡片玻璃在 draw 期按窗口坐标采样；祖先层只平移不重绘子树时 positionInWindow
-        // 变了却没人重画，玻璃就贴着旧像素走。滚动/翻页/侧栏伸缩逐帧订阅；二级页转场是
-        // 整层平移，卡片要相对不动，只在归位后由 mainLayerRedraw() 补一帧。
         val mainLayerRedraw = LocalMainLayerRedrawSignal.current
         val tabGlassRedraw: () -> Unit = remember(mainTabPosition, mainLayerRedraw) {
             {
@@ -245,6 +246,10 @@ internal fun CourseScheduleAppMainContent(
             sourceTag: CourseCardSource,
         ) {
             val generation = ++expandGeneration[0]
+            // 这一摞里可能混着日程合成的卡：按 id 认回去，详情按日程渲染
+            val agendas = courses.mapNotNull { card ->
+                viewModel.agendaItems.value.firstOrNull { it.id == card.id }?.let { card.id to it }
+            }.toMap()
             val ids = courses.map { it.id }
             val shots = captureCourseCards(courseCardCaptures, ids, anchor, sourceTag)
             if (generation != expandGeneration[0]) return
@@ -263,6 +268,47 @@ internal fun CourseScheduleAppMainContent(
                 sourceCornerRadius = sourceCornerRadius,
                 axisMode = axisMode,
                 cardContentAlignment = displayAppearance.cardContentAlignment,
+                agendas = agendas,
+            )
+        }
+
+        /** 日程卡展开：与课程同一套形变浮层 */
+        suspend fun expandAgendaCard(
+            item: AgendaItem,
+            anchor: Rect,
+            week: Int,
+            sourceCornerRadius: Dp,
+            axisMode: ExpandAxisMode,
+            sourceTag: CourseCardSource,
+        ) {
+            val generation = ++expandGeneration[0]
+            // 兜底：宿主没给当天课程表时，至少把同一天重叠的日程摊开
+            val target = item.toExpandCourse(week)
+            val chain = buildExpandCardChain(
+                target = target,
+                courses = emptyList(),
+                agenda = viewModel.agendaItems.value.filter { it.date == item.date },
+                week = week,
+                sectionTimes = currentSectionTimes,
+            )
+            val courses = chain.courses
+            val ids = courses.map { it.id }
+            val shots = captureCourseCards(courseCardCaptures, ids, anchor, sourceTag)
+            if (generation != expandGeneration[0]) return
+            val sourceAnchors = courseCardRects(courseCardCaptures, ids, anchor, sourceTag)
+            expandedCardRequest = CourseExpandRequest(
+                courses = courses,
+                anchor = anchor,
+                viewingWeek = week,
+                sourceAnchors = sourceAnchors,
+                cardShots = shots,
+                sourceLayerOrder = chain.sourceOrder,
+                sourceCornerRadius = sourceCornerRadius,
+                axisMode = axisMode,
+                cardContentAlignment = displayAppearance.cardContentAlignment,
+                agendas = courses.mapNotNull { card ->
+                    viewModel.agendaItems.value.firstOrNull { it.id == card.id }?.let { card.id to it }
+                }.toMap(),
             )
         }
 
@@ -844,6 +890,26 @@ internal fun CourseScheduleAppMainContent(
                                                                     )
                                                                 }
                                                             },
+                                                            onAgendaExpand = { item, anchor, week ->
+                                                                coroutineScope.launch {
+                                                                    expandAgendaCard(
+                                                                        item, anchor, week,
+                                                                        sourceCornerRadius =
+                                                                            if (todayViewMode == TodayViewMode.TIMELINE) {
+                                                                                cardCornerRadiusDp
+                                                                            } else {
+                                                                                TodayCardCornerRadius
+                                                                            },
+                                                                        axisMode =
+                                                                            if (todayViewMode == TodayViewMode.TIMELINE) {
+                                                                                ExpandAxisMode.TIMELINE
+                                                                            } else {
+                                                                                ExpandAxisMode.SECTION
+                                                                            },
+                                                                        sourceTag = CourseCardSource.Today,
+                                                                    )
+                                                                }
+                                                            },
                                                             expandedCourseIds = hiddenSourceIds,
                                                             pageState = todayPageState,
                                                             jumpNeighbor = todayJumpNeighbor,
@@ -954,6 +1020,21 @@ internal fun CourseScheduleAppMainContent(
                                                                             } else {
                                                                                 ExpandAxisMode.SECTION
                                                                             },
+                                                                            sourceTag = CourseCardSource.Schedule,
+                                                                        )
+                                                                    }
+                                                                },
+                                                                onAgendaExpand = { item, anchor, week ->
+                                                                    coroutineScope.launch {
+                                                                        expandAgendaCard(
+                                                                            item, anchor, week,
+                                                                            sourceCornerRadius = cardCornerRadiusDp,
+                                                                            axisMode =
+                                                                                if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+                                                                                    ExpandAxisMode.TIMELINE
+                                                                                } else {
+                                                                                    ExpandAxisMode.SECTION
+                                                                                },
                                                                             sourceTag = CourseCardSource.Schedule,
                                                                         )
                                                                     }

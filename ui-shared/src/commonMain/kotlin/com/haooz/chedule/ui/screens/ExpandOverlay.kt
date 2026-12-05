@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.CardContentAlignment
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.util.parseHmMinutes
@@ -160,10 +161,112 @@ data class CourseExpandRequest(
     val sourceCornerRadius: Dp = 10.dp,
     val axisMode: ExpandAxisMode = ExpandAxisMode.SECTION,
     val cardContentAlignment: CardContentAlignment = CardContentAlignment.CENTER_CENTER,
-)
+    /** 非空时这些卡是日程（键 = 卡片 id = 日程 id）：详情按日程语义渲染。用 Map 是因为一摞里可能有多条。 */
+    val agendas: Map<String, AgendaItem> = emptyMap(),
+) {
+    /** 这张卡对应的日程（课程卡返回 null） */
+    fun agendaOf(courseId: String): AgendaItem? = agendas[courseId]
+}
 
 /** 下层主内容的模糊半径（dp） */
 internal const val ExpandOverlayBlurDp = 12f
+
+/**
+ * 日程 → 展开卡的版式载体：只借 [Course] 的字段与配色管线，不写回课程仓库。
+ *
+ * id 沿用日程自己的（截图注册表按 id 索引，形变起点才对得上），周次填当前查看周以免灰化。
+ */
+internal fun AgendaItem.toExpandCourse(viewingWeek: Int): Course = Course(
+    id = id,
+    name = title,
+    classroom = location,
+    // 备注在详情里单独成块，教师位留空，否则同一段文字会出现两次
+    teacher = "",
+    dayOfWeek = 1,
+    startSection = 1,
+    endSection = 1,
+    startWeek = viewingWeek,
+    endWeek = viewingWeek,
+    weekType = Course.WEEK_TYPE_ALL,
+    colorRes = if (color != AgendaItem.NO_COLOR) color else Course.courseColors.first(),
+    isCustomTime = true,
+    customStartTime = startTime,
+    customEndTime = endTime,
+)
+
+/**
+ * 展开时一起摊开的一摞卡：点中的那张在首位（形变从它起）。
+ */
+internal data class ExpandCardChain(
+    val courses: List<Course>,
+    /** 源界面绘制顺序（从底到顶） */
+    val sourceOrder: List<String>,
+)
+
+/**
+ * 把「同一时刻叠着的一摞」摊成一条链：课程与日程按时间区间混算，不分类型。
+ */
+internal fun buildExpandCardChain(
+    target: Course,
+    courses: List<Course>,
+    agenda: List<AgendaItem>,
+    week: Int,
+    sectionTimes: Map<Int, String>,
+): ExpandCardChain {
+    CourseTimeResolver.minuteRange(target, sectionTimes)
+        ?: return ExpandCardChain(listOf(target), listOf(target.id))
+
+    fun startOf(course: Course) =
+        CourseTimeResolver.minuteRange(course, sectionTimes)?.first ?: 0
+
+    // 这一摞里的卡：**连非本周的一起收**。
+    //
+    // 源界面上它们本来就画着（淡显），层序里也排在本周卡之下；浮层若只收本周的，
+    // 点开就会凭空少几张 —— 浮层还原的遮挡关系必须与用户看见的那一摞同源。
+    // 是否"该看见"由调用方决定：关掉「显示非本周课程」时，传进来的集合里本就没有它们。
+    //
+    // 时间解析不出来的仍要剔掉，免得退化成节次区间把不相邻的课连起来。
+    val candidates = buildList {
+        courses.forEach { course ->
+            if (course.id != target.id &&
+                CourseTimeResolver.minuteRange(course, sectionTimes) != null
+            ) {
+                add(course)
+            }
+        }
+        agenda.forEach { item ->
+            if (item.id != target.id && item.minuteRange() != null) {
+                add(item.toExpandCourse(week))
+            }
+        }
+    }
+
+    val group = mutableListOf<Course>()
+    val visited = mutableSetOf(target.id)
+    val queue = mutableListOf(target)
+    var head = 0
+    while (head < queue.size) {
+        val current = queue[head++]
+        candidates.forEach { other ->
+            if (other.id in visited) return@forEach
+            if (CourseTimeResolver.timeOverlaps(current, other, sectionTimes)) {
+                visited += other.id
+                group += other
+                queue += other
+            }
+        }
+    }
+
+    val rest = group.sortedWith(compareBy({ startOf(it) }, { it.id }))
+    val all = listOf(target) + rest
+    // 源界面层序（从底到顶）：非本周 → 本周，组内开始越早越靠上，同时间按 id
+    val order = all.sortedWith(
+        compareBy<Course> { if (it.isActiveInWeek(week)) 1 else 0 }
+            .thenByDescending { startOf(it) }
+            .thenBy { it.id }
+    ).map { it.id }
+    return ExpandCardChain(all, order)
+}
 
 // ── 时长与常量 ───────────────────────────────────────────────────────
 
@@ -271,7 +374,9 @@ internal fun CourseExpandOverlay(
     val trans = remember { Animatable(0f) }
     val leadId = courses.first().id
     val overlapEntries = remember(request, sectionTimes) { buildOverlapEntries(request, sectionTimes) }
-    val hasOverlapPage = overlapEntries.size >= 2 && overlapEntries.any { it.course.id == leadId }
+    // 日程与课程同一规则：同一时段叠着的卡先摊开，再进详情
+    val hasOverlapPage = overlapEntries.size >= 2 &&
+        overlapEntries.any { it.course.id == leadId }
     val page = remember { Animatable(if (hasOverlapPage) 0f else 1f) }
     val pageY = remember { Animatable(if (hasOverlapPage) 0f else 1f) }
 
@@ -962,6 +1067,7 @@ private fun ExpandedCourseCard(
                 glass = glass,
                 onNoteSave = onNoteSave,
                 onEdit = onEdit,
+                agenda = request.agendaOf(course.id),
             )
 
             CardMode.Collapse -> RevealCard(
@@ -975,6 +1081,7 @@ private fun ExpandedCourseCard(
                 glass = glass,
                 onNoteSave = onNoteSave,
                 onEdit = onEdit,
+                agenda = request.agendaOf(course.id),
             )
 
             CardMode.OverlapToList -> {
@@ -985,6 +1092,7 @@ private fun ExpandedCourseCard(
                     onEdit = onEdit,
                     glass = glass,
                     modifier = Modifier.fillMaxWidth(),
+                    agenda = request.agendaOf(course.id),
                 )
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val shot = handoffShot ?: return@Canvas
@@ -1020,6 +1128,7 @@ private fun ExpandedCourseCard(
                 glass = glass,
                 onNoteSave = onNoteSave,
                 onEdit = onEdit,
+                agenda = request.agendaOf(course.id),
             )
 
             CardMode.Reveal -> RevealCard(
@@ -1033,6 +1142,7 @@ private fun ExpandedCourseCard(
                 glass = glass,
                 onNoteSave = onNoteSave,
                 onEdit = onEdit,
+                agenda = request.agendaOf(course.id),
             )
         }
     }
@@ -1070,6 +1180,8 @@ private fun RevealCard(
     glass: CourseInfoGlass?,
     onNoteSave: (Course, Int?, String) -> Unit,
     onEdit: ((Course) -> Unit)?,
+    /** 非空：详情按日程展示 */
+    agenda: AgendaItem? = null,
 ) {
     val reveal = rememberCardRevealState(visible = visible, index = index - 1)
     val collapsing = motion.closing && morphAnchor != null && firstTarget != null
@@ -1152,6 +1264,7 @@ private fun RevealCard(
             onNoteSave = { week, text -> onNoteSave(course, week, text) },
             onEdit = onEdit,
             glass = glass,
+            agenda = agenda,
         )
     }
 }
@@ -1170,6 +1283,8 @@ private fun MorphCard(
     glass: CourseInfoGlass?,
     onNoteSave: (Course, Int?, String) -> Unit,
     onEdit: ((Course) -> Unit)?,
+    /** 非空：详情按日程展示 */
+    agenda: AgendaItem? = null,
 ) {
     val density = LocalDensity.current
     val clipShape = cardClipShape(
@@ -1223,6 +1338,7 @@ private fun MorphCard(
             onNoteSave = { week, text -> onNoteSave(course, week, text) },
             onEdit = onEdit,
             glass = glass,
+            agenda = agenda,
         )
         Canvas(modifier = Modifier.matchParentSize()) {
             val sourceShot = shot ?: return@Canvas
@@ -1248,18 +1364,22 @@ private data class OverlapEntry(
     val sourceShot: CourseCardShot?,
     /** 源界面绘制层级 */
     val layer: Int,
+    /** 非空：这张卡是日程（窄卡也画日期徽标与竖条） */
+    val agenda: AgendaItem? = null,
 )
 
-/** 挑出本周真冲突的课程 */
+/** 挑出真冲突的课程 */
 private fun buildOverlapEntries(
     request: CourseExpandRequest,
     sectionTimes: Map<Int, String>,
 ): List<OverlapEntry> {
     val courses = request.courses
-    val active = courses.filter { it.isActiveInWeek(request.viewingWeek) }
-    if (active.size < 2) return emptyList()
-    val conflicting = active.filter { course ->
-        active.any { other ->
+    // 非本周的卡同样参与并排：源界面上它们就叠在同一格里（淡显、压在本周卡之下），
+    // 浮层把第一屏摊成"这一摞"时少掉它们，用户看到的就是凭空蒸发。
+    // 至于它们该不该出现在这一页，由调用方给的 courses 决定（关掉显示非本周课程时就没有）。
+    if (courses.size < 2) return emptyList()
+    val conflicting = courses.filter { course ->
+        courses.any { other ->
             other.id != course.id && CourseTimeResolver.timeOverlaps(course, other, sectionTimes)
         }
     }
@@ -1286,6 +1406,7 @@ private fun buildOverlapEntries(
             },
             sourceShot = request.cardShots[course.id],
             layer = layerOrder.indexOf(course.id).takeIf { it >= 0 } ?: conflicting.indexOf(course),
+            agenda = request.agendaOf(course.id),
         )
     }
     if (entries.size != conflicting.size) return emptyList()
@@ -1659,6 +1780,8 @@ private fun OverlapCourseCard(
                 glass = glass,
                 compact = true,
                 compactContentAlignment = contentAlignment,
+                // 窄卡也要认得出是日程（日期徽标 + 竖条）
+                agenda = entry.agenda,
                 modifier = Modifier.fillMaxSize(),
             )
         }

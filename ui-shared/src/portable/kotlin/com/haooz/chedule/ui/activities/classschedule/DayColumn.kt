@@ -45,9 +45,11 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.holiday.HolidayCourseExclusion
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.SpecialBlock
@@ -66,6 +68,7 @@ import com.haooz.chedule.ui.components.rememberScheduleRevealState
 import com.haooz.chedule.ui.components.scheduleRevealLayer
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.theme.scheduleAccentColor
+import com.haooz.chedule.ui.utils.CourseCardSource
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.addContinuousRoundRect
 import kotlin.math.roundToInt
@@ -135,6 +138,9 @@ fun DayColumn(
     dayOfWeek: Int,
     courses: List<Course>,
     onCourseClick: (Course, Rect) -> Unit,
+    /** 当天日程：与自定义时间课同一套落位，卡片复用 [AgendaTimelineCard]（自己的色 + 竖条）。 */
+    agenda: List<AgendaItem> = emptyList(),
+    onAgendaClick: (AgendaItem, Rect) -> Unit = { _, _ -> },
     expandedCourseIds: Set<String> = emptySet(),
     onEmptyClick: (Int) -> Unit,
     onEmptyLongPress: (section: Int, centerX: Float, cellTopY: Float, width: Float, height: Float) -> Unit = { _, _, _, _, _ -> },
@@ -193,6 +199,18 @@ fun DayColumn(
     val occupiedSections = remember(courses, parsedSectionTimes, totalSections) {
         computeOccupiedSections(courses, parsedSectionTimes, totalSections)
     }
+    // 日程占住的节次也不算空白，否则会在日程卡底下立一张加号卡
+    val agendaSections = remember(agenda, parsedSectionTimes) {
+        buildSet {
+            agenda.forEach { item ->
+                val range = item.minuteRange() ?: return@forEach
+                addAll(sectionsOverlapping(range.first, range.second, parsedSectionTimes))
+            }
+        }
+    }
+    val blockedSections = remember(occupiedSections, agendaSections) {
+        occupiedSections + agendaSections
+    }
 
     val perSectionPx = with(density) { cardHeightPerSection.dp.toPx() }
     val sectionTopPx = remember(grid, density, totalSections) {
@@ -222,6 +240,22 @@ fun DayColumn(
         return -1
     }
 
+    val cardStyle = ColumnCardStyle(
+        isDark = isDark,
+        cardAlpha = cardAlpha,
+        cardSurfaceAlpha = cardSurfaceAlpha,
+        solidBackingColor = solidBackingColor,
+        cardHeightPerSection = cardHeightPerSection,
+        cardCornerRadius = cardCornerRadius,
+        isTablet = isTablet,
+        cardContentAlignment = cardContentAlignment,
+        cardTextColor = cardTextColor,
+        cardTextScale = cardTextScale,
+        showClassroom = showClassroom,
+        showTeacher = showTeacher,
+        softGlassSurface = softGlassSurface,
+    )
+
     Box(modifier = modifier.height(grid.totalHeight.toInt().dp)) {
         // 单节点承载所有空节次点击/长按；落点高亮由页面层遮罩负责
         Box(
@@ -239,7 +273,7 @@ fun DayColumn(
                 }
                 .pointerInput(
                     dayOfWeek,
-                    occupiedSections,
+                    blockedSections,
                     perSectionPx,
                     sectionTopPx,
                     density,
@@ -247,13 +281,13 @@ fun DayColumn(
                     detectTapGestures(
                         onTap = { offset ->
                             val section = sectionAt(offset.y)
-                            if (section != -1 && section !in occupiedSections) {
+                            if (section != -1 && section !in blockedSections) {
                                 onPendingChange(dayOfWeek, section)
                             }
                         },
                         onLongPress = { offset ->
                             val section = sectionAt(offset.y)
-                            if (section != -1 && section !in occupiedSections) {
+                            if (section != -1 && section !in blockedSections) {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                 refreshEmptyLayerBounds()
                                 onEmptyLongPress(
@@ -272,7 +306,7 @@ fun DayColumn(
         // 加号卡直接显隐，点空格子要立刻响应
         if (
             pendingSection in 1..totalSections &&
-            pendingSection !in occupiedSections
+            pendingSection !in blockedSections
         ) {
             Box(
                 modifier = Modifier
@@ -306,21 +340,7 @@ fun DayColumn(
                 eveningSections = eveningSections,
                 sectionTimes = sectionTimes,
                 grid = grid,
-                style = ColumnCardStyle(
-                    isDark = isDark,
-                    cardAlpha = cardAlpha,
-                    cardSurfaceAlpha = cardSurfaceAlpha,
-                    solidBackingColor = solidBackingColor,
-                    cardHeightPerSection = cardHeightPerSection,
-                    cardCornerRadius = cardCornerRadius,
-                    isTablet = isTablet,
-                    cardContentAlignment = cardContentAlignment,
-                    cardTextColor = cardTextColor,
-                    cardTextScale = cardTextScale,
-                    showClassroom = showClassroom,
-                    showTeacher = showTeacher,
-                    softGlassSurface = softGlassSurface,
-                ),
+                style = cardStyle,
                 draggingCourseSlots = activeDraggingSlots,
                 expandedCourseIds = expandedCourseIds,
                 touchState = touchState,
@@ -329,6 +349,20 @@ fun DayColumn(
                 onPendingChange = onPendingChange,
             )
         }
+
+        // 日程卡：与自定义时间课完全同一套落位（按真实时间折算成本列高度），
+        // 卡片复用 AgendaTimelineCard —— 日程自己的颜色 + 左侧实色竖条，一眼不是课。
+        AgendaCardsLayer(
+            agenda = agenda,
+            style = cardStyle,
+            grid = grid,
+            morningSections = morningSections,
+            afternoonSections = afternoonSections,
+            eveningSections = eveningSections,
+            sectionTimes = sectionTimes,
+            hiddenIds = expandedCourseIds,
+            onAgendaClick = onAgendaClick,
+        )
     }
 }
 
@@ -374,6 +408,115 @@ private fun computeOccupiedSections(
     }
 }
 
+/** [start, end) 这一分钟区间压到了哪些节次（半开区间，首尾相接不算占用）。 */
+private fun sectionsOverlapping(
+    start: Int,
+    end: Int,
+    parsedSectionTimes: List<Pair<Int, Int>>,
+): Set<Int> = buildSet {
+    parsedSectionTimes.forEachIndexed { index, time ->
+        val (sectionStart, sectionEnd) = time
+        if (sectionStart >= 0 && sectionEnd >= 0 && start < sectionEnd && end > sectionStart) {
+            add(index + 1)
+        }
+    }
+}
+
+/** 本周卡片的叠压基数：非本周永远压在它之下。`zIndex` 与 `sourceOrder` 都取它 + 开始分钟。 */
+private const val CurrentWeekLayerBias = 10_000
+
+/**
+ * 本列日程卡层：位置与自定义时间课同一套（按真实起止折算高度），叠压只认开始时间
+ * （越早越后画、越在上），与课程卡同一口径。
+ */
+@Composable
+private fun AgendaCardsLayer(
+    agenda: List<AgendaItem>,
+    style: ColumnCardStyle,
+    grid: SpecialGridLayout,
+    morningSections: Int,
+    afternoonSections: Int,
+    eveningSections: Int,
+    sectionTimes: Map<Int, String>,
+    hiddenIds: Set<String>,
+    onAgendaClick: (AgendaItem, Rect) -> Unit,
+) {
+    if (agenda.isEmpty()) return
+
+    // 从晚到早画：开始越早的最后画，压在最上面。
+    // 先把时间区间解析出来，解析不出来的（脏数据）直接丢掉 —— 不要在 composable 里
+    // 用 `?: return@key` 提前退出：那会让 Kotlin 生成 `$$$$$NON_LOCAL_RETURN$$$$$`
+    // 这个合成类，其方法名 `<anonymous>` 无法写入 dex，D8 打 APK 时直接炸。
+    val items: List<Pair<AgendaItem, Pair<Int, Int>>> = remember(agenda) {
+        agenda
+            .mapNotNull { item -> item.minuteRange()?.let { range -> item to range } }
+            .sortedWith(
+                compareByDescending<Pair<AgendaItem, Pair<Int, Int>>> { it.second.first }
+                    .thenByDescending { it.second.second }
+                    .thenBy { it.first.id }
+            )
+    }
+
+    // 几何一次算完，循环里只需判空
+    val layouts: Map<String, CustomTimeLayout?> = remember(
+        items,
+        morningSections,
+        afternoonSections,
+        eveningSections,
+        style.cardHeightPerSection,
+        sectionTimes,
+        grid,
+    ) {
+        items.associate { (item, _) ->
+            item.id to computeCustomTimeLayout(
+                customStart = item.startTime,
+                customEnd = item.endTime,
+                morningSections = morningSections,
+                afternoonSections = afternoonSections,
+                eveningSections = eveningSections,
+                cardHeightPerSection = style.cardHeightPerSection,
+                sectionTimes = sectionTimes,
+                grid = grid,
+            )
+        }
+    }
+
+    items.forEach { (item, range) ->
+        val layout = layouts[item.id]
+        if (layout != null) {
+            key(item.id) {
+                AgendaTimelineCard(
+                    item = item,
+                    startMinute = range.first,
+                    endMinute = range.second,
+                    isDark = style.isDark,
+                    cardCornerRadius = style.cardCornerRadius,
+                    cardHeightDp = layout.heightDp.coerceAtLeast(MIN_CARD_HEIGHT_DP),
+                    isTablet = style.isTablet,
+                    softGlassSurface = style.softGlassSurface,
+                    cardAlpha = style.cardAlpha,
+                    cardSurfaceAlpha = style.cardSurfaceAlpha,
+                    solidBackingColor = style.solidBackingColor,
+                    cardContentAlignment = style.cardContentAlignment,
+                    cardTextColor = style.cardTextColor,
+                    cardTextScale = style.cardTextScale,
+                    showLocation = style.showClassroom,
+                    showNote = style.showTeacher,
+                    captureSource = CourseCardSource.Schedule,
+                    // 绘制序与 zIndex 同源：浮层还原的遮挡关系 = 这一列实际画出来的
+                    sourceOrder = CurrentWeekLayerBias + (24 * 60 - range.first),
+                    modifier = Modifier
+                        .offset(y = layout.topDp.dp)
+                        // 与课程卡同一叠压公式：日程不永远压住课
+                        .zIndex((CurrentWeekLayerBias + (24 * 60 - range.first)).toFloat())
+                        .alpha(if (item.id in hiddenIds) 0f else 1f),
+                    onClick = { anchor -> onAgendaClick(item, anchor) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CourseCardsLayer(
     courses: List<Course>,
@@ -414,6 +557,17 @@ private fun CourseCardsLayer(
             dinnerBreak = morningSections + afternoonSections,
             sectionTimes = sectionTimes,
         )
+    }
+
+    /**
+     * 本列卡片的叠压序：本周压非本周，同类里开始越早越在上。课程卡与日程卡共用。
+     *
+     * 同时喂给 `zIndex`（实画）与 `sourceOrder`（浮层还原层序），两边同源。
+     */
+    fun layerRank(course: Course, isCurrentWeekCourse: Boolean): Int {
+        val startMinute = CourseTimeResolver.startMinutes(course, sectionTimes)
+            ?: (course.startSection * 60)
+        return (if (isCurrentWeekCourse) CurrentWeekLayerBias else 0) + (24 * 60 - startMinute)
     }
 
     // 身份只按 course.id：无 key 时挪走一节课会让整列串位、文字动画误判换字。
@@ -466,7 +620,9 @@ private fun CourseCardsLayer(
                             onClick = {},
                             onLongPressStart = { _, _, _, _ -> },
                             captureOnly = true,
-                            sourceOrder = order,
+                            // 副本先画：层序取负（浮层还原时不能当上层），zIndex 压底（否则会吃点击）
+                            sourceOrder = -order - 1,
+                            zIndex = -1f,
                         )
                     }
                 } else {
@@ -491,7 +647,9 @@ private fun CourseCardsLayer(
                             onClick = {},
                             onLongPressStart = { _, _, _, _ -> },
                             captureOnly = true,
-                            sourceOrder = order,
+                            // 副本先画：层序取负（浮层还原时不能当上层），zIndex 压底（否则会吃点击）
+                            sourceOrder = -order - 1,
+                            zIndex = -1f,
                         )
                     }
                 }
@@ -503,7 +661,6 @@ private fun CourseCardsLayer(
         val renderData = presence.value
         val course = renderData.course
         key(presence.key) {
-            val order = drawOrder++
             val cardReveal = rememberScheduleRevealState(
                 visible = presence.visible,
                 animateEnter = presence.animateEnter,
@@ -532,6 +689,8 @@ private fun CourseCardsLayer(
                     onCourseLongPress(course, left, top, width, height, currentWeek)
                 }
             }
+            // 同一张课的各分段共用一个叠压序：它们本来就该在同一层
+            val rank = layerRank(course, isCurrentWeekCourse)
 
             if (course.hasValidCustomTime()) {
                 val layout = computeCustomTimeLayout(
@@ -563,7 +722,8 @@ private fun CourseCardsLayer(
                         revealModifier = revealModifier,
                         onClick = openDetail,
                         onLongPressStart = longPress,
-                        sourceOrder = order,
+                        sourceOrder = rank,
+                        zIndex = rank.toFloat(),
                     )
                 }
             } else {
@@ -590,7 +750,8 @@ private fun CourseCardsLayer(
                             revealModifier = revealModifier,
                             onClick = openDetail,
                             onLongPressStart = longPress,
-                            sourceOrder = order,
+                            sourceOrder = rank,
+                            zIndex = rank.toFloat(),
                         )
                     }
                 }
@@ -621,10 +782,13 @@ private fun CourseSlotCard(
     captureOnly: Boolean = false,
     /** 本列的绘制序号，浮层还原遮挡关系用。 */
     sourceOrder: Int = -1,
+    /** 本列叠压序（见 CourseCardsLayer 的 layerRank）：本周压非本周，开始越早越在上 */
+    zIndex: Float = 0f,
 ) {
     CourseCard(
         modifier = Modifier
             .offset(y = topDp.dp)
+            .zIndex(zIndex)
             .then(revealModifier)
             // 画在代表卡下面，视觉上完全不可见，但逐卡录制能拿到这张课自己的像素
             .then(if (captureOnly) Modifier.alpha(0.002f) else Modifier),

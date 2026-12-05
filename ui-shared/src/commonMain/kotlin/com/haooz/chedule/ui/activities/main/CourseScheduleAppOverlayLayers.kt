@@ -47,6 +47,8 @@ import com.haooz.chedule.data.SwitchCardSnapshotStore
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.data.appearance.AppearanceConfig
 import com.haooz.chedule.data.model.Course
+import kotlin.time.Clock
+import kotlinx.datetime.LocalDate
 import com.haooz.chedule.data.appearance.AppearanceStore
 import com.haooz.chedule.data.appearance.scheduleSurfaceAlpha
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -869,22 +871,52 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             managePageBlurRadius.snapTo(progress * ExpandOverlayBlurDp)
                         },
                         onEdit = { course ->
-                            viewModel.showEditDialog(course)
+                            // 日程卡查回自己那条；课程卡为 null
+                            val agenda = request.agendaOf(course.id)
+                            if (agenda != null) {
+                                viewModel.showEditAgendaDialog(agenda)
+                            } else {
+                                viewModel.showEditDialog(course)
+                            }
                         },
                         onAdd = { course ->
-                            viewModel.showAddDialog(
-                                course.dayOfWeek,
-                                course.startSection,
-                                course.endSection,
-                            )
+                            val agenda = request.agendaOf(course.id)
+                            if (agenda != null) {
+                                // 日程详情里的加号：同一天再排一件事，时间由用户填
+                                viewModel.showAddDialog(
+                                    allowAgenda = true,
+                                    date = runCatching { LocalDate.parse(agenda.date) }.getOrNull(),
+                                )
+                            } else {
+                                viewModel.showAddDialog(
+                                    course.dayOfWeek,
+                                    course.startSection,
+                                    course.endSection,
+                                )
+                            }
                         },
                         onNoteSave = { course, week, text ->
-                            val updated = course.withNoteSaved(week, text)
-                            viewModel.updateCourse(updated)
-                            expandedCardRequest = expandedCardRequest?.let { current ->
-                                current.copy(courses = current.courses.map {
-                                    if (it.id == updated.id) updated else it
-                                })
+                            val agenda = request.agendaOf(course.id)
+                            if (agenda != null) {
+                                // 日程只有一份备注：week == null 就是它
+                                if (week == null) {
+                                    val updated = agenda.copy(
+                                        note = text,
+                                        lastModified = Clock.System.now().toEpochMilliseconds(),
+                                    )
+                                    viewModel.upsertAgenda(updated)
+                                    expandedCardRequest = expandedCardRequest?.copy(
+                                        agendas = request.agendas + (updated.id to updated)
+                                    )
+                                }
+                            } else {
+                                val updated = course.withNoteSaved(week, text)
+                                viewModel.updateCourse(updated)
+                                expandedCardRequest = expandedCardRequest?.let { current ->
+                                    current.copy(courses = current.courses.map {
+                                        if (it.id == updated.id) updated else it
+                                    })
+                                }
                             }
                         },
                     )

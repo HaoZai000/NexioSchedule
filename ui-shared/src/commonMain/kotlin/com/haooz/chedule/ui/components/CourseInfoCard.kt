@@ -36,12 +36,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,8 +56,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.truncateNote
+import com.haooz.chedule.i18n.AgendaStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.NoteStr
 import com.haooz.chedule.i18n.SchedStr
@@ -62,7 +67,9 @@ import com.haooz.chedule.ui.activities.classschedule.layeringSurfaceModifier
 import com.haooz.chedule.ui.activities.classschedule.rememberCourseCardSurface
 import com.haooz.chedule.ui.activities.classschedule.rememberGlassModifier
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.theme.CourseColors
 import com.haooz.chedule.ui.theme.courseCardTextColor
+import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.chedule.ui.theme.rememberCourseColors
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -75,6 +82,7 @@ import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.datetime.LocalDate
 
 /**
  * 展开卡的玻璃表面参数载体；着色、表面色与采样模糊由调用方按当前页面外观给出。
@@ -130,8 +138,11 @@ internal fun CourseInfoCard(
     glass: CourseInfoGlass? = null,
     compact: Boolean = false,
     compactContentAlignment: CardContentAlignment = CardContentAlignment.CENTER_CENTER,
+    /** 非空时按日程展示：徽标换日期、备注只一份、不灰化。[course] 仅作版式与配色载体。 */
+    agenda: AgendaItem? = null,
 ) {
-    val isCurrentWeek = course.isActiveInWeek(viewingWeek)
+    // 日程没有周次：永远按本周生效画，避免走进灰化分支
+    val isCurrentWeek = agenda != null || course.isActiveInWeek(viewingWeek)
     val glassReady = glass != null &&
         (glass.softGlassSurface != null || (glass.backdrop != null && glass.style != null))
     val materialsEnabled = !LocalMaterialNoneEnabled.current
@@ -140,7 +151,20 @@ internal fun CourseInfoCard(
     val glassShape = remember(glass?.cornerRadius) {
         ContinuousRoundedRectangle((glass?.cornerRadius ?: 20f).dp)
     }
-    val courseColors = rememberCourseColors(course, glass?.isDark ?: isAppDarkTheme())
+    val defaultCourseColors = rememberCourseColors(course, glass?.isDark ?: isAppDarkTheme())
+    // 与源卡同口径取色（未设置跟强调色），展开前后不跳色；只覆盖课程色那层
+    val agendaTint = if (agenda != null) {
+        if (agenda.color != AgendaItem.NO_COLOR) Color(agenda.color) else scheduleAccentColor()
+    } else {
+        null
+    }
+    val courseColors = if (agendaTint == null) {
+        defaultCourseColors
+    } else {
+        remember(agendaTint, defaultCourseColors) {
+            CourseColors(agendaTint, defaultCourseColors.onTint)
+        }
+    }
     val glassSurfaceColors = if (glass != null) {
         rememberCourseCardSurface(
             courseTint = courseColors.tint,
@@ -213,6 +237,15 @@ internal fun CourseInfoCard(
             }
         }
     }
+    // 日程没有周次：徽标换日期，否则「第 3 周」会让人以为跟着教学周走
+    val badgeText = if (agenda != null) {
+        // 不 remember：语言切换时要跟着重组
+        runCatching { LocalDate.parse(agenda.date) }.getOrNull()
+            ?.let { AgendaStr.monthDay(it.monthNumber, it.day) }
+            .orEmpty()
+    } else {
+        course.weekTextLocalized()
+    }
     val solidCardColor = if (NexioTheme.isDynamicColor) {
         NexioTheme.colorScheme.surfaceContainerHigh
     } else if (isAppDarkTheme()) {
@@ -227,6 +260,25 @@ internal fun CourseInfoCard(
     } else {
         Color(0xFF757575).copy(alpha = 0.22f)
     }
+    // 左边缘实色竖条：与时间轴日程卡同一版式（方头、贴边），用日程自己的色不叠 alpha
+    val barColor = if (agenda != null) courseColors.tint else null
+    val barDensity = LocalDensity.current
+    // 先按圆角裁一层：溢出的部分被吃掉，看着就是贴着左边缘的一条直边
+    fun leftBar(widthDp: Float): Modifier {
+        val color = barColor ?: return Modifier
+        val widthPx = with(barDensity) { widthDp.dp.toPx() }
+        return Modifier
+            .clip(glassShape)
+            .drawBehind {
+                drawRect(
+                    color = color,
+                    size = Size(widthPx, size.height),
+                )
+            }
+    }
+    val denseBar = leftBar(widthDp = 3f)
+    // 并排窄卡只有 84dp，线细一档
+    val compactBar = leftBar(widthDp = 2f)
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -270,7 +322,7 @@ internal fun CourseInfoCard(
         onClick = onClick,
     ) {
         if (compact) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().then(compactBar)) {
                 OverlapCompactContent(
                     course = course,
                     // 与课表卡片同一套卡面对比色：有玻璃时提亮、降饱和（courseCardTextColor），
@@ -281,14 +333,21 @@ internal fun CourseInfoCard(
                         else -> inactiveColor.copy(alpha = 0.55f)
                     },
                     alignment = compactContentAlignment,
+                    // 有竖条时文字让位（线 2dp 贴边 + 4dp 空隙）
+                    startPaddingDp = if (barColor != null) 6f else 8f,
                 )
             }
         } else {
-            Column {
+            Column(modifier = denseBar) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, top = 14.dp),
+                        .padding(
+                            // 线 3dp 贴边 + 9dp 空隙，不让位会被压住
+                            start = if (barColor != null) 12.dp else 14.dp,
+                            end = 14.dp,
+                            top = 14.dp,
+                        ),
                     verticalAlignment = Alignment.Top,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -310,7 +369,7 @@ internal fun CourseInfoCard(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 WeekBadge(
-                                    text = course.weekTextLocalized(),
+                                    text = badgeText,
                                     highlighted = isCurrentWeek,
                                     accent = if (glass != null) cardAccent else null,
                                     modifier = Modifier.widthIn(max = badgeMaxWidth),
@@ -348,7 +407,13 @@ internal fun CourseInfoCard(
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                CourseNoteBlock(course = course, week = viewingWeek, onSave = onNoteSave)
+                CourseNoteBlock(
+                    course = course,
+                    week = viewingWeek,
+                    onSave = onNoteSave,
+                    // 日程只有一份备注：不显示「仅本周」，保存走 week = null
+                    agendaNote = agenda?.note,
+                )
             }
         }
     }
@@ -363,6 +428,8 @@ private fun BoxScope.OverlapCompactContent(
     course: Course,
     accent: Color,
     alignment: CardContentAlignment,
+    /** 左侧内容让位：给左内缘实色竖条腾位置 */
+    startPaddingDp: Float = 8f,
 ) {
     val textAlign = when (alignment) {
         CardContentAlignment.TOP_START,
@@ -384,14 +451,17 @@ private fun BoxScope.OverlapCompactContent(
     }
     val secondary = accent.copy(alpha = accent.alpha * 0.82f)
     val showCustomTime = course.hasValidCustomTime()
+    // 有自定义时间角标时上下让位
+    val contentVPad = if (showCustomTime) 22.dp else 8.dp
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .align(contentAlignment)
             .padding(
-                horizontal = 8.dp,
-                // 有自定义时间角标时上下让位
-                vertical = if (showCustomTime) 22.dp else 8.dp,
+                start = startPaddingDp.dp,
+                top = contentVPad,
+                end = 8.dp,
+                bottom = contentVPad,
             ),
         horizontalAlignment = horizontalAlignment,
     ) {
@@ -514,17 +584,20 @@ private fun CourseNoteBlock(
     course: Course,
     week: Int,
     onSave: (week: Int?, text: String) -> Unit,
+    /** 非空 = 日程卡：备注只有这一份，不按周存、不挂「仅本周」 */
+    agendaNote: String? = null,
 ) {
     var editing by remember(course.id) { mutableStateOf(false) }
     var draft by remember(course.id) { mutableStateOf("") }
     val haptic = LocalHapticFeedback.current
-    val shown = course.noteForWeek(week)
+    val shown = agendaNote ?: course.noteForWeek(week)
 
     fun commit() {
         if (!editing) return
         val text = draft.trim()
         if (text != shown) {
-            onSave(week, text)
+            // 日程没有单周备注，写回日程本身
+            onSave(if (agendaNote != null) null else week, text)
         }
         editing = false
     }
@@ -539,7 +612,8 @@ private fun CourseNoteBlock(
     val latestEditing by rememberUpdatedState(editing)
     val latestDraft by rememberUpdatedState(draft)
     val latestShown by rememberUpdatedState(shown)
-    val latestWeek by rememberUpdatedState(week)
+    // 日程备注不分周：卸载兜底保存也要走 week = null
+    val latestWeek by rememberUpdatedState<Int?>(if (agendaNote != null) null else week)
     val latestSave by rememberUpdatedState(onSave)
     DisposableEffect(course.id) {
         onDispose {
@@ -599,6 +673,8 @@ private fun CourseNoteBlock(
                         onDraftChange = { draft = it.truncateNote() },
                         onDone = { commit() },
                         onFocusLost = { commit() },
+                        // 日程备注就是全部，没有「只写本周」
+                        showScope = agendaNote == null,
                     )
                 } else {
                     Text(
@@ -638,6 +714,8 @@ private fun NoteDraftField(
     onDraftChange: (String) -> Unit,
     onDone: () -> Unit,
     onFocusLost: () -> Unit,
+    /** 是否显示「仅本周」徽标 */
+    showScope: Boolean = true,
 ) {
     var hadFocus by remember { mutableStateOf(false) }
     Row(
@@ -663,7 +741,7 @@ private fun NoteDraftField(
             onDone = onDone,
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(
+        if (showScope) Text(
             text = NoteStr.scopeThisWeek(week),
             fontSize = 12.sp,
             lineHeight = 16.sp,
