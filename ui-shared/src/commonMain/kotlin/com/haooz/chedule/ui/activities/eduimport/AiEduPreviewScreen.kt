@@ -50,7 +50,7 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.ui.ai.AiEduPreviewHolder
 import com.haooz.chedule.ui.ai.EduAgentDraft
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
@@ -317,7 +317,7 @@ fun AiEduPreviewScreen(
                 ),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    OverlayDropdownMenu(
+                    OptionDropdownMenu(
                         title = ImportStr.aiEduTargetSchedule(),
                         entry = DropdownEntry(
                             items = scheduleNames.map { name ->

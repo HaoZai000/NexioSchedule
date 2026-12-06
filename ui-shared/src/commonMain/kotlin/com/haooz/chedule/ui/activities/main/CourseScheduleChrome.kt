@@ -34,11 +34,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
-import com.haooz.chedule.ui.basic.LiquidGlassDropdownMenu
-import com.haooz.chedule.ui.basic.LiquidGlassDropdownMenuItem
-import com.haooz.chedule.ui.basic.LiquidGlassDropdownShadowPadding
+import com.haooz.chedule.i18n.SchedStr
+import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
+import com.haooz.nexioui.dropdown.MorphDropdownMenu
+import com.haooz.nexioui.dropdown.MorphDropdownMenuItem
+import com.haooz.nexioui.dropdown.MorphDropdownShadowPadding
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.chedule.ui.components.LocalChromeStartInset
 import com.haooz.chedule.ui.components.tabletNavRailStartPadding
@@ -55,6 +58,7 @@ import com.haooz.nexioui.icon.basic.FastForward
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Background
 import com.haooz.nexioui.icon.extended.Backup
+import com.haooz.nexioui.icon.extended.GridView
 import com.haooz.nexioui.icon.extended.More
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
@@ -74,7 +78,7 @@ class PageMoreMenuState(
 )
 
 /**
- * 顶栏「更多」菜单宿主：定位、遮罩与菜单项。课程表页与今日页各一颗，收起态即 [LiquidGlassDropdownMenu] 触发按钮；
+ * 顶栏「更多」菜单宿主：定位、遮罩与菜单项。课程表页与今日页各一颗，收起态即 [MorphDropdownMenu] 触发按钮；
  * 宿主原生绘制的那份通过 [scheduleMoreNative] / [todayMoreNative] 关掉。
  * @param moreSlotTopPx 占位槽顶部（页面坐标 px）；传 state 而非 Float 以便在绘制期读取，首帧不因测量未完成跳动。
  */
@@ -105,6 +109,9 @@ internal fun MorePopupMenus(
     onTodayMoreBackCancelled: () -> Unit = {},
     /** 平板右上角不显示「更多」：跳转、管理、外观都已在侧栏里。 */
     enabled: Boolean = true,
+    /** 当前视图；非空时「更多」最上面出现「切换视图」可展开项。 */
+    viewMode: ScheduleViewMode? = null,
+    onViewModeChange: (ScheduleViewMode) -> Unit = {},
     /** 课程表页的「更多」由原生宿主绘制，关掉这里的触发按钮避免从原生按钮下方露出来。 */
     scheduleMoreNative: Boolean = false,
     /** 今日页的「更多」由原生宿主绘制。 */
@@ -140,7 +147,7 @@ internal fun MorePopupMenus(
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         (if (statusBarTop > 0.dp) statusBarTop - 20.dp else 17.dp).coerceAtLeast(0.dp).toPx()
     }
-    val shadowPaddingPx = with(density) { LiquidGlassDropdownShadowPadding.toPx() }
+    val shadowPaddingPx = with(density) { MorphDropdownShadowPadding.toPx() }
 
     Box(
         modifier = Modifier
@@ -155,7 +162,7 @@ internal fun MorePopupMenus(
         contentAlignment = Alignment.TopEnd,
     ) {
         if (!scheduleMoreNative) {
-            LiquidGlassDropdownMenu(
+            MorphDropdownMenu(
                 show = showMorePopup,
                 backdrop = liquidGlassBackdrop,
                 fraction = morePopupFraction,
@@ -167,6 +174,7 @@ internal fun MorePopupMenus(
                 onExpand = onMorePopupExpand,
                 offsetPx = scheduleMenuOffset,
                 materialAlpha = scheduleMaterialAlpha,
+                baseStyle = ScheduleSoftGlassStyle,
             ) {
                 MoreMenuItems(
                     jumpLabel = ChromeStr.jumpToWeek(),
@@ -175,11 +183,13 @@ internal fun MorePopupMenus(
                     onCourseManage = onCourseManage,
                     onEnterCustomize = onEnterCustomize,
                     onDismiss = onMorePopupDismiss,
+                    viewMode = viewMode,
+                    onViewModeChange = onViewModeChange,
                 )
             }
         }
         if (!todayMoreNative) {
-            LiquidGlassDropdownMenu(
+            MorphDropdownMenu(
                 show = showTodayMorePopup,
                 backdrop = liquidGlassBackdrop,
                 fraction = todayMorePopupFraction,
@@ -191,6 +201,7 @@ internal fun MorePopupMenus(
                 onExpand = onTodayMorePopupExpand,
                 offsetPx = todayMenuOffset,
                 materialAlpha = todayMaterialAlpha,
+                baseStyle = ScheduleSoftGlassStyle,
             ) {
                 MoreMenuItems(
                     jumpLabel = ChromeStr.jumpToDate(),
@@ -205,7 +216,7 @@ internal fun MorePopupMenus(
     }
 }
 
-/** 两个页面共用的「更多」菜单项：跳转、课程管理（班次模式隐藏）、课表外观。 */
+/** 两个页面共用的「更多」菜单项：切换视图（置顶）、跳转、课程管理（班次模式隐藏）、课表外观。 */
 @Composable
 private fun MoreMenuItems(
     jumpLabel: String,
@@ -214,8 +225,37 @@ private fun MoreMenuItems(
     onCourseManage: () -> Unit,
     onEnterCustomize: () -> Unit,
     onDismiss: () -> Unit,
+    /** 非空时最上面出现「切换视图」可展开项；副标题显示当前视图。 */
+    viewMode: ScheduleViewMode? = null,
+    onViewModeChange: (ScheduleViewMode) -> Unit = {},
 ) {
-    LiquidGlassDropdownMenuItem(
+    if (viewMode != null) {
+        // 可展开项：点一下在菜单之上叠出二级菜单，二级首行就是本项（箭头已转 90°）
+        MorphDropdownMenuItem(
+            text = SchedStr.switchView(),
+            summary = if (viewMode == ScheduleViewMode.WEEK) SchedStr.viewAsWeek() else SchedStr.viewAsTimeline(),
+            icon = { MenuIcon(NexioIcons.GridView) },
+            children = {
+                MorphDropdownMenuItem(
+                    text = SchedStr.viewAsWeek(),
+                    selected = viewMode == ScheduleViewMode.WEEK,
+                    onClick = {
+                        onDismiss()
+                        onViewModeChange(ScheduleViewMode.WEEK)
+                    },
+                )
+                MorphDropdownMenuItem(
+                    text = SchedStr.viewAsTimeline(),
+                    selected = viewMode == ScheduleViewMode.TIMELINE,
+                    onClick = {
+                        onDismiss()
+                        onViewModeChange(ScheduleViewMode.TIMELINE)
+                    },
+                )
+            },
+        )
+    }
+    MorphDropdownMenuItem(
         text = jumpLabel,
         onClick = {
             onDismiss()
@@ -224,7 +264,7 @@ private fun MoreMenuItems(
         icon = { MenuIcon(NexioIcons.Basic.FastForward) },
     )
     if (showCourseManage) {
-        LiquidGlassDropdownMenuItem(
+        MorphDropdownMenuItem(
             text = ChromeStr.courseManage(),
             onClick = {
                 onDismiss()
@@ -233,7 +273,7 @@ private fun MoreMenuItems(
             icon = { MenuIcon(NexioIcons.Backup) },
         )
     }
-    LiquidGlassDropdownMenuItem(
+    MorphDropdownMenuItem(
         text = ChromeStr.scheduleAppearance(),
         onClick = {
             onDismiss()
@@ -442,7 +482,7 @@ private fun RailTopBarActions(
 }
 
 /**
- * 「更多」占位槽：按钮由 [LiquidGlassDropdownMenu] 自己绘制（收起态即按钮），
+ * 「更多」占位槽：按钮由 [MorphDropdownMenu] 自己绘制（收起态即按钮），
  * 这里只提供同尺寸命中区并上报位置，供菜单对齐。
  */
 @Composable

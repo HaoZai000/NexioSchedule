@@ -83,7 +83,7 @@ import com.haooz.chedule.i18n.PreferenceStr
 import com.haooz.chedule.ui.activities.PrivacyPolicyScreen
 import com.haooz.chedule.ui.activities.main.TabletTabTransitionSpec
 import com.haooz.nexioui.textbutton.TextButton
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.text.miuix.Text
 import com.haooz.chedule.ui.navigation.NAV_ENTER_DURATION
@@ -865,7 +865,7 @@ private fun BasicSettingsCard(
                 }
             },
         )
-        OverlayDropdownMenu(
+        OptionDropdownMenu(
             title = PreferenceStr.defaultHomepage(),
             summary = PreferenceStr.defaultHomepageSummary(),
             entry = DropdownEntry(
@@ -887,7 +887,7 @@ private fun BasicSettingsCard(
             liquidGlassBackdrop = backdrop,
             dropdownColors = glassDropdownColors,
         )
-        OverlayDropdownMenu(
+        OptionDropdownMenu(
             title = PreferenceStr.appMaterialEffect(),
             entry = DropdownEntry(
                 items = AppMaterialSettings.entries.map { (value, label) ->

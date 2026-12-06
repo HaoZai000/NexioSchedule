@@ -53,7 +53,7 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.i18n.TimeCfgStr
 import com.haooz.chedule.i18n.orDefaultName
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
@@ -485,7 +485,7 @@ fun CourseTimeSettingsScreen(
                     colors = CardDefaults.defaultColors(color = if (isAppDarkTheme()) Color.White.copy(0.1f) else Color.Black.copy(0.06f)),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        OverlayDropdownMenu(
+                        OptionDropdownMenu(
                             title = TimeCfgStr.selectSchedule(),
                             entry = copyEntry,
                             collapseOnSelection = true,

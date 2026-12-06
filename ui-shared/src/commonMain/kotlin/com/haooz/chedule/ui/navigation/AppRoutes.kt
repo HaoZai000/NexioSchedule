@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.chedule.data.backup.BackupFileController
 import com.haooz.chedule.data.backup.NoopBackupFileController
 import com.haooz.chedule.data.backup.NoopScheduleFileController
@@ -152,9 +153,9 @@ import com.haooz.chedule.ui.activities.setting.rememberSettingsSearchState
 import com.haooz.chedule.ui.activities.weather.SkyPhase
 import com.haooz.chedule.ui.activities.weather.WeatherScreen
 import com.haooz.chedule.ui.activities.weather.skyPhaseOrNow
-import com.haooz.chedule.ui.basic.LiquidGlassDropdownMenu
-import com.haooz.chedule.ui.basic.LiquidGlassDropdownMenuItem
-import com.haooz.chedule.ui.basic.LiquidGlassDropdownShadowPadding
+import com.haooz.nexioui.dropdown.MorphDropdownMenu
+import com.haooz.nexioui.dropdown.MorphDropdownMenuItem
+import com.haooz.nexioui.dropdown.MorphDropdownShadowPadding
 import com.haooz.chedule.ui.basic.ShortcutMenu
 import com.haooz.chedule.ui.basic.ShortcutMenuItem
 import com.haooz.chedule.ui.components.DocumentPageScaffold
@@ -997,7 +998,7 @@ fun UpdateSettingsRoute(
     val overlayTopPx = remember { mutableFloatStateOf(0f) }
     val overlayWidthPx = remember { mutableFloatStateOf(0f) }
     val moreMaterialAlpha = remember { mutableFloatStateOf(1f) }
-    val shadowPaddingPx = with(LocalDensity.current) { LiquidGlassDropdownShadowPadding.toPx() }
+    val shadowPaddingPx = with(LocalDensity.current) { MorphDropdownShadowPadding.toPx() }
     val fallbackAnchorTopPx = with(LocalDensity.current) {
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         (if (statusBarTop > 0.dp) statusBarTop - 20.dp else 17.dp).coerceAtLeast(0.dp).toPx()
@@ -1070,13 +1071,13 @@ fun UpdateSettingsRoute(
                                         x = (
                                             moreSlotRightPx.floatValue -
                                                 (overlayLeftPx.floatValue + overlayWidthPx.floatValue)
-                                            ).roundToInt() + LiquidGlassDropdownShadowPadding.roundToPx(),
+                                            ).roundToInt() + MorphDropdownShadowPadding.roundToPx(),
                                         y = 0,
                                     )
                                 },
                             contentAlignment = Alignment.TopEnd,
                         ) {
-                            LiquidGlassDropdownMenu(
+                            MorphDropdownMenu(
                                 show = moreOpen,
                                 backdrop = backdrop,
                                 fraction = moreFraction,
@@ -1089,8 +1090,9 @@ fun UpdateSettingsRoute(
                                 triggerIcon = NexioIcons.More,
                                 triggerContentDescription = CommonStr.more(),
                                 materialAlpha = moreMaterialAlpha.floatValue,
+                                baseStyle = ScheduleSoftGlassStyle,
                             ) {
-                                LiquidGlassDropdownMenuItem(
+                                MorphDropdownMenuItem(
                                     text = ChromeStr.updatePreferencesTitle(),
                                     onClick = {
                                         moreOpen = false

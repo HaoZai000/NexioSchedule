@@ -797,6 +797,8 @@ private fun CourseListStage(
                 .thenBy { it.id }
         )
     }
+    // 列表段的冲突描边按「学期内任一周有交集」算，与并排段（只认本周）不同口径：
+    // 这里是长期提示——第 14 周点开概率论，仍该看到它和只在第 13 周出现的课撞过。
     val conflictIds = remember(request.courses, sectionTimes) {
         request.courses.filter { course ->
             request.courses.any { other ->
@@ -1368,20 +1370,39 @@ private data class OverlapEntry(
     val agenda: AgendaItem? = null,
 )
 
-/** 挑出真冲突的课程 */
+/**
+ * 本周真冲突：两张卡**都**在查看周生效，且时间真的相交。
+ *
+ * 只比时间是不够的 —— 同一格里淡显的"别周的课"和本周课永远叠在一起，
+ * 那是「这一格还有别的课」，不是冲突：网格的数字徽标（`TimelineSlot.conflictCount`）
+ * 也只数本周有效的课，别周有课只画一个圆点。按时间硬判会让浮层白摊开一屏。
+ */
+private fun Course.isConflictInWeek(
+    other: Course,
+    week: Int,
+    sectionTimes: Map<Int, String>,
+): Boolean = other.id != id &&
+    isActiveInWeek(week) &&
+    other.isActiveInWeek(week) &&
+    CourseTimeResolver.timeOverlaps(this, other, sectionTimes)
+
+/**
+ * 挑出本周真冲突的课程，摊成并排段。
+ *
+ * 与列表段的冲突描边（`conflictIds`，按「学期内任一周有交集」）刻意不同口径：
+ * 描红是"这门课学期内撞过别的课"的长期提示，并排是"现在这一格要不要摊开"的即时判定。
+ * 非本周的卡不进并排，但仍留在列表里（[buildExpandCardChain] 收的是整摞），
+ * 所以它不会凭空蒸发，只是不再抢第一屏。
+ */
 private fun buildOverlapEntries(
     request: CourseExpandRequest,
     sectionTimes: Map<Int, String>,
 ): List<OverlapEntry> {
     val courses = request.courses
-    // 非本周的卡同样参与并排：源界面上它们就叠在同一格里（淡显、压在本周卡之下），
-    // 浮层把第一屏摊成"这一摞"时少掉它们，用户看到的就是凭空蒸发。
-    // 至于它们该不该出现在这一页，由调用方给的 courses 决定（关掉显示非本周课程时就没有）。
     if (courses.size < 2) return emptyList()
+    val week = request.viewingWeek
     val conflicting = courses.filter { course ->
-        courses.any { other ->
-            other.id != course.id && CourseTimeResolver.timeOverlaps(course, other, sectionTimes)
-        }
+        courses.any { other -> course.isConflictInWeek(other, week, sectionTimes) }
     }
     if (conflicting.size < 2) return emptyList()
     val layerOrder = request.sourceLayerOrder.ifEmpty { courses.map { it.id } }

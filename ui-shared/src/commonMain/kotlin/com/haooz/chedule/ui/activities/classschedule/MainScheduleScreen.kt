@@ -211,6 +211,8 @@ fun MainScheduleScreen(
     appearance: AppearanceConfig = AppearanceConfig(),
     /** 周页呈现方式：网格（可编辑）或时间轴（按真实时间比例、只读）。 */
     scheduleViewMode: ScheduleViewMode = ScheduleViewMode.WEEK,
+    /** 切换周页呈现方式（「更多」菜单里的「视图管理」二级菜单调用）。 */
+    onScheduleViewModeChange: (ScheduleViewMode) -> Unit = {},
     liquidGlassBackdrop: GlassBackdrop? = null,
     /** 柔光玻璃采样源（主内容层算一次；null = 无玻璃）。 */
     softGlassSurface: SoftGlassSurface? = null,
@@ -863,6 +865,8 @@ fun MainScheduleScreen(
                     enabled = menu.enabled,
                     scheduleMoreNative = menu.native,
                     todayMoreNative = true,
+                    viewMode = scheduleViewMode,
+                    onViewModeChange = onScheduleViewModeChange,
                     onJumpWeek = c.onJumpWeek,
                     onCourseManage = c.onCourseManage,
                     onEnterCustomize = c.onEnterCustomize,

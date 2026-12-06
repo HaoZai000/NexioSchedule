@@ -56,7 +56,7 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ReminderStr
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.cardexpand.cardContentSize
@@ -799,7 +799,7 @@ fun CourseReminderScreen(
                                         }
                                     )
                                     CardExpand(visible = classDndEnabled && masterEnabled) {
-                                        OverlayDropdownMenu(
+                                        OptionDropdownMenu(
                                             title = ReminderStr.dndModeTitle(),
                                             entry = modeEntry,
                                             collapseOnSelection = true,

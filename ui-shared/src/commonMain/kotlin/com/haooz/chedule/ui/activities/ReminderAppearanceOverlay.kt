@@ -68,7 +68,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ReminderStr
 import com.haooz.chedule.ui.basic.AiSparkleIcon
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -646,7 +646,7 @@ private fun ReminderAppearancePanel(
                 colors = cardColors,
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    OverlayDropdownMenu(
+                    OptionDropdownMenu(
                         title = ReminderStr.styleTitle(),
                         entry = styleEntry,
                         collapseOnSelection = true,
@@ -763,7 +763,7 @@ private fun ReminderAppearancePanel(
                 colors = cardColors,
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    OverlayDropdownMenu(
+                    OptionDropdownMenu(
                         title = ReminderStr.abbreviationScope(),
                         entry = DropdownEntry(
                             items = listOf(
@@ -789,7 +789,7 @@ private fun ReminderAppearancePanel(
                         onExpandedChange = onMenuExpanded,
                     )
                     CardExpand(visible = labelScope != ClassroomLabel.SCOPE_OFF) {
-                        OverlayDropdownMenu(
+                        OptionDropdownMenu(
                             title = ReminderStr.abbreviationMethod(),
                             entry = DropdownEntry(
                                 items = listOf(
@@ -903,7 +903,7 @@ private fun SlotRow(
     onSelect: (Int) -> Unit,
     summary: String? = null,
 ) {
-    OverlayDropdownMenu(
+    OptionDropdownMenu(
         title = title,
         summary = summary,
         entry = DropdownEntry(

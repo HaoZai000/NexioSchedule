@@ -26,7 +26,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.i18n.AboutStr
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.dropdown.DropdownDefaults
@@ -122,7 +122,7 @@ fun UpdatePreferencesScreen(
                                     ),
                                 )
                             )
-                            OverlayDropdownMenu(
+                            OptionDropdownMenu(
                                 title = AboutStr.updateChannel(),
                                 entry = channelEntry,
                                 collapseOnSelection = true,
@@ -149,7 +149,7 @@ fun UpdatePreferencesScreen(
                                     ),
                                 )
                             )
-                            OverlayDropdownMenu(
+                            OptionDropdownMenu(
                                 title = AboutStr.downloadSource(),
                                 summary = if (updateChannel == "beta") {
                                     AboutStr.betaLockedGitee()

@@ -47,7 +47,7 @@ import com.haooz.chedule.data.util.formatIcsTimestamp
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.CommonStr
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.NoopWatchSyncController
 import com.haooz.chedule.ui.components.ScheduleImportConfirmDialog
@@ -411,7 +411,7 @@ fun BackupAndMigrationScreen(
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             CardExpand(visible = scheduleNames.isNotEmpty()) {
-                                OverlayDropdownMenu(
+                                OptionDropdownMenu(
                                     title = BackupStr.selectSchedule(),
                                     entries = listOf(
                                         DropdownEntry(

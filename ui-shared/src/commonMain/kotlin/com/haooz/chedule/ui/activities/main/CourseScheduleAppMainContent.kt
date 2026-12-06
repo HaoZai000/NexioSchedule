@@ -969,6 +969,14 @@ internal fun CourseScheduleAppMainContent(
                                                                 onCourseManage = {
                                                                     todayPageRouter.navigate(AppRoute.CourseManage)
                                                                 },
+                                                                onViewModeChange = { mode ->
+                                                                    applyTodayViewMode(
+                                                                        when (mode) {
+                                                                            ScheduleViewMode.WEEK -> TodayViewMode.WEEK
+                                                                            ScheduleViewMode.TIMELINE -> TodayViewMode.TIMELINE
+                                                                        }
+                                                                    )
+                                                                },
                                                                 titleEndPadding = titleEndPadding,
                                                                 blurResampleKey = railBlurResampleEpoch.intValue,
                                                                 blurSampleTrack = tabletNavExpandSampleTrack,
@@ -1006,6 +1014,7 @@ internal fun CourseScheduleAppMainContent(
                                                                 settingsViewModel = settingsViewModel,
                                                                 pageState = weekPageState,
                                                                 scheduleViewMode = scheduleViewMode,
+                                                                onScheduleViewModeChange = { applyScheduleViewMode(it) },
                                                                 // 顶栏与内容共用同一份越界状态（顶栏材质判据需要）
                                                                 overScrollState = mainOverScrollState,
                                                                 jumpNeighbor = weekJumpNeighbor,

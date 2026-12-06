@@ -209,6 +209,8 @@ class TodayPageChrome(
     val onJumpToDate: () -> Unit = {},
     val onEnterCustomize: () -> Unit = {},
     val onCourseManage: () -> Unit = {},
+    /** 「更多」里的「切换视图」：切本页自己的呈现方式（与课表页视图互不影响）。 */
+    val onViewModeChange: (ScheduleViewMode) -> Unit = {},
     val titleEndPadding: Dp = 0.dp,
     val blurResampleKey: Int = 0,
     val blurSampleTrack: () -> Float = { 0f },
@@ -1309,6 +1311,15 @@ fun TodayScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
+                                        .then(
+                                            if (settingsScrollBehavior != null) {
+                                                Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection)
+                                            } else Modifier
+                                        )
+                                        .scrollEndHaptic(
+                                            hapticFeedbackType = HapticFeedbackType.TextHandleMove
+                                        )
                                         .verticalScroll(pageTimelineScroll)
                                         .then(
                                             if (handoffPending > 0) {
@@ -1326,16 +1337,6 @@ fun TodayScreen(
                                             }
                                         )
                                         .collapsibleTopInset(settingsScrollBehavior)
-                                        // 回弹归外层 Box，这里只把时间轴的真实位置报上去
-                                        .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
-                                        .then(
-                                            if (settingsScrollBehavior != null) {
-                                                Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection)
-                                            } else Modifier
-                                        )
-                                        .scrollEndHaptic(
-                                            hapticFeedbackType = HapticFeedbackType.TextHandleMove
-                                        )
                                         .padding(top = topInset)
                                 ) {
                                     TodayTimelineViewport(
@@ -1440,6 +1441,13 @@ fun TodayScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
+                                        .then(
+                                            if (settingsScrollBehavior != null) {
+                                                Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection)
+                                            } else Modifier
+                                        )
+                                        .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                                         .verticalScroll(pageTimelineScroll)
                                         .then(
                                             if (handoffPending > 0) {
@@ -1457,14 +1465,6 @@ fun TodayScreen(
                                             }
                                         )
                                         .collapsibleTopInset(settingsScrollBehavior)
-                                        .then(
-                                            if (settingsScrollBehavior != null) {
-                                                Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection)
-                                            } else Modifier
-                                        )
-                                        .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                                        // 回弹归外层 Box，这里只把真实的滚动位置报上去
-                                        .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
                                         .padding(top = contentTop)
                                 ) {
                                     TodayTimelineViewport(
@@ -1840,6 +1840,9 @@ fun TodayScreen(
                         onCourseManage = c.onCourseManage,
                         onEnterCustomize = c.onEnterCustomize,
                         onJumpToDate = c.onJumpToDate,
+                        // 今日页也有「切换视图」，与课表页同一位置（菜单最上面）
+                        viewMode = scheduleViewMode,
+                        onViewModeChange = c.onViewModeChange,
                     )
                 }
             }

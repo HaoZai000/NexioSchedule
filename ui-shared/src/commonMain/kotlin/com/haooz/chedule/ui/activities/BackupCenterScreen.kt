@@ -52,7 +52,7 @@ import com.haooz.chedule.data.util.nowLocalDateTime
 import com.haooz.chedule.data.util.parseCompactStamp
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.CommonStr
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.text.material.Text as Text
@@ -702,7 +702,7 @@ fun BackupCenterScreen(
                 SmallTitle(text = BackupStr.backupSection())
                 Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        OverlayDropdownMenu(
+                        OptionDropdownMenu(
                             title = BackupStr.targetSection(),
                             summary = when (state.target) {
                                 BackupTarget.Local -> BackupStr.targetLocalHint()
@@ -738,7 +738,7 @@ fun BackupCenterScreen(
                             liquidGlassBackdrop = liquidGlassBackdrop,
                             dropdownColors = dropdownColors,
                         )
-                        OverlayDropdownMenu(
+                        OptionDropdownMenu(
                             title = BackupStr.backupModeLabel(),
                             summary = if (state.target == BackupTarget.Local) null else BackupStr.cloudOnlyFullMode(),
                             entry = DropdownEntry(
@@ -760,7 +760,7 @@ fun BackupCenterScreen(
                             liquidGlassBackdrop = liquidGlassBackdrop,
                             dropdownColors = dropdownColors,
                         )
-                        OverlayDropdownMenu(
+                        OptionDropdownMenu(
                             title = BackupStr.selectSchedule(),
                             summary = when {
                                 state.target != BackupTarget.Local -> BackupStr.fullBackupNoSelection()
@@ -919,7 +919,7 @@ private fun RecordRow(
     onRestore: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    OverlayDropdownMenu(
+    OptionDropdownMenu(
         title = record.title,
         summary = "${record.timestamp} · ${record.detail}",
         entry = DropdownEntry(

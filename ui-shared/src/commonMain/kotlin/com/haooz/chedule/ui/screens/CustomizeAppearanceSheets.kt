@@ -32,7 +32,7 @@ import com.haooz.chedule.data.appearance.ThemeMode
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.sheetContentBottomInset
 import com.haooz.chedule.ui.utils.TodayViewMode
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -119,7 +119,7 @@ private fun SheetDropdown(
     dropdownColors: DropdownColors,
     enabled: Boolean = true,
 ) {
-    OverlayDropdownMenu(
+    OptionDropdownMenu(
         title = title,
         entry = entry,
         enabled = enabled,

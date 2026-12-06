@@ -70,7 +70,7 @@ import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.LanguagePref
 import com.haooz.chedule.i18n.LanguageStore
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.effects.miuix.rememberBlurBackdrop
 import com.haooz.chedule.ui.navigation.AppRoute
@@ -508,7 +508,7 @@ fun AboutScreen(
                                         ),
                                     )
                                 )
-                                OverlayDropdownMenu(
+                                OptionDropdownMenu(
                                     title = CommonStr.appLanguage(),
                                     entry = languageEntry,
                                     collapseOnSelection = true,

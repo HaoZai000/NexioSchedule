@@ -42,7 +42,7 @@ import com.haooz.chedule.data.platform.createHttpService
 import com.haooz.chedule.i18n.AiStr
 import com.haooz.chedule.i18n.McpStr
 import com.haooz.chedule.i18n.L
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.progressbar.ProgressBar
 import com.haooz.chedule.ui.components.SettingInputRow
@@ -278,7 +278,7 @@ fun AiFeaturesScreen(
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     // 服务商：默认「每日免费 AI」，其余为预设 + 自定义
-                    OverlayDropdownMenu(
+                    OptionDropdownMenu(
                         title = AiStr.providerLabel(),
                         entry = DropdownEntry(
                             items = AiProviders.presets.map { preset ->
@@ -360,7 +360,7 @@ fun AiFeaturesScreen(
                             CardExpand(visible = !isCustomProvider) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     // 预设服务商：模型也给下拉，避免用户记模型名
-                                    OverlayDropdownMenu(
+                                    OptionDropdownMenu(
                                         title = AiStr.byokModel(),
                                         entry = DropdownEntry(
                                             items = providerPreset.models.map { name ->

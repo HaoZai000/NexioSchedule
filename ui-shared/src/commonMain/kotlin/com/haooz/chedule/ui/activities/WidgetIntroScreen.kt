@@ -73,7 +73,7 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.AboutStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.PagerPageIndicator
 import com.haooz.chedule.ui.components.PageSwitchState
@@ -1021,7 +1021,7 @@ private fun WidgetPaddingSelector(
             .fillMaxWidth(),
         insideMargin = PaddingValues(0.dp)
     ) {
-        OverlayDropdownMenu(
+        OptionDropdownMenu(
             title = AboutStr.widgetLayoutTitle(),
             entry = entry,
             collapseOnSelection = true,
