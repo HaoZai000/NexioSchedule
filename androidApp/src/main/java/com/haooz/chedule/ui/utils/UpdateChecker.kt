@@ -84,7 +84,7 @@ internal object UpdateChecker {
                 return Pair(false, null)
             }
 
-            val responseBody = response.body?.string() ?: return Pair(false, null)
+            val responseBody = response.body.string()
             val arr = com.google.gson.JsonParser.parseString(responseBody).asJsonArray
             var best: com.google.gson.JsonObject? = null
             var bestVer = ""

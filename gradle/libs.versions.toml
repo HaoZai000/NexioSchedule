@@ -3,11 +3,11 @@
 [versions]
 agp = "9.4.0"                   # 必须与 ../softglass、../nexioui 一致
 kotlin = "2.4.21"
-composeMultiplatform = "1.12.0"
+composeMultiplatform = "1.12.2"
 sqldelight = "2.4.1"
 
-softglass = "0.1.4"
-nexioui = "0.1.2"
+softglass = "0.1.5"
+nexioui = "0.1.3"
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
 materialKolor = "4.1.1"
 compottie = "2.3.3"

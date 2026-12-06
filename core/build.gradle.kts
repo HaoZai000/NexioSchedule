@@ -21,6 +21,10 @@ sqldelight {
 }
 
 kotlin {
+    compilerOptions {
+        // AiClient / AiTransport 是 expect/actual class，Kotlin 仍标 Beta。
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
     android {
         namespace = "com.haooz.chedule.core"
         compileSdk = 37

@@ -83,6 +83,7 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.number
 
 /**
  * 展开卡的玻璃表面参数载体；着色、表面色与采样模糊由调用方按当前页面外观给出。
@@ -241,7 +242,7 @@ internal fun CourseInfoCard(
     val badgeText = if (agenda != null) {
         // 不 remember：语言切换时要跟着重组
         runCatching { LocalDate.parse(agenda.date) }.getOrNull()
-            ?.let { AgendaStr.monthDay(it.monthNumber, it.day) }
+            ?.let { AgendaStr.monthDay(it.month.number, it.day) }
             .orEmpty()
     } else {
         course.weekTextLocalized()

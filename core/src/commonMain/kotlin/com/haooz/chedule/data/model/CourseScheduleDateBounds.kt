@@ -149,7 +149,7 @@ object CourseScheduleDateBounds {
         ) 2L else 1L
         val stepDays = stepWeeks * 7L
         val firstCalendarWeek = weeks.first.toLong() + weekOffset
-        val firstEpochDay = semesterStartMonday.toEpochDays().toLong() +
+        val firstEpochDay = semesterStartMonday.toEpochDays() +
             (firstCalendarWeek - 1L) * 7L + (course.dayOfWeek - 1).toLong()
         val occurrenceCount = (weeks.last.toLong() - weeks.first.toLong()) / stepWeeks
         val lastEpochDay = firstEpochDay + occurrenceCount * stepDays
@@ -252,7 +252,7 @@ object CourseScheduleDateBounds {
         val firstCalendarWeek = TeachingWeekReorganization
             .originalWeekForTeachingWeek(firstEffective, rules) ?: return null
         if (TeachingWeekReorganization.originalWeekForTeachingWeek(lastEffective, rules) == null) return null
-        val firstEpochDay = semesterStartMonday.toEpochDays().toLong() +
+        val firstEpochDay = semesterStartMonday.toEpochDays() +
             (firstCalendarWeek - 1L) * 7L + (course.dayOfWeek - 1).toLong()
         val stepDays = stepWeeks * 7L
         val patternOccurrenceCount = (lastEffective - firstEffective) / stepWeeks

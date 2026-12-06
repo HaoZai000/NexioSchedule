@@ -11,7 +11,7 @@ import java.util.Locale
  */
 internal object ChineseCollatorImpl {
 
-    private val collators = ThreadLocal.withInitial {
+    private val collators: ThreadLocal<Collator> = ThreadLocal.withInitial {
         Collator.getInstance(Locale.CHINA).apply { strength = Collator.SECONDARY }
     }
 

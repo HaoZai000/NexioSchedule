@@ -93,7 +93,7 @@ class CloudMcpClient internal constructor(
                 check(response.code !in setOf(401, 403)) { "云端鉴权失败，请检查地址、Token 和服务器配置" }
                 check(response.isSuccessful) { "云端请求失败（HTTP ${response.code}）" }
                 if (notification && response.code in setOf(200, 202, 204)) return@withContext JsonObject()
-                val stream = response.body?.byteStream() ?: error("服务器返回空响应")
+                val stream = response.body.byteStream()
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
                 while (true) {

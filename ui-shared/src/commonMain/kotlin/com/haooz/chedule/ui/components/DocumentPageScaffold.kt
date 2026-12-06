@@ -320,7 +320,7 @@ private fun rememberPageBlurModifier(blurDp: (() -> Float)?): Modifier {
     val currentBlurDp = rememberUpdatedState(blurDp)
     return remember(cache) {
         Modifier.graphicsLayer {
-            val blurDpValue = currentBlurDp.value?.invoke() ?: 0f
+            val blurDpValue = currentBlurDp.value()
             val radiusPx = if (supported && blurDpValue > 0.01f) blurDpValue.dp.toPx() else 0f
             val effect = cache.get(radiusPx)
             if (renderEffect !== effect) renderEffect = effect

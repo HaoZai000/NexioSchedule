@@ -34,6 +34,7 @@ import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.theme.NexioTheme
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.number
 
 /** 新建日程的默认色：课程色板里的蓝。放文件级是因为 [AgendaFormState] 构造时就要拿到（不依赖主题）。 */
 internal val DefaultAgendaColor = Course.courseColors[1]
@@ -165,7 +166,7 @@ private fun agendaCardColors() = CardDefaults.defaultColors(
 internal fun agendaDateText(date: LocalDate): String {
     val weekday = AgendaStr.weekdayPrefix() +
         CourseEditStr.dayLabels[date.dayOfWeek.isoDayNumber - 1]()
-    return AgendaStr.dateWithWeek(date.monthNumber, date.day, weekday)
+    return AgendaStr.dateWithWeek(date.month.number, date.day, weekday)
 }
 
 /** 文本值在行内读取：敲字只重组这一行，不带动整张表单。 */

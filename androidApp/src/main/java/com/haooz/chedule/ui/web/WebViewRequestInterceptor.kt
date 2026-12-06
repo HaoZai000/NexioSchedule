@@ -178,7 +178,7 @@ class WebViewRequestInterceptor {
                 AndroidMiscStr.logForwardResultN(
                     response.code,
                     response.header("Content-Type"),
-                    response.body?.contentLength(),
+                    response.body.contentLength(),
                     url
                 )
             )
@@ -208,7 +208,7 @@ class WebViewRequestInterceptor {
                         )
                     }
                 }
-                response.body?.close()
+                response.body.close()
                 response.close()
                 return null
             }
@@ -227,10 +227,7 @@ class WebViewRequestInterceptor {
                 }
             }
 
-            val body = response.body ?: run {
-                response.close()
-                return null
-            }
+            val body = response.body
 
             return WebResourceResponse(
                 mimeType,

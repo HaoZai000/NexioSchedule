@@ -44,8 +44,8 @@ val LOCAL_DATE_MIN: LocalDate = LocalDate(-999_999, 1, 1)
 val LOCAL_DATE_MAX: LocalDate = LocalDate(999_999, 12, 31)
 
 /** epoch-day 下限/上限，供 `CourseScheduleDateBounds` 做数值钳制。 */
-val LOCAL_DATE_MIN_EPOCH_DAY: Long = LOCAL_DATE_MIN.toEpochDays().toLong()
-val LOCAL_DATE_MAX_EPOCH_DAY: Long = LOCAL_DATE_MAX.toEpochDays().toLong()
+val LOCAL_DATE_MIN_EPOCH_DAY: Long = LOCAL_DATE_MIN.toEpochDays()
+val LOCAL_DATE_MAX_EPOCH_DAY: Long = LOCAL_DATE_MAX.toEpochDays()
 
 // kotlinx-datetime 的 toEpochDays() 返回 Int、fromEpochDays() 也收 Int，
 // 与 java.time 的 Long 版本不同，越界值会被静默回绕，所以统一走下面这个带检查的版本。

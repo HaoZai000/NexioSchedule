@@ -154,6 +154,7 @@ class BleScheduleSender(private val context: Context) {
         }
 
     /** 首片带 4 字节长度头，其余裸写；写完断开 */
+    @Suppress("DEPRECATION")
     private suspend fun writeFramed(device: WatchDevice, bytes: ByteArray) {
         val bt = adapter() ?: throw IllegalStateException(L("此设备不支持蓝牙", "Bluetooth is not supported on this device", "此裝置不支援藍牙", "此裝置不支援藍牙", "このデバイスは Bluetooth に対応していません")())
         val remote = runCatching { bt.getRemoteDevice(device.address) }.getOrNull()

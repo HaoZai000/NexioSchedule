@@ -81,7 +81,7 @@ class InMemoryKeyValueStore(
         data[key] as? Boolean ?: defaultValue
 
     override fun getStringSet(key: String, defaultValue: Set<String>): Set<String> {
-        val stored = data[key] as? Set<String> ?: return defaultValue
+        val stored = (data[key] as? Set<*>)?.filterIsInstance<String>() ?: return defaultValue
         // 必须用 LinkedHashSet：toSet() 对 size==1 的集合返回共享不可变单例，
         // 调用方就地 add 会抛 UnsupportedOperationException。
         return LinkedHashSet(stored)

@@ -69,6 +69,8 @@ kotlin {
         minSdk = 26
         // CMP 1.8+ 的 androidLibrary 必须显式开资源。
         androidResources.enable = true
+        // commonTest 存在但没开 host test，AGP 会告警；开了才能在 JVM 上跑 common 测试。
+        withHostTest {}
     }
     jvm()
 

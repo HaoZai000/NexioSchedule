@@ -89,7 +89,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
             throw e
         }
         try {
-            val source = response.body?.source() ?: return@withContext
+            val source = response.body.source()
             while (true) {
                 val line = source.readUtf8Line() ?: break
                 if (line.isNotBlank()) onLine(line)
@@ -120,18 +120,18 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
 
         val response = clientFor(timeouts).newCall(builder.build()).execute()
         try {
-            val bodyOrNull = response.body
+            val responseBody = response.body
             val bytes: ByteArray
             var truncated = false
-            if (maxBytes > 0 && bodyOrNull != null) {
+            if (maxBytes > 0) {
                 // 先看声明的长度：明知超限就不必去分配了
-                val declared = bodyOrNull.contentLength()
+                val declared = responseBody.contentLength()
                 if (declared > maxBytes) {
                     bytes = ByteArray(0)
                     truncated = true
                 } else {
                     // 流只能取一次，必须在 readAtMost 外面拿好
-                    val stream = bodyOrNull.byteStream()
+                    val stream = responseBody.byteStream()
                     try {
                         val (b, t) = readAtMost(maxBytes) { buf -> stream.read(buf) }
                         bytes = b
@@ -141,7 +141,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
                     }
                 }
             } else {
-                bytes = bodyOrNull?.bytes() ?: ByteArray(0)
+                bytes = responseBody.bytes()
             }
             HttpResult(code = response.code, bytes = bytes, truncated = truncated)
         } finally {

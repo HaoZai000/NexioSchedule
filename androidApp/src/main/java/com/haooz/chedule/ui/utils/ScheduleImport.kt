@@ -343,7 +343,7 @@ object ThirdPartyShareImporter {
             if (!response.isSuccessful) {
                 throw IllegalStateException(AndroidMiscStr.shareCodeInvalidHttpN(response.code))
             }
-            response.body?.string().orEmpty()
+            response.body.string()
         }
         if (bodyText.isBlank()) throw IllegalStateException(AndroidMiscStr.noCourseData())
         val envelope = try {

@@ -101,7 +101,7 @@ object ShareCodeApi {
             val body = payload.toString().toRequestBody("application/json".toMediaType())
             val request = Request.Builder().url(BASE_URL).post(body).build()
             client.newCall(request).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
+                val text = resp.body.string()
                 if (!resp.isSuccessful) {
                     val err = try {
                         JSONObject(text).optString("error")
@@ -139,7 +139,7 @@ object ShareCodeApi {
             val url = "$BASE_URL?code=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
             val request = Request.Builder().url(url).get().build()
             client.newCall(request).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
+                val text = resp.body.string()
                 val json = try {
                     JSONObject(text)
                 } catch (_: Exception) {
