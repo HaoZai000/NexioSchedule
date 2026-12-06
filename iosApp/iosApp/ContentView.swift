@@ -469,34 +469,64 @@ private final class AppHostController: UIViewController {
     }
 
     /// ⚠ `updateMainHeaderControls` 被 `applyState` 逐帧调用，每次新建 UIMenu 会让导航栏 platter 反复更新（观感即「顶栏重载」），按「排班模式 / 是否带课表外观项」缓存。
-    private var scheduleMenuCache: (shift: Bool, customize: Bool, menu: UIMenu)?
-    private var todayMenuCache: (shift: Bool, customize: Bool, menu: UIMenu)?
+    private var scheduleMenuCache: (shift: Bool, customize: Bool, timeline: Bool, menu: UIMenu)?
+    private var todayMenuCache: (shift: Bool, customize: Bool, timeline: Bool, menu: UIMenu)?
 
     private func scheduleMenu(includeCustomize: Bool) -> UIMenu {
         if let cached = scheduleMenuCache, cached.shift == host.shiftMode,
-           cached.customize == includeCustomize {
+           cached.customize == includeCustomize,
+           cached.timeline == host.scheduleViewIsTimeline {
             return cached.menu
         }
         let menu = makeScheduleMenu(includeCustomize: includeCustomize)
-        scheduleMenuCache = (host.shiftMode, includeCustomize, menu)
+        scheduleMenuCache = (host.shiftMode, includeCustomize, host.scheduleViewIsTimeline, menu)
         return menu
     }
 
     private func todayMenu(includeCustomize: Bool) -> UIMenu {
         if let cached = todayMenuCache, cached.shift == host.shiftMode,
-           cached.customize == includeCustomize {
+           cached.customize == includeCustomize,
+           cached.timeline == host.todayViewIsTimeline {
             return cached.menu
         }
         let menu = makeTodayMenu(includeCustomize: includeCustomize)
-        todayMenuCache = (host.shiftMode, includeCustomize, menu)
+        todayMenuCache = (host.shiftMode, includeCustomize, host.todayViewIsTimeline, menu)
         return menu
     }
 
+    /// 「切换视图」子菜单：课表页与今日页各切各的，勾选跟随各自当前视图。
+    private func viewModeMenu(
+        timeline: Bool,
+        weekAction: String,
+        timelineAction: String
+    ) -> UIMenu {
+        UIMenu(
+            title: AppL10n.tr("切换视图"),
+            image: UIImage(systemName: "rectangle.grid.1x2"),
+            children: [
+                UIAction(
+                    title: AppL10n.tr("周视图"),
+                    state: timeline ? .off : .on
+                ) { [weak self] _ in
+                    self?.host.performMainAction(actionId: weekAction)
+                },
+                UIAction(
+                    title: AppL10n.tr("时间轴"),
+                    state: timeline ? .on : .off
+                ) { [weak self] _ in
+                    self?.host.performMainAction(actionId: timelineAction)
+                },
+            ]
+        )
+    }
+
     private func makeScheduleMenu(includeCustomize: Bool = true) -> UIMenu {
-        var actions: [UIAction] = [
-            UIAction(title: AppL10n.tr("跳转周数"), image: UIImage(systemName: "calendar.badge.clock")) { [weak self] _ in
-                self?.host.performMainAction(actionId: "jumpWeek")
-            }
+        var actions: [UIMenuElement] = [
+            viewModeMenu(
+                timeline: host.scheduleViewIsTimeline,
+                weekAction: "scheduleViewWeek",
+                timelineAction: "scheduleViewTimeline"
+            )
         ]
         if !host.shiftMode {
             actions.append(
@@ -516,13 +546,15 @@ private final class AppHostController: UIViewController {
     }
 
     private func makeTodayMenu(includeCustomize: Bool = true) -> UIMenu {
-        var actions: [UIAction] = [
-            UIAction(title: AppL10n.tr("跳转日期"), image: UIImage(systemName: "calendar")) { [weak self] _ in
-                self?.host.performMainAction(actionId: "jumpToDate")
-            },
+        var actions: [UIMenuElement] = [
+            viewModeMenu(
+                timeline: host.todayViewIsTimeline,
+                weekAction: "todayViewWeek",
+                timelineAction: "todayViewTimeline"
+            ),
             UIAction(title: AppL10n.tr("课程管理"), image: UIImage(systemName: "books.vertical")) { [weak self] _ in
                 self?.host.performMainAction(actionId: "courseManage")
-            }
+            },
         ]
         if includeCustomize {
             actions.append(

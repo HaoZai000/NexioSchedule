@@ -490,47 +490,6 @@ internal fun CustomizeSheetContent(
 
     SheetCard {
         Column {
-            val viewModeEntry = DropdownEntry(
-                items = listOf(
-                    DropdownItem(
-                        text = SchedStr.viewAsWeek(),
-                        selected = scheduleViewMode == ScheduleViewMode.WEEK,
-                        onClick = { onScheduleViewModeChange(ScheduleViewMode.WEEK) }
-                    ),
-                    DropdownItem(
-                        text = SchedStr.viewAsTimeline(),
-                        selected = scheduleViewMode == ScheduleViewMode.TIMELINE,
-                        onClick = { onScheduleViewModeChange(ScheduleViewMode.TIMELINE) }
-                    ),
-                )
-            )
-            SheetDropdown(
-                title = SchedStr.viewAs(),
-                entry = viewModeEntry,
-                fallbackBackdrop = fallbackBackdrop,
-                dropdownColors = dropdownColors,
-            )
-            // 今日页可独立选视图
-            val todayViewModeEntry = DropdownEntry(
-                items = listOf(
-                    DropdownItem(
-                        text = SchedStr.viewAsWeek(),
-                        selected = todayViewMode == TodayViewMode.WEEK,
-                        onClick = { onTodayViewModeChange(TodayViewMode.WEEK) }
-                    ),
-                    DropdownItem(
-                        text = SchedStr.viewAsTimeline(),
-                        selected = todayViewMode == TodayViewMode.TIMELINE,
-                        onClick = { onTodayViewModeChange(TodayViewMode.TIMELINE) }
-                    ),
-                )
-            )
-            SheetDropdown(
-                title = SchedStr.todayViewAs(),
-                entry = todayViewModeEntry,
-                fallbackBackdrop = fallbackBackdrop,
-                dropdownColors = dropdownColors,
-            )
             // 时间轴没有节次网格：两个开关在时间轴下置灰
             SwitchPreference(
                 title = SchedStr.weekGridLines(),

@@ -25,6 +25,12 @@ class HostNavigationState {
     var selectedTab by mutableIntStateOf(0)
     var tabCount by mutableIntStateOf(3)
     var shiftMode by mutableStateOf(false)
+    /** 课表页 / 今日页当前是否时间轴视图；原生「更多」菜单据此打勾。 */
+    var scheduleViewIsTimeline by mutableStateOf(false)
+    var todayViewIsTimeline by mutableStateOf(false)
+    /** 原生菜单切视图：true = 时间轴，false = 周视图。两页各切各的。 */
+    var onScheduleViewModeChange: ((Boolean) -> Unit)? = null
+    var onTodayViewModeChange: ((Boolean) -> Unit)? = null
     var showsNativeTabBar by mutableStateOf(true)
     var usesVerticalTabTransitions by mutableStateOf(false)
     var isDark by mutableStateOf(false)

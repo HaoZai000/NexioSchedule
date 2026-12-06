@@ -105,6 +105,7 @@ import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
 import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
+import com.haooz.chedule.ui.components.topBarPageDrag
 import com.haooz.chedule.ui.components.LocalPageStartPadding
 import com.haooz.chedule.ui.components.LocalSoftGlassSurface
 import com.haooz.chedule.ui.components.PageSwitchState
@@ -175,6 +176,13 @@ fun MainScheduleScreen(
     settingsViewModel: SettingsViewModel,
     /** 翻周位置来源。 */
     pageState: PageSwitchState,
+    /** 主 tab 的翻页状态；顶栏横滑驱动它。null（平板 / 班次）时顶栏横向不接管。 */
+    mainTabSwipe: PageSwitchState? = null,
+    /** 顶栏横滑松手后的落点页。 */
+    onMainTabSwipeEnd: (Int) -> Unit = {},
+    /** 沉浸模式：底栏收起，「更多」菜单末尾补设置入口。 */
+    immersive: Boolean = false,
+    onOpenSettings: () -> Unit = {},
     /** 长距跳转借位页：让相邻页临时显示目标周。 */
     jumpNeighbor: PagerJumpNeighbor? = null,
     draggingCourseSlots: Set<Pair<String, Int>> = emptySet(),
@@ -817,6 +825,10 @@ fun MainScheduleScreen(
             ) {
                 ScheduleTopBar(
                     visible = true,
+                    mainTabSwipe = mainTabSwipe,
+                    onMainTabSwipeEnd = onMainTabSwipeEnd,
+                    scheduleViewMode = scheduleViewMode,
+                    onScheduleViewModeChange = onScheduleViewModeChange,
                     pagerCurrentPage = pageState.currentPage,
                     currentWeek = c.currentWeek,
                     isHoliday = c.isHoliday,
@@ -850,6 +862,10 @@ fun MainScheduleScreen(
             }
             c.moreMenu?.let { menu ->
                 MorePopupMenus(
+                    mainTabSwipe = mainTabSwipe,
+                    onMainTabSwipeEnd = onMainTabSwipeEnd,
+                    immersive = immersive,
+                    onOpenSettings = onOpenSettings,
                     showMorePopup = menu.show,
                     onMorePopupDismiss = menu.onDismiss,
                     onMorePopupExpand = menu.onExpand,
@@ -867,10 +883,8 @@ fun MainScheduleScreen(
                     todayMoreNative = true,
                     viewMode = scheduleViewMode,
                     onViewModeChange = onScheduleViewModeChange,
-                    onJumpWeek = c.onJumpWeek,
                     onCourseManage = c.onCourseManage,
                     onEnterCustomize = c.onEnterCustomize,
-                    onJumpToDate = {},
                 )
             }
         }
@@ -1723,13 +1737,21 @@ private fun WeekGridPage(
                         dateForTeachingPosition(week, dayOfWeek) == null
                     }
                     val stableOnEmptyClick: (Int) -> Unit = remember(
-                        viewModel, dayOfWeek, addDayForCol, addWeekForCol, pausedColumn
+                        viewModel, dayOfWeek, addDayForCol, addWeekForCol, pausedColumn,
+                        week, dateForTeachingPosition,
                     ) {
                         { section ->
                             if (!pausedColumn) {
                                 val defaultWeeks =
                                     if (addWeekForCol > 0) setOf(addWeekForCol) else emptySet()
-                                viewModel.showAddDialog(addDayForCol, section, null, defaultWeeks)
+                                // 网格里也放「课程 / 日程」滑块：日程日期取这一列的日期
+                                viewModel.showAddDialog(
+                                    dayOfWeek = addDayForCol,
+                                    startSection = section,
+                                    defaultWeeks = defaultWeeks,
+                                    allowAgenda = true,
+                                    date = dateForTeachingPosition(week, dayOfWeek),
+                                )
                             }
                         }
                     }

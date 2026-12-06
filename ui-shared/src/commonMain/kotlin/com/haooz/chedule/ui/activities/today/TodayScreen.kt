@@ -116,6 +116,7 @@ import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.screens.ExpandAxisMode
 import com.haooz.chedule.ui.components.withNoteSaved
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
+import com.haooz.chedule.ui.components.topBarPageDrag
 import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
 import com.haooz.chedule.ui.components.NestedHorizontalPagerBoundsState
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
@@ -515,6 +516,13 @@ fun TodayScreen(
     expandedCourseIds: Set<String> = emptySet(),
     /** 翻日位置来源。 */
     pageState: PageSwitchState,
+    /** 主 tab 的翻页状态；顶栏横滑驱动它。null（平板 / 班次）时顶栏横向不接管。 */
+    mainTabSwipe: PageSwitchState? = null,
+    /** 顶栏横滑松手后的落点页。 */
+    onMainTabSwipeEnd: (Int) -> Unit = {},
+    /** 沉浸模式：底栏收起，「更多」菜单末尾补设置入口。 */
+    immersive: Boolean = false,
+    onOpenSettings: () -> Unit = {},
     /** 长距跳日的借位页：让相邻页临时显示目标日期（见 PagerJumpNeighbor） */
     jumpNeighbor: PagerJumpNeighbor? = null,
     navBarStyle: String = "standard",
@@ -1782,6 +1790,8 @@ fun TodayScreen(
                 )) {
                 TodayTopBar(
                     liquidGlassBackdrop = chromeBackdrop,
+                    mainTabSwipe = mainTabSwipe,
+                    onMainTabSwipeEnd = onMainTabSwipeEnd,
                     navBarStyle = navBarStyle,
                     // 几月几号 周几，跨年才带年份
                     title = ChromeStr.dayTitle(
@@ -1822,6 +1832,10 @@ fun TodayScreen(
                 }
                 c.moreMenu?.let { menu ->
                     MorePopupMenus(
+                        mainTabSwipe = mainTabSwipe,
+                        onMainTabSwipeEnd = onMainTabSwipeEnd,
+                        immersive = immersive,
+                        onOpenSettings = onOpenSettings,
                         showMorePopup = false,
                         onMorePopupDismiss = {},
                         showTodayMorePopup = menu.show,
@@ -1836,13 +1850,11 @@ fun TodayScreen(
                         enabled = menu.enabled,
                         todayMoreNative = menu.native,
                         scheduleMoreNative = true,
-                        onJumpWeek = {},
                         onCourseManage = c.onCourseManage,
                         onEnterCustomize = c.onEnterCustomize,
-                        onJumpToDate = c.onJumpToDate,
-                        // 今日页也有「切换视图」，与课表页同一位置（菜单最上面）
-                        viewMode = scheduleViewMode,
-                        onViewModeChange = c.onViewModeChange,
+                        // 今日页菜单里的「切换视图」只切今日页自己的视图
+                        todayViewMode = scheduleViewMode,
+                        onTodayViewModeChange = c.onViewModeChange,
                     )
                 }
             }

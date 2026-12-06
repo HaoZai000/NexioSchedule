@@ -363,6 +363,9 @@ class IosAppHost {
     val selectedTab: Int get() = navigation.selectedTab
     val tabCount: Int get() = navigation.tabCount
     val shiftMode: Boolean get() = navigation.shiftMode
+    /** 课表页 / 今日页当前是否时间轴视图，原生「更多」菜单据此打勾。 */
+    val scheduleViewIsTimeline: Boolean get() = navigation.scheduleViewIsTimeline
+    val todayViewIsTimeline: Boolean get() = navigation.todayViewIsTimeline
     val showsNativeTabBar: Boolean get() = navigation.showsNativeTabBar
     val showsNativeHeader: Boolean get() = navigation.showsNativeHeader
     /** 主界面是否跑在平板（rail）布局：宿主据此收起栈底那根恒空的原生导航栏 */
@@ -473,9 +476,13 @@ class IosAppHost {
     fun performMainAction(actionId: String) {
         when (actionId) {
             "switchSchedule" -> navigation.onOpenSwitchSchedule?.invoke()
-            "jumpWeek" -> navigation.onJumpWeek?.invoke()
+            "scheduleViewWeek" -> navigation.onScheduleViewModeChange?.invoke(false)
+            "scheduleViewTimeline" -> navigation.onScheduleViewModeChange?.invoke(true)
+            "todayViewWeek" -> navigation.onTodayViewModeChange?.invoke(false)
+            "todayViewTimeline" -> navigation.onTodayViewModeChange?.invoke(true)
             "courseManage" -> navigation.onCourseManage?.invoke()
             "customize" -> navigation.onEnterCustomize?.invoke()
+            "jumpWeek" -> navigation.onJumpWeek?.invoke()
             "jumpToDate" -> navigation.onJumpToDate?.invoke()
         }
     }

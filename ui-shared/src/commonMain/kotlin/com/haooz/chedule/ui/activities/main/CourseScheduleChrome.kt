@@ -43,6 +43,8 @@ import com.haooz.nexioui.dropdown.MorphDropdownMenu
 import com.haooz.nexioui.dropdown.MorphDropdownMenuItem
 import com.haooz.nexioui.dropdown.MorphDropdownShadowPadding
 import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.chedule.ui.components.PageSwitchState
+import com.haooz.chedule.ui.components.topBarPageDrag
 import com.haooz.chedule.ui.components.LocalChromeStartInset
 import com.haooz.chedule.ui.components.tabletNavRailStartPadding
 import com.haooz.chedule.ui.theme.AppNexioTheme
@@ -54,9 +56,11 @@ import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.rememberAppSettingDark
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.ArrowUpDown
 import com.haooz.nexioui.icon.basic.FastForward
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Background
+import com.haooz.nexioui.icon.extended.Settings
 import com.haooz.nexioui.icon.extended.Backup
 import com.haooz.nexioui.icon.extended.GridView
 import com.haooz.nexioui.icon.extended.More
@@ -99,23 +103,29 @@ internal fun MorePopupMenus(
     todayMaterialAlpha: Float = 0f,
     liquidGlassBackdrop: GlassBackdrop,
     isShiftMode: Boolean = false,
-    onJumpWeek: () -> Unit,
     onCourseManage: () -> Unit,
     onEnterCustomize: () -> Unit,
-    onJumpToDate: () -> Unit,
     onMoreBackProgress: (Float) -> Unit = {},
     onMoreBackCancelled: () -> Unit = {},
     onTodayMoreBackProgress: (Float) -> Unit = {},
     onTodayMoreBackCancelled: () -> Unit = {},
-    /** 平板右上角不显示「更多」：跳转、管理、外观都已在侧栏里。 */
+    /** 平板右上角不显示「更多」：管理、外观都已在侧栏里。 */
     enabled: Boolean = true,
-    /** 当前视图；非空时「更多」最上面出现「切换视图」可展开项。 */
     viewMode: ScheduleViewMode? = null,
     onViewModeChange: (ScheduleViewMode) -> Unit = {},
+    todayViewMode: ScheduleViewMode? = null,
+    onTodayViewModeChange: (ScheduleViewMode) -> Unit = {},
     /** 课程表页的「更多」由原生宿主绘制，关掉这里的触发按钮避免从原生按钮下方露出来。 */
     scheduleMoreNative: Boolean = false,
     /** 今日页的「更多」由原生宿主绘制。 */
     todayMoreNative: Boolean = false,
+    /** 主 tab 的翻页状态；收起态的「更多」按钮横划也驱动它，不能比顶栏少一截。 */
+    mainTabSwipe: PageSwitchState? = null,
+    /** 收起态「更多」横划松手后的落点页。 */
+    onMainTabSwipeEnd: (Int) -> Unit = {},
+    /** 沉浸模式：底栏没有设置圆钮，入口放到两个菜单的最后一项。 */
+    immersive: Boolean = false,
+    onOpenSettings: () -> Unit = {},
 ) {
     if (!enabled) {
         // 菜单展开时进入禁用场景（平板侧栏、课表外观、课表切换）：先收起，否则会盖在新页面上仍可点击
@@ -165,6 +175,16 @@ internal fun MorePopupMenus(
             MorphDropdownMenu(
                 show = showMorePopup,
                 backdrop = liquidGlassBackdrop,
+                // 收起态：这颗按钮横划也要切主 tab，否则它会独占命中把手指吃掉。
+                // 只在手机端挂：平板没有横划切主 tab，挂了反而会挡住侧栏。
+                modifier = if (!showMorePopup && mainTabSwipe != null) {
+                    Modifier.topBarPageDrag(
+                        state = mainTabSwipe,
+                        onGestureEnd = onMainTabSwipeEnd,
+                    )
+                } else {
+                    Modifier
+                },
                 fraction = morePopupFraction,
                 onDismiss = onMorePopupDismiss,
                 onBackProgress = onMoreBackProgress,
@@ -177,14 +197,14 @@ internal fun MorePopupMenus(
                 baseStyle = ScheduleSoftGlassStyle,
             ) {
                 MoreMenuItems(
-                    jumpLabel = ChromeStr.jumpToWeek(),
-                    onJump = onJumpWeek,
                     showCourseManage = !isShiftMode,
                     onCourseManage = onCourseManage,
                     onEnterCustomize = onEnterCustomize,
                     onDismiss = onMorePopupDismiss,
                     viewMode = viewMode,
                     onViewModeChange = onViewModeChange,
+                    showSettings = immersive,
+                    onOpenSettings = onOpenSettings,
                 )
             }
         }
@@ -192,6 +212,16 @@ internal fun MorePopupMenus(
             MorphDropdownMenu(
                 show = showTodayMorePopup,
                 backdrop = liquidGlassBackdrop,
+                // 收起态：这颗按钮横划也要切主 tab，否则它会独占命中把手指吃掉。
+                // 只在手机端挂：平板没有横划切主 tab，挂了反而会挡住侧栏。
+                modifier = if (!showTodayMorePopup && mainTabSwipe != null) {
+                    Modifier.topBarPageDrag(
+                        state = mainTabSwipe,
+                        onGestureEnd = onMainTabSwipeEnd,
+                    )
+                } else {
+                    Modifier
+                },
                 fraction = todayMorePopupFraction,
                 onDismiss = onTodayMorePopupDismiss,
                 onBackProgress = onTodayMoreBackProgress,
@@ -204,23 +234,23 @@ internal fun MorePopupMenus(
                 baseStyle = ScheduleSoftGlassStyle,
             ) {
                 MoreMenuItems(
-                    jumpLabel = ChromeStr.jumpToDate(),
-                    onJump = onJumpToDate,
                     showCourseManage = true,
                     onCourseManage = onCourseManage,
                     onEnterCustomize = onEnterCustomize,
                     onDismiss = onTodayMorePopupDismiss,
+                    viewMode = todayViewMode,
+                    onViewModeChange = onTodayViewModeChange,
+                    showSettings = immersive,
+                    onOpenSettings = onOpenSettings,
                 )
             }
         }
     }
 }
 
-/** 两个页面共用的「更多」菜单项：切换视图（置顶）、跳转、课程管理（班次模式隐藏）、课表外观。 */
+/** 两个页面共用的「更多」菜单项：切换视图（置顶）、课程管理（班次模式隐藏）、课表外观。 */
 @Composable
 private fun MoreMenuItems(
-    jumpLabel: String,
-    onJump: () -> Unit,
     showCourseManage: Boolean,
     onCourseManage: () -> Unit,
     onEnterCustomize: () -> Unit,
@@ -228,6 +258,9 @@ private fun MoreMenuItems(
     /** 非空时最上面出现「切换视图」可展开项；副标题显示当前视图。 */
     viewMode: ScheduleViewMode? = null,
     onViewModeChange: (ScheduleViewMode) -> Unit = {},
+    /** 沉浸模式：底部导航收起，设置入口挪到菜单最后一项。 */
+    showSettings: Boolean = false,
+    onOpenSettings: () -> Unit = {},
 ) {
     if (viewMode != null) {
         // 可展开项：点一下在菜单之上叠出二级菜单，二级首行就是本项（箭头已转 90°）
@@ -255,14 +288,6 @@ private fun MoreMenuItems(
             },
         )
     }
-    MorphDropdownMenuItem(
-        text = jumpLabel,
-        onClick = {
-            onDismiss()
-            onJump()
-        },
-        icon = { MenuIcon(NexioIcons.Basic.FastForward) },
-    )
     if (showCourseManage) {
         MorphDropdownMenuItem(
             text = ChromeStr.courseManage(),
@@ -281,6 +306,17 @@ private fun MoreMenuItems(
         },
         icon = { MenuIcon(NexioIcons.Background) },
     )
+    // 沉浸模式下底栏没有设置圆钮，入口收在这里的最后一项
+    if (showSettings) {
+        MorphDropdownMenuItem(
+            text = CommonStr.settings(),
+            onClick = {
+                onDismiss()
+                onOpenSettings()
+            },
+            icon = { MenuIcon(NexioIcons.Settings) },
+        )
+    }
 }
 
 @Composable
@@ -339,6 +375,10 @@ internal fun TodayTopBar(
     onMoreSlotTop: (LayoutCoordinates) -> Unit = {},
     onMoreMaterial: (Float) -> Unit = {},
     onMoreExpand: () -> Unit = {},
+    /** 主 tab 的翻页状态；顶栏横滑驱动它。null（平板 / 班次）时只拦纵向。 */
+    mainTabSwipe: PageSwitchState? = null,
+    /** 顶栏横滑松手后的落点页。 */
+    onMainTabSwipeEnd: (Int) -> Unit = {},
     titleEndPadding: Dp = 0.dp,
     /** 周视图没有「点空白处添加」这个入口，顶栏右上角补一个「添加」按钮 */
     showAdd: Boolean = false,
@@ -371,7 +411,20 @@ internal fun TodayTopBar(
         backdrop = backdrop,
         topInsetAdjustment = nativeBarInset,
         noTopStatusBar = hostVerticalBarEdge(),
-        modifier = Modifier.graphicsLayer { alpha = if (visible) 1f else 0f },
+        // 顶栏独占命中：横划切主 tab、上下滑不滚内容，页内翻日只在内容区。
+        // 只在手机端挂：平板切页走侧栏 / 顶栏胶囊，顶栏挂独占命中会把它们踢出命中路径。
+        modifier = Modifier
+            .graphicsLayer { alpha = if (visible) 1f else 0f }
+            .then(
+                if (mainTabSwipe != null) {
+                    Modifier.topBarPageDrag(
+                        state = mainTabSwipe,
+                        onGestureEnd = onMainTabSwipeEnd,
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         resampleKey = blurResampleKey,
         sampleTrack = blurSampleTrack,
         // 无材质档没有模糊层，遮罩是顶栏唯一的材质，跟按钮背景一起出现
@@ -379,8 +432,16 @@ internal fun TodayTopBar(
     ) {
         CollapsibleTopAppBar(
             title = title,
-            // 没有大标题：滚动不折叠
             showLargeTitle = false,
+            onTitleClick = onJumpToDate,
+            titleTrailing = {
+                Icon(
+                    imageVector = NexioIcons.Basic.ArrowUpDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(width = 9.dp, height = 14.dp),
+                    tint = NexioTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                )
+            },
             modifier = Modifier.zIndex(1f),
             scrollBehavior = scrollBehavior,
             materialState = material,
