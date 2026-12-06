@@ -256,12 +256,19 @@ internal class OobeSetupState {
         appPrefs.getBoolean(PredictiveBackSettings.KEY_PREDICTIVE_BACK_ANIMATION, true)
     )
     var defaultHomepage by mutableStateOf(repository.getDefaultHomepage())
+    var mainUiStyle by mutableStateOf(repository.getMainUiStyle())
     var materialLevel by mutableStateOf(AppMaterialSettings.level)
 
     /** 默认首页立刻落盘：选择结果要在引导结束后仍然生效。 */
     fun selectDefaultHomepage(value: String) {
         defaultHomepage = value
         repository.setDefaultHomepage(value)
+    }
+
+    /** 主界面风格同样立刻落盘：默认 / 沉浸。 */
+    fun selectMainUiStyle(value: String) {
+        mainUiStyle = value
+        repository.setMainUiStyle(value)
     }
 }
 
@@ -424,7 +431,7 @@ internal fun OnboardingSetupScreen(
 
     // 下拉菜单的采样源：录下引导层自身（渐变底 + 卡片），弹窗按这层做玻璃
     val dropdownBackdrop = rememberLayerBackdrop()
-    // 页内开关、同意态、默认首页、材质档与深浅色都不经过动画，靠指纹补录那一帧即可
+    // 页内开关、同意态、默认首页、主界面风格、材质档与深浅色都不经过动画，靠指纹补录那一帧即可
     val darkTheme = isAppDarkTheme()
     val dropdownRecordKey = remember(
         shownStep,
@@ -436,6 +443,7 @@ internal fun OnboardingSetupScreen(
         state.locationOn,
         state.predictiveBackOn,
         state.defaultHomepage,
+        state.mainUiStyle,
         state.materialLevel,
     ) {
         listOf(
@@ -448,6 +456,7 @@ internal fun OnboardingSetupScreen(
             state.locationOn,
             state.predictiveBackOn,
             state.defaultHomepage,
+            state.mainUiStyle,
             state.materialLevel,
         )
     }
@@ -827,8 +836,9 @@ private fun OobeFinishHero(
 }
 
 /**
- * 基础设置卡片：天气、预测性返回、默认首页、应用材质。
+ * 基础设置：天气单独一张卡（它决定后面还有没有位置服务页），其余选项一张卡。
  *
+ * 卡片内顺序：应用材质效果 → 主界面风格 → 默认首页 → 预测性返回动画。
  * 所有开关立即写盘——引导里改的就是真实偏好，不是草稿。
  */
 @Composable
@@ -842,75 +852,160 @@ private fun BasicSettingsCard(
         containerColor = Color.Transparent,
         selectedContainerColor = Color.Transparent,
     )
+    // 与设置页同口径：玻璃能力不完整（Android < 33）时档位锁进无材质
+    val materialLocked = !AppMaterialSettings.isGlassCapable()
+    val effectiveMaterialLevel =
+        if (materialLocked) AppMaterialSettings.NONE else state.materialLevel
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        SwitchPreference(
-            title = PreferenceStr.showWeather(),
-            summary = PreferenceStr.showWeatherSummary(),
-            checked = state.weatherOn,
-            onCheckedChange = {
-                state.weatherOn = it
-                appPrefs.edit { putBoolean(KEY_TODAY_INFO_CARDS, it) }
-            },
-        )
-        SwitchPreference(
-            title = PreferenceStr.predictiveBack(),
-            summary = PreferenceStr.predictiveBackSummary(),
-            checked = state.predictiveBackOn,
-            onCheckedChange = {
-                state.predictiveBackOn = it
-                PredictiveBackSettings.enabled = it
-                appPrefs.edit {
-                    putBoolean(PredictiveBackSettings.KEY_PREDICTIVE_BACK_ANIMATION, it)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = PreferenceStr.showWeather(),
+                summary = PreferenceStr.showWeatherSummary(),
+                checked = state.weatherOn,
+                onCheckedChange = {
+                    state.weatherOn = it
+                    appPrefs.edit { putBoolean(KEY_TODAY_INFO_CARDS, it) }
+                },
+            )
+        }
+        // 提示写在卡片外：下一页才要定位权限，先说明一句，免得到时候突然弹窗
+        if (state.weatherOn) {
+            Text(
+                text = OnboardingStr.weatherLocationHint(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 18dp 与卡片内标题文字左缘对齐
+                    .padding(start = 18.dp, end = 18.dp, top = 8.dp),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = SummaryColor,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            // 平台锁定档位时不给切换入口（鸿蒙：玻璃能力固定），与设置页一致
+            if (AppMaterialSettings.lockedLevel == null) {
+                fun selectAppMaterial(value: String) {
+                    AppMaterialSettings.apply(value)
+                    state.materialLevel = AppMaterialSettings.level
+                    appPrefs.edit {
+                        putString(AppMaterialSettings.KEY_APP_MATERIAL, state.materialLevel)
+                    }
                 }
-            },
-        )
-        OptionDropdownMenu(
-            title = PreferenceStr.defaultHomepage(),
-            summary = PreferenceStr.defaultHomepageSummary(),
-            entry = DropdownEntry(
-                items = listOf(
-                    DropdownItem(
-                        text = CommonStr.today(),
-                        selected = state.defaultHomepage == HOMEPAGE_TODAY,
-                        onClick = { state.selectDefaultHomepage(HOMEPAGE_TODAY) },
-                    ),
-                    DropdownItem(
-                        text = PreferenceStr.schedule(),
-                        selected = state.defaultHomepage == HOMEPAGE_SCHEDULE,
-                        onClick = { state.selectDefaultHomepage(HOMEPAGE_SCHEDULE) },
-                    ),
+                val appMaterialEntry = DropdownEntry(
+                    items = if (materialLocked) {
+                        // 锁定态只留无材质一项，其余档位点不到
+                        listOf(
+                            DropdownItem(
+                                text = AppMaterialSettings.labelOf(AppMaterialSettings.NONE),
+                                selected = effectiveMaterialLevel == AppMaterialSettings.NONE,
+                                onClick = { selectAppMaterial(AppMaterialSettings.NONE) },
+                            )
+                        )
+                    } else {
+                        // 与设置页同构：玻璃两档收进二级，平衡 / 无材质直接平铺
+                        listOf(
+                            DropdownItem(
+                                text = PreferenceStr.glassTexture(),
+                                summary = listOf(
+                                    AppMaterialSettings.BEST,
+                                    AppMaterialSettings.LIQUID,
+                                ).firstOrNull { it == effectiveMaterialLevel }
+                                    ?.let { AppMaterialSettings.labelOf(it) },
+                                children = listOf(
+                                    AppMaterialSettings.BEST,
+                                    AppMaterialSettings.LIQUID,
+                                ).map { value ->
+                                    DropdownItem(
+                                        text = AppMaterialSettings.labelOf(value),
+                                        selected = effectiveMaterialLevel == value,
+                                        onClick = { selectAppMaterial(value) },
+                                    )
+                                },
+                            ),
+                            DropdownItem(
+                                text = AppMaterialSettings.labelOf(AppMaterialSettings.BALANCED),
+                                selected = effectiveMaterialLevel == AppMaterialSettings.BALANCED,
+                                onClick = { selectAppMaterial(AppMaterialSettings.BALANCED) },
+                            ),
+                            DropdownItem(
+                                text = AppMaterialSettings.labelOf(AppMaterialSettings.NONE),
+                                selected = effectiveMaterialLevel == AppMaterialSettings.NONE,
+                                onClick = { selectAppMaterial(AppMaterialSettings.NONE) },
+                            ),
+                        )
+                    }
                 )
-            ),
-            collapseOnSelection = true,
-            renderInRootScaffold = false,
-            liquidGlassBackdrop = backdrop,
-            dropdownColors = glassDropdownColors,
-        )
-        OptionDropdownMenu(
-            title = PreferenceStr.appMaterialEffect(),
-            entry = DropdownEntry(
-                items = AppMaterialSettings.entries.map { (value, label) ->
-                    DropdownItem(
-                        text = label,
-                        selected = state.materialLevel == value,
-                        onClick = {
-                            AppMaterialSettings.apply(value)
-                            state.materialLevel = AppMaterialSettings.level
-                            appPrefs.edit {
-                                putString(AppMaterialSettings.KEY_APP_MATERIAL, state.materialLevel)
-                            }
-                        },
+                OptionDropdownMenu(
+                    title = PreferenceStr.appMaterialEffect(),
+                    // summary 为空时自动显示当前选中档位；锁定态给出原因
+                    summary = if (materialLocked) PreferenceStr.materialLockedSummary() else null,
+                    entry = appMaterialEntry,
+                    collapseOnSelection = true,
+                    renderInRootScaffold = false,
+                    liquidGlassBackdrop = backdrop,
+                    dropdownColors = glassDropdownColors,
+                )
+            }
+            OptionDropdownMenu(
+                title = PreferenceStr.mainUiStyle(),
+                summary = PreferenceStr.mainUiStyleSummary(),
+                entry = DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = PreferenceStr.mainUiStyleDefault(),
+                            selected = state.mainUiStyle == "默认",
+                            onClick = { state.selectMainUiStyle("默认") },
+                        ),
+                        DropdownItem(
+                            text = PreferenceStr.mainUiStyleImmersive(),
+                            selected = state.mainUiStyle == "沉浸",
+                            onClick = { state.selectMainUiStyle("沉浸") },
+                        ),
                     )
-                }
-            ),
-            // 平台锁定档位或本机不具备完整玻璃能力（Android < 33）时不给切换入口
-            enabled = AppMaterialSettings.isMaterialSelectable(),
-            collapseOnSelection = true,
-            renderInRootScaffold = false,
-            liquidGlassBackdrop = backdrop,
-            dropdownColors = glassDropdownColors,
-        )
+                ),
+                collapseOnSelection = true,
+                renderInRootScaffold = false,
+                liquidGlassBackdrop = backdrop,
+                dropdownColors = glassDropdownColors,
+            )
+            OptionDropdownMenu(
+                title = PreferenceStr.defaultHomepage(),
+                summary = PreferenceStr.defaultHomepageSummary(),
+                entry = DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = CommonStr.today(),
+                            selected = state.defaultHomepage == HOMEPAGE_TODAY,
+                            onClick = { state.selectDefaultHomepage(HOMEPAGE_TODAY) },
+                        ),
+                        DropdownItem(
+                            text = PreferenceStr.schedule(),
+                            selected = state.defaultHomepage == HOMEPAGE_SCHEDULE,
+                            onClick = { state.selectDefaultHomepage(HOMEPAGE_SCHEDULE) },
+                        ),
+                    )
+                ),
+                collapseOnSelection = true,
+                renderInRootScaffold = false,
+                liquidGlassBackdrop = backdrop,
+                dropdownColors = glassDropdownColors,
+            )
+            SwitchPreference(
+                title = PreferenceStr.predictiveBack(),
+                summary = PreferenceStr.predictiveBackSummary(),
+                checked = state.predictiveBackOn,
+                onCheckedChange = {
+                    state.predictiveBackOn = it
+                    PredictiveBackSettings.enabled = it
+                    appPrefs.edit {
+                        putBoolean(PredictiveBackSettings.KEY_PREDICTIVE_BACK_ANIMATION, it)
+                    }
+                },
+            )
+        }
     }
 }
 
