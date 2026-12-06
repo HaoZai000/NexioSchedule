@@ -62,6 +62,21 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # :androidApp:preBuild 依赖 buildRustJniLibs（cargo-ndk 编 libnexio_native.so），
+      # 缺 cargo 会在 preBuild 直接抛 GradleException —— Rust 算子落地后 CI 一直红在这里。
+      # runner 镜像自带 NDK（ANDROID_NDK_HOME 已设），缺的只是 Rust target 与 cargo-ndk。
+      - name: Install Rust + cargo-ndk
+        run: |
+          if ! command -v cargo >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+              sh -s -- -y --profile minimal --default-toolchain stable
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-linux-android
+          command -v cargo-ndk >/dev/null || cargo install cargo-ndk --locked
+          echo "NDK: ${ANDROID_NDK_HOME:-未设置}"
+
       # commonMain 必须保持平台中立（禁止 JVM 专有 API 漏进来）
       - name: KMP purity
         run: ./gradlew checkKmpPurity
@@ -74,13 +89,21 @@ jobs:
         run: ./gradlew :core:jvmTest --rerun-tasks
 
       - name: Android assemble (debug)
-        run: ./gradlew :androidApp:assembleDebug
+        run: ./gradlew :androidApp:assembleDebug --stacktrace 2>&1 | tee assemble.log
+
 
       # debug 构建不跑 R8，所以「依赖引用了没被带上的库」「新依赖缺 keep 规则」
       # 这类问题只在发版时炸（compottie 的 keight 引用 kotlinx-datetime 就是这么漏的）。
       # 只跑 minify：不打包、不签名，CI 没有 keystore 也能过。
       - name: R8 (release minify)
         run: ./gradlew :androidApp:minifyReleaseWithR8
+
+      # 日志只躺在网页里，API 取不到；把尾巴打成注解，失败原因在 check-run 里可见。
+      - name: Digest failure
+        if: failure()
+        run: |
+          [ -f assemble.log ] || exit 0
+          tail -n 40 assemble.log | cut -c1-400 | sed 's/^/::error::/' || true
 
       - name: Upload reports on failure
         if: failure()
