@@ -199,6 +199,10 @@ class SettingsViewModel : ViewModel() {
     private val _defaultHomepage = MutableStateFlow(repository.getDefaultHomepage())
     val defaultHomepage: StateFlow<String> = _defaultHomepage.asStateFlow()
 
+    /** 主界面风格：`默认` / `沉浸`。 */
+    private val _mainUiStyle = MutableStateFlow(repository.getMainUiStyle())
+    val mainUiStyle: StateFlow<String> = _mainUiStyle.asStateFlow()
+
     private val settingsChangedListener: (String, String) -> Unit = { action, _ ->
         if (action == "settings") {
             viewModelScope.launch {
@@ -301,6 +305,9 @@ class SettingsViewModel : ViewModel() {
         val newDefaultHomepage = repository.getDefaultHomepage()
         if (_defaultHomepage.value != newDefaultHomepage) _defaultHomepage.value = newDefaultHomepage
 
+        val newMainUiStyle = repository.getMainUiStyle()
+        if (_mainUiStyle.value != newMainUiStyle) _mainUiStyle.value = newMainUiStyle
+
         _dataVersion.value++
     }
 
@@ -317,6 +324,11 @@ class SettingsViewModel : ViewModel() {
     fun setDefaultHomepage(homepage: String) {
         _defaultHomepage.value = homepage
         repository.setDefaultHomepage(homepage)
+    }
+
+    fun setMainUiStyle(style: String) {
+        _mainUiStyle.value = style
+        repository.setMainUiStyle(style)
     }
 
     fun setMorningSections(count: Int) {

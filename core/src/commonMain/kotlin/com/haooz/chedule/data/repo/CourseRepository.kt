@@ -391,6 +391,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
         internal const val KEY_SHIFT_MODE = "shift_mode_enabled"
         internal const val KEY_SHIFT_SELECTED_SCHEDULES = "shift_selected_schedules"
         internal const val KEY_DEFAULT_HOMEPAGE = "default_homepage"
+
+        /** 主界面风格：`默认` 或 `沉浸`（沉浸 = 隐藏底部导航，设置入口收进右上角菜单）。 */
+        internal const val KEY_MAIN_UI_STYLE = "main_ui_style"
         internal const val KEY_WIDGET_PADDING_MODE = "widget_padding_mode"
         internal const val SCHEDULE_KEY_PREFIX = "schedule_"
 
@@ -1725,6 +1728,14 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun setDefaultHomepage(homepage: String) {
         prefs.edit {putString(KEY_DEFAULT_HOMEPAGE, homepage) }
+    }
+
+    fun getMainUiStyle(): String {
+        return prefs.getString(KEY_MAIN_UI_STYLE, "默认")
+    }
+
+    fun setMainUiStyle(style: String) {
+        prefs.edit { putString(KEY_MAIN_UI_STYLE, style) }
     }
 
     // ── 多时间配置 ──

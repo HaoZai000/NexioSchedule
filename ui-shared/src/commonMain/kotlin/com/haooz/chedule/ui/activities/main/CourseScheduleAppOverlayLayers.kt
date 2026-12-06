@@ -32,6 +32,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,7 @@ import com.haooz.chedule.data.SwitchCardSnapshotStore
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.data.appearance.AppearanceConfig
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.TeachingWeekReorganization
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import com.haooz.chedule.data.appearance.AppearanceStore
@@ -78,6 +82,8 @@ import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
 import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
 import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.OobeSinOutEasing
+import com.haooz.nexioui.motion.OobeHomeSpringEasing
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
@@ -118,6 +124,8 @@ import com.haooz.nexioui.icon.extended.Edit
 import com.haooz.nexioui.icon.extended.Paste
 
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.softglass.platform.isRenderEffectSupported
+import com.haooz.nexioui.window.toShape
 
 /**
  * 课表主界面「浮层组」：浮动卡片 / 交换飞行、快捷菜单、课表外观页、课程展开大卡、详情页、切换课表、排班 loading。
@@ -432,11 +440,22 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                 onClick = {
                                     val defaultWeeks =
                                         if (emptyAddWeek > 0) setOf(emptyAddWeek) else emptySet()
+                                    // 网格里也放「课程 / 日程」滑块：日程日期取这一列的日期
+                                    val addWeek =
+                                        if (emptyAddWeek > 0) emptyAddWeek else currentViewingWeek
+                                    val addDate = runCatching {
+                                        TeachingWeekReorganization.datesForTeachingWeek(
+                                            LocalDate.parse(classStartTime.replace("/", "-")),
+                                            addWeek,
+                                            teachingWeekRules,
+                                        ).getOrNull(emptyAddDay - 1)
+                                    }.getOrNull()
                                     viewModel.showAddDialog(
-                                        emptyAddDay,
-                                        emptySection,
-                                        null,
-                                        defaultWeeks
+                                        dayOfWeek = emptyAddDay,
+                                        startSection = emptySection,
+                                        defaultWeeks = defaultWeeks,
+                                        allowAgenda = true,
+                                        date = addDate,
                                     )
                                     dismissShortcutMenu { emptyCellMenuTarget = null }
                                 }
@@ -1242,10 +1261,22 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
             )
         }
 
-        // 设置页 morph 浮层：从底栏设置圆钮长成整页（临时进入动画验证）
-        if (settingsMorphActive && settingsButtonRect != null) {
+        // 设置页 morph 浮层：从底栏设置圆钮长成整页。
+        // 圆钮可能已经不存在（设置页里切到沉浸模式）：这时 source 给 0 尺寸，
+        // morph 会走「无卡片边界」分支直接关闭，不会缩回一个已经消失的位置。
+        if (settingsMorphActive) {
+            val exitDensity = LocalDensity.current
+            val exitBlurPx = with(exitDensity) { OOBE_EXIT_BLUR_DP.dp.toPx() }
+            val exitBlurSupported = remember { isRenderEffectSupported() }
+            // 退场缩小时按屏幕圆角裁切，四角跟屏幕形状对齐（与 OOBE 收尾一致）
+            val exitScreenCorners = rememberScreenCornerRadiiPx()
+            val exitClipShape = remember(exitScreenCorners, exitDensity) {
+                if (exitScreenCorners.maxRadius > 0f) exitScreenCorners.toShape(exitDensity) else null
+            }
             HostedOverlay(active = true, abovePopups = true) {
-                // 与详情页同一套背景：整屏快照独立缩小 + 模糊，露出部分由镜像补齐
+                // 与详情页同一套背景：整屏快照独立缩小 + 模糊，露出部分由镜像补齐。
+                // 普通退出（无源圆钮）时快照已被清空：那时候要露出的是**真实主界面**，
+                // 而不是一张不动的旧画面。
                 settingsBackgroundSnapshot?.let { background ->
                     MirroredSnapshotBackdrop(
                         snapshot = background,
@@ -1255,8 +1286,34 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         blurRadiusPx = { settingsPageBlurRadius.value * densityProvider.density },
                     )
                 }
+                // 普通退出：复刻 OOBE 收尾 —— 缩到 0.8、叠 8dp 模糊、SinOut 淡出
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 1f - settingsExitAlphaProgress.value
+                            val radius = exitBlurPx * settingsExitScaleProgress.value
+                            renderEffect = if (exitBlurSupported && radius > 0.01f) {
+                                BlurEffect(null, radius, radius, TileMode.Clamp)
+                            } else {
+                                null
+                            }
+                        }
+                        .graphicsLayer {
+                            val shrink = 1f - OOBE_EXIT_SHRINK * settingsExitScaleProgress.value
+                            scaleX = shrink
+                            scaleY = shrink
+                        }
+                        .then(
+                            if (settingsExitScaleProgress.value > 0f && exitClipShape != null) {
+                                Modifier.clip(exitClipShape)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                ) {
                 SettingsMorphOverlay(
-                    source = settingsButtonRect!!,
+                    source = settingsButtonRect ?: Rect.Zero,
                     cardSnapshot = settingsCardSnapshot,
                     started = settingsMorphStarted,
                     settingsPane = settingsPane,
@@ -1279,13 +1336,41 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         }
                     },
                     onClosed = {
-                        settingsButtonHidden = false
-                        settingsMorphActive = false
-                        settingsButtonRect = null
-                        settingsCardSnapshot = null
-                        settingsBackgroundSnapshot = null
+                        // 源圆钮还在：交给 morph 反向缩回；已经没了（设置页里切了沉浸模式）：
+                        // 不缩回任何位置，按 OOBE 收尾淡出
+                        val plainExit = settingsButtonRect == null
+                        coroutineScope.launch {
+                            if (plainExit) {
+                                // 关键：主内容在「有背景快照」时整棵跳过绘制
+                                //（CourseScheduleAppMainContent 的 drawWithContent 首行）。
+                                // 清掉快照，下面才是活的、可重绘的真实主界面。
+                                settingsBackgroundSnapshot = null
+                                val fade = launch {
+                                    settingsExitAlphaProgress.animateTo(
+                                        1f,
+                                        tween(OOBE_EXIT_MILLIS, easing = OobeSinOutEasing),
+                                    )
+                                }
+                                val shrink = launch {
+                                    settingsExitScaleProgress.animateTo(
+                                        1f,
+                                        tween(OOBE_EXIT_MILLIS, easing = OobeHomeSpringEasing),
+                                    )
+                                }
+                                fade.join()
+                                shrink.join()
+                            }
+                            settingsButtonHidden = false
+                            settingsMorphActive = false
+                            settingsButtonRect = null
+                            settingsCardSnapshot = null
+                            settingsBackgroundSnapshot = null
+                            settingsExitAlphaProgress.snapTo(0f)
+                            settingsExitScaleProgress.snapTo(0f)
+                        }
                     },
                 )
+                }
             }
         }
     }
@@ -1428,3 +1513,8 @@ private fun SettingsMorphOverlay(
         }
     }
 }
+
+/** 设置页普通退出：复刻 OOBE 收尾的时长、模糊与缩小比例。 */
+private const val OOBE_EXIT_MILLIS = 360
+private const val OOBE_EXIT_BLUR_DP = 8f
+private const val OOBE_EXIT_SHRINK = 0.2f

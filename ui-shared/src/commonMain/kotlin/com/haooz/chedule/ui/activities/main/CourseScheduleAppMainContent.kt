@@ -87,6 +87,7 @@ import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.screens.CourseExpandRequest
 import com.haooz.chedule.ui.screens.ExpandAxisMode
 import com.haooz.chedule.ui.activities.classschedule.AppMinuteClock
@@ -102,6 +103,7 @@ import com.haooz.chedule.ui.activities.today.TodayCardCornerRadius
 import com.haooz.chedule.ui.activities.today.TodayPageChrome
 import com.haooz.chedule.ui.activities.today.TodayScreen
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
+import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.WALLPAPER_BRIGHTNESS_SETTLE_MS
 import com.haooz.chedule.ui.components.BackToNowFloatingButton
@@ -195,13 +197,39 @@ internal fun CourseScheduleAppMainContent(
 ) {
     with(state) {
         val density = densityProvider
-        // 每张课程卡的真实屏幕位置（course.id -> Rect）：展开时三张重叠卡各自从
-        // 自己原位形变到新位。今日页与课表页共用这一份，Card 在布局后上报。
+        // 顶栏横滑切主 tab：手机端主 tab 是自绘平移（swipeEnabled = false）
+        // 主界面风格：沉浸模式收起底部导航，设置入口挪进右上角菜单。
+        // 只管手机端——平板是左侧 rail，导航和设置入口都不在这条链上。
+        val mainUiStyle by settingsViewModel.mainUiStyle.collectAsState()
+        val immersiveUi = mainUiStyle == "沉浸" && navBarStyle != "rail"
+        // 沉浸模式没有底栏圆钮，morph 缺起点；设置直接走路由
+        // 在设置页里切到沉浸模式：底栏没了，返回不能再缩回旧圆钮。
+        // 清掉起点矩形让 morph 走「无卡片边界」分支；背景快照本身不含圆钮，保留。
+        LaunchedEffect(immersiveUi) {
+            if (immersiveUi && settingsMorphActive) {
+                settingsButtonRect = null
+                settingsCardSnapshot = null
+            }
+        }
+        val immersiveRouter = LocalAppRouter.current
+        val openSettingsEntry: () -> Unit = {
+            if (immersiveUi) immersiveRouter.navigate(AppRoute.Settings) else openSettingsMorph()
+        }
+        val mainTabSwipe: PageSwitchState? =
+            if (useVerticalMainPager || isShiftMode || mainPagerPageCount <= 1) {
+                null
+            } else {
+                mainTabSwitchState
+            }
+        val onMainTabSwipeEnd: (Int) -> Unit = { target ->
+            if (selectedTab != target) selectedTab = target
+        }
+        // 每张课程卡的真实屏幕位置（course.id -> Rect）
         val courseCardCaptures = rememberCourseCardCaptures()
         val expandGeneration = remember { intArrayOf(0) }
-        // 展开叠着的一摞要按真实时间判重叠（课程与日程混算），用当前作息
+        // 展开叠着的一摞要按真实时间判重叠（课程与日程混算）
         val currentSectionTimes by settingsViewModel.sectionTimes.collectAsState()
-        // 网格卡片的实际圆角（与 CourseCard 内的算法一致）：形变缩略图要跟它同形
+        // 网格卡片的实际圆角（与 CourseCard 内的算法一致）
         val cardCornerRadiusDp =
             (displayAppearance.cardCornerRadius * if (isTablet) 1.3f else 1f).dp
         // ── 采样源 ────────────────────────────────────────────────────────────
@@ -497,6 +525,22 @@ internal fun CourseScheduleAppMainContent(
             // 原生右上角按钮的唯一发布点：今日/课表各一组，跟随主 pager 平移；
             // 按钮位移只在这里读，重组不外溢到整页
             val nativeBarHost = LocalNativeTopBarHost.current
+            if (hostNav != null) {
+                SideEffect {
+                    hostNav.scheduleViewIsTimeline = scheduleViewMode == ScheduleViewMode.TIMELINE
+                    hostNav.todayViewIsTimeline = todayViewMode == TodayViewMode.TIMELINE
+                    hostNav.onScheduleViewModeChange = { isTimeline ->
+                        applyScheduleViewMode(
+                            if (isTimeline) ScheduleViewMode.TIMELINE else ScheduleViewMode.WEEK
+                        )
+                    }
+                    hostNav.onTodayViewModeChange = { isTimeline ->
+                        applyTodayViewMode(
+                            if (isTimeline) TodayViewMode.TIMELINE else TodayViewMode.WEEK
+                        )
+                    }
+                }
+            }
             if (nativeBarHost?.ownsTopRight == true) {
                 val nativeBarRouter = LocalAppRouter.current
                 PublishNativeTopBarButtons(
@@ -513,8 +557,8 @@ internal fun CourseScheduleAppMainContent(
                     },
                     titleEndPadding = titleEndPadding,
                     onSwitchSchedule = { openScheduleLibrary() },
-                    onJumpWeek = { viewModel.showJumpWeekDialog() },
-                    onJumpToDate = { todayJumpToDateTrigger++ },
+                    onScheduleViewTimeline = { hostNav?.onScheduleViewModeChange?.invoke(it) },
+                    onTodayViewTimeline = { hostNav?.onTodayViewModeChange?.invoke(it) },
                     onCourseManage = { nativeBarRouter.navigate(AppRoute.CourseManage) },
                     onEnterCustomize = enterCustomizePage,
                 )
@@ -522,7 +566,9 @@ internal fun CourseScheduleAppMainContent(
             // 底栏语义发布点同样在 Scaffold 之外：宿主接管时 bottomBar 槽只是空 Box，
             // 写进那个分支等于一次都不发，宿主拿不到状态就整条不画。
             val nativeBottomBarHost = LocalNativeBottomBarHost.current
-            if (nativeBottomBarHost?.ownsBottomBar == true && navBarStyle != "rail" && !nativeBottomBar) {
+            if (nativeBottomBarHost?.ownsBottomBar == true && navBarStyle != "rail" &&
+                !nativeBottomBar && !immersiveUi
+            ) {
                 val nativeBottomBarRouter = LocalAppRouter.current
                 PublishNativeBottomBar(
                     host = nativeBottomBarHost,
@@ -566,8 +612,9 @@ internal fun CourseScheduleAppMainContent(
                     modifier = Modifier
                         .consumeWindowInsets(PaddingValues(top = nativeBarInset)),
                     bottomBar = {
-                        // 平板导航在叠层；这里不占 Scaffold bottomBar，避免全屏挡住内容滚动
-                        if (navBarStyle != "rail" && !nativeBottomBar) {
+                        // 平板导航在叠层；这里不占 Scaffold bottomBar，避免全屏挡住内容滚动。
+                        // 沉浸模式整条不渲染，Scaffold 自动不留底部空位。
+                        if (navBarStyle != "rail" && !nativeBottomBar && !immersiveUi) {
                             if (LocalNativeBottomBarHost.current?.ownsBottomBar == true) {
                                 // 宿主画底栏（ArkUI）：这里只留同高空位，否则最后一行会被盖住；
                                 // 语义由上面的 PublishNativeBottomBar 发布，这里不画任何像素。
@@ -712,6 +759,23 @@ internal fun CourseScheduleAppMainContent(
                                 key = 31 * key + wallpaperPadColor.value.toLong().hashCode()
                                 key
                             }
+                            // 换/删壁纸后：壁纸层补录几帧（解码与布局可能晚一帧到），
+                            // 录完再让顶栏糊层重建采样。否则顶栏会一直画着那份空样本 ——
+                            // 表现就是「顶部渐变模糊消失」，重启应用才恢复。
+                            val wallpaperForceFrames = remember { intArrayOf(0) }
+                            val wallpaperMustRecord: () -> Boolean = remember {
+                                {
+                                    val f = wallpaperForceFrames[0]
+                                    if (f > 0) wallpaperForceFrames[0] = f - 1
+                                    f > 0
+                                }
+                            }
+                            LaunchedEffect(wallpaperLayerRecordKey) {
+                                wallpaperForceFrames[0] = 12
+                                railForceRecordFrames[0] = 12
+                                delay(360.milliseconds)
+                                railBlurResampleEpoch.intValue++
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -725,6 +789,7 @@ internal fun CourseScheduleAppMainContent(
                                             Modifier.layerBackdrop(
                                                 backdrop = wallpaperBackdrop,
                                                 recordKey = wallpaperLayerRecordKey,
+                                                mustRecord = wallpaperMustRecord,
                                             )
                                         }
                                     )
@@ -867,6 +932,10 @@ internal fun CourseScheduleAppMainContent(
                                                         TodayScreen(
                                                             viewModel = viewModel,
                                                             settingsViewModel = settingsViewModel,
+                                                            mainTabSwipe = mainTabSwipe,
+                                                            onMainTabSwipeEnd = onMainTabSwipeEnd,
+                                                            immersive = immersiveUi,
+                                                            onOpenSettings = openSettingsEntry,
                                                             courseCardCaptures = courseCardCaptures,
                                                             holidayDataTick = resumeCount,
                                                             onCourseExpand = { courses, anchor, week, sourceLayerOrder ->
@@ -1013,6 +1082,10 @@ internal fun CourseScheduleAppMainContent(
                                                                 viewModel = viewModel,
                                                                 settingsViewModel = settingsViewModel,
                                                                 pageState = weekPageState,
+                                                                mainTabSwipe = mainTabSwipe,
+                                                                onMainTabSwipeEnd = onMainTabSwipeEnd,
+                                                                immersive = immersiveUi,
+                                                                onOpenSettings = openSettingsEntry,
                                                                 scheduleViewMode = scheduleViewMode,
                                                                 onScheduleViewModeChange = { applyScheduleViewMode(it) },
                                                                 // 顶栏与内容共用同一份越界状态（顶栏材质判据需要）
@@ -1613,10 +1686,13 @@ internal fun CourseScheduleAppMainContent(
                                 else -> false
                             }
                     val backToNowLabel = ChromeStr.todayBadge()
-                    // 沿用底栏的间距算法：按钮悬在底栏胶囊上方，底栏间距变了这里要跟着变
-                    val backToNowBottomPadding = if (nativeBottomBar) {
-                        hostNavigation!!.bottomBarInset.toFloat().dp + 8.dp
-                    } else bottomFloatingPadding() + 56.dp
+                    // 沿用底栏的间距算法：按钮悬在底栏胶囊上方，底栏间距变了这里要跟着变。
+                    // 沉浸模式没有底栏，直接贴安全区。
+                    val backToNowBottomPadding = when {
+                        nativeBottomBar -> hostNavigation!!.bottomBarInset.toFloat().dp + 8.dp
+                        immersiveUi -> bottomFloatingPadding()
+                        else -> bottomFloatingPadding() + 56.dp
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
                         // None 转场 + 手动 appear + clip=false，
                         // 避免收拢尺寸时把阴影裁掉
@@ -1966,8 +2042,8 @@ private fun PublishNativeTopBarButtons(
     screenHeightDp: Float,
     titleEndPadding: Dp,
     onSwitchSchedule: () -> Unit,
-    onJumpWeek: () -> Unit,
-    onJumpToDate: () -> Unit,
+    onScheduleViewTimeline: (Boolean) -> Unit,
+    onTodayViewTimeline: (Boolean) -> Unit,
     onCourseManage: () -> Unit,
     onEnterCustomize: () -> Unit,
 ) {
@@ -1986,14 +2062,16 @@ private fun PublishNativeTopBarButtons(
 
     val todayMenu = remember {
         listOf(
-            NativeTopBarMenuItem("jumpToDate", ChromeStr.jumpToDate()),
+            NativeTopBarMenuItem("todayViewWeek", SchedStr.viewAsWeek()),
+            NativeTopBarMenuItem("todayViewTimeline", SchedStr.viewAsTimeline()),
             NativeTopBarMenuItem("courseManage", ChromeStr.courseManage()),
             NativeTopBarMenuItem("customize", ChromeStr.scheduleAppearance()),
         )
     }
     val scheduleMenu = remember(isShiftMode) {
         buildList {
-            add(NativeTopBarMenuItem("jumpWeek", ChromeStr.jumpToWeek()))
+            add(NativeTopBarMenuItem("scheduleViewWeek", SchedStr.viewAsWeek()))
+            add(NativeTopBarMenuItem("scheduleViewTimeline", SchedStr.viewAsTimeline()))
             if (!isShiftMode) add(NativeTopBarMenuItem("courseManage", ChromeStr.courseManage()))
             add(NativeTopBarMenuItem("customize", ChromeStr.scheduleAppearance()))
         }
@@ -2024,8 +2102,10 @@ private fun PublishNativeTopBarButtons(
         host.onAction = { id ->
             when (id) {
                 "switchSchedule" -> onSwitchSchedule()
-                "jumpWeek" -> onJumpWeek()
-                "jumpToDate" -> onJumpToDate()
+                "scheduleViewWeek" -> onScheduleViewTimeline(false)
+                "scheduleViewTimeline" -> onScheduleViewTimeline(true)
+                "todayViewWeek" -> onTodayViewTimeline(false)
+                "todayViewTimeline" -> onTodayViewTimeline(true)
                 "courseManage" -> onCourseManage()
                 "customize" -> onEnterCustomize()
             }

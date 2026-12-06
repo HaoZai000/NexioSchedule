@@ -129,6 +129,7 @@ fun PreferenceSettingsScreen(
     // SettingsViewModel 已去掉 Application（提醒时刻算法抠进 :core 后不再需要 Context），统一走 viewModel() 进 ViewModelStore
     val settingsViewModel = settingsViewModel()
     val defaultHomepage by settingsViewModel.defaultHomepage.collectAsState()
+    val mainUiStyle by settingsViewModel.mainUiStyle.collectAsState()
     val islandNotification by settingsViewModel.islandNotification.collectAsState()
     val reminderPrefs = remember { AppStorage.store("course_reminder_prefs") }
     // 默认值必须与 IslandNotificationHelper.DEFAULT_ISLAND_EXPAND_GLOW 保持一致
@@ -311,7 +312,7 @@ fun PreferenceSettingsScreen(
                                         // 玻璃两档保留二级；其余两档直接平铺，不再套二级菜单
                                         listOf(
                                             DropdownItem(
-                                                text = "玻璃质感",
+                                                text = PreferenceStr.glassTexture(),
                                                 summary = listOf(
                                                     AppMaterialSettings.BEST,
                                                     AppMaterialSettings.LIQUID,
@@ -424,6 +425,37 @@ fun PreferenceSettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         insideMargin = PaddingValues(0.dp)
                     ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            val mainUiStyleEntry = DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = PreferenceStr.mainUiStyleDefault(),
+                                        selected = mainUiStyle == "默认",
+                                        onClick = {
+                                            FeatureLog.preference("main_ui_style=默认")
+                                            settingsViewModel.setMainUiStyle("默认")
+                                        }
+                                    ),
+                                    DropdownItem(
+                                        text = PreferenceStr.mainUiStyleImmersive(),
+                                        selected = mainUiStyle == "沉浸",
+                                        onClick = {
+                                            FeatureLog.preference("main_ui_style=沉浸")
+                                            settingsViewModel.setMainUiStyle("沉浸")
+                                        }
+                                    ),
+                                )
+                            )
+
+                            OptionDropdownMenu(
+                                title = PreferenceStr.mainUiStyle(),
+                                summary = PreferenceStr.mainUiStyleSummary(),
+                                entry = mainUiStyleEntry,
+                                collapseOnSelection = true,
+                                liquidGlassBackdrop = liquidGlassBackdrop,
+                                dropdownColors = liquidGlassDropdownColors,
+                            )
+                        }
                         Column(modifier = Modifier.fillMaxWidth()) {
                             val homepageEntry = DropdownEntry(
                                 items = listOf(

@@ -294,6 +294,12 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     val appSettingsSection = PreferenceStr.appSettings()
     add(
         entry(
+            personalization, PreferenceStr.mainUiStyle(), AppRoute.PreferenceSettings,
+            summary = PreferenceStr.mainUiStyleSummary(), section = appSettingsSection,
+        )
+    )
+    add(
+        entry(
             personalization, PreferenceStr.defaultHomepage(), AppRoute.PreferenceSettings,
             summary = PreferenceStr.defaultHomepageSummary(), section = appSettingsSection,
         )

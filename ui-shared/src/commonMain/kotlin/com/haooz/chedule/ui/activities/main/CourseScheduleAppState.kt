@@ -299,6 +299,9 @@ class CourseScheduleAppState {
     var settingsBackgroundSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
     val settingsBackgroundScale = Animatable(1f)
     val settingsPageBlurRadius = Animatable(0f)
+    /** 普通退出（没有源圆钮可缩回）：复刻 OOBE 收尾的「缩小 + 模糊 + 淡出」。 */
+    val settingsExitAlphaProgress = Animatable(0f)
+    val settingsExitScaleProgress = Animatable(0f)
 
     var isDraggingCard by mutableStateOf(false)
     // 被浮层顶替的 (课程 id, 周次)。必须带周次：多周课在每一周都是同一条记录，

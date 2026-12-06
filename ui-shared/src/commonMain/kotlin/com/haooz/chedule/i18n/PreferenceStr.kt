@@ -15,11 +15,13 @@ object PreferenceStr {
     val darkMode = L("深色模式", "Dark Mode", "深色模式", "深色模式", "ダークモード")
     val autoDarkMode = L("自动切换深色模式", "Auto Dark Mode", "自動切換深色模式", "自動切換深色模式", "ダークモードを自動切り替え")
     val monetColor = L("莫奈取色", "Monet Colors", "莫奈取色", "莫奈取色", "モネカラー")
-    val monetColorSummary = L("跟随系统壁纸对应用与桌面小部件进行配色", "Color the app and widgets based on the system wallpaper", "跟隨系統桌布對應用與桌面小部件進行配色", "跟隨系統壁紙對應用與桌面小部件進行配色", "システムの壁紙に合わせてアプリとホーム画面ウィジェットの配色を変更します")
+    val monetColorSummary = L("跟随系统壁纸对应用进行配色", "Color the app based on the system wallpaper", "跟隨系統桌布對應用進行配色", "跟隨系統壁紙對應用進行配色", "システムの壁紙に合わせてアプリの配色を変更します")
     val monetColorUnavailable = L("需要 Android 12 及以上版本", "Requires Android 12 or later", "需要 Android 12 及以上版本", "需要 Android 12 及以上版本", "Android 12 以降が必要です")
     val appMaterialEffect = L("应用材质效果", "App Material Effects", "應用材質效果", "應用材質效果", "アプリのマテリアル効果")
     val materialLockedSummary =
         L("当前系统版本不支持玻璃效果，已锁定为无材质", "Glass effects are not supported on this system version; locked to None", "當前系統版本不支援玻璃效果，已鎖定為無材質", "當前系統版本不支持玻璃效果，已鎖定為無材質", "この OS バージョンではガラス効果はサポートされていません。なしに固定しました")
+    // 玻璃两档（柔光 / 液态）共用的二级菜单标题
+    val glassTexture = L("玻璃质感", "Glass", "玻璃質感", "玻璃質感", "ガラス")
     // 顶栏渐进模糊的两种实现：默认样式走 AGSL 逐像素渐变，COUI 样式走两遍可变半径高斯
     val progressiveBlurStyle = L("渐进模糊样式", "Progressive Blur Style", "漸進模糊樣式", "漸進模糊樣式", "段階的ぼかしスタイル")
     val progressiveBlurStyleDefault = L("默认样式", "Default", "預設樣式", "默認樣式", "既定のスタイル")
@@ -32,12 +34,17 @@ object PreferenceStr {
     // 应用设置
     val appSettings = L("应用设置", "App Settings", "應用設定", "應用設定", "アプリ設定")
     val schedule = L("课程表", "Schedule", "課程表", "課程表", "時間割")
+    val mainUiStyle = L("主界面风格", "Main UI Style", "主介面風格", "主界面風格", "メイン画面スタイル")
+    val mainUiStyleSummary =
+        L("沉浸模式隐藏底部导航", "Immersive hides the bottom bar", "沉浸模式隱藏底部導覽，設定入口移到右上角選單", "沉浸模式隱藏底部導航", "イマーシブは下部ナビを隠し")
+    val mainUiStyleDefault = L("默认模式", "Default", "預設模式", "默認模式", "デフォルト")
+    val mainUiStyleImmersive = L("沉浸模式", "Immersive", "沉浸模式", "沉浸模式", "イマーシブ")
     val defaultHomepage = L("默认首页", "Default Homepage", "預設首頁", "默認首頁", "デフォルトのホームページ")
     val defaultHomepageSummary =
         L("首次启动时默认显示的页面", "The page shown by default on first launch", "首次啟動時預設顯示的頁面", "首次啓動時默認顯示的頁面", "初回起動時に既定で表示されるページ")
     val predictiveBack = L("预测性返回动画", "Predictive Back Animation", "預測性返回動畫", "預測性返回動畫", "予測型戻るアニメーション")
     val predictiveBackSummary =
-        L("返回手势时页面跟随手指的动画效果", "The page follows your finger during the back gesture", "返回手勢時頁面跟隨手指的動畫效果", "返回手勢時頁面跟隨手指的動畫效果", "戻るジェスチャー中にページが指に追従するアニメーション")
+        L("返回进度实时跟随手指的动画", "The animation that follows your finger during the back gesture", "返回進度即時跟隨手指的動畫", "返回進度實時跟隨手指的動畫", "戻る進捗が指にリアルタイムで追従するアニメーション")
     val hapticFeedback = L("应用触感反馈", "Haptic Feedback", "應用觸感反饋", "應用觸感反饋", "触覚フィードバック")
     val hapticFeedbackSummary =
         L("点击、滑动、底栏切换等操作的震动反馈", "Vibration feedback for taps, swipes, and bottom bar switching", "點選、滑動、底欄切換等操作的震動反饋", "點擊、滑動、底欄切換等操作的震動反饋", "タップ・スワイプ・下部バーの切り替えなどの操作に対する振動フィードバック")
