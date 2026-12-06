@@ -36,6 +36,26 @@ object WearableScheduleSync {
     /** 手环端的首页路由（拉起手环 App 用，与 rpk manifest 的 router.entry 一致） */
     private const val WATCH_ROUTE = "pages/index"
 
+    /** 用户显式导出：推之前先唤起手环端，避免发出去时 interconnect 通道还没建立 */
+    private const val REASON_MANUAL_EXPORT = "manual-export"
+
+    /** 唤起手环端之后的补推归因；同时用作「只补推一次」的判据 */
+    private const val REASON_AFTER_LAUNCH = "after-launch"
+
+    /** 唤起手环端后给它建链的时间，到点再补推一包 */
+    private const val LAUNCH_GRACE_MS = 900L
+
+    /** 手环主动来要数据 */
+    private const val REASON_WATCH_REQUEST = "watch-request"
+
+    /**
+     * 推送失败后可以唤起手环端的原因。
+     *
+     * 只包含「用户/手环发起」的推送：自动同步（course-change 等）失败时保持安静，
+     * 否则改一条课表就会把手环界面顶到前台。
+     */
+    private val WAKE_ON_FAILURE_REASONS = setOf(REASON_MANUAL_EXPORT, REASON_WATCH_REQUEST)
+
     /** 上一包推送刚落地、期间又攒下变更，补推时用的归因名。 */
     private const val REASON_PUSH_DRAINED = "push-drained"
 
@@ -46,7 +66,8 @@ object WearableScheduleSync {
      * - `node-ready`：节点刚连上
      * - `push-drained`：上一包还没落地时的合并请求，必须补
      */
-    private val FORCED_PUSH_REASONS = setOf("watch-request", "node-ready", REASON_PUSH_DRAINED)
+    private val FORCED_PUSH_REASONS =
+        setOf(REASON_WATCH_REQUEST, "node-ready", REASON_PUSH_DRAINED, REASON_AFTER_LAUNCH)
 
     private val initialized = AtomicBoolean(false)
     private val pushing = AtomicBoolean(false)
@@ -97,7 +118,7 @@ object WearableScheduleSync {
             if (protocol.isNotEmpty() && protocol != PROTOCOL) return@OnMessageReceivedListener
             val action = json.optString("action")
             if (action == "request" || action.isEmpty()) {
-                pushSchedule("watch-request")
+                pushSchedule(REASON_WATCH_REQUEST)
             }
         } catch (e: Exception) {
             NexioLog.w(TAG, "handle message fail: ${e.message}")
@@ -159,7 +180,7 @@ object WearableScheduleSync {
                 showToast(message, longDuration = !ok)
             }
             report(false, "已生成课表，正在推送到手环…")
-            ensurePermissionThenPush("manual-export", scheduleName, report)
+            ensurePermissionThenPush(REASON_MANUAL_EXPORT, scheduleName, report)
             file.absolutePath
         } catch (e: Exception) {
             NexioLog.w(TAG, "export build fail: ${e.message}")
@@ -279,6 +300,10 @@ object WearableScheduleSync {
                 deliver(onResult, false, "手环消息通道不可用")
                 return
             }
+            // 用户显式导出时先把手环端叫起来：interconnect 随页面建立，不唤起就发，
+            // 大概率撞上「通道还没连上」。手环端起来后自己会发 action=request，
+            // 所以这一包即使丢了也会被补推带回来（见下面的失败分支）。
+            if (reason == REASON_MANUAL_EXPORT) launchWatchApp(id)
             api.sendMessage(id, payload.toByteArray(Charsets.UTF_8))
                 .addOnSuccessListener {
                     NexioLog.i(TAG, "push ok ($reason), node=$id, bytes=$payloadBytes")
@@ -291,8 +316,15 @@ object WearableScheduleSync {
                 .addOnFailureListener { e ->
                     NexioLog.w(TAG, "push fail ($reason), node=$id, bytes=$payloadBytes: ${e.message}")
                     releasePushSlot()
-                    // 不自动重试：失败多半是「手环 App 没在前台 / 没装」，
-                    // 反复重试只会反复弹授权、反复拉起手环。交给 explainFailure 给原因。
+                    // 失败多半是「手环 App 不在前台，interconnect 没连上」：唤起手环端再补推一包。
+                    // 只对用户/手环发起的推送这么做，自动同步不抢手环前台。
+                    // 只补一次 —— 补推的 reason 是 REASON_AFTER_LAUNCH，不在这个集合里；
+                    // 唤起也救不回来（没装 / 系统拒绝）时才交给 explainFailure 给可执行的原因。
+                    if (reason in WAKE_ON_FAILURE_REASONS && launchWatchApp(id)) {
+                        deliver(onResult, false, "手环端未在前台，已唤起并重推…")
+                        schedulePush(LAUNCH_GRACE_MS, REASON_AFTER_LAUNCH)
+                        return@addOnFailureListener
+                    }
                     explainFailure(payloadBytes, e.message ?: "", onResult)
                 }
         } catch (e: Exception) {
@@ -341,7 +373,7 @@ object WearableScheduleSync {
                     deliver(onResult, false, "手环上未安装 Nexio 手环版，请先用小米运动健康安装")
                     return@addOnSuccessListener
                 }
-                val launched = runCatching { node.launchWearApp(pkg, WATCH_ROUTE) }.isSuccess
+                val launched = launchWatchApp(nodeId)
                 NexioLog.i(TAG, "wear app installed, launch=$launched")
                 deliver(
                     onResult,
@@ -362,6 +394,25 @@ object WearableScheduleSync {
         if (pendingPush.get()) {
             schedulePush(0L, REASON_PUSH_DRAINED)
         }
+    }
+
+    /** 拉起手环 App 用的 hap 链接：hap://app/<包名>/<路由>（见 Vela 文档「hap 链接」） */
+    private fun watchLaunchUri(): String = "hap://app/${appContext.packageName}/$WATCH_ROUTE"
+
+    /**
+     * 调起手环上的 Nexio，让 interconnect 通道随页面建立（已在前台时空操作）。
+     *
+     * 手环端的 interconnect 连接随页面建立，App 不在前台时 sendMessage 必然失败；
+     * 以前只能在失败后提示用户「请在手环上打开 Nexio」，现在推之前 / 失败时都能唤起它。
+     *
+     * @return 是否成功发起；true 也不代表手环端一定打开了（uri 由手环端自己解析）
+     */
+    private fun launchWatchApp(id: String?): Boolean {
+        val node = nodeApi ?: return false
+        val target = id ?: return false
+        val ok = runCatching { node.launchWearApp(target, watchLaunchUri()) }.isSuccess
+        NexioLog.i(TAG, "launchWearApp=$ok node=$target uri=${watchLaunchUri()}")
+        return ok
     }
 
     private fun tryResolveNode() {
