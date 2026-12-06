@@ -129,6 +129,9 @@ private const val PANEL_CORNER_DP = 34f
 /** 入口行圆角，形变起点。 */
 private const val ENTRY_CORNER_DP = 20f
 
+/** 通知外观只是个小面板，形变按全屏基准提速，背景快照时长在路由侧同步换算。 */
+const val REMINDER_APPEARANCE_MORPH_SPEED = 1.25f
+
 /** 「通知外观」浮层的宿主状态：页面写入入口与能力信息，浮层从中读取。 */
 @Stable
 class ReminderAppearanceHost {
@@ -319,6 +322,7 @@ private fun MorphingPanel(
             onClosed()
         },
         autoStart = started,
+        speed = REMINDER_APPEARANCE_MORPH_SPEED,
     )
 
     // 先停在入口行大小，等源行隐藏、快照就位后再放行展开。

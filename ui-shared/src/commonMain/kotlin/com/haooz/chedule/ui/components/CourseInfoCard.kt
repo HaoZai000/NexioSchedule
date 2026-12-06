@@ -149,8 +149,10 @@ internal fun CourseInfoCard(
     val materialsEnabled = !LocalMaterialNoneEnabled.current
     val glassRedraw = LocalGlassRedrawSignal.current
     val glassCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val glassShape = remember(glass?.cornerRadius) {
-        ContinuousRoundedRectangle((glass?.cornerRadius ?: 20f).dp)
+    // Card 自身的裁剪、玻璃表面与左侧竖条必须用同一圆角，否则竖条在圆角处会脱离卡片轮廓。
+    val cardCornerRadius = (glass?.cornerRadius ?: 20f).dp
+    val glassShape = remember(cardCornerRadius) {
+        ContinuousRoundedRectangle(cardCornerRadius)
     }
     val defaultCourseColors = rememberCourseColors(course, glass?.isDark ?: isAppDarkTheme())
     // 与源卡同口径取色（未设置跟强调色），展开前后不跳色；只覆盖课程色那层
@@ -261,7 +263,7 @@ internal fun CourseInfoCard(
     } else {
         Color(0xFF757575).copy(alpha = 0.22f)
     }
-    // 左边缘实色竖条：与时间轴日程卡同一版式（方头、贴边），用日程自己的色不叠 alpha
+    // 左边缘实色竖条：按卡片轮廓裁切、贴边且只做绘制不占布局，用日程自己的色不叠 alpha
     val barColor = if (agenda != null) courseColors.tint else null
     val barDensity = LocalDensity.current
     // 先按圆角裁一层：溢出的部分被吃掉，看着就是贴着左边缘的一条直边
@@ -313,6 +315,7 @@ internal fun CourseInfoCard(
                 }
             )
             .onGloballyPositioned { glassCoords[0] = it },
+        cornerRadius = cardCornerRadius,
         insideMargin = PaddingValues(0.dp),
         pressFeedbackType = PressFeedbackType.None,
         showIndication = true,
@@ -334,8 +337,6 @@ internal fun CourseInfoCard(
                         else -> inactiveColor.copy(alpha = 0.55f)
                     },
                     alignment = compactContentAlignment,
-                    // 有竖条时文字让位（线 2dp 贴边 + 4dp 空隙）
-                    startPaddingDp = if (barColor != null) 6f else 8f,
                 )
             }
         } else {
@@ -344,8 +345,7 @@ internal fun CourseInfoCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
-                            // 线 3dp 贴边 + 9dp 空隙，不让位会被压住
-                            start = if (barColor != null) 12.dp else 14.dp,
+                            start = 14.dp,
                             end = 14.dp,
                             top = 14.dp,
                         ),
@@ -429,8 +429,6 @@ private fun BoxScope.OverlapCompactContent(
     course: Course,
     accent: Color,
     alignment: CardContentAlignment,
-    /** 左侧内容让位：给左内缘实色竖条腾位置 */
-    startPaddingDp: Float = 8f,
 ) {
     val textAlign = when (alignment) {
         CardContentAlignment.TOP_START,
@@ -459,7 +457,7 @@ private fun BoxScope.OverlapCompactContent(
             .fillMaxWidth()
             .align(contentAlignment)
             .padding(
-                start = startPaddingDp.dp,
+                start = 8.dp,
                 top = contentVPad,
                 end = 8.dp,
                 bottom = contentVPad,

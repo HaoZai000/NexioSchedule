@@ -124,6 +124,7 @@ import com.haooz.chedule.ui.activities.PreferenceSettingsScreen
 import com.haooz.chedule.ui.activities.PrivacyPolicyScreen
 import com.haooz.chedule.ui.activities.ReminderAppearanceHost
 import com.haooz.chedule.ui.activities.ReminderAppearanceLayer
+import com.haooz.chedule.ui.activities.REMINDER_APPEARANCE_MORPH_SPEED
 import com.haooz.chedule.ui.activities.ReminderPermissionRow
 import com.haooz.chedule.ui.activities.ScheduleDataManageMode
 import com.haooz.chedule.ui.activities.TimeConfigCardBounds
@@ -1547,6 +1548,8 @@ fun CourseReminderRoute(
     val appearanceBlurPx = remember(appearanceDensity) {
         with(appearanceDensity) { 12.dp.toPx() }
     }
+    // 背景快照跟面板用同一速率，否则面板到位了背景还在缩。
+    fun appearanceMillis(base: Int) = (base / REMINDER_APPEARANCE_MORPH_SPEED).roundToInt()
 
     // 形变背景：整页按需录制一帧，缩放与模糊作用于快照而非实时页面，四周由镜像补齐。
     val pageLayer = rememberGraphicsLayer()
@@ -1585,13 +1588,16 @@ fun CourseReminderRoute(
             launch {
                 backdropScale.animateTo(
                     MORPH_BACKGROUND_SHRINK,
-                    tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing),
+                    tween(
+                        appearanceMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS),
+                        easing = OobeQuartOutEasing,
+                    ),
                 )
             }
             launch {
                 backdropBlur.animateTo(
                     appearanceBlurPx,
-                    tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing),
+                    tween(appearanceMillis(MORPH_OPEN_MILLIS), easing = OobeQuartOutEasing),
                 )
             }
         }
@@ -1694,7 +1700,7 @@ fun CourseReminderRoute(
                                     backdropScale.animateTo(
                                         1f,
                                         tween(
-                                            MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
+                                            appearanceMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS),
                                             easing = OobeCubicOutEasing,
                                         ),
                                     )
@@ -1702,7 +1708,10 @@ fun CourseReminderRoute(
                                 launch {
                                     backdropBlur.animateTo(
                                         0f,
-                                        tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing),
+                                        tween(
+                                            appearanceMillis(MORPH_EXIT_MILLIS),
+                                            easing = OobeCubicOutEasing,
+                                        ),
                                     )
                                 }
                             }

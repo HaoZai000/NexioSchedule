@@ -11,6 +11,41 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
+        version = "v2.0.0-1201",
+        date = "2026-12-06",
+        changes = listOf(
+            L("新增日程，可按日期添加，支持分钟级时间与自定义地点、备注", "Add events you can schedule by date, with minute-level times and custom locations and notes", "新增日程，可依日期新增，支援分鐘級時間與自訂地點、備註", "新增日程，可按日期新增，支援分鐘級時間同自訂地點、備註", "日付ごとに追加できる予定を新設。分単位の時間と場所・メモをカスタマイズできます"),
+            L("新增全新课程详情展开浮层", "Add an all-new expanded course details overlay", "新增全新課程詳情展開浮層", "新增全新課程詳情展開浮層", "全新な授業詳細の展開オーバーレイを追加"),
+            L("新增课程重叠支持", "Add support for overlapping courses", "新增課程重疊支援", "新增課程重疊支援", "授業の重複表示に対応"),
+            L("今日助手支持横滑查看重叠课", "Swipe horizontally in Today Assistant to view overlapping courses", "今日助理支援橫滑查看重疊課程", "今日助理支援橫滑查看重疊課程", "Today アシスタントで重複授業を横スワイプして確認できます"),
+            L("新增可选云端 MCP 扩展与隐私设置", "Add optional cloud MCP extensions and privacy settings", "新增可選雲端 MCP 擴充與隱私設定", "新增可選雲端 MCP 擴充同私隱設定", "任意で有効化できるクラウド MCP 拡張とプライバシー設定を追加"),
+            L("新增应用商店更新入口", "Add an app store update entry", "新增應用程式商店更新入口", "新增應用程式商店更新入口", "アプリストアへの更新導線を追加"),
+            L("重写上课勿扰状态机，提升稳定性", "Rewrite the in-class Do Not Disturb state machine for better stability", "重寫上課勿擾狀態機，提升穩定性", "重寫上課勿擾狀態機，提升穩定性", "授業中のおやすみモードの状態管理を作り直し、安定性を向上"),
+            L("全新欢迎页，优化部分文案", "Redesign the welcome page and refine some copy", "全新歡迎頁，最佳化部分文案", "全新歡迎頁，優化部分文案", "ウェルカムページを刷新し、一部の文言を見直しました"),
+            L("新增顶栏标题点击跳转与横滑切换主页面", "Add title taps to jump and horizontal swipes to switch main pages", "新增頂欄標題點擊跳轉與橫滑切換主頁面", "新增頂欄標題點擊跳轉同橫滑切換主頁面", "上部バーのタイトルタップで移動、横スワイプでメインページを切り替えられるようにしました"),
+            L("设置按钮接入 Morph 连贯动画", "Connect the Settings button to the shared-element Morph animation", "設定按鈕接入 Morph 連貫動畫", "設定按鈕接入 Morph 連貫動畫", "設定ボタンを Morph 連続アニメーションに対応"),
+            L("优化时间轴 24 小时恒显，打开即定位「现在」", "Keep the timeline at a full 24-hour view and center on \"now\" when opened", "最佳化時間軸 24 小時恆顯，開啟即定位「現在」", "優化時間軸 24 小時恆顯，開啟即定位「現在」", "タイムラインを常時 24 時間表示にし、開いた時点で「現在」を中央に表示します"),
+            L("重写课程提醒页 UI，更简洁易懂", "Rewrite the course reminder page UI to be simpler and clearer", "重寫課程提醒頁 UI，更簡潔易懂", "重寫課程提醒頁 UI，更簡潔易明", "授業リマインダーページの UI を作り直し、よりシンプルで分かりやすくしました"),
+            L("新增更多语言适配", "Add support for more languages", "新增更多語言支援", "新增更多語言支援", "対応言語を追加しました"),
+            L("优化应用材质档位下拉菜单", "Improve the app material tier dropdown menu", "最佳化應用程式材質檔位下拉選單", "優化應用程式材質檔位下拉選單", "アプリのマテリアル等級ドロップダウンを改善"),
+            L("优化各页滚动材质显示稳定性", "Improve the stability of scroll-based material effects across pages", "最佳化各頁捲動材質顯示穩定性", "優化各頁捲動材質顯示穩定性", "各ページのスクロールに連動するマテリアル表示の安定性を改善"),
+            L("今日页时间轴 UI 重构，更高效", "Refactor the Today page timeline UI for better efficiency", "今日頁時間軸 UI 重構，更高效", "今日頁時間軸 UI 重構，更高效", "今日ページのタイムライン UI を再構築し、効率を向上"),
+            L("优化今日助手与每日语录文案", "Refine copy for Today Assistant and the daily quote", "最佳化今日助理與每日語錄文案", "優化今日助理與每日語錄文案", "Today アシスタントと毎日の言葉の文言を見直しました"),
+            L("优化应用整体性能与流畅性", "Improve overall app performance and smoothness", "最佳化應用程式整體效能與流暢度", "優化應用程式整體效能同流暢度", "アプリ全体のパフォーマンスと滑らかさを改善"),
+            L("优化页面转场动画的流畅性", "Improve the smoothness of page transition animations", "最佳化頁面轉場動畫的流暢度", "優化頁面轉場動畫的流暢度", "ページ遷移アニメーションの滑らかさを改善"),
+            L("Rust 重构像素算子与 AI 信封加密", "Rebuild pixel operators and AI envelope encryption in Rust", "Rust 重構像素運算子與 AI 信封加密", "Rust 重構像素運算子同 AI 信封加密", "ピクセル演算と AI エンベロープ暗号を Rust で再構築"),
+            L("优化鸿蒙端接入 NexioUI 与材质", "Improve HarmonyOS integration with NexioUI and materials", "最佳化鴻蒙端接入 NexioUI 與材質", "優化鴻蒙端接入 NexioUI 同材質", "HarmonyOS 版の NexioUI とマテリアル連携を改善"),
+            L("优化小米超级岛通知的稳定性", "Improve the stability of Xiaomi HyperOS Super Island notifications", "最佳化小米超級島通知的穩定性", "優化小米超級島通知的穩定性", "Xiaomi スーパーアイランド通知の安定性を改善"),
+            L("修复 3D 翻转动画中断空帧异常", "Fix empty frames when 3D flip animations are interrupted", "修復 3D 翻轉動畫中斷空幀異常", "修復 3D 翻轉動畫中斷空幀異常", "3D フリップアニメーション中断時の空フレームを修正"),
+            L("修复低版本 Android 欢迎页崩溃", "Fix welcome page crashes on older Android versions", "修復低版本 Android 歡迎頁崩潰", "修復低版本 Android 歡迎頁崩潰", "古い Android でウェルカムページがクラッシュする問題を修正"),
+            L("修复课程编辑页周次锁死 20 周", "Fix the course editor locking week selection to 20 weeks", "修復課程編輯頁週次鎖死 20 週", "修復課程編輯頁週次鎖死 20 週", "授業編集画面で週数が 20 週に固定される問題を修正"),
+            L("修复列表开关点击失效", "Fix unresponsive switches in lists", "修復清單開關點擊失效", "修復清單開關點擊失效", "リスト内のスイッチがタップに反応しない問題を修正"),
+            L("修复跨设备恢复掉回第 1 周", "Fix restores from another device falling back to week 1", "修復跨裝置恢復掉回第 1 週", "修復跨裝置恢復跌返第 1 週", "別デバイスからの復元後に第 1 週へ戻る問題を修正"),
+            L("修复拾光格式导入后作息错乱", "Fix schedule mix-ups after importing Shiguang-format data", "修復拾光格式匯入後作息錯亂", "修復拾光格式匯入後作息錯亂", "拾光形式のインポート後に時間割が崩れる問題を修正"),
+            L("修复 Android 17+ 后台静音失效", "Fix background silent mode not working on Android 17+", "修復 Android 17+ 背景靜音失效", "修復 Android 17+ 背景靜音失效", "Android 17 以降でバックグラウンドのサイレントモードが効かない問題を修正"),
+        )
+    ),
+    ChangelogEntry(
         version = "v1.7.4-1122",
         date = "2026-11-22",
         changes = listOf(

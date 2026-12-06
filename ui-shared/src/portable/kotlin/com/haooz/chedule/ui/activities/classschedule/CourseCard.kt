@@ -120,7 +120,6 @@ private val OngoingOutlineWidth = 2.dp
 
 /** 日程卡左边缘实色竖条：宽度与内容让位（dp）。 */
 private const val CardBarWidthDp = 3f
-private const val CardBarContentInsetDp = 9f
 
 /** 轻点后保持按压姿位的兜底时长：正常流程浮层几十毫秒就接手，超时说明展开被打断。 */
 private const val PressHoldFallbackMs = 600L
@@ -457,8 +456,6 @@ fun CourseCard(
                 isDark = isDark,
                 isCourseCancelled = isCourseCancelled,
                 courseTint = courseColors.tint,
-                // 左侧要让出竖条的位置，否则线压在文字上
-                startPaddingDp = if (leftBarColor != null) CardBarContentInsetDp else 4f,
             )
         }
         // 实色竖条：方头、紧贴左边缘、通到底。先按卡片形状裁一层，
@@ -742,8 +739,6 @@ private fun BoxScope.CardContent(
     isDark: Boolean,
     isCourseCancelled: Boolean,
     courseTint: Color,
-    /** 左侧内容让位：给左内缘实色竖条腾位置 */
-    startPaddingDp: Float = 4f,
 ) {
     val textScale = cardTextScale.coerceIn(0.5f, 2.0f)
     val infoFontSize = 11.sp * textScale
@@ -803,7 +798,7 @@ private fun BoxScope.CardContent(
             .fillMaxWidth()
             .align(contentAlignment)
             .padding(
-                start = startPaddingDp.dp,
+                start = 4.dp,
                 end = 4.dp,
                 top = 6.dp,
                 bottom = 6.dp,
