@@ -6,6 +6,7 @@ import com.haooz.chedule.data.platform.HttpResult
 import com.haooz.chedule.data.platform.HttpService
 import com.haooz.chedule.data.platform.Notice
 import com.haooz.chedule.data.platform.NoticeFetcher
+import com.haooz.chedule.data.platform.PrivacyConsent
 import com.haooz.chedule.data.platform.StatsReporter
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.InMemoryKeyValueStore
@@ -82,6 +83,8 @@ class DataFetcherLogicTest {
     fun setUp() {
         store = InMemoryKeyValueStore()
         AppStorage.init { store }
+        // 上报入口现在有隐私同意闸门，测试默认按「已同意」跑；未同意分支单独覆盖。
+        PrivacyConsent.setConsented()
         AppInfo.init("1.6.5-test")
         StatsReporter.resetForTest()
         originals["notice"] = NoticeFetcher.http
@@ -96,6 +99,7 @@ class DataFetcherLogicTest {
         originals["appreciation"]?.let { AppreciationFetcher.http = it }
         originals["stats"]?.let { StatsReporter.http = it }
         StatsReporter.resetForTest()
+        PrivacyConsent.revoke()
     }
 
     // ─────────────── NoticeFetcher ───────────────
@@ -226,6 +230,21 @@ class DataFetcherLogicTest {
     }
 
     // ─────────────── StatsReporter ───────────────
+
+    /** 合规：未同意隐私政策时连设备标识都不能读，更不能有网络请求。 */
+    @Test
+    fun `未同意隐私政策时不上报`() = runTest {
+        PrivacyConsent.revoke()
+        val http = RecordingHttp(listOf(ok("""{"ok":true}""")))
+        StatsReporter.http = http
+
+        assertFalse(StatsReporter.reportInstallOnceSuspending())
+        assertFalse(StatsReporter.reportActiveSuspending())
+        assertTrue(http.urls.isEmpty(), "未同意却发了上报请求")
+        assertFalse(store.getBoolean("install_reported", false), "未同意却写了已上报标记")
+
+        PrivacyConsent.setConsented()
+    }
 
     @Test
     fun `上报首次成功即返回 true`() = runTest {

@@ -121,7 +121,7 @@ cd native/nexio-native && cargo bench --bench ops   # 算子基线，改算法�
 
 ### 4.2 平台分叉只有一处
 
-平台能力全部收在 `core/.../data/platform/Platform.kt` 的 `expect` 声明里（`synchronizedOn`、`ioDispatcher`、`compareByChineseCollator`、`showToast`、`currentDeviceInfo`、`stableDeviceId`）。加新能力先想能不能在这里表达，**不要往业务代码里塞 `if (isAndroid)`**。
+平台能力全部收在 `core/.../data/platform/Platform.kt` 的 `expect` 声明里（`synchronizedOn`、`ioDispatcher`、`compareByChineseCollator`、`showToast`、`currentDeviceInfo`、`currentSdkLevel`、`stableDeviceId`）。加新能力先想能不能在这里表达，**不要往业务代码里塞 `if (isAndroid)`**。
 
 各平台 `actual` 的差异是有意为之：`synchronizedOn` 在 Native 用 `NSRecursiveLock` 按对象身份分发（`edit{}` 会嵌套取锁）；`ioDispatcher` 在 Native 用 `Dispatchers.Default`（`Dispatchers.IO` 在 Native 上是 internal）；`compareByChineseCollator` 在 Native 退化为码点比较，是已知降级不是 bug。
 

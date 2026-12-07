@@ -22,8 +22,10 @@ actual fun currentDeviceInfo(): DeviceInfo = DeviceInfo(
     brand = System.getProperty("os.name") ?: "unknown",
     manufacturer = System.getProperty("java.vendor") ?: "unknown",
     osVersion = System.getProperty("os.version") ?: "unknown",
-    sdkLevel = 0,
+    sdkLevel = currentSdkLevel(),
 )
+
+actual fun currentSdkLevel(): Int = 0
 
 /**
  * 桌面端用系统机器码派生：macOS `IOPlatformUUID`、Linux `machine-id`、Windows `MachineGuid`。

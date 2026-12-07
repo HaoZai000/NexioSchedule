@@ -22,8 +22,11 @@ actual fun currentDeviceInfo(): DeviceInfo = DeviceInfo(
     brand = Build.BRAND,
     manufacturer = Build.MANUFACTURER,
     osVersion = Build.VERSION.RELEASE,
-    sdkLevel = Build.VERSION.SDK_INT,
+    sdkLevel = currentSdkLevel(),
 )
+
+/** 首帧主题只判 API 等级，不取型号 / 品牌：那时隐私同意还没落到内存状态。 */
+actual fun currentSdkLevel(): Int = Build.VERSION.SDK_INT
 
 private var deviceContext: Context? = null
 

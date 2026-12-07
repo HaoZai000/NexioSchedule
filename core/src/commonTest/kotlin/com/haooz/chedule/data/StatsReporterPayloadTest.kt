@@ -2,6 +2,7 @@ package com.haooz.chedule.data
 
 import com.haooz.chedule.data.platform.AppInfo
 import com.haooz.chedule.data.platform.DeviceInfo
+import com.haooz.chedule.data.platform.PrivacyConsent
 import com.haooz.chedule.data.platform.StatsReporter
 import com.haooz.chedule.data.platform.currentDeviceInfo
 import com.haooz.chedule.data.storage.AppStorage
@@ -28,6 +29,8 @@ class StatsReporterPayloadTest {
     @BeforeTest
     fun setUp() {
         AppStorage.init { sharedStore }
+        // 负载装配有同意闸门；契约测试默认按「已同意」跑，未同意分支另有用例覆盖。
+        PrivacyConsent.setConsented()
         AppInfo.init("1.6.5-test")
         // StatsReporter 是全局 object，deviceId 会跨测试类残留；
         // 而别的测试类可能已把 AppStorage 指向另一个存储 —— 不清就会假失败。
@@ -125,6 +128,30 @@ class StatsReporterPayloadTest {
         StatsReporter.resetForTest()
         val second = payload("active").optString("device_id")
         assertEquals(first, second)
+    }
+
+    /** 合规：未同意时负载里不能出现任何设备信息，且不能读到稳定设备标识。 */
+    @Test
+    fun `未同意时负载不含设备信息`() {
+        PrivacyConsent.revoke()
+        val obj = payload("install")
+        assertEquals("", obj.optString("device_id"))
+        assertEquals("", obj.optString("device_model"))
+        assertEquals("", obj.optString("brand"))
+        assertEquals("", obj.optString("manufacturer"))
+        assertEquals("", obj.optString("android_version"))
+        assertEquals(0, obj.optInt("sdk_level", -1))
+    }
+
+    /** 同意前不得读 ANDROID_ID；同意后同一进程仍应拿到平台标识。 */
+    @Test
+    fun `未同意时 ensureDeviceId 返回空`() {
+        PrivacyConsent.revoke()
+        StatsReporter.resetForTest()
+        assertEquals("", StatsReporter.ensureDeviceId())
+
+        PrivacyConsent.setConsented()
+        assertTrue(StatsReporter.ensureDeviceId().isNotBlank())
     }
 
     @Test

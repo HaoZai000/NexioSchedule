@@ -42,8 +42,10 @@ actual fun currentDeviceInfo(): DeviceInfo = DeviceInfo(
     brand = "Huawei",
     manufacturer = "Huawei",
     osVersion = "6.0",
-    sdkLevel = 0,
+    sdkLevel = currentSdkLevel(),
 )
+
+actual fun currentSdkLevel(): Int = 0
 
 /**
  * 鸿蒙端没有免权限的公开稳定设备标识，退回应用私有目录中的持久值。

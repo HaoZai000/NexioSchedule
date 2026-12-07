@@ -14,6 +14,7 @@ import com.haooz.chedule.data.model.PeriodTimeSource
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.platform.NexioLog
+import com.haooz.chedule.data.platform.PrivacyConsent
 import com.haooz.chedule.data.platform.currentDeviceInfo
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.synchronizedOn
@@ -407,6 +408,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
          */
         // lazy：避免类首次加载即调用平台 API；首次读取 padding 档位时才探测机型。
         private val defaultWidgetPaddingMode: Int by lazy {
+            // 合规：未同意隐私政策前不读品牌做机型适配，先退回标准档。
+            if (!PrivacyConsent.hasConsented()) return@lazy 0
             val xiaomiBrands = setOf("xiaomi", "redmi", "poco")
             val device = currentDeviceInfo()
             val isXiaomi = device.brand.lowercase() in xiaomiBrands ||

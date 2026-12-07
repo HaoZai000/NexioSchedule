@@ -22,7 +22,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
-import com.haooz.chedule.data.platform.currentDeviceInfo
+import com.haooz.chedule.data.platform.currentSdkLevel
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.ui.utils.APP_THEME_PREFS_FILE
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -44,7 +44,7 @@ const val KEY_HAPTIC_FEEDBACK = "haptic_feedback_enabled"
 const val KEY_MONET_COLOR = "monet_color_enabled"
 
 /** 系统壁纸取色目前仅由 Android 12 及以上提供，其他宿主保留原有主题。 */
-internal fun isMonetColorAvailable(): Boolean = currentDeviceInfo().sdkLevel >= 31
+internal fun isMonetColorAvailable(): Boolean = currentSdkLevel() >= 31
 
 @Composable
 internal expect fun platformMonetMaterialColors(dark: Boolean): ColorScheme

@@ -65,8 +65,10 @@ actual fun currentDeviceInfo(): DeviceInfo = DeviceInfo(
     brand = "Apple",
     manufacturer = "Apple",
     osVersion = sysctlString("kern.osproductversion") ?: "unknown",
-    sdkLevel = 0,
+    sdkLevel = currentSdkLevel(),
 )
+
+actual fun currentSdkLevel(): Int = 0
 
 /**
  * Keychain 中保存的随机 UUID。

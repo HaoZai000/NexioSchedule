@@ -55,6 +55,14 @@ data class DeviceInfo(
 expect fun currentDeviceInfo(): DeviceInfo
 
 /**
+ * 只读系统 API 等级，供主题 / 兼容性判断。
+ *
+ * 与 [currentDeviceInfo] 分开是因为前者在首帧就会被调用，而那时尚未取得隐私同意；
+ * 这里刻意不碰型号 / 品牌 / 厂商等标识性信息。
+ */
+expect fun currentSdkLevel(): Int
+
+/**
  * 平台稳定设备标识（卸载重装后不变）：Android 派生 ANDROID_ID、iOS Keychain UUID、桌面机器码、鸿蒙退化私有文件。
  * 返回空串表示拿不到，调用方不得再生成随机 ID 兜底。
  */
