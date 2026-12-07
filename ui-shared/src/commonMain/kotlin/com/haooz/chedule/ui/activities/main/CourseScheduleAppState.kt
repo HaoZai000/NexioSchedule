@@ -295,6 +295,8 @@ class CourseScheduleAppState {
     var settingsMorphStarted by mutableStateOf(false)
     /** 形变期间藏掉底栏设置圆钮，背景快照里才不会留下它。 */
     var settingsButtonHidden by mutableStateOf(false)
+    /** 拍卡片快照期间冻结设置圆钮按压态，让快照拍静止按钮（图标大小与末帧真实按钮一致）。 */
+    var settingsPressFrozen by mutableStateOf(false)
     /** 设置圆钮的卡片快照（从整屏录制里裁出圆钮那一块）。 */
     var settingsCardSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
     /** 形变期间的整屏背景快照：独立缩放 + 模糊，复刻详情页那套。 */
@@ -1376,6 +1378,8 @@ class CourseScheduleAppState {
         val rect = settingsButtonRect ?: return
         if (rect.width <= 0f || rect.height <= 0f || settingsMorphActive) return
         settingsMorphStarted = false
+        // 冻结设置圆钮按压态：快照拍静止按钮，图标大小与退出末帧的真实按钮一致。
+        settingsPressFrozen = true
         coroutineScope.launch {
             // 源钮还在屏上：整屏录制里包含它，只截它那一块当卡片快照
             prepareMainContentLayer()

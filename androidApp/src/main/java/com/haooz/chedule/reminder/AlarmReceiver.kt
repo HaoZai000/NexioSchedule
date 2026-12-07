@@ -4,7 +4,7 @@ package com.haooz.chedule.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.haooz.chedule.data.holiday.HolidayCountdown
+import com.haooz.chedule.data.holiday.HolidayBlocks
 import com.haooz.chedule.data.holiday.HolidayEntry
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.platform.NexioLog
@@ -30,14 +30,14 @@ class AlarmReceiver : BroadcastReceiver() {
 
     /**
      * 放假提示正文：从放假日算起的剩余假期天数 + 复课日。
-     * 区间取 [HolidayCountdown] 的连续假期块 —— 与今日页假期倒计时同一套口径。
+     * 区间取 [HolidayBlocks] 的连续假期块。
      * 极端数据下查不到块时也退化为不带日期的短文案，不让它掉回「明日无课」。
      */
     private fun holidayStartMessage(
         entriesByYear: Map<Int, List<HolidayEntry>>,
         startDate: LocalDate,
     ): String {
-        val block = HolidayCountdown.holidayBlockAt(entriesByYear, startDate) ?: return AndroidNotifStr.noClassTomorrow()
+        val block = HolidayBlocks.holidayBlockAt(entriesByYear, startDate) ?: return AndroidNotifStr.noClassTomorrow()
         val resume = block.endDate.plusDays(1)
         val days = startDate.daysUntil(block.endDate) + 1L
         return AndroidNotifStr.holidayResumeN(days, resume.month.number, resume.day)

@@ -293,6 +293,8 @@ fun LiquidGlassBottomBar(
                     backdrop = backdrop,
                     shape = shape,
                     effects = barEffects,
+                    // 与柔光档一致：底栏整体不画投影，只留选中滑块的阴影
+                    shadow = null,
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
                         val scale = lerp(1f, 1f + 16f.dp.toPx() / size.width, progress)

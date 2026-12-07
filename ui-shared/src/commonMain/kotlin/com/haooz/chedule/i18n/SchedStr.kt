@@ -17,6 +17,8 @@ object SchedStr {
     // ── 时间轴视图 ──
     val viewAsTimeline = L("时间轴视图", "Timeline view", "時間軸檢視", "時間軸視圖", "タイムライン表示")
     val viewAsWeek = L("周视图", "Week view", "周檢視", "周視圖", "週表示")
+    /** 今日页的列表视图只显示选中那一天，菜单里叫「日视图」而不是「周视图」。 */
+    val viewAsDay = L("日视图", "Day view", "日檢視", "日視圖", "日表示")
     val viewAs = L("课表视图", "Schedule view", "課表檢視", "課表視圖", "時間割ビュー")
     val switchView = L("切换视图", "Switch view", "切換檢視", "切換視圖", "表示を切り替え")
     val todayViewAs = L("今日页视图", "Today view", "今日頁檢視", "今日頁視圖", "今日ページのビュー")

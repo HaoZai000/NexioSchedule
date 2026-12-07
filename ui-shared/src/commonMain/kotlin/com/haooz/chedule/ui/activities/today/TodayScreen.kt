@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import com.haooz.chedule.ui.activities.classschedule.MinuteHeight
+import com.haooz.chedule.ui.activities.classschedule.millisUntilNextMinute
 import com.haooz.chedule.ui.activities.classschedule.nowMinuteOfDay
 import com.haooz.chedule.ui.activities.classschedule.rememberTimelinePlacement
 import kotlin.math.roundToInt
@@ -13,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -69,6 +72,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -78,12 +82,10 @@ import com.haooz.chedule.data.appearance.AppearanceConfig
 import com.haooz.chedule.data.appearance.AppearanceStore
 import com.haooz.chedule.data.appearance.scheduleSurfaceAlpha
 import com.haooz.chedule.data.appearance.CombinationDefaults
-import com.haooz.chedule.data.holiday.HolidayCountdown
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
-import com.haooz.chedule.data.model.CourseScheduleDateBounds
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.util.coursePeriodCompleted
@@ -246,31 +248,6 @@ private val HeaderGestureState: ScrollableState = object : ScrollableState by Sc
  */
 private val HeaderFoldOnlyFling = object : FlingBehavior {
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float = 0f
-}
-
-/**
- * 时间轴跨天共享的滚动量。
- *
- * 时间轴恒为 00:00–24:00，每天的轴一模一样，所以「翻到明天」应当接着当前时刻往下看。
- * 每页各持一份从 0 起算的滚动状态时，新页要等落位那几帧才到「现在」，看起来就是从 0 点开始。
- *
- * [placed] 记「这一轮已经为时间轴定过位」：落过一次之后，任何一页重建（跳日、跨多页翻）
- * 都读 [value] 复原，不再把用户拽回「现在」。
- */
-private class TimelineScrollMemory {
-    var placed: Boolean = false
-    var value: Int = 0
-}
-
-/**
- * 周视图列表跨天共享的滚动位置。
- *
- * 列表没有时间刻度，翻到新的一天从原位接着看仍然比从顶部重来自然；
- * 又没有「落位」这回事，所以不需要 [TimelineScrollMemory.placed] 那样的开关。
- */
-private class ListScrollMemory {
-    var index: Int = 0
-    var offset: Int = 0
 }
 
 // 冲突组的竖脊 / 圆点共用同一条 6dp 槽位，中心严格对齐
@@ -632,6 +609,8 @@ fun TodayScreen(
     // 原来直接读 AppearanceStore 的静态缓存：设置页改完不会触发本页重组，参数看着「不响应」。
     val effectiveAppearance = appearance ?: AppearanceStore.cachedConfig
     val isTablet = navBarStyle == "rail"
+    // 今日页内容整体离顶栏再让 4dp：固定卡、时间轴与列表共用同一份顶距，避免各分支对不齐。
+    val todayTopExtra = pageTopExtra(isTablet, hasSmallTitle = false) + 4.dp
     // 与课表页 CourseCard 的圆角算法一致（平板 ×1.3）：展开形变起点才对得上卡面。
     val timelineCardCornerRadiusDp =
         (effectiveAppearance.cardCornerRadius * if (isTablet) 1.3f else 1f).dp
@@ -819,7 +798,7 @@ fun TodayScreen(
                 lastReportedDate = newDate
             }
 
-            delay(HolidayCountdown.millisUntilNextMinute(sampledAtMillis).milliseconds)
+            delay(millisUntilNextMinute().milliseconds)
         }
     }
 
@@ -858,10 +837,14 @@ fun TodayScreen(
     // 内容层只录「卡片脚下的内容」：固定格言卡和课程卡都在层外，分别从各自的兄弟层采样。
     val contentBackdrop = chrome?.contentBackdrop ?: rememberLayerBackdrop()
     val glassLayersEnabled =
-        !com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier() && chrome != null
+        !AppMaterialSettings.isNoneTier() && chrome != null
     val wallpaperBackdrop = chrome?.wallpaperBackdrop
+    val noWallpaperBaseBackdrop = rememberLayerBackdrop()
+    val useNoWallpaperBase = wallpaperBackdrop == null && !useSharedWallpaper && glassLayersEnabled
     val chromeBackdrop: GlassBackdrop = if (wallpaperBackdrop != null) {
         rememberCombinedBackdrop(wallpaperBackdrop, contentBackdrop)
+    } else if (useNoWallpaperBase) {
+        rememberCombinedBackdrop(noWallpaperBaseBackdrop, contentBackdrop)
     } else {
         contentBackdrop
     }
@@ -875,18 +858,22 @@ fun TodayScreen(
     val glassStyle = rememberScheduleGlassStyle(effectiveAppearance)
     val headerGlassBackdrop: GlassBackdrop? = if (glassLayersEnabled) chromeBackdrop else null
     val headerGlassStyle: SoftGlassStyle? = if (glassLayersEnabled) glassStyle else null
+    // 日视图的格言/助手卡：只有壁纸态才走采样玻璃；无壁纸时传 null，
+    // BlurCard 会落到 softGlassSurface（无壁纸时也为 null）→ 纯色 Card，不再垫采样底色。
+    val dayCardGlassBackdrop: GlassBackdrop? =
+        if (glassLayersEnabled && wallpaperBackdrop != null) wallpaperBackdrop else null
+    val dayCardGlassStyle: SoftGlassStyle? =
+        if (glassLayersEnabled && wallpaperBackdrop != null) glassStyle else null
 
     // 时间轴刻度单独一层：课程卡是它的兄弟节点，采样时不会把自身 RenderNode 录进去。
     val timelineGridBackdrop = rememberLayerBackdrop()
-    val timelineGlassBackdrop: GlassBackdrop? = if (glassLayersEnabled) {
-        if (wallpaperBackdrop != null) {
+    // 时间轴卡片：只有壁纸态才走采样玻璃；无壁纸时传 null → 走纯色 Card，不采刻度层。
+    val timelineGlassBackdrop: GlassBackdrop? =
+        if (glassLayersEnabled && wallpaperBackdrop != null) {
             rememberCombinedBackdrop(wallpaperBackdrop, timelineGridBackdrop)
         } else {
-            timelineGridBackdrop
+            null
         }
-    } else {
-        null
-    }
 
     // 时间轴卡片走课表页那张 CourseCard：外观参数与课表页一一对应，字号额外 ×1.2。
     val timelineCardStyle = TodayTimelineStyle(
@@ -897,7 +884,7 @@ fun TodayScreen(
         showTeacher = showTeacher,
         softGlassSurface = softGlassSurface,
         glassBackdrop = timelineGlassBackdrop,
-        glassStyle = if (glassLayersEnabled) glassStyle else null,
+        glassStyle = if (timelineGlassBackdrop != null) glassStyle else null,
         gridBackdrop = timelineGridBackdrop,
         cardAlpha = effectiveAppearance.cardAlpha,
         cardSurfaceAlpha = AppMaterialSettings.cardSurfaceAlpha(
@@ -922,8 +909,6 @@ fun TodayScreen(
             menu != null && (menu.show || menu.fraction.value > 0f)
         }
     }
-    // 顶栏与固定卡各录一层：菜单采「壁纸 + 本页滚动内容 + 顶栏 + 格言/助手卡」。
-    // 固定卡不在 contentBackdrop 里，必须单独补进菜单采样源，菜单才采得到它们。
     val topBarBackdrop = rememberLayerBackdrop()
     val headerBackdrop = rememberLayerBackdrop()
     val menuBackdrop = if (wallpaperBackdrop != null) {
@@ -941,7 +926,28 @@ fun TodayScreen(
             .fillMaxSize()
             .onGloballyPositioned { pageRootCoords[0] = it }
     ) {
-    Box(Modifier.fillMaxSize()) {
+    // 无壁纸兜底采样层
+    if (useNoWallpaperBase) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .layerBackdrop(noWallpaperBaseBackdrop)
+                .background(NexioTheme.colorScheme.surface)
+        )
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(
+                if (chrome != null && glassLayersEnabled) {
+                    Modifier.layerBackdrop(
+                        contentBackdrop,
+                        chrome.contentRecordKey,
+                        chrome.contentMustRecord,
+                    )
+                } else Modifier
+            )
+    ) {
     CompositionLocalProvider(
         LocalSoftGlassSurface provides softGlassSurface,
         LocalOverScrollState provides overScrollState,
@@ -958,144 +964,92 @@ fun TodayScreen(
             NexioTheme.colorScheme.surface
         }
     ) { paddingValues ->
-        // 跨天共享的纵向滚动量。今日页的时间轴恒为 00:00–24:00，每天的轴长得一模一样，
-        // 所以「翻到明天」应当接着当前时刻看；每页各持一份滚动状态的话，新页会从 0 起算，
-        // 落位那几帧就露在 00:00 上。这两个对象活在 pager 之外，页面重建也读得到。
-        val timelineScrollMemory = remember { TimelineScrollMemory() }
-        val listScrollMemory = remember { ListScrollMemory() }
+        val sharedListState = rememberLazyListState()
+        val sharedTimelineScroll = rememberScrollState()
+        val timelinePlaced = remember { mutableStateOf(false) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
         ) {
             HorizontalPageSwitch(
                 state = pageState,
-                // 页数：MAX_DATE_OFFSET 前后各 1000 天
                 pageCount = MAX_DATE_OFFSET * 2,
-                // 预组合一页
-                // 现组一整页（resolveDaySchedule + 假期/调休查询 + 卡片）会把那一帧顶爆。
                 beyondPageCount = 1,
-                // 横向翻日由 draggable 接管，纵向归页内 LazyColumn
                 modifier = Modifier.fillMaxSize(),
             ) { physicalPage ->
-                // 借位页：长距跳日期间这一页按目标日期出内容，于是跨 N 天也只是一页连续位移
                 val page = jumpNeighbor?.resolve(physicalPage) ?: physicalPage
-                // 借位页是「同一页换数据」，整屏文字直接换，不播交叉模糊
                 CompositionLocalProvider(
                     LocalTextMotionInstant provides (jumpNeighbor?.isBorrowed(physicalPage) == true)
                 ) {
-                // 只有当前页接管材质判据：HorizontalPageSwitch 会预组合邻页，
-                // 邻页停在顶部、位置恒为 0，不能让它抢走「内容已滚到顶栏下面」这个结论。
                 val pageEdge =
                     if (page == pageState.currentPage) settingsScrollBehavior?.edge else null
                 val isActivePage = page == pageState.currentPage
-                // 只有当前页录内容层；固定卡片在层外，采样这层时不会成环。
-                val pageContentBackdropModifier =
-                    if (isActivePage && chrome != null && glassLayersEnabled) {
-                        Modifier.layerBackdrop(
-                            backdrop = contentBackdrop,
-                            recordKey = chrome.contentRecordKey,
-                            mustRecord = chrome.contentMustRecord,
-                        )
-                    } else {
-                        Modifier
+                val pageContentBackdrop = rememberLayerBackdrop()
+                val pageGridBackdrop = rememberLayerBackdrop()
+                val pageHeaderGlassBackdrop: GlassBackdrop? = if (glassLayersEnabled) {
+                    when {
+                        wallpaperBackdrop != null ->
+                            rememberCombinedBackdrop(wallpaperBackdrop, pageContentBackdrop)
+                        useNoWallpaperBase ->
+                            rememberCombinedBackdrop(noWallpaperBaseBackdrop, pageContentBackdrop)
+                        else -> pageContentBackdrop
                     }
-                // 菜单采样层同样只能由当前页挂：邻页也挂同一个 backdrop 会让它的
-                // layerCoordinates / graphicsLayer 被最后一页抢走，菜单采不到当前固定卡。
+                } else null
+                val pageTimelineGlassBackdrop: GlassBackdrop? =
+                    if (glassLayersEnabled && wallpaperBackdrop != null) {
+                        rememberCombinedBackdrop(wallpaperBackdrop, pageGridBackdrop)
+                    } else {
+                        null
+                    }
+                val pageTimelineCardStyle = timelineCardStyle.copy(
+                    glassBackdrop = pageTimelineGlassBackdrop,
+                    glassStyle = if (pageTimelineGlassBackdrop != null) glassStyle else null,
+                    gridBackdrop = pageGridBackdrop,
+                )
+                val pageContentBackdropModifier =
+                    if (glassLayersEnabled) Modifier.layerBackdrop(pageContentBackdrop) else Modifier
                 val pageHeaderLayerModifier =
                     if (isActivePage && glassLayersEnabled) {
                         Modifier.layerBackdrop(headerBackdrop)
                     } else {
                         Modifier
                     }
-                val pageListState = remember(page) {
-                    LazyListState(
-                        firstVisibleItemIndex = listScrollMemory.index,
-                        firstVisibleItemScrollOffset = listScrollMemory.offset,
-                    )
-                }
-                // 时间轴模式下时间轴自己的滚动状态：上方几块固定，只有它滚。
-                // 初值取共享量：重建出来的页（跳日、跨多页翻）直接落在原位置。
-                val pageTimelineScroll = remember(page) {
-                    ScrollState(timelineScrollMemory.value)
-                }
-                // 上方固定卡的手势源：只产出手势、不消费位移（见文件顶部的 HeaderGestureState）。
-                // 拖动卡片只会折叠/展开顶栏，绝不会带动时间轴。
+                val pageListState = sharedListState
+                val pageTimelineScroll = sharedTimelineScroll
                 SideEffect { currentListState.value = pageListState }
                 SideEffect { currentTimelineScroll.value = pageTimelineScroll }
-                // 只把当前页的滚动状态报给 Activity（顶栏折叠 / 液态玻璃重录），
-                // 顺手把位置记进跨天共享量：翻到别的天接着这一处看。
-                LaunchedEffect(pageListState, page) {
+                // 滚动量已由共享 state 天然同步，这里只上报给顶栏材质判据。
+                // 不按页 gating：任何一页滚都代表共享 state 在滚。
+                LaunchedEffect(pageListState) {
                     snapshotFlow {
-                        Triple(
-                            page,
+                        Pair(
                             pageListState.isScrollInProgress,
                             pageListState.firstVisibleItemScrollOffset
                         )
-                    }.collect { (p, scrolling, offset) ->
-                        if (p == pageState.currentPage) {
-                            onListScrollInProgress(scrolling)
-                            // 停滑时上报最后一帧 offset
-                            onScrollYChanged(offset)
-                            // 只在真正滚动时记：静止的发射也带着「从共享量复制来的」旧值，
-                            // 写回去会把另一页刚存下的位置盖掉
-                            if (scrolling) {
-                                listScrollMemory.index = pageListState.firstVisibleItemIndex
-                                listScrollMemory.offset = offset
-                            }
-                        }
+                    }.collect { (scrolling, offset) ->
+                        onListScrollInProgress(scrolling)
+                        onScrollYChanged(offset)
                     }
                 }
-                // 预组合的邻页建得比当前页早，它读到的共享量可能已经过时；
-                // 翻到这一页时把位置对齐过去（首帧就是原位，不用等落位）。
-                LaunchedEffect(page, isActivePage) {
-                    if (!isActivePage) return@LaunchedEffect
-                    val drifted = listScrollMemory.index != pageListState.firstVisibleItemIndex ||
-                        listScrollMemory.offset != pageListState.firstVisibleItemScrollOffset
-                    if (drifted) {
-                        pageListState.scrollToItem(
-                            listScrollMemory.index,
-                            listScrollMemory.offset,
-                        )
-                    }
-                }
-                // 时间轴模式同理：滚动发生在时间轴自己身上，顶栏材质 / 玻璃重录照样要跟着它
-                LaunchedEffect(pageTimelineScroll, page) {
+                LaunchedEffect(pageTimelineScroll) {
                     snapshotFlow {
-                        Triple(
-                            page,
+                        Pair(
                             pageTimelineScroll.isScrollInProgress,
                             pageTimelineScroll.value
                         )
-                    }.collect { (p, scrolling, offset) ->
-                        if (p == pageState.currentPage) {
-                            onListScrollInProgress(scrolling)
-                            onScrollYChanged(offset)
-                            // 落位后的位置与用户滚动都记这里。没落位之前的 0 不记 ——
-                            // 那是「还没就位」，不是用户的选择。
-                            if (timelineScrollMemory.placed) {
-                                timelineScrollMemory.value = offset
-                            }
-                        }
-                    }
-                }
-                // 与列表同理：落到这一页时把时间轴对到共享位置
-                LaunchedEffect(page, isActivePage) {
-                    if (!isActivePage || !timelineScrollMemory.placed) return@LaunchedEffect
-                    if (pageTimelineScroll.value != timelineScrollMemory.value) {
-                        pageTimelineScroll.scrollTo(timelineScrollMemory.value)
+                    }.collect { (scrolling, offset) ->
+                        onListScrollInProgress(scrolling)
+                        onScrollYChanged(offset)
                     }
                 }
                 val pageDate = currentLocalDate.plusDays((page - MAX_DATE_OFFSET).toLong())
                 val isPageToday = pageDate == currentLocalDate
-                val countdownNow = currentLocalDateTime
-                // Minute ticks and the resume tick both reread in-app holiday changes.
-                // key 用日期而不是整个 LocalDateTime：分钟 tick 不该每分钟重读一次 SP
                 val holidayVersion = remember(
                     dataVersion,
                     classStartTime,
                     holidayDataTick,
                     holidayDataRevision,
-                    countdownNow.date,
+                    currentLocalDate,
                 ) {
                     HolidayManager.getVersion()
                 }
@@ -1131,18 +1085,13 @@ fun TodayScreen(
                         else -> emptyList()
                     }
                 }
-                    // 分组结果按课程 / 节次表缓存：别退化成每次重组重建 map + 三次过滤
-                // 当天日程：按日期精确匹配。它不参与「有没有课」的判定，但自己就能撑起一条时间轴
                 val pageAgenda = remember(agendaItems, pageDate) {
                     val key = pageDate.toString()
                     agendaItems.filter { it.date == key }
                 }
-                // 周视图里日程就是「自定义时间的课」：合成 Course（沿用日程 id，浮层据此认回
-                // 日程语义）后按开始时刻插进当天序列，顺序即时间轴顺序，不再单开日程分区。
                 val agendaById = remember(pageAgenda) { pageAgenda.associateBy { it.id } }
                 val listCards = remember(pageCourses, pageAgenda, displayWeek, sectionTimes) {
                     (pageCourses + pageAgenda.map { agenda ->
-                        // 列表卡要显示备注；这份 copy 只用于列表渲染，不会流回浮层
                         agenda.toExpandCourse(displayWeek).copy(note = agenda.note)
                     })
                         .sortedWith(
@@ -1180,105 +1129,6 @@ fun TodayScreen(
                     buildTodayConflictInfo(pageCourses, sectionTimes)
                 }
 
-                val holidayCountdownSnapshot = remember(
-                    isPageToday,
-                    countdownNow.date,
-                    holidayVersion,
-                    dataVersion,
-                    classStartTime,
-                    sectionTimes,
-                    morningSections,
-                    afternoonSections,
-                    eveningSections,
-                    courses,
-                    smartWeekend,
-                    totalWeeks,
-                ) {
-                    if (!isPageToday) {
-                        null
-                    } else {
-                        val registeredEntriesByYear = HolidayManager.loadAllByYear()
-                        val holidayPeriods = HolidayCountdown.holidayPeriodsFromStoredEntries(
-                            registeredEntriesByYear
-                        )
-                        val regularCourseDays = courses.asSequence()
-                            .map { it.dayOfWeek }
-                            .filter { it in 1..7 }
-                            .toSet()
-                        val repository = CourseRepository()
-                        val courseDateBoundsResult = runCatching {
-                            val semesterStartDate = LocalDate.parse(
-                                repository.getClassStartTime().replace('/', '-')
-                            )
-                            CourseScheduleDateBounds.calculate(
-                                today = countdownNow.date,
-                                semesterStartDate = semesterStartDate,
-                                currentWeek = repository.getLiveTeachingWeek(countdownNow.date),
-                                totalWeeks = totalWeeks,
-                                lastWeekWithCourses = repository.getLastWeekWithCourses(),
-                                courses = courses,
-                                workSwapEntries = registeredEntriesByYear.values.asSequence()
-                                    .flatten()
-                                    .filter { it.type == HolidayManager.TYPE_WORKSWAP }
-                                    .toList(),
-                                teachingWeekReorganizations = repository.getTeachingWeekReorganizations(),
-                            )
-                        }
-
-                        HolidayCountdown.createSnapshotWithCourseBoundsResult(
-                            today = countdownNow.date,
-                            holidays = holidayPeriods,
-                            courseDateBounds = courseDateBoundsResult,
-                            lastClassEndAt = { date ->
-                                val entriesForDate = HolidayManager.entriesForDate(
-                                    registeredEntriesByYear,
-                                    date,
-                                )
-                                val hasPotentialCourse = date.dayOfWeek.isoDayNumber in regularCourseDays ||
-                                    entriesForDate.any { entry ->
-                                        entry.type == HolidayManager.TYPE_WORKSWAP &&
-                                            entry.matches(date.toString()) &&
-                                            // 跟随的是绝对日期，按当前课表换算出星期（换课表自动变）
-                                            repository.resolveWorkSwapFollow(entry)?.weekday
-                                                ?.let { it in regularCourseDays } == true
-                                    }
-                                if (!hasPotentialCourse) {
-                                    null
-                                } else {
-                                    val resolution = DayScheduleResolver
-                                        .resolveDaySchedule(
-                                            date,
-                                            repository,
-                                            registeredEntriesByYear,
-                                        )
-                                    val dayRange = (1..5).toSet() +
-                                        settingsViewModel.getWeekendDaysForWeek(resolution.displayWeek)
-                                            .filter { it in 6..7 }
-                                    val effectiveCourses = when {
-                                        resolution.isHolidayDate &&
-                                            !resolution.isHolidayEndCourseExclusionActive -> emptyList()
-                                        resolution.isWorkSwap || resolution.displayDayOfWeek in dayRange ->
-                                            resolution.courses
-                                        else -> emptyList()
-                                    }
-
-                                    effectiveCourses.mapNotNull { course ->
-                                        course.getEffectiveEndTime(sectionTimes)?.let { endTime ->
-                                            runCatching { parseHourMinute(endTime) }
-                                                .getOrNull()
-                                        }
-                                    }.maxOrNull()
-                                }
-                            },
-                        )
-                    }
-                }
-                val holidayCountdownText = remember(holidayCountdownSnapshot, countdownNow) {
-                    holidayCountdownSnapshot?.let {
-                        HolidayCountdown.message(it, countdownNow)
-                    }
-                }
-
                 val tomorrowCourses = remember(
                     isPageToday, pageDate, courses, dataVersion, holidayVersion, classStartTime,
                     totalWeeks, sectionTimes, morningSections, afternoonSections, eveningSections,
@@ -1311,7 +1161,7 @@ fun TodayScreen(
                                 .padding(
                                     top = paddingValues.calculateTopPadding() +
                                         CollapsibleTopAppBarDefaults.CollapsedHeight +
-                                        pageTopExtra(isTablet, hasSmallTitle = false),
+                                        todayTopExtra,
                                     bottom = nativeChromeInset?.plus(8.dp) ?: 60.dp
                                 )
                                 // 布局期补展开高度，避免组合期读 currentHeightPx
@@ -1322,9 +1172,8 @@ fun TodayScreen(
                                 todayCourses = if (isPageToday) pageCourses else emptyList(),
                                 sectionTimes = sectionTimes,
                                 surfaceOpacity = highlightCardOpacity,
-                                glassBackdrop = headerGlassBackdrop,
+                                glassBackdrop = pageHeaderGlassBackdrop,
                                 glassStyle = headerGlassStyle,
-                                countdownText = if (isPageToday) holidayCountdownText else null,
                             )
                             if (isPageToday) {
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -1338,7 +1187,7 @@ fun TodayScreen(
                                         showClassroom = showClassroom,
                                         showTeacher = showTeacher,
                                         surfaceOpacity = highlightCardOpacity,
-                                        glassBackdrop = headerGlassBackdrop,
+                                        glassBackdrop = pageHeaderGlassBackdrop,
                                         glassStyle = headerGlassStyle,
                                     )
                                 )
@@ -1354,10 +1203,10 @@ fun TodayScreen(
                                     .overScrollVertical(pageEdge),
                             ) {
                                 val density = LocalDensity.current
-                                // 右列没有悬浮卡片，顶距只到 pageTopExtra 档，与左栏第一张卡对齐
+                                // 右列没有悬浮卡片，顶距只到页面顶留白档，与左栏第一张卡对齐
                                 val topInset = paddingValues.calculateTopPadding() +
                                     CollapsibleTopAppBarDefaults.CollapsedHeight +
-                                    pageTopExtra(isTablet, hasSmallTitle = false)
+                                    todayTopExtra
                                 val topInsetPx = with(density) { topInset.toPx() }
                                 val visiblePx = (constraints.maxHeight - topInsetPx).roundToInt()
                                 val minuteHeightPx = with(density) { MinuteHeight.toPx() }
@@ -1376,10 +1225,9 @@ fun TodayScreen(
                                     scrollState = pageTimelineScroll,
                                     // 已经为这一天（或别的天）落过位：沿用共享量，
                                     // 不再把用户拽回「现在」
-                                    targetScrollPx = if (timelineScrollMemory.placed) 0 else targetScrollPx,
-                                    onPlaced = { settled ->
-                                        timelineScrollMemory.placed = true
-                                        timelineScrollMemory.value = settled
+                                    targetScrollPx = if (timelinePlaced.value) 0 else targetScrollPx,
+                                    onPlaced = { _ ->
+                                        timelinePlaced.value = true
                                     },
                                 )
                                 Column(
@@ -1417,7 +1265,7 @@ fun TodayScreen(
                                         courses = pageCourses,
                                         sectionTimes = sectionTimes,
                                         isToday = isPageToday,
-                                        style = timelineCardStyle.copy(
+                                        style = pageTimelineCardStyle.copy(
                                             isHoliday = pageResolution.isHolidayDate,
                                             isWorkSwap = pageResolution.isWorkSwap,
                                         ),
@@ -1459,7 +1307,7 @@ fun TodayScreen(
                                 contentPadding = PaddingValues(
                                     top = paddingValues.calculateTopPadding() +
                                         CollapsibleTopAppBarDefaults.CollapsedHeight +
-                                        pageTopExtra(isTablet, hasSmallTitle = false),
+                                        todayTopExtra,
                                     bottom = nativeChromeInset?.plus(24.dp) ?: 120.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1479,7 +1327,7 @@ fun TodayScreen(
                     Box(modifier = Modifier.fillMaxSize()) {
                         val topInset = paddingValues.calculateTopPadding() +
                             CollapsibleTopAppBarDefaults.CollapsedHeight +
-                            pageTopExtra(isTablet, hasSmallTitle = false)
+                            todayTopExtra
                         var headerHeightPx by remember(page) { mutableIntStateOf(-1) }
                         if (headerHeightPx >= 0) {
                             BoxWithConstraints(
@@ -1509,10 +1357,9 @@ fun TodayScreen(
                                     scrollState = pageTimelineScroll,
                                     // 已经为这一天（或别的天）落过位：沿用共享量，
                                     // 不再把用户拽回「现在」
-                                    targetScrollPx = if (timelineScrollMemory.placed) 0 else targetScrollPx,
-                                    onPlaced = { settled ->
-                                        timelineScrollMemory.placed = true
-                                        timelineScrollMemory.value = settled
+                                    targetScrollPx = if (timelinePlaced.value) 0 else targetScrollPx,
+                                    onPlaced = { _ ->
+                                        timelinePlaced.value = true
                                     },
                                 )
                                 Column(
@@ -1550,7 +1397,7 @@ fun TodayScreen(
                                         courses = pageCourses,
                                         sectionTimes = sectionTimes,
                                         isToday = isPageToday,
-                                        style = timelineCardStyle.copy(
+                                        style = pageTimelineCardStyle.copy(
                                             isHoliday = pageResolution.isHolidayDate,
                                             isWorkSwap = pageResolution.isWorkSwap,
                                         ),
@@ -1576,7 +1423,6 @@ fun TodayScreen(
                             }
                         }
                         TodayFixedHeader(
-                            countdownText = if (isPageToday) holidayCountdownText else null,
                             pageDate = pageDate,
                             todayCourses = if (isPageToday) pageCourses else emptyList(),
                             sectionTimes = sectionTimes,
@@ -1593,10 +1439,10 @@ fun TodayScreen(
                                 showClassroom = showClassroom,
                                 showTeacher = showTeacher,
                                 surfaceOpacity = highlightCardOpacity,
-                                glassBackdrop = headerGlassBackdrop,
+                                glassBackdrop = pageHeaderGlassBackdrop,
                                 glassStyle = headerGlassStyle,
                             ),
-                            glassBackdrop = headerGlassBackdrop,
+                            glassBackdrop = pageHeaderGlassBackdrop,
                             glassStyle = headerGlassStyle,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1612,86 +1458,74 @@ fun TodayScreen(
                         )
                     }
                 } else {
-                    // 列表模式：卡片同样悬浮钉在顶栏下，列表用 contentPadding 让出卡片高度，
-                    // 滚上去时内容会滑到卡片底下、再滑到顶栏底下。
+                    // 日视图（列表）：格言卡 + 助手卡作为首段 item 跟着页面一起滚，
+                    // 不再悬浮钉顶。无壁纸时 softGlassSurface 为 null，卡片传 null backdrop
+                    // 即走纯色 Card，不需要再为它们垫一层采样底色。
                     Box(modifier = Modifier.fillMaxSize()) {
                         val topInset = paddingValues.calculateTopPadding() +
                             CollapsibleTopAppBarDefaults.CollapsedHeight +
-                            pageTopExtra(isTablet, hasSmallTitle = false)
-                        var headerHeightPx by remember(page) { mutableIntStateOf(-1) }
-                        if (headerHeightPx >= 0) {
-                            val headerHeightDp = with(LocalDensity.current) { headerHeightPx.toDp() }
-                            LazyColumn(
-                                state = pageListState,
-                                modifier = Modifier
-                                    .then(pageContentBackdropModifier)
-                                    .then(pageSamplingBaseColorModifier)
-                                    .collapsibleTopInset(settingsScrollBehavior)
-                                    .fillMaxSize()
-                                    .scrollEdge(pageListState, pageEdge)
-                                    .scrollEndHaptic(
-                                        hapticFeedbackType = HapticFeedbackType.TextHandleMove
-                                    )
-                                    .then(
-                                        if (settingsScrollBehavior != null) Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection) else Modifier
-                                    ),
-                                // 左右内边距下沉到各个普通 item：刻度列才不受页面内边距影响；
-                                // LazyColumn 会裁掉超出自身边界的绘制，所以不能靠负 offset 把内容推出去。
-                                contentPadding = PaddingValues(
-                                    top = topInset + headerHeightDp + 12.dp,
-                                    bottom = nativeChromeInset?.plus(80.dp) ?: 175.dp
+                            todayTopExtra
+                        LazyColumn(
+                            state = pageListState,
+                            modifier = Modifier
+                                .then(pageContentBackdropModifier)
+                                .then(pageSamplingBaseColorModifier)
+                                .collapsibleTopInset(settingsScrollBehavior)
+                                .fillMaxSize()
+                                .scrollEdge(pageListState, pageEdge)
+                                .scrollEndHaptic(
+                                    hapticFeedbackType = HapticFeedbackType.TextHandleMove
+                                )
+                                .then(
+                                    if (settingsScrollBehavior != null) Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection) else Modifier
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                addCourseSections(
-                                    morningCourses, afternoonCourses, eveningCourses, pageCourses,
-                                    isPageToday, pageDate, displayWeek, sectionTimes, courseCardOpacity,
-                                    showClassroom, showTeacher,
-                                    conflicts = todayConflicts,
-                                    onCourseExpand = openListCard,
-                                    expandedSourceId = expandedSourceId,
-                                    isHolidayDate = pageResolution.isHolidayDate,
+                            contentPadding = PaddingValues(
+                                top = topInset,
+                                bottom = nativeChromeInset?.plus(80.dp) ?: 175.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item(key = "today-header") {
+                                TodayFixedHeader(
+                                    pageDate = pageDate,
+                                    todayCourses = if (isPageToday) pageCourses else emptyList(),
+                                    sectionTimes = sectionTimes,
+                                    surfaceOpacity = highlightCardOpacity,
                                     horizontalPadding = tabletHorizontalPadding,
-                                    pageAgenda = pageAgenda,
-                                    agendaById = agendaById,
+                                    showAssistant = isPageToday,
+                                    assistant = todayAssistantCard,
+                                    assistantData = TodayAssistantCardData(
+                                        courses = pageCourses,
+                                        tomorrowCourses = tomorrowCourses,
+                                        sectionTimes = sectionTimes,
+                                        morningSections = morningSections,
+                                        afternoonSections = afternoonSections,
+                                        showClassroom = showClassroom,
+                                        showTeacher = showTeacher,
+                                        surfaceOpacity = highlightCardOpacity,
+                                        glassBackdrop = dayCardGlassBackdrop,
+                                        glassStyle = dayCardGlassStyle,
+                                    ),
+                                    glassBackdrop = dayCardGlassBackdrop,
+                                    glassStyle = dayCardGlassStyle,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(pageHeaderLayerModifier),
                                 )
                             }
+                            addCourseSections(
+                                morningCourses, afternoonCourses, eveningCourses, pageCourses,
+                                isPageToday, pageDate, displayWeek, sectionTimes, courseCardOpacity,
+                                showClassroom, showTeacher,
+                                conflicts = todayConflicts,
+                                onCourseExpand = openListCard,
+                                expandedSourceId = expandedSourceId,
+                                isHolidayDate = pageResolution.isHolidayDate,
+                                horizontalPadding = tabletHorizontalPadding,
+                                pageAgenda = pageAgenda,
+                                agendaById = agendaById,
+                            )
                         }
-                        TodayFixedHeader(
-                            countdownText = if (isPageToday) holidayCountdownText else null,
-                            pageDate = pageDate,
-                            todayCourses = if (isPageToday) pageCourses else emptyList(),
-                            sectionTimes = sectionTimes,
-                            surfaceOpacity = highlightCardOpacity,
-                            horizontalPadding = tabletHorizontalPadding,
-                            showAssistant = isPageToday,
-                            assistant = todayAssistantCard,
-                            assistantData = TodayAssistantCardData(
-                                courses = pageCourses,
-                                tomorrowCourses = tomorrowCourses,
-                                sectionTimes = sectionTimes,
-                                morningSections = morningSections,
-                                afternoonSections = afternoonSections,
-                                showClassroom = showClassroom,
-                                showTeacher = showTeacher,
-                                surfaceOpacity = highlightCardOpacity,
-                                glassBackdrop = headerGlassBackdrop,
-                                glassStyle = headerGlassStyle,
-                            ),
-                            glassBackdrop = headerGlassBackdrop,
-                            glassStyle = headerGlassStyle,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(pageHeaderLayerModifier)
-                                .offset(y = topInset)
-                                .zIndex(1f)
-                                .onGloballyPositioned { headerHeightPx = it.size.height }
-                                .scrollable(
-                                    state = HeaderGestureState,
-                                    orientation = Orientation.Vertical,
-                                    flingBehavior = HeaderFoldOnlyFling,
-                                ),
-                        )
                     }
                 }
             }
@@ -1776,50 +1610,62 @@ fun TodayScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    NumberPicker(
-                        value = datePickerYear,
-                        onValueChange = { datePickerYear = it },
-                        range = 2024..2030,
-                        visibleItemCount = 3,
-                        itemHeight = 60.dp,
-                        label = { TodayStr.yearN(it) },
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val yearLabels = (2024..2030).map { TodayStr.yearN(it) }
+                    val monthLabels = (1..12).map { TodayStr.monthN(it) }
+                    val dayLabels = (1..31).map { CommonStr.dateN(it) }
+                    val pickerWidths = rememberDatePickerColumnWidths(
+                        yearLabels = yearLabels,
+                        monthLabels = monthLabels,
+                        dayLabels = dayLabels,
                         textStyle = NexioTheme.textStyles.title2,
-                        modifier = Modifier.weight(1f)
+                        availableWidth = maxWidth,
                     )
-                    NumberPicker(
-                        value = datePickerMonth,
-                        onValueChange = { datePickerMonth = it },
-                        range = 0..11,
-                        visibleItemCount = 3,
-                        itemHeight = 60.dp,
-                        label = { TodayStr.monthN(it + 1) },
-                        wrapAround = true,
-                        textStyle = NexioTheme.textStyles.title2,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val maxDay = try {
-                        LocalDate(datePickerYear, datePickerMonth + 1, 1).lengthOfMonth()
-                    } catch (_: Exception) {
-                        31
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        NumberPicker(
+                            value = datePickerYear,
+                            onValueChange = { datePickerYear = it },
+                            range = 2024..2030,
+                            visibleItemCount = 3,
+                            itemHeight = 60.dp,
+                            label = { TodayStr.yearN(it) },
+                            textStyle = NexioTheme.textStyles.title2,
+                            modifier = Modifier.width(pickerWidths[0])
+                        )
+                        NumberPicker(
+                            value = datePickerMonth,
+                            onValueChange = { datePickerMonth = it },
+                            range = 0..11,
+                            visibleItemCount = 3,
+                            itemHeight = 60.dp,
+                            label = { TodayStr.monthN(it + 1) },
+                            wrapAround = true,
+                            textStyle = NexioTheme.textStyles.title2,
+                            modifier = Modifier.width(pickerWidths[1])
+                        )
+                        val maxDay = try {
+                            LocalDate(datePickerYear, datePickerMonth + 1, 1).lengthOfMonth()
+                        } catch (_: Exception) {
+                            31
+                        }
+                        val clampedDay = datePickerDay.coerceIn(1, maxDay)
+                        if (clampedDay != datePickerDay) datePickerDay = clampedDay
+                        NumberPicker(
+                            value = datePickerDay,
+                            onValueChange = { datePickerDay = it },
+                            range = 1..maxDay,
+                            visibleItemCount = 3,
+                            itemHeight = 60.dp,
+                            label = { CommonStr.dateN(it) },
+                            wrapAround = true,
+                            textStyle = NexioTheme.textStyles.title2,
+                            modifier = Modifier.width(pickerWidths[2])
+                        )
                     }
-                    val clampedDay = datePickerDay.coerceIn(1, maxDay)
-                    if (clampedDay != datePickerDay) datePickerDay = clampedDay
-                    NumberPicker(
-                        value = datePickerDay,
-                        onValueChange = { datePickerDay = it },
-                        range = 1..maxDay,
-                        visibleItemCount = 3,
-                        itemHeight = 60.dp,
-                        label = { CommonStr.dateN(it) },
-                        wrapAround = true,
-                        textStyle = NexioTheme.textStyles.title2,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -1943,6 +1789,41 @@ fun TodayScreen(
             }
         }
     }
+}
+
+/** 跳转日期三列宽度 */
+@Composable
+private fun rememberDatePickerColumnWidths(
+    yearLabels: List<String>,
+    monthLabels: List<String>,
+    dayLabels: List<String>,
+    textStyle: TextStyle,
+    availableWidth: Dp,
+): List<Dp> {
+    // NumberPicker 未指定字重时按 SemiBold 渲染，测量必须与渲染保持同一口径
+    val measureStyle = remember(textStyle) {
+        if (textStyle.fontWeight == null) {
+            textStyle.copy(fontWeight = FontWeight.SemiBold)
+        } else {
+            textStyle
+        }
+    }
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer(cacheSize = 64)
+    val textWidths = remember(yearLabels, monthLabels, dayLabels, measureStyle, density) {
+        fun widestWidth(labels: List<String>): Dp {
+            val widestPx = labels.maxOf { label ->
+                measurer.measure(label, measureStyle, maxLines = 1).size.width
+            }
+            return with(density) { widestPx.toDp() }
+        }
+        listOf(widestWidth(yearLabels), widestWidth(monthLabels), widestWidth(dayLabels))
+    }
+    // 剩余宽度平均分到三列的左右两侧；文字宽于可用宽时退化为 0 留白，交给中心布局对称溢出
+    val remaining = (availableWidth - textWidths.fold(0.dp) { acc, width -> acc + width })
+        .coerceAtLeast(0.dp)
+    val sidePadding = remaining / 6
+    return textWidths.map { it + sidePadding * 2 }
 }
 
 // 格言 = 课表场景 × 时段加菜；场景优先，时段补充
@@ -2126,7 +2007,6 @@ private fun QuoteCard(
     surfaceOpacity: Float,
     glassBackdrop: GlassBackdrop? = null,
     glassStyle: SoftGlassStyle? = null,
-    countdownText: String? = null,
 ) {
     var scene by remember {
         mutableStateOf(
@@ -2142,7 +2022,7 @@ private fun QuoteCard(
             if (nextScene != scene) scene = nextScene
             val nextHour = nowLocalTime().hour
             if (nextHour != hour) hour = nextHour
-            delay(HolidayCountdown.millisUntilNextMinute(Clock.System.now().toEpochMilliseconds()).milliseconds)
+            delay(millisUntilNextMinute().milliseconds)
         }
     }
 
@@ -2168,15 +2048,6 @@ private fun QuoteCard(
                 fontWeight = FontWeight.Medium,
                 color = NexioTheme.colorScheme.onSurface,
             )
-            // 假期倒计时贴在格言下面，作为卡片内的一行辅助信息，不再单独占一块顶部空间。
-            if (countdownText != null) {
-                Text(
-                    text = countdownText,
-                    fontSize = 12.sp,
-                    color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
         }
     }
 }
@@ -2274,13 +2145,12 @@ private fun CourseSectionTitle(
 }
 
 /**
- * 今日页顶部固定区：日期 + 倒计时 + 格言卡 + 助手卡。
+ * 今日页顶部固定区：日期 + 格言卡 + 助手卡。
  *
  * 时间轴模式下它钉在页面顶部不动（滚动只发生在下面的时间轴视口里），列表模式下当作一个 item。
  */
 @Composable
 private fun TodayFixedHeader(
-    countdownText: String?,
     pageDate: LocalDate,
     todayCourses: List<Course>,
     sectionTimes: Map<Int, String>,
@@ -2302,7 +2172,6 @@ private fun TodayFixedHeader(
                 surfaceOpacity = surfaceOpacity,
                 glassBackdrop = glassBackdrop,
                 glassStyle = glassStyle,
-                countdownText = countdownText,
             )
         }
         if (showAssistant && assistant != null) {

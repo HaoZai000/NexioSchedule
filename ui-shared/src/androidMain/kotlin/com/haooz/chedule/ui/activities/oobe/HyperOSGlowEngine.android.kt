@@ -120,7 +120,7 @@ private class HwTarget(val width: Int, val height: Int) {
 
     fun finish(): Bitmap? {
         node.endRecording()
-        renderer.createRenderRequest().setWaitForPresent(false).syncAndDraw()
+        renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
         val image = reader.acquireLatestImage() ?: return null
         val buffer = image.hardwareBuffer
         if (buffer == null) {

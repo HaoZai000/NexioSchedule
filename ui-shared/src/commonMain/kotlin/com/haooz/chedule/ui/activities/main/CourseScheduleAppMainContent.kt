@@ -664,6 +664,7 @@ internal fun CourseScheduleAppMainContent(
                                         onOpenSettings = { openSettingsMorph() },
                                         onSettingsBounds = { settingsButtonRect = it },
                                         hideSettingsButton = settingsButtonHidden,
+                                        pressFrozen = { settingsPressFrozen },
                                         liquidGlassBackdrop = chromeBackdrop,
                                     )
                                 }
@@ -2079,7 +2080,7 @@ private fun PublishNativeTopBarButtons(
 
     val todayMenu = remember {
         listOf(
-            NativeTopBarMenuItem("todayViewWeek", SchedStr.viewAsWeek()),
+            NativeTopBarMenuItem("todayViewWeek", SchedStr.viewAsDay()),
             NativeTopBarMenuItem("todayViewTimeline", SchedStr.viewAsTimeline()),
             NativeTopBarMenuItem("courseManage", ChromeStr.courseManage()),
             NativeTopBarMenuItem("customize", ChromeStr.scheduleAppearance()),

@@ -11,8 +11,21 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
-        version = "v2.0.0-1207",
-        date = "2026-12-07",
+        version = "v2.0.2-1209",
+        date = "2026-12-09",
+        changes = listOf(
+            L("修复 ShortCut 菜单无法点击", "Fix the ShortCut menu not responding to taps", "修復 ShortCut 選單無法點擊", "修復 ShortCut 選單無法點擊", "ShortCut メニューがタップに反応しない問題を修正"),
+            L("修复今日页翻页采样跳闪", "Fix sampling flicker when turning Today pages", "修復今日頁翻頁採樣跳閃", "修復今日頁翻頁採樣跳閃", "今日ページのページめくり時にマテリアルのサンプリングがちらつく問題を修正"),
+            L("修复跳转日期弹窗内容不居中", "Fix the date-jump dialog content not being centered", "修復跳轉日期彈窗內容不置中", "修復跳轉日期彈窗內容不置中", "日付移動ダイアログの内容が中央に表示されない問題を修正"),
+            L("修复部分文案错误", "Fix some incorrect copy", "修復部分文案錯誤", "修復部分文案錯誤", "一部の文言の誤りを修正"),
+            L("修复今日页翻页时滚动跳变", "Fix scroll position jumping when turning Today pages", "修復今日頁翻頁時捲動跳動", "修復今日頁翻頁時捲動跳動", "今日ページのページめくり時にスクロール位置が飛ぶ問題を修正"),
+            L("修复今日页卡片重叠问题", "Fix overlapping cards on the Today page", "修復今日頁卡片重疊問題", "修復今日頁卡片重疊問題", "今日ページでカードが重なる問題を修正"),
+            L("修复退出设置页阴影跳显", "Fix the shadow popping in when leaving the settings page", "修復退出設定頁陰影跳顯", "修復退出設定頁陰影跳顯", "設定ページを閉じる際に影が突然表示される問題を修正"),
+        )
+    ),
+    ChangelogEntry(
+        version = "v2.0.1-1208",
+        date = "2026-12-08",
         changes = listOf(
             L("新增日程，可按日期添加，支持分钟级时间与自定义地点、备注", "Add events you can schedule by date, with minute-level times and custom locations and notes", "新增日程，可依日期新增，支援分鐘級時間與自訂地點、備註", "新增日程，可按日期新增，支援分鐘級時間同自訂地點、備註", "日付ごとに追加できる予定を新設。分単位の時間と場所・メモをカスタマイズできます"),
             L("新增全新课程详情展开浮层", "Add an all-new expanded course details overlay", "新增全新課程詳情展開浮層", "新增全新課程詳情展開浮層", "全新な授業詳細の展開オーバーレイを追加"),

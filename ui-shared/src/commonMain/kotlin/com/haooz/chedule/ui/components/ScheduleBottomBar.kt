@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.nexioui.bottombar.BottomBar
-import com.haooz.nexioui.bottombar.BottomBarAction
 import com.haooz.nexioui.bottombar.BottomBarItem
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.chedule.ui.components.text.material.Text
@@ -73,6 +72,8 @@ fun ScheduleBottomBar(
     onSettingsBounds: (Rect) -> Unit = {},
     /** 形变期间藏掉设置圆钮（背景快照里不能留下源）。 */
     hideSettingsButton: Boolean = false,
+    /** 为 true 时冻结设置圆钮按压态，让 morph 快照拍静止按钮。 */
+    pressFrozen: () -> Boolean = { false },
     liquidGlassBackdrop: GlassBackdrop? = null,
 ) {
     if (navBarStyle == "rail") return
@@ -168,11 +169,13 @@ fun ScheduleBottomBar(
                 contentDescription = CommonStr.settings(),
                 modifier = Modifier
                     .offset(x = nodeLeft + pillWidth + BOTTOM_BAR_GAP)
-                    .size(BOTTOM_BAR_CIRCLE)
-                    .graphicsLayer { alpha = if (hideSettingsButton) 0f else 1f },
+                    .size(BOTTOM_BAR_CIRCLE),
                 buttonHeight = BOTTOM_BAR_CIRCLE,
                 iconSize = 28.dp,
                 iconTint = iconTint,
+                // 截图只藏按钮本体，外圈阴影保留；morph 退出末帧才不会阴影突现。
+                contentAlpha = if (hideSettingsButton) 0f else 1f,
+                pressFrozen = pressFrozen,
             )
         } else {
             val items = if (isShiftMode) {
@@ -194,13 +197,8 @@ fun ScheduleBottomBar(
                     ),
                 )
             }
-            // 藏圆钮时 action=null 会让胶囊重新居中；按「间距 + 直径」的一半反向偏移，
-            // 把胶囊放回原位置，背景快照里几何不跳。
-            val hideShift = if (hideSettingsButton) {
-                -((BOTTOM_BAR_GAP + BOTTOM_BAR_CIRCLE) / 2)
-            } else {
-                0.dp
-            }
+            // 与液态档一致：胶囊只画 tab，设置圆钮单独用 IconButton 叠在右侧。
+            // BottomBar 没有 action 时会把胶囊居中，常驻左移把它放回 nodeLeft。
             BottomBar(
                 items = items,
                 selectedIndex = selectedTab,
@@ -208,17 +206,23 @@ fun ScheduleBottomBar(
                 backdrop = liquidGlassBackdrop,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset(x = hideShift),
+                    .offset(x = -((BOTTOM_BAR_GAP + BOTTOM_BAR_CIRCLE) / 2)),
                 height = BOTTOM_BAR_CIRCLE,
-                action = if (hideSettingsButton) {
-                    null
-                } else {
-                    BottomBarAction(
-                        icon = NexioIcons.Settings,
-                        contentDescription = CommonStr.settings(),
-                        onClick = openSettings,
-                    )
-                },
+            )
+            IconButton(
+                onClick = openSettings,
+                backdrop = liquidGlassBackdrop,
+                icon = NexioIcons.Settings,
+                contentDescription = CommonStr.settings(),
+                modifier = Modifier
+                    .offset(x = nodeLeft + pillWidth + BOTTOM_BAR_GAP)
+                    .size(BOTTOM_BAR_CIRCLE),
+                buttonHeight = BOTTOM_BAR_CIRCLE,
+                iconSize = 28.dp,
+                iconTint = iconTint,
+                // 截图只藏按钮本体，外圈阴影保留；morph 退出末帧才不会阴影突现。
+                contentAlpha = if (hideSettingsButton) 0f else 1f,
+                pressFrozen = pressFrozen,
             )
         }
     }

@@ -497,6 +497,7 @@ private final class AppHostController: UIViewController {
     /// 「切换视图」子菜单：课表页与今日页各切各的，勾选跟随各自当前视图。
     private func viewModeMenu(
         timeline: Bool,
+        weekTitle: String = AppL10n.tr("周视图"),
         weekAction: String,
         timelineAction: String
     ) -> UIMenu {
@@ -505,7 +506,7 @@ private final class AppHostController: UIViewController {
             image: UIImage(systemName: "rectangle.grid.1x2"),
             children: [
                 UIAction(
-                    title: AppL10n.tr("周视图"),
+                    title: weekTitle,
                     state: timeline ? .off : .on
                 ) { [weak self] _ in
                     self?.host.performMainAction(actionId: weekAction)
@@ -549,6 +550,7 @@ private final class AppHostController: UIViewController {
         var actions: [UIMenuElement] = [
             viewModeMenu(
                 timeline: host.todayViewIsTimeline,
+                weekTitle: AppL10n.tr("日视图"),
                 weekAction: "todayViewWeek",
                 timelineAction: "todayViewTimeline"
             ),

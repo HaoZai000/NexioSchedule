@@ -1749,6 +1749,7 @@ enum AppL10n {
         "日本語": Entry(en: "日本語", tw: "日本語", hk: "日本語", ja: "日本語"),
         "日照": Entry(en: "Daylight", tw: "日照", hk: "日照", ja: "日照時間"),
         "日落": Entry(en: "Sunset", tw: "日落", hk: "日落", ja: "日の入り"),
+        "日视图": Entry(en: "Day view", tw: "日檢視", hk: "日視圖", ja: "日表示"),
         "旧课表改不了，你的遗憾也一样": Entry(en: "The old schedule won't change — neither will your regret", tw: "舊課表改不了，你的遺憾也一樣", hk: "舊課表改不了，你的遺憾也一樣", ja: "古い時間割は変えられない、君の後悔も同じだ"),
         "早八的教室，灵魂还在宿舍办入住": Entry(en: "In the 8 a.m. classroom, your soul is still checking in at the dorm", tw: "早八的教室，靈魂還在宿舍辦入住", hk: "早八的教室，靈魂還在宿舍辦入住", ja: "朝8時の教室で、魂はまだ寮のチェックイン手続き中"),
         "早八的正确打开方式：睁一只眼闭一只眼": Entry(en: "The correct way to do an 8 a.m.: one eye open, one eye shut", tw: "早八的正確開啟方式：睜一隻眼閉一隻眼", hk: "早八的正確打開方式：睜一隻眼閉一隻眼", ja: "朝8時の正しい過ごし方：片目を開けて片目を閉じる"),

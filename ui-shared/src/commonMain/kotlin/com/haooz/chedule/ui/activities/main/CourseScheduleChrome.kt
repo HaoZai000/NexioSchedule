@@ -37,6 +37,7 @@ import androidx.compose.ui.zIndex
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.nexioui.dropdown.MorphDropdownMenu
@@ -115,6 +116,8 @@ internal fun MorePopupMenus(
     onViewModeChange: (ScheduleViewMode) -> Unit = {},
     todayViewMode: ScheduleViewMode? = null,
     onTodayViewModeChange: (ScheduleViewMode) -> Unit = {},
+    /** 今日页列表视图的菜单名：它只显示选中那一天，所以叫「日视图」。 */
+    todayWeekModeLabel: L10n = SchedStr.viewAsDay,
     /** 课程表页的「更多」由原生宿主绘制，关掉这里的触发按钮避免从原生按钮下方露出来。 */
     scheduleMoreNative: Boolean = false,
     /** 今日页的「更多」由原生宿主绘制。 */
@@ -239,6 +242,7 @@ internal fun MorePopupMenus(
                     onEnterCustomize = onEnterCustomize,
                     onDismiss = onTodayMorePopupDismiss,
                     viewMode = todayViewMode,
+                    weekModeLabel = todayWeekModeLabel,
                     onViewModeChange = onTodayViewModeChange,
                     showSettings = immersive,
                     onOpenSettings = onOpenSettings,
@@ -257,6 +261,8 @@ private fun MoreMenuItems(
     onDismiss: () -> Unit,
     /** 非空时最上面出现「切换视图」可展开项；副标题显示当前视图。 */
     viewMode: ScheduleViewMode? = null,
+    /** 列表视图（WEEK）在菜单里的叫法；课表页是「周视图」，今日页是「日视图」。 */
+    weekModeLabel: L10n = SchedStr.viewAsWeek,
     onViewModeChange: (ScheduleViewMode) -> Unit = {},
     /** 沉浸模式：底部导航收起，设置入口挪到菜单最后一项。 */
     showSettings: Boolean = false,
@@ -266,11 +272,11 @@ private fun MoreMenuItems(
         // 可展开项：点一下在菜单之上叠出二级菜单，二级首行就是本项（箭头已转 90°）
         MorphDropdownMenuItem(
             text = SchedStr.switchView(),
-            summary = if (viewMode == ScheduleViewMode.WEEK) SchedStr.viewAsWeek() else SchedStr.viewAsTimeline(),
+            summary = if (viewMode == ScheduleViewMode.WEEK) weekModeLabel() else SchedStr.viewAsTimeline(),
             icon = { MenuIcon(NexioIcons.GridView) },
             children = {
                 MorphDropdownMenuItem(
-                    text = SchedStr.viewAsWeek(),
+                    text = weekModeLabel(),
                     selected = viewMode == ScheduleViewMode.WEEK,
                     onClick = {
                         onDismiss()

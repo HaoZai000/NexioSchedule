@@ -1,6 +1,5 @@
 package com.haooz.chedule.data
 
-import com.haooz.chedule.data.holiday.HolidayCountdown
 import com.haooz.chedule.data.util.LOCAL_DATE_MAX
 import com.haooz.chedule.data.util.LOCAL_DATE_MAX_EPOCH_DAY
 import com.haooz.chedule.data.util.LOCAL_DATE_MIN
@@ -236,9 +235,8 @@ class DateExtEquivalenceTest {
 
     @Test
     fun `Long mod 等价于 java lang Math floorMod（正除数）`() {
-        // HolidayCountdown.millisUntilNextMinute 原实现用 Math.floorMod，
-        // Kotlin/Native 没有 Math.floorMod，换成了 stdlib 的 mod。
-        // 除数恒为正（60_000），此时两者语义相同，这里把这件事钉死。
+        // 分钟对齐定时器原实现用 Math.floorMod，Kotlin/Native 没有 Math.floorMod，
+        // 换成了 stdlib 的 mod。除数恒为正（60_000），此时两者语义相同，这里把这件事钉死。
         val samples = listOf(
             0L, 1L, -1L, 59_999L, 60_000L, 60_001L, -60_000L, -60_001L,
             1_700_000_000_000L, -1_700_000_000_000L, Long.MAX_VALUE, Long.MIN_VALUE + 1,
@@ -248,11 +246,6 @@ class DateExtEquivalenceTest {
                 java.lang.Math.floorMod(value, 60_000L),
                 value.mod(60_000L),
                 "mod($value, 60_000)",
-            )
-            assertEquals(
-                java.lang.Math.floorMod(value, 60_000L).let { if (it == 0L) 60_000L else 60_000L - it },
-                HolidayCountdown.millisUntilNextMinute(value),
-                "millisUntilNextMinute($value)",
             )
         }
     }
