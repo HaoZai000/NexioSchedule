@@ -60,12 +60,14 @@ object CalendarScheduleSync {
             val reminderMinutes = reminderLeadMinutes()
             val owner = context.packageName
             // 整批清掉本包写过的旧事件：课表里删掉的课、改过的时间都不该在日历里留残影。
-            // 这一步失败不拦着 —— 下面按签名删还能兜住目标日历里的重复。
+            // 只删 `nexio://class/` 前缀 —— 同一个包还写过日程（`nexio://agenda/`），
+            // 按包名删会连带清掉用户的日程提醒。这一步失败不拦着，下面按签名删还能兜住重复。
             runCatching {
                 context.contentResolver.delete(
                     CalendarContract.Events.CONTENT_URI,
-                    "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ?",
-                    arrayOf(owner),
+                    "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND " +
+                        "${CalendarContract.Events.CUSTOM_APP_URI} LIKE ?",
+                    arrayOf(owner, "nexio://class/%"),
                 )
             }
             val written = runCatching {
@@ -87,7 +89,8 @@ object CalendarScheduleSync {
         return repository.getPreClassReminderMinutes().takeIf { it >= 0 }
     }
 
-    private fun writableCalendarId(context: Context): Long? {
+    /** 可写的日历 id（优先主日历）；[AgendaCalendarSync] 写日程事件时也走这里，口径必须一致。 */
+    internal fun writableCalendarId(context: Context): Long? {
         val selection = "${CalendarContract.Calendars.VISIBLE}=1 AND " +
             "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL}>=?"
         val args = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
