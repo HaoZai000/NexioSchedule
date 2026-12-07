@@ -1221,7 +1221,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 show = showAddDialog,
                 course = addDialogEditingCourse,
                 selectedDay = viewModel.selectedDay.collectAsState().value,
-                liquidGlassBackdrop = state.overlayGlassBackdrop,
+                liquidGlassBackdrop = state.fullScreenBackdrop,
                 totalWeeks = totalWeeks,
                 totalSections = totalSections,
                 defaultStartSection = addDialogEditingCourse?.startSection ?: addDialogSelectedStart,
