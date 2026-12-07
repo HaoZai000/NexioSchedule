@@ -255,7 +255,10 @@ private fun SubmittedCard(
     onOpenRoadmap: () -> Unit,
 ) {
     val theme = NexioTheme.colorScheme
-    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(24.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(top = 24.dp, start = 12.dp, end = 12.dp, bottom = 12.dp),
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -293,7 +296,7 @@ private fun SubmittedCard(
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = FeedbackStr.successBody(requestId),
-                style = NexioTheme.textStyles.footnote2,
+                style = NexioTheme.textStyles.body2,
                 color = theme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
             )
@@ -316,7 +319,7 @@ private fun SubmittedCard(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             FlatTextButton(
                 text = FeedbackStr.writeAnother(),
                 onClick = onWriteAnother,

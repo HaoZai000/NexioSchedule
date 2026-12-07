@@ -11,8 +11,8 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
-        version = "v2.0.0-1201",
-        date = "2026-12-06",
+        version = "v2.0.0-1207",
+        date = "2026-12-07",
         changes = listOf(
             L("新增日程，可按日期添加，支持分钟级时间与自定义地点、备注", "Add events you can schedule by date, with minute-level times and custom locations and notes", "新增日程，可依日期新增，支援分鐘級時間與自訂地點、備註", "新增日程，可按日期新增，支援分鐘級時間同自訂地點、備註", "日付ごとに追加できる予定を新設。分単位の時間と場所・メモをカスタマイズできます"),
             L("新增全新课程详情展开浮层", "Add an all-new expanded course details overlay", "新增全新課程詳情展開浮層", "新增全新課程詳情展開浮層", "全新な授業詳細の展開オーバーレイを追加"),
@@ -36,6 +36,9 @@ val changelogData = listOf(
             L("Rust 重构像素算子与 AI 信封加密", "Rebuild pixel operators and AI envelope encryption in Rust", "Rust 重構像素運算子與 AI 信封加密", "Rust 重構像素運算子同 AI 信封加密", "ピクセル演算と AI エンベロープ暗号を Rust で再構築"),
             L("优化鸿蒙端接入 NexioUI 与材质", "Improve HarmonyOS integration with NexioUI and materials", "最佳化鴻蒙端接入 NexioUI 與材質", "優化鴻蒙端接入 NexioUI 同材質", "HarmonyOS 版の NexioUI とマテリアル連携を改善"),
             L("优化小米超级岛通知的稳定性", "Improve the stability of Xiaomi HyperOS Super Island notifications", "最佳化小米超級島通知的穩定性", "優化小米超級島通知的穩定性", "Xiaomi スーパーアイランド通知の安定性を改善"),
+            L("优化连底弹窗视觉效果", "Improve the visuals of bottom-anchored dialogs", "優化連底彈窗視覺效果", "優化連底彈窗視覺效果", "画面下部に繋がるポップアップの見た目を改善"),
+            L("更新设置索引，搜索更精确", "Refresh the settings index for more precise search", "更新設定索引，搜尋更精確", "更新設定索引，搜尋更精確", "設定のインデックスを更新し、検索精度を向上"),
+            L("重新设计今日页交互与界面", "Redesign the Today page interaction and interface", "重新設計今日頁互動與介面", "重新設計今日頁互動同介面", "今日ページの操作とインターフェースを再設計"),
             L("修复 3D 翻转动画中断空帧异常", "Fix empty frames when 3D flip animations are interrupted", "修復 3D 翻轉動畫中斷空幀異常", "修復 3D 翻轉動畫中斷空幀異常", "3D フリップアニメーション中断時の空フレームを修正"),
             L("修复低版本 Android 欢迎页崩溃", "Fix welcome page crashes on older Android versions", "修復低版本 Android 歡迎頁崩潰", "修復低版本 Android 歡迎頁崩潰", "古い Android でウェルカムページがクラッシュする問題を修正"),
             L("修复课程编辑页周次锁死 20 周", "Fix the course editor locking week selection to 20 weeks", "修復課程編輯頁週次鎖死 20 週", "修復課程編輯頁週次鎖死 20 週", "授業編集画面で週数が 20 週に固定される問題を修正"),

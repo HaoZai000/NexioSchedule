@@ -69,7 +69,7 @@ import com.haooz.softglass.backdrop.shadow.Shadow
 import com.haooz.softglass.glass.BarFill
 import com.haooz.softglass.glass.BrightLargeTone
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
-import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.glass.applySoftGlassLive
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.G2CapsuleField
 import com.haooz.softglass.shape.G2CapsuleGeometry
@@ -115,16 +115,18 @@ fun LiquidGlassBottomBar(
             {
                 if (glassEffectsOn) {
                     blur(glassBlur.dp.toPx(), TileMode.Mirror)
-                    padding = 0f
                     runtimeShaderEffect(
-                        key = LIQUID_BAR_GLASS_KEY,
+                        // 可见栏与录制副本尺寸差一圈，key 必须带尺寸，否则两边的 uniform 会互相覆盖
+                        key = "${LIQUID_BAR_GLASS_KEY}_" +
+                            "${size.width.toInt()}x${size.height.toInt()}_p${padding.toInt()}",
                         shaderString = SOFT_GLASS_LIVE_SHADER,
                         uniformShaderName = "content",
                     ) {
-                        applySoftGlass(
+                        applySoftGlassLive(
                             style = barGlassStyle,
-                            width = size.width,
-                            height = size.height,
+                            panelWidth = size.width,
+                            panelHeight = size.height,
+                            padding = padding,
                         )
                     }
                 }

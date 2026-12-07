@@ -48,7 +48,7 @@ object FeedbackStr {
     val submitTooShort = L("再多写几个字吧（至少 5 个字）", "Please write a bit more (at least 5 characters)", "再多寫幾個字吧（至少 5 個字）", "再多寫幾個字吧（至少 5 個字）", "もう少し書いてください（5文字以上）")
 
     val successTitle = L("已收到你的反馈", "Feedback received", "已收到你的反饋", "已收到你的反饋", "フィードバックを受け取りました")
-    val successBody = L("会尽快查看。单号 %s", "We'll take a look soon. ID %s", "會盡快檢視。單號 %s", "會盡快查看。單號 %s", "できるだけ早く確認します。番号 %s")
+    val successBody = L("单号 %s", "ID %s", "單號 %s", "單號 %s", "番号 %s")
     val successHint = L("处理进展会同步到开发进度页", "Progress shows up on the roadmap page", "處理進展會同步到開發進度頁", "處理進展會同步到開發進度頁", "対応状況は開発進捗ページに反映されます")
     val writeAnother = L("再写一条", "Write another", "再寫一條", "再寫一條", "もう一件書く")
     val viewMine = L("查看我的反馈", "My feedback", "檢視我的反饋", "查看我的反饋", "自分のフィードバックを見る")

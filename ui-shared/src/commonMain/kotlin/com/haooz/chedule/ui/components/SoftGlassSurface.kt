@@ -26,7 +26,7 @@ import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.SoftGlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
-import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.glass.applySoftGlassLive
 import com.haooz.softglass.glass.glassBlurRadiusForSigma
 import com.haooz.softglass.glass.prepareSoftGlassBackdrop
 import com.haooz.softglass.glass.softGlass
@@ -103,18 +103,19 @@ fun Modifier.softGlassBackdrop(
                 if (sigma != null) glassBlurRadiusForSigma(sigma) else s.smallBlurRadius,
                 TileMode.Mirror,
             )
-            padding = 0f
             runtimeShaderEffect(
-                // key 只认字符串：尺寸不同必须分开，否则同帧多张卡的 uniform 会互相覆盖
+                // key 只认字符串：尺寸 / 外扩不同必须分开，否则同帧多张卡的 uniform 会互相覆盖
                 key = "NexioSoftGlassLiveCourseCard_" +
-                    "${size.width.toInt()}x${size.height.toInt()}",
+                    "${size.width.toInt()}x${size.height.toInt()}" +
+                    "_p${padding.toInt()}",
                 shaderString = SOFT_GLASS_LIVE_SHADER,
                 uniformShaderName = "content",
             ) {
-                applySoftGlass(
+                applySoftGlassLive(
                     style = s,
-                    width = size.width,
-                    height = size.height,
+                    panelWidth = size.width,
+                    panelHeight = size.height,
+                    padding = padding,
                     radiusPx = radiusPx,
                 )
             }

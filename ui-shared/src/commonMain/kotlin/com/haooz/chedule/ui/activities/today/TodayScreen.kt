@@ -1317,14 +1317,6 @@ fun TodayScreen(
                                 // 布局期补展开高度，避免组合期读 currentHeightPx
                                 .collapsibleTopInset(settingsScrollBehavior)
                         ) {
-                            if (isPageToday && holidayCountdownText != null) {
-                                Text(
-                                    text = holidayCountdownText,
-                                    fontSize = 14.sp,
-                                    color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
-                                )
-                            }
                             QuoteCard(
                                 pageDate = pageDate,
                                 todayCourses = if (isPageToday) pageCourses else emptyList(),
@@ -1332,6 +1324,7 @@ fun TodayScreen(
                                 surfaceOpacity = highlightCardOpacity,
                                 glassBackdrop = headerGlassBackdrop,
                                 glassStyle = headerGlassStyle,
+                                countdownText = if (isPageToday) holidayCountdownText else null,
                             )
                             if (isPageToday) {
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -2133,6 +2126,7 @@ private fun QuoteCard(
     surfaceOpacity: Float,
     glassBackdrop: GlassBackdrop? = null,
     glassStyle: SoftGlassStyle? = null,
+    countdownText: String? = null,
 ) {
     var scene by remember {
         mutableStateOf(
@@ -2174,6 +2168,15 @@ private fun QuoteCard(
                 fontWeight = FontWeight.Medium,
                 color = NexioTheme.colorScheme.onSurface,
             )
+            // 假期倒计时贴在格言下面，作为卡片内的一行辅助信息，不再单独占一块顶部空间。
+            if (countdownText != null) {
+                Text(
+                    text = countdownText,
+                    fontSize = 12.sp,
+                    color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
     }
 }
@@ -2291,17 +2294,6 @@ private fun TodayFixedHeader(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 日期归顶栏小标题，这里只留倒计时（没有就整块不占位）
-        if (countdownText != null) {
-            Text(
-                text = countdownText,
-                fontSize = 14.sp,
-                color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                modifier = Modifier
-                    .padding(horizontal = horizontalPadding)
-                    .padding(start = 12.dp, top = 8.dp),
-            )
-        }
         Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
             QuoteCard(
                 pageDate = pageDate,
@@ -2310,6 +2302,7 @@ private fun TodayFixedHeader(
                 surfaceOpacity = surfaceOpacity,
                 glassBackdrop = glassBackdrop,
                 glassStyle = glassStyle,
+                countdownText = countdownText,
             )
         }
         if (showAssistant && assistant != null) {

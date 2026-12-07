@@ -1167,12 +1167,19 @@ internal fun UpdateChangelogMorphLayer(
             }
         }
 
+        val flipBleedPx = minOf(
+            startLeft,
+            screenWidth - (startLeft + cardWidth),
+        ).coerceAtLeast(0f).coerceAtMost(with(densityScope) { 24.dp.toPx() })
+        val flipBleedDp = with(densityScope) { flipBleedPx.toDp() }
+        val flipLayerWidthDp = with(densityScope) { (cardWidth + flipBleedPx * 2).toDp() }
+
         // 正面：压在遮罩与日志页之上，避免下潜时被遮挡。
         if (!frontCardGone) {
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(startLeft.roundToInt(), startTop.roundToInt()) }
-                    .size(cardWidthDp, cardHeightDp)
+                    .offset { IntOffset((startLeft - flipBleedPx).roundToInt(), startTop.roundToInt()) }
+                    .size(flipLayerWidthDp, cardHeightDp)
                     .onGloballyPositioned {
                         onCardReady()
                     }
@@ -1203,17 +1210,20 @@ internal fun UpdateChangelogMorphLayer(
                         onClick = onClose,
                     )
             ) {
-                HeroCardFace(highlighted = origin.hasUpdate, replayEnter = false) { glass ->
-                    HeroCardFront(
-                        version = origin.version,
-                        entry = origin.entry,
-                        hasUpdate = origin.hasUpdate,
-                        checking = origin.checking,
-                        glass = glass,
-                        animateIn = false,
-                        onOpenChangelog = onClose,
-                        onOpenUpdate = {},
-                    )
+                // 内层按原卡片宽度排版，外层多出来的横向余量只供弯曲绘制。
+                Box(modifier = Modifier.padding(horizontal = flipBleedDp).fillMaxSize()) {
+                    HeroCardFace(highlighted = origin.hasUpdate, replayEnter = false) { glass ->
+                        HeroCardFront(
+                            version = origin.version,
+                            entry = origin.entry,
+                            hasUpdate = origin.hasUpdate,
+                            checking = origin.checking,
+                            glass = glass,
+                            animateIn = false,
+                            onOpenChangelog = onClose,
+                            onOpenUpdate = {},
+                        )
+                    }
                 }
             }
         }

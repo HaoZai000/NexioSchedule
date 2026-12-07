@@ -606,7 +606,7 @@ enum AppL10n {
         "优化页面转场的黑幕与圆角表现，层级过渡更自然": Entry(en: "Improve transition scrim and corner radii for more natural depth changes", tw: "最佳化頁面轉場的黑幕與圓角表現，層級過渡更自然", hk: "優化頁面轉場的黑幕與圓角表現，層級過渡更自然", ja: "ページ遷移時の暗幕と角丸の表現を改善し、階層の切り替わりをより自然にしました"),
         "优化顶栏回弹时的材质显示效果": Entry(en: "Improve material appearance during top bar overscroll", tw: "最佳化頂欄回彈時的材質顯示效果", hk: "優化頂欄回彈時的材質顯示效果", ja: "トップバーの跳ね返り時のマテリアル表示を改善"),
         "优化顶部下拉菜单（课表切换 / 课表外观 / 跳转周数）的回弹与高光": Entry(en: "Improve overscroll and highlight of top dropdowns (timetable switch / appearance / week jump)", tw: "最佳化頂部下拉選單（課表切換 / 課表外觀 / 跳轉週數）的回彈與高光", hk: "優化頂部下拉菜單（課表切換 / 課表外觀 / 跳轉週數）的回彈與高光", ja: "上部のドロップダウンメニュー（時間割切り替え／時間割の外観／週移動）のスクロール反発とハイライトを改善"),
-        "会尽快查看。单号 %s": Entry(en: "We'll take a look soon. ID %s", tw: "會盡快檢視。單號 %s", hk: "會盡快查看。單號 %s", ja: "できるだけ早く確認します。番号 %s"),
+        "单号 %s": Entry(en: "ID %s", tw: "單號 %s", hk: "單號 %s", ja: "番号 %s"),
         "传输中断（第 %d 片）": Entry(en: "Transfer interrupted (chunk %d)", tw: "傳輸中斷（第 %d 片）", hk: "傳輸中斷（第 %d 片）", ja: "転送が中断されました（チャンク %d）"),
         "位置服务": Entry(en: "Location services", tw: "位置服務", hk: "位置服務", ja: "位置情報サービス"),
         "低": Entry(en: "Low", tw: "低", hk: "低", ja: "低"),
