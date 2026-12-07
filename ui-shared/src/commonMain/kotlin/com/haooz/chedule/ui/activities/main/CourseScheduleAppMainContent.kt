@@ -607,10 +607,27 @@ internal fun CourseScheduleAppMainContent(
             }
             // 无材质档不挂底栏加层；「更多」菜单采的是页面内组合层，也不需要它
             val overlayGlassActive = otherGlassActive && !AppMaterialSettings.isNoneTier()
+            // 添加课程弹窗采整屏（含顶栏/底栏）：只在它显示期间挂全屏采样层，退场延时内保留。
+            var addCourseGlassActive by remember { mutableStateOf(showAddDialog) }
+            if (showAddDialog && !addCourseGlassActive) addCourseGlassActive = true
+            LaunchedEffect(showAddDialog) {
+                if (showAddDialog) return@LaunchedEffect
+                delay(OVERLAY_GLASS_RELEASE_DELAY_MS.milliseconds)
+                addCourseGlassActive = false
+            }
             val scaffoldContent = @Composable {
                 Scaffold(
                     modifier = Modifier
-                        .consumeWindowInsets(PaddingValues(top = nativeBarInset)),
+                        .consumeWindowInsets(PaddingValues(top = nativeBarInset))
+                        .then(
+                            if (addCourseGlassActive && !AppMaterialSettings.isNoneTier()) {
+                                Modifier.layerBackdrop(
+                                    fullScreenBackdrop,
+                                    recordKey = liquidGlassRecordKey,
+                                    mustRecord = liquidGlassMustRecord,
+                                )
+                            } else Modifier
+                        ),
                     bottomBar = {
                         // 平板导航在叠层；这里不占 Scaffold bottomBar，避免全屏挡住内容滚动。
                         // 沉浸模式整条不渲染，Scaffold 自动不留底部空位。

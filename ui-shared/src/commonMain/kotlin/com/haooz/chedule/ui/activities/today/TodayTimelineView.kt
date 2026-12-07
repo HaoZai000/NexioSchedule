@@ -50,6 +50,9 @@ import com.haooz.chedule.ui.activities.classschedule.rememberAppMinuteClock
 import com.haooz.chedule.ui.activities.classschedule.rememberTimelinePlacement
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
+import com.haooz.softglass.glass.SoftGlassStyle
 import kotlin.math.roundToInt
 
 /** 今日页时间轴的刻度列宽：与课表页手机端一致，两页观感对齐。 */
@@ -75,6 +78,11 @@ internal data class TodayTimelineStyle(
     val showTeacher: Boolean = true,
     // 以下与课表页 CourseCard 一一对应：今日页时间轴直接复用同一张卡的外观
     val softGlassSurface: SoftGlassSurface? = null,
+    /** 课程卡实时采样源：壁纸 + 只录刻度骨架的那一层。 */
+    val glassBackdrop: GlassBackdrop? = null,
+    val glassStyle: SoftGlassStyle? = null,
+    /** 只录刻度骨架的层，挂在 TimelineAxis 内部；课程卡在层外采样它。 */
+    val gridBackdrop: LayerBackdrop? = null,
     val cardAlpha: Float = 0.12f,
     val cardSurfaceAlpha: Float = 0.34f,
     val solidBackingColor: Color? = null,
@@ -325,6 +333,7 @@ internal fun TodayTimelineSection(
         nowMinuteState = appMinuteClock.minute,
         isDark = style.isDark,
         modifier = modifier,
+        gridBackdrop = style.gridBackdrop,
     ) {
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             // 空白点击层：卡片自己消费点击，这里只接落在空时段上的点
@@ -483,6 +492,8 @@ private fun TodayTimelineCardLayer(
                     cardHeightDp = heightDp,
                     isTablet = style.isTablet,
                     softGlassSurface = style.softGlassSurface,
+                    glassBackdrop = style.glassBackdrop,
+                    glassStyle = style.glassStyle,
                     cardAlpha = style.cardAlpha,
                     cardSurfaceAlpha = style.cardSurfaceAlpha,
                     solidBackingColor = style.solidBackingColor,
@@ -523,6 +534,8 @@ private fun TodayTimelineCard(
         isCourseCancelled = style.isCourseCancelled,
         customCardHeightDp = heightDp,
         softGlassSurface = style.softGlassSurface,
+        glassBackdrop = style.glassBackdrop,
+        glassStyle = style.glassStyle,
         cardAlpha = style.cardAlpha,
         cardSurfaceAlpha = style.cardSurfaceAlpha,
         solidBackingColor = style.solidBackingColor,

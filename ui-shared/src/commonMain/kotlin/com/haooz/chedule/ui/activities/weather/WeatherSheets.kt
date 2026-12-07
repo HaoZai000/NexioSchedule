@@ -36,7 +36,6 @@ import com.haooz.chedule.i18n.WeatherStr
 import com.haooz.chedule.ui.activities.today.weatherIconRes
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.chedule.ui.components.text.material.Text as Text
-import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.weather.AirQuality
 import com.haooz.chedule.weather.WeatherDay
@@ -52,6 +51,7 @@ import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
+import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
 import com.haooz.nexioui.blurbottomsheet.LocalBlurBottomSheetContentExpanded
 import com.haooz.nexioui.blurbottomsheet.LocalSheetContentBackdrop
@@ -77,6 +77,7 @@ internal fun WeatherSheetHost(
     target: WeatherSheetTarget?,
     snapshot: WeatherSnapshot,
     onDismiss: () -> Unit,
+    liquidGlassBackdrop: GlassBackdrop? = null,
 ) {
     val hold = remember { arrayOfNulls<WeatherSheetTarget>(1) }
     if (target != null) hold[0] = target
@@ -125,6 +126,7 @@ internal fun WeatherSheetHost(
         BlurBottomSheet(
             show = target != null,
             title = title,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             dimBackground = true,
             onDismissRequest = onDismiss,
             startAction = closeAction,
@@ -139,11 +141,10 @@ internal fun WeatherSheetHost(
 private val SHEET_PHONE_TOP_BAR = 76.dp
 private val SHEET_TABLET_TOP_BAR = 74.dp
 
-// sheet 内卡片底色与其它面板一致：莫奈取 surfaceContainerHigh，非莫奈沿用硬编码。
+// sheet 内卡片底色与所有 bottom sheet 卡片统一。
 @Composable
 internal fun weatherSheetCardColors() = CardDefaults.defaultColors(
-    color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-    else if (isAppDarkTheme()) Color(0xFF303030) else Color(0xFFFFFFFF),
+    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
     contentColor = NexioTheme.colorScheme.onSurface,
 )
 

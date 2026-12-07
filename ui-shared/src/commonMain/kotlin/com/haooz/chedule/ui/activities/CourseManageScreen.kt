@@ -504,7 +504,7 @@ fun CourseManageScreen(
                                             .continuousClip(8.dp)
                                             .background(
                                                 if (isCustomColor) Color(newCourseColor).copy(alpha = if (isDark) 0.22f else 0.16f)
-                                                else if (isDark) ComposeColor(0xFF424242) else ComposeColor(0xFFF0F0F0)
+                                                else if (isDark) ComposeColor.White.copy(alpha = 0.06f) else ComposeColor.Black.copy(alpha = 0.04f)
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {

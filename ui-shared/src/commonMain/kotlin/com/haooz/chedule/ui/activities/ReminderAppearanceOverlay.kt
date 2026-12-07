@@ -458,10 +458,9 @@ private fun ReminderAppearancePanel(
     } else {
         DropdownDefaults.dropdownColors()
     }
-    // 卡片配色跟 bottomsheet 一致：莫奈比面板底亮一档，其余沿用硬编码。
+    // 卡片配色跟所有 bottom sheet 统一。
     val cardColors = CardDefaults.defaultColors(
-        color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-        else if (isAppDarkTheme()) Color(0xFF303030) else Color(0xFFFFFFFF),
+        color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
         contentColor = NexioTheme.colorScheme.onSurface,
     )
 

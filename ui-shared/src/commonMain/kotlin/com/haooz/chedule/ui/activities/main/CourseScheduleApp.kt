@@ -294,6 +294,9 @@ fun CourseScheduleApp(
                 mainContentBackdrop, bottomBarSampleBackdrop, backToNowSampleBackdrop
             )
         }
+        // 整屏采样层：挂在 Scaffold 外壳上，录下顶栏 + 页内容 + 底栏的合成画面。
+        // 给需要采到顶栏的弹窗用；只在对应弹窗期间挂载录制，平时不产生全屏 blit。
+        fullScreenBackdrop = rememberLayerBackdrop()
 
         // ── 4. 数据订阅 ──
         // 这些 collect 必须留在根组合：子组合读 state 的普通字段，靠这里的重组带新值。

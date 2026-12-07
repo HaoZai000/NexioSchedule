@@ -69,6 +69,8 @@ import com.haooz.chedule.ui.components.scheduleRevealLayer
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -571,6 +573,11 @@ internal fun TimelineAxis(
     isDark: Boolean,
     modifier: Modifier = Modifier,
     glassBehindCards: @Composable (Modifier) -> Unit = {},
+    /**
+     * 只录刻度骨架的采样层。课程卡在层外，采样「壁纸 + 刻度」不会把自己的 RenderNode 录进去。
+     * 课表页不传，今日页传页面提供的那一层。
+     */
+    gridBackdrop: LayerBackdrop? = null,
     /** 特殊时间块横带层（只读）；盖在横线之上、课程卡之下。默认空。 */
     specialBands: @Composable () -> Unit = {},
     columns: @Composable RowScope.() -> Unit,
@@ -593,42 +600,49 @@ internal fun TimelineAxis(
     val gapPx = with(density) { 2.dp.toPx() }
     val hairlinePx = with(density) { 1.dp.toPx() }.coerceAtLeast(1f)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(gridHeight)
-            // 每小时一条极淡横线 + 时间列右缘的主轴，卡片压在它们之上
-            .drawBehind {
-                // 最上方封边：窗口起点那条 hourLine 落在 y=0，下面的循环会跳过，单独补一条
-                drawLine(
-                    color = hourLineColor,
-                    start = Offset(sectionWidthPx + gapPx, hairlinePx / 2f),
-                    end = Offset(size.width, hairlinePx / 2f),
-                    strokeWidth = hairlinePx,
-                )
-                var hour = layout.windowStart / 60
-                while (hour <= layout.windowEnd / 60) {
-                    // 末尾 24:00 落在 size.height 上，笔画会被切一半：收进半个线宽内
-                    val y = ((hour * 60 - layout.windowStart) * MinuteHeight.toPx())
-                        .coerceAtMost(size.height - hairlinePx / 2f)
-                    if (y > hairlinePx) {
+    Box(modifier = modifier.fillMaxWidth().height(gridHeight)) {
+        // 刻度骨架单独录一层，课程卡是它的兄弟节点：卡片采样刻度不会形成 RenderNode 环。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (gridBackdrop != null) Modifier.layerBackdrop(gridBackdrop) else Modifier)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 每小时一条极淡横线 + 时间列右缘的主轴，卡片压在它们之上
+                    .drawBehind {
+                        // 最上方封边：窗口起点那条 hourLine 落在 y=0，下面的循环会跳过，单独补一条
                         drawLine(
                             color = hourLineColor,
-                            start = Offset(sectionWidthPx + gapPx, y),
-                            end = Offset(size.width, y),
+                            start = Offset(sectionWidthPx + gapPx, hairlinePx / 2f),
+                            end = Offset(size.width, hairlinePx / 2f),
+                            strokeWidth = hairlinePx,
+                        )
+                        var hour = layout.windowStart / 60
+                        while (hour <= layout.windowEnd / 60) {
+                            // 末尾 24:00 落在 size.height 上，笔画会被切一半：收进半个线宽内
+                            val y = ((hour * 60 - layout.windowStart) * MinuteHeight.toPx())
+                                .coerceAtMost(size.height - hairlinePx / 2f)
+                            if (y > hairlinePx) {
+                                drawLine(
+                                    color = hourLineColor,
+                                    start = Offset(sectionWidthPx + gapPx, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = hairlinePx,
+                                )
+                            }
+                            hour++
+                        }
+                        drawLine(
+                            color = railColor,
+                            start = Offset(sectionWidthPx, 0f),
+                            end = Offset(sectionWidthPx, size.height),
                             strokeWidth = hairlinePx,
                         )
                     }
-                    hour++
-                }
-                drawLine(
-                    color = railColor,
-                    start = Offset(sectionWidthPx, 0f),
-                    end = Offset(sectionWidthPx, size.height),
-                    strokeWidth = hairlinePx,
-                )
-            }
-    ) {
+            )
+        }
         // 玻璃在横线之后、卡片之前：卡片表面是半透明的，玻璃若画在整页最底层，横线会透出来
         glassBehindCards(Modifier.fillMaxWidth().height(gridHeight))
         // 特殊时间块横带：整段按时间定位，与课程卡同一尺度
@@ -667,7 +681,7 @@ internal fun TimelineAxis(
         if (nowAlpha > 0.01f) {
             Box(
                 modifier = Modifier
-                    .matchParentSize()
+                    .fillMaxSize()
                     // 稳态不挂图层：这是一个整天高的 Box，能省则省
                     .then(
                         if (nowAlpha < 1f) Modifier.graphicsLayer { alpha = nowAlpha } else Modifier

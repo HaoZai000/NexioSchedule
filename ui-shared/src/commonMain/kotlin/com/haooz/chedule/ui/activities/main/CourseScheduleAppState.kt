@@ -146,6 +146,8 @@ class CourseScheduleAppState {
     lateinit var backToNowSampleBackdrop: LayerBackdrop
     /** [mainContentBackdrop] + 底栏（+ 悬浮钮）= 比底栏高一层的采样层，供 OverlayDialog 使用。 */
     lateinit var overlayGlassBackdrop: GlassBackdrop
+    /** 整屏采样层：顶栏 + 页内容 + 底栏的合成画面，供需要采到顶栏的弹窗（添加课程）使用。 */
+    lateinit var fullScreenBackdrop: LayerBackdrop
     lateinit var windowInfo: WindowInfo
     lateinit var densityProvider: Density
     lateinit var morphLayerLayoutDirection: LayoutDirection

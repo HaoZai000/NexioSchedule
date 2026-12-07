@@ -330,7 +330,7 @@ fun ShiftScheduleScreen(
                     pressFeedbackType = PressFeedbackType.None,
                     showIndication = true,
                     colors = CardDefaults.defaultColors(
-                        color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+                        color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
                         contentColor = NexioTheme.colorScheme.onSurface
                     )
                 ) {

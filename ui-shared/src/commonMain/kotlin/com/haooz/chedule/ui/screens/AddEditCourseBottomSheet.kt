@@ -64,6 +64,7 @@ import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.checkbox.Checkbox
+import com.haooz.nexioui.checkbox.CheckboxDefaults
 import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.numberpicker.NumberPicker
 import com.haooz.nexioui.button.FlatTextButton
@@ -238,12 +239,15 @@ fun AddEditCourseBottomSheet(
         contentRevealing = false
     }
 
-    // 4 张卡共用一套配色，别各建一次。卡底色莫奈下取 surfaceContainerHigh（比 sheet 底亮一档，
-    // 与 DayColumn 待放格同一套）；非莫奈保持原硬编码。
+    // 4 张卡共用一套配色，别各建一次；与所有 bottom sheet 卡片统一。
     val sheetCardColors = CardDefaults.defaultColors(
-        color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-        else if (isAppDarkTheme()) Color(0xFF303030) else Color(0xFFFFFFFF),
+        color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
         contentColor = NexioTheme.colorScheme.onSurface
+    )
+    // checkbox 未选中底色与分段滑块 idleColor 同步的半透明材质态。
+    val sheetCheckboxColors = CheckboxDefaults.colors(
+        uncheckedBackgroundColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
+        disabledUncheckedBackgroundColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
     )
 
     val conflictHintText = conflictHints.joinToString("\n") { hint ->
@@ -409,6 +413,7 @@ fun AddEditCourseBottomSheet(
                         Checkbox(
                             state = if (isCustomTime) ToggleableState.On else ToggleableState.Off,
                             onClick = { isCustomTime = !isCustomTime },
+                            colors = sheetCheckboxColors,
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
@@ -425,9 +430,8 @@ fun AddEditCourseBottomSheet(
                         for (day in 1..7) {
                             val isSelected = day == dayOfWeek
                             val bgColor = if (isSelected) NexioTheme.colorScheme.primary
-                                // 未选中格子底：莫奈下 surfaceContainerHighest（比分组卡再亮一档）
-                                else if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHighest
-                                else if (isDark) Color(0xFF363636) else Color(0xFFF2F2F2)
+                                // 未选中格子底：与分段滑块 idleColor 同步的半透明材质态
+                                else if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f)
                             // 选中格文字：primary 底上的对色取 onPrimary（莫奈下 primary 亮度不定，
                             // 死白对比可能不足）；非莫奈时 onPrimary 即白，行为不变
                             val textColor = if (isSelected) NexioTheme.colorScheme.onPrimary
@@ -558,6 +562,7 @@ fun AddEditCourseBottomSheet(
                                             }
                                         }
                                     },
+                                    colors = sheetCheckboxColors,
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -590,6 +595,7 @@ fun AddEditCourseBottomSheet(
                                             }
                                         }
                                     },
+                                    colors = sheetCheckboxColors,
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -622,6 +628,7 @@ fun AddEditCourseBottomSheet(
                                             }
                                         }
                                     },
+                                    colors = sheetCheckboxColors,
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -700,6 +707,7 @@ fun AddEditCourseBottomSheet(
             dimBackground = true,
             onDismissRequest = onDismissRequest,
             onSheetContentBackdropCreated = { sheetContentBackdropHolder.value = it },
+            liquidGlassBackdrop = liquidGlassBackdrop,
             startAction = startAction,
             endAction = endAction,
         ) {
@@ -712,6 +720,7 @@ fun AddEditCourseBottomSheet(
             dimBackground = true,
             onDismissRequest = onDismissRequest,
             onSheetContentBackdropCreated = { sheetContentBackdropHolder.value = it },
+            liquidGlassBackdrop = liquidGlassBackdrop,
             startAction = startAction,
             endAction = endAction,
             contentRecordKey = contentRecordKey,

@@ -13,6 +13,8 @@ import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.glass.SoftGlassStyle
 
 /**
  * 时间轴上的日程卡：直接复用课表那张 `CourseCard`，版式 / 玻璃 / 配色全部同源。
@@ -33,6 +35,8 @@ internal fun AgendaTimelineCard(
     modifier: Modifier = Modifier,
     isTablet: Boolean = false,
     softGlassSurface: SoftGlassSurface? = null,
+    glassBackdrop: GlassBackdrop? = null,
+    glassStyle: SoftGlassStyle? = null,
     cardAlpha: Float = 0.12f,
     cardSurfaceAlpha: Float = 0.34f,
     solidBackingColor: Color? = null,
@@ -57,6 +61,8 @@ internal fun AgendaTimelineCard(
         customCardHeightDp = cardHeightDp,
         isDark = isDark,
         softGlassSurface = softGlassSurface,
+        glassBackdrop = glassBackdrop,
+        glassStyle = glassStyle,
         cardAlpha = cardAlpha,
         cardSurfaceAlpha = cardSurfaceAlpha,
         solidBackingColor = solidBackingColor,

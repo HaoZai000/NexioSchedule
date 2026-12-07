@@ -695,6 +695,7 @@ fun HolidaySettingsScreen(
 
     EntryEditDialog(
         show = showDialog,
+        liquidGlassBackdrop = liquidGlassBackdrop,
         dialogTitle = if (editingEntry == null) {
             if (dialogType == HolidayManager.TYPE_HOLIDAY) {
                 HolidayStr.addHoliday()
@@ -809,6 +810,7 @@ fun HolidaySettingsScreen(
 
     TeachingWeekRuleEditDialog(
         show = showTeachingWeekRuleDialog,
+        liquidGlassBackdrop = liquidGlassBackdrop,
         isEditing = editingTeachingWeekRuleIndex >= 0,
         firstWeek = firstOriginalWeek,
         firstWeekSummary = HolidayStr.originalWeekN(firstOriginalWeek) + " · " + formatDateRange(firstOriginalWeek, 1, 7),
@@ -953,6 +955,7 @@ private fun TeachingWeekRuleEditDialog(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    liquidGlassBackdrop: GlassBackdrop? = null,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val isTablet = isTabletWidth()
@@ -999,10 +1002,8 @@ private fun TeachingWeekRuleEditDialog(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(0.dp),
                 colors = CardDefaults.defaultColors(
-                    // 卡底色：莫奈取色下跟随 surfaceContainerHigh（比 sheet 底亮一档，
-                    // 与 AddEditCourseBottomSheet / AddCourseDialog 同一套）；非莫奈保持原硬编码
-                    color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-                    else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+                    // 卡底色与所有 bottom sheet 卡片统一
+                    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
                     contentColor = NexioTheme.colorScheme.onSurface,
                 ),
             ) {
@@ -1025,9 +1026,8 @@ private fun TeachingWeekRuleEditDialog(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(0.dp),
                 colors = CardDefaults.defaultColors(
-                    // 同上：莫奈取色下跟随 surfaceContainerHigh
-                    color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-                    else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+                    // 同上：与所有 bottom sheet 卡片统一
+                    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
                     contentColor = NexioTheme.colorScheme.onSurface,
                 ),
             ) {
@@ -1103,6 +1103,7 @@ private fun TeachingWeekRuleEditDialog(
         BlurBottomSheetTablet(
             show = show,
             title = if (isEditing) HolidayStr.editReorgRule() else HolidayStr.addReorgRule(),
+            liquidGlassBackdrop = liquidGlassBackdrop,
             dimBackground = true,
             onDismissRequest = onDismiss,
             startAction = startAction,
@@ -1130,6 +1131,7 @@ private fun TeachingWeekRuleEditDialog(
         BlurBottomSheet(
             show = show,
             title = if (isEditing) HolidayStr.editReorgRule() else HolidayStr.addReorgRule(),
+            liquidGlassBackdrop = liquidGlassBackdrop,
             dimBackground = true,
             onDismissRequest = onDismiss,
             startAction = startAction,
@@ -1178,9 +1180,8 @@ private fun TeachingWeekRulePreviewCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(0.dp),
         colors = CardDefaults.defaultColors(
-            // 卡底色：莫奈取色下跟随 surfaceContainerHigh（本组件只在 sheet 内使用）
-            color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-            else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+            // 卡底色与所有 bottom sheet 卡片统一（本组件只在 sheet 内使用）
+            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
             contentColor = NexioTheme.colorScheme.onSurface,
         ),
     ) {
@@ -1952,13 +1953,13 @@ private fun EntryEditDialog(
     onDeleteClick: () -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
+    liquidGlassBackdrop: GlassBackdrop? = null,
 ) {
     val isHoliday = dialogType == HolidayManager.TYPE_HOLIDAY
     val hapticFeedback = LocalHapticFeedback.current
     val isTablet = isTabletWidth()
     val isDark = NexioTheme.colorScheme.background.luminance() < 0.5f
-    val cardColor = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-    else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF)
+    val cardColor = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f)
     val canSave = name.isNotBlank()
 
     // 顶栏按钮：左 × 取消，右 ✓ 保存。backdrop 取 LocalSheetContentBackdrop，否则顶栏是实心色块。
@@ -2001,27 +2002,13 @@ private fun EntryEditDialog(
     }
     val contentScroll = rememberScrollState()
     val sheetContent: @Composable () -> Unit = {
-        // 一字段一块：控件放 Card，标题走 SmallTitle。
-        //
-        // 两层 Column：外层管块间 12dp，内层管标题与卡片（间距 0，避免标题浮空）。
-        //
-        // 左对齐：外层 16dp + 标题 12dp = 28dp，与卡片内文字 padding 一致。
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Card(
+            TextField(
+                name,
+                onNameChange,
+                label = HolidayStr.nameLabel(),
                 modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(0.dp),
-                colors = CardDefaults.defaultColors(
-                    color = cardColor,
-                    contentColor = NexioTheme.colorScheme.onSurface,
-                ),
-            ) {
-                TextField(
-                    name,
-                    onNameChange,
-                    label = HolidayStr.nameLabel(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            )
 
             if (!isHoliday) {
                 Column {
@@ -2143,6 +2130,7 @@ private fun EntryEditDialog(
             show = show,
             title = dialogTitle,
             dimBackground = true,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             onDismissRequest = onDismiss,
             startAction = startAction,
             endAction = endAction,
@@ -2169,6 +2157,7 @@ private fun EntryEditDialog(
             show = show,
             title = dialogTitle,
             dimBackground = true,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             onDismissRequest = onDismiss,
             startAction = startAction,
             endAction = endAction,

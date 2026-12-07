@@ -93,6 +93,8 @@ import com.haooz.chedule.uishared.resources.icon_sunny
 import com.haooz.chedule.uishared.resources.icon_sunny_night
 import com.haooz.chedule.uishared.resources.icon_t_storm
 import com.haooz.chedule.ui.components.LocalSoftGlassSurface
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.time.Duration.Companion.milliseconds
@@ -781,6 +783,9 @@ fun TodayAssistantCard(
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
     surfaceOpacity: Float,
+    /** 今日页实时采样源；从 TodayAssistantCardData 透传，null 时走原静态壁纸。 */
+    glassBackdrop: GlassBackdrop? = null,
+    glassStyle: SoftGlassStyle? = null,
     /** 下课烟花（Android = FireworksOverlay，依赖 LocalContext/nanoTime）；null = 该端无此效果 */
     fireworksOverlay: (@Composable (trigger: Int, modifier: Modifier) -> Unit)? = null,
     /** 点击天气行进入天气详情页；null = 该端还没接详情页（此时整行不可点） */
@@ -881,7 +886,9 @@ fun TodayAssistantCard(
     Box(modifier = Modifier.fillMaxWidth()) {
         BlurCard(
             surfaceOpacity = surfaceOpacity,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            glassBackdrop = glassBackdrop,
+            glassStyle = glassStyle,
         ) {
             Column(
                 modifier = Modifier

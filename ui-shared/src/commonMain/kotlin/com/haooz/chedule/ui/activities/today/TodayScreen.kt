@@ -108,6 +108,7 @@ import com.haooz.chedule.ui.activities.main.MorePopupMenus
 import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
 import com.haooz.chedule.ui.activities.main.PageMoreMenuState
 import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
+import com.haooz.chedule.ui.activities.main.rememberScheduleGlassStyle
 import com.haooz.chedule.ui.activities.main.TodayTopBar
 import com.haooz.chedule.ui.activities.main.jumpToPageSmoothly
 import com.haooz.chedule.ui.screens.CourseExpandRequest
@@ -121,6 +122,7 @@ import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
 import com.haooz.chedule.ui.components.NestedHorizontalPagerBoundsState
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.PageSwitchState
+import com.haooz.chedule.ui.components.softGlassBackdrop
 import com.haooz.chedule.ui.components.tabletNavSamplingSignal
 import com.haooz.chedule.ui.components.LocalPageStartPadding
 import com.haooz.chedule.ui.components.pageTopExtra
@@ -148,6 +150,7 @@ import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.random.Random
@@ -191,6 +194,8 @@ class TodayAssistantCardData(
     val showClassroom: Boolean,
     val showTeacher: Boolean,
     val surfaceOpacity: Float,
+    val glassBackdrop: GlassBackdrop? = null,
+    val glassStyle: SoftGlassStyle? = null,
 )
 
 /**
@@ -290,6 +295,9 @@ fun BlurCard(
     captureOrder: Int = -1,
     /** 非空时在卡片左内缘画一道实色竖条（日程卡专用） */
     leftBarColor: Color? = null,
+    /** 实时采样源。只在采样层外的卡片上传，避免卡片采到自己的 RenderNode。 */
+    glassBackdrop: GlassBackdrop? = null,
+    glassStyle: SoftGlassStyle? = null,
     content: @Composable () -> Unit
 ) {
     val softGlass = LocalSoftGlassSurface.current
@@ -302,7 +310,8 @@ fun BlurCard(
     }
     val captureModifier = if (capture == null) Modifier else Modifier.courseCardCapture(capture)
     // 竖条画在内容之后，只占左边 3dp，文字已让开
-    val barShape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
+    val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
+    val barShape = shape
     val barModifier = if (leftBarColor == null) {
         Modifier
     } else {
@@ -315,19 +324,33 @@ fun BlurCard(
             }
     }
 
-    if (softGlass != null) {
-        val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
-        val density = LocalDensity.current
-        val glassOrigin = remember { arrayOf(Offset.Zero) }
-        val glassRadiusPx = with(density) { cornerRadius.toPx() }
-        val softGlassModifier = remember(softGlass, glassRadiusPx, density, glassRedraw) {
-            softGlass.modifier(
-                density = density,
-                origin = { glassOrigin[0] },
+    val density = LocalDensity.current
+    val glassOrigin = remember { arrayOf(Offset.Zero) }
+    val glassRadiusPx = with(density) { cornerRadius.toPx() }
+    val glassModifier: Modifier? = when {
+        glassBackdrop != null && glassStyle != null -> {
+            Modifier.softGlassBackdrop(
+                backdrop = glassBackdrop,
+                shape = shape,
+                style = glassStyle,
                 radiusPx = glassRadiusPx,
                 redraw = glassRedraw,
             )
         }
+        softGlass != null -> {
+            remember(softGlass, glassRadiusPx, density, glassRedraw) {
+                softGlass.modifier(
+                    density = density,
+                    origin = { glassOrigin[0] },
+                    radiusPx = glassRadiusPx,
+                    redraw = glassRedraw,
+                )
+            }
+        }
+        else -> null
+    }
+
+    if (glassModifier != null) {
         val flatSurfaceColor = remember(isDark, surfaceOpacity) {
             if (isDark) Color.Black.copy(alpha = surfaceOpacity)
             else Color.White.copy(alpha = surfaceOpacity)
@@ -339,7 +362,7 @@ fun BlurCard(
                 // Record inside the source clip so its live subtree cannot replace retained rows.
                 .then(transitionRecording)
                 .onGloballyPositioned { glassOrigin[0] = it.positionInWindow() }
-                .then(softGlassModifier)
+                .then(glassModifier)
                 .background(flatSurfaceColor, shape)
                 .then(barModifier)
         ) {
@@ -827,6 +850,44 @@ fun TodayScreen(
     val highlightCardOpacity = (p + CombinationDefaults.HIGHLIGHT_SURFACE_ALPHA_BONUS)
         .coerceIn(0f, 1f)
 
+    val nativeChromeInset = LocalHostNavigation.current
+        ?.takeIf { it.showsNativeTabBar && !isTablet }
+        ?.bottomBarInset?.toFloat()?.dp
+    val tabletHorizontalPadding = if (isTablet) 24.dp else 16.dp
+
+    // 内容层只录「卡片脚下的内容」：固定格言卡和课程卡都在层外，分别从各自的兄弟层采样。
+    val contentBackdrop = chrome?.contentBackdrop ?: rememberLayerBackdrop()
+    val glassLayersEnabled =
+        !com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier() && chrome != null
+    val wallpaperBackdrop = chrome?.wallpaperBackdrop
+    val chromeBackdrop: GlassBackdrop = if (wallpaperBackdrop != null) {
+        rememberCombinedBackdrop(wallpaperBackdrop, contentBackdrop)
+    } else {
+        contentBackdrop
+    }
+    // 没有壁纸时，采样层必须自己带上页面底色，否则玻璃采到的是透明空内容。
+    val pageSamplingBaseColorModifier =
+        if (wallpaperBackdrop == null && !useSharedWallpaper) {
+            Modifier.background(NexioTheme.colorScheme.surface)
+        } else {
+            Modifier
+        }
+    val glassStyle = rememberScheduleGlassStyle(effectiveAppearance)
+    val headerGlassBackdrop: GlassBackdrop? = if (glassLayersEnabled) chromeBackdrop else null
+    val headerGlassStyle: SoftGlassStyle? = if (glassLayersEnabled) glassStyle else null
+
+    // 时间轴刻度单独一层：课程卡是它的兄弟节点，采样时不会把自身 RenderNode 录进去。
+    val timelineGridBackdrop = rememberLayerBackdrop()
+    val timelineGlassBackdrop: GlassBackdrop? = if (glassLayersEnabled) {
+        if (wallpaperBackdrop != null) {
+            rememberCombinedBackdrop(wallpaperBackdrop, timelineGridBackdrop)
+        } else {
+            timelineGridBackdrop
+        }
+    } else {
+        null
+    }
+
     // 时间轴卡片走课表页那张 CourseCard：外观参数与课表页一一对应，字号额外 ×1.2。
     val timelineCardStyle = TodayTimelineStyle(
         isDark = todayIsDark,
@@ -835,6 +896,9 @@ fun TodayScreen(
         showClassroom = showClassroom,
         showTeacher = showTeacher,
         softGlassSurface = softGlassSurface,
+        glassBackdrop = timelineGlassBackdrop,
+        glassStyle = if (glassLayersEnabled) glassStyle else null,
+        gridBackdrop = timelineGridBackdrop,
         cardAlpha = effectiveAppearance.cardAlpha,
         cardSurfaceAlpha = AppMaterialSettings.cardSurfaceAlpha(
             effectiveAppearance.scheduleSurfaceAlpha(todayIsDark)
@@ -847,34 +911,10 @@ fun TodayScreen(
         cardTextColor = effectiveAppearance.cardTextColor,
         cardTextScale = effectiveAppearance.cardTextScale * 1.2f,
     )
-
-    val nativeChromeInset = LocalHostNavigation.current
-        ?.takeIf { it.showsNativeTabBar && !isTablet }
-        ?.bottomBarInset?.toFloat()?.dp
-    val tabletHorizontalPadding = if (isTablet) 24.dp else 16.dp
-
-    // 内容单独录一层（页面坐标）：顶栏/菜单在层外，采样「壁纸 + 本页内容」，
-    // 不会把自己的模糊带/按钮再录进去形成循环采样。
-    val contentBackdrop = chrome?.contentBackdrop ?: rememberLayerBackdrop()
-    val glassLayersEnabled =
-        !com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier() && chrome != null
-    val wallpaperBackdrop = chrome?.wallpaperBackdrop
-    val chromeBackdrop: GlassBackdrop = if (wallpaperBackdrop != null) {
-        rememberCombinedBackdrop(wallpaperBackdrop, contentBackdrop)
-    } else {
-        contentBackdrop
-    }
     val moreSlotTopPx = remember { mutableFloatStateOf(0f) }
     val moreMaterialAlpha = remember { mutableFloatStateOf(0f) }
     val pageRootCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val nestedPagerBounds = remember { NestedHorizontalPagerBoundsState() }
-    // 顶栏单独录一层：展开的「更多」菜单采「本页内容 + 本页顶栏」，不会采到自己
-    val topBarBackdrop = rememberLayerBackdrop()
-    val menuBackdrop = if (wallpaperBackdrop != null) {
-        rememberCombinedBackdrop(wallpaperBackdrop, contentBackdrop, topBarBackdrop)
-    } else {
-        rememberCombinedBackdrop(contentBackdrop, topBarBackdrop)
-    }
     // 这层只为「更多」菜单服务：菜单收起且展开动画归零就摘掉，不让顶栏每帧白录一层
     val topBarLayerWanted by remember(chrome?.moreMenu) {
         derivedStateOf {
@@ -882,19 +922,26 @@ fun TodayScreen(
             menu != null && (menu.show || menu.fraction.value > 0f)
         }
     }
+    // 顶栏与固定卡各录一层：菜单采「壁纸 + 本页滚动内容 + 顶栏 + 格言/助手卡」。
+    // 固定卡不在 contentBackdrop 里，必须单独补进菜单采样源，菜单才采得到它们。
+    val topBarBackdrop = rememberLayerBackdrop()
+    val headerBackdrop = rememberLayerBackdrop()
+    val menuBackdrop = if (wallpaperBackdrop != null) {
+        rememberCombinedBackdrop(
+            wallpaperBackdrop,
+            contentBackdrop,
+            topBarBackdrop,
+            headerBackdrop,
+        )
+    } else {
+        rememberCombinedBackdrop(contentBackdrop, topBarBackdrop, headerBackdrop)
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { pageRootCoords[0] = it }
     ) {
-    Box(Modifier.fillMaxSize().then(
-        if (glassLayersEnabled) {
-            // glassLayersEnabled 已经保证 chrome 非空，这里不用再判一次
-            Modifier.layerBackdrop(contentBackdrop, chrome.contentRecordKey, chrome.contentMustRecord)
-        } else {
-            Modifier
-        }
-    )) {
+    Box(Modifier.fillMaxSize()) {
     CompositionLocalProvider(
         LocalSoftGlassSurface provides softGlassSurface,
         LocalOverScrollState provides overScrollState,
@@ -941,6 +988,25 @@ fun TodayScreen(
                 val pageEdge =
                     if (page == pageState.currentPage) settingsScrollBehavior?.edge else null
                 val isActivePage = page == pageState.currentPage
+                // 只有当前页录内容层；固定卡片在层外，采样这层时不会成环。
+                val pageContentBackdropModifier =
+                    if (isActivePage && chrome != null && glassLayersEnabled) {
+                        Modifier.layerBackdrop(
+                            backdrop = contentBackdrop,
+                            recordKey = chrome.contentRecordKey,
+                            mustRecord = chrome.contentMustRecord,
+                        )
+                    } else {
+                        Modifier
+                    }
+                // 菜单采样层同样只能由当前页挂：邻页也挂同一个 backdrop 会让它的
+                // layerCoordinates / graphicsLayer 被最后一页抢走，菜单采不到当前固定卡。
+                val pageHeaderLayerModifier =
+                    if (isActivePage && glassLayersEnabled) {
+                        Modifier.layerBackdrop(headerBackdrop)
+                    } else {
+                        Modifier
+                    }
                 val pageListState = remember(page) {
                     LazyListState(
                         firstVisibleItemIndex = listScrollMemory.index,
@@ -1241,6 +1307,7 @@ fun TodayScreen(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .then(pageHeaderLayerModifier)
                                 .padding(
                                     top = paddingValues.calculateTopPadding() +
                                         CollapsibleTopAppBarDefaults.CollapsedHeight +
@@ -1262,7 +1329,9 @@ fun TodayScreen(
                                 pageDate = pageDate,
                                 todayCourses = if (isPageToday) pageCourses else emptyList(),
                                 sectionTimes = sectionTimes,
-                                surfaceOpacity = highlightCardOpacity
+                                surfaceOpacity = highlightCardOpacity,
+                                glassBackdrop = headerGlassBackdrop,
+                                glassStyle = headerGlassStyle,
                             )
                             if (isPageToday) {
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -1276,6 +1345,8 @@ fun TodayScreen(
                                         showClassroom = showClassroom,
                                         showTeacher = showTeacher,
                                         surfaceOpacity = highlightCardOpacity,
+                                        glassBackdrop = headerGlassBackdrop,
+                                        glassStyle = headerGlassStyle,
                                     )
                                 )
                             }
@@ -1285,6 +1356,8 @@ fun TodayScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .then(pageContentBackdropModifier)
+                                    .then(pageSamplingBaseColorModifier)
                                     .overScrollVertical(pageEdge),
                             ) {
                                 val density = LocalDensity.current
@@ -1379,6 +1452,8 @@ fun TodayScreen(
                                 state = pageListState,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .then(pageContentBackdropModifier)
+                                    .then(pageSamplingBaseColorModifier)
                                     .collapsibleTopInset(settingsScrollBehavior)
                                     .fillMaxHeight()
                                     .scrollEdge(pageListState, pageEdge)
@@ -1422,6 +1497,7 @@ fun TodayScreen(
                                 val density = LocalDensity.current
                                 val contentTop = topInset + with(density) { headerHeightPx.toDp() } + 12.dp
                                 val contentTopPx = with(density) { contentTop.toPx() }
+                                // 内容层挂在这里；下面的 TodayFixedHeader 是它的兄弟节点，不在层内。
                                 // 可见区 = 卡片下沿到屏幕底；「现在」摆在这段的中间
                                 val visiblePx = (constraints.maxHeight - contentTopPx).roundToInt()
                                 val minuteHeightPx = with(density) { MinuteHeight.toPx() }
@@ -1449,6 +1525,8 @@ fun TodayScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .then(pageContentBackdropModifier)
+                                        .then(pageSamplingBaseColorModifier)
                                         .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
                                         .then(
                                             if (settingsScrollBehavior != null) {
@@ -1522,9 +1600,14 @@ fun TodayScreen(
                                 showClassroom = showClassroom,
                                 showTeacher = showTeacher,
                                 surfaceOpacity = highlightCardOpacity,
+                                glassBackdrop = headerGlassBackdrop,
+                                glassStyle = headerGlassStyle,
                             ),
+                            glassBackdrop = headerGlassBackdrop,
+                            glassStyle = headerGlassStyle,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(pageHeaderLayerModifier)
                                 .offset(y = topInset)
                                 .zIndex(1f)
                                 .onGloballyPositioned { headerHeightPx = it.size.height }
@@ -1548,6 +1631,8 @@ fun TodayScreen(
                             LazyColumn(
                                 state = pageListState,
                                 modifier = Modifier
+                                    .then(pageContentBackdropModifier)
+                                    .then(pageSamplingBaseColorModifier)
                                     .collapsibleTopInset(settingsScrollBehavior)
                                     .fillMaxSize()
                                     .scrollEdge(pageListState, pageEdge)
@@ -1597,9 +1682,14 @@ fun TodayScreen(
                                 showClassroom = showClassroom,
                                 showTeacher = showTeacher,
                                 surfaceOpacity = highlightCardOpacity,
+                                glassBackdrop = headerGlassBackdrop,
+                                glassStyle = headerGlassStyle,
                             ),
+                            glassBackdrop = headerGlassBackdrop,
+                            glassStyle = headerGlassStyle,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(pageHeaderLayerModifier)
                                 .offset(y = topInset)
                                 .zIndex(1f)
                                 .onGloballyPositioned { headerHeightPx = it.size.height }
@@ -2040,7 +2130,9 @@ private fun QuoteCard(
     pageDate: LocalDate,
     todayCourses: List<Course>,
     sectionTimes: Map<Int, String>,
-    surfaceOpacity: Float
+    surfaceOpacity: Float,
+    glassBackdrop: GlassBackdrop? = null,
+    glassStyle: SoftGlassStyle? = null,
 ) {
     var scene by remember {
         mutableStateOf(
@@ -2071,7 +2163,9 @@ private fun QuoteCard(
 
     BlurCard(
         surfaceOpacity = surfaceOpacity,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
+        glassBackdrop = glassBackdrop,
+        glassStyle = glassStyle,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
@@ -2192,6 +2286,8 @@ private fun TodayFixedHeader(
     showAssistant: Boolean,
     assistant: (@Composable (TodayAssistantCardData) -> Unit)?,
     assistantData: TodayAssistantCardData,
+    glassBackdrop: GlassBackdrop? = null,
+    glassStyle: SoftGlassStyle? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2212,6 +2308,8 @@ private fun TodayFixedHeader(
                 todayCourses = todayCourses,
                 sectionTimes = sectionTimes,
                 surfaceOpacity = surfaceOpacity,
+                glassBackdrop = glassBackdrop,
+                glassStyle = glassStyle,
             )
         }
         if (showAssistant && assistant != null) {

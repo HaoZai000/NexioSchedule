@@ -219,6 +219,7 @@ fun AdapterSelectionBottomSheet(
             show = show,
             title = currentSchool?.name ?: "",
             dimBackground = true,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             onDismissRequest = onDismissRequest,
             startAction = startAction,
             contentRecordKey = contentRecordKey,

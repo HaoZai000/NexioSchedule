@@ -599,6 +599,18 @@ internal fun rememberGlassModifier(
     val density = LocalDensity.current
     val radiusPx = with(density) { cornerRadius.dp.toPx() }
 
+    // 实时采样优先：今日页卡片必须吃到「壁纸 + 刻度骨架」，不能退回静态壁纸。
+    if (glassBackdrop != null && glassStyle != null) {
+        return Modifier.softGlassBackdrop(
+            backdrop = glassBackdrop,
+            shape = cardShape,
+            style = glassStyle,
+            radiusPx = radiusPx,
+            redraw = redraw,
+            blurSigmaPx = blurSigmaPxOverride ?: glassStyle.smallBlurRadius,
+        )
+    }
+
     val staticModifier = remember(softGlassSurface, radiusPx, density, redraw) {
         softGlassSurface?.modifier(
             density = density,
@@ -615,16 +627,7 @@ internal fun rememberGlassModifier(
             },
         )
     }
-    if (staticModifier != null || glassBackdrop == null || glassStyle == null) return staticModifier
-    // 浮层走实时录制：采样它下面的真实像素，课程卡才能透过玻璃露出来
-    return Modifier.softGlassBackdrop(
-        backdrop = glassBackdrop,
-        shape = cardShape,
-        style = glassStyle,
-        radiusPx = radiusPx,
-        redraw = redraw,
-        blurSigmaPx = blurSigmaPxOverride ?: glassStyle.smallBlurRadius,
-    )
+    return staticModifier
 }
 
 /**

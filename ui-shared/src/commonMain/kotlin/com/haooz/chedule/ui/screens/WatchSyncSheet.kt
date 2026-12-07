@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.ui.components.text.miuix.Text
-import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.screenWidthDp
 import kotlinx.coroutines.launch
 import com.haooz.nexioui.card.Card
@@ -42,6 +41,7 @@ import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
+import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -81,14 +81,14 @@ fun WatchSyncSheet(
     scheduleName: String,
     controller: WatchSyncController,
     onDismiss: () -> Unit,
+    liquidGlassBackdrop: GlassBackdrop? = null,
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val isTablet = screenWidthDp() >= 600
-    // 与 bottomsheet 卡片同色：莫奈取 surfaceContainerHigh，其余沿用硬编码。
+    // 与所有 bottom sheet 卡片同色。
     val cardColors = CardDefaults.defaultColors(
-        color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-        else if (isAppDarkTheme()) Color(0xFF303030) else Color(0xFFFFFFFF),
+        color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
         contentColor = NexioTheme.colorScheme.onSurface,
     )
 
@@ -289,6 +289,7 @@ fun WatchSyncSheet(
             show = show,
             title = BackupStr.watchSyncTitle(),
             dimBackground = true,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             onDismissRequest = dismiss,
             contentRecordKey = contentRecordKey,
             contentMustRecord = contentMustRecord,

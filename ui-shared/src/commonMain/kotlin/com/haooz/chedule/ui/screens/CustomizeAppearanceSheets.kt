@@ -103,8 +103,7 @@ internal fun SheetCard(content: @Composable () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
         colors = CardDefaults.defaultColors(
-            color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh
-            else if (isAppDarkTheme()) Color(0xFF303030) else Color(0xFFFFFFFF),
+            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
             contentColor = NexioTheme.colorScheme.onSurface
         ),
     ) { content() }
@@ -193,6 +192,7 @@ internal fun CustomizeSheetHost(
             show = show,
             title = title,
             onDismissRequest = onDismiss,
+            liquidGlassBackdrop = fallbackBackdrop,
             startAction = startAction,
             contentRecordKey = contentRecordKey,
             contentMustRecord = contentMustRecord,

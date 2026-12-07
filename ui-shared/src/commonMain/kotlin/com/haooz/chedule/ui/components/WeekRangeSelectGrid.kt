@@ -67,7 +67,7 @@ fun WeekRangeSelectGrid(
     val primaryColor = NexioTheme.colorScheme.primary
     val outlineColor = NexioTheme.colorScheme.outline
     val onSurfaceSummaryColor = NexioTheme.colorScheme.onSurfaceVariantSummary
-    val defaultCardColor = if (isDark) Color(0xFF363636) else Color(0xFFF2F2F2)
+    val defaultCardColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f)
 
     val cellBounds = remember(totalWeeks) { arrayOfNulls<Rect>(totalWeeks) }
     var gridWidth by remember { mutableStateOf(0) }

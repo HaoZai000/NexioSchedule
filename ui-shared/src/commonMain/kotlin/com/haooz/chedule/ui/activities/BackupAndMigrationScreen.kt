@@ -605,6 +605,7 @@ fun BackupAndMigrationScreen(
         scheduleName = selectedExportSchedule,
         controller = watchSyncController,
         onDismiss = { showWatchSyncSheet = false },
+        liquidGlassBackdrop = liquidGlassBackdrop,
     )
 
     // 始终挂载、靠 show 驱动：避免 if 卸载导致关闭无退出动画

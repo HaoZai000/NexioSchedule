@@ -257,6 +257,8 @@ internal fun NexioIosMain(host: IosAppHost) {
                             showClassroom = d.showClassroom,
                             showTeacher = d.showTeacher,
                             surfaceOpacity = d.surfaceOpacity,
+                            glassBackdrop = d.glassBackdrop,
+                            glassStyle = d.glassStyle,
                             // 下课烟花是 Android 专有（LocalContext/nanoTime），iOS 不渲染
                             fireworksOverlay = null,
                             onOpenWeather = { router.navigate(AppRoute.Weather) },

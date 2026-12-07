@@ -579,6 +579,7 @@ fun WidgetCustomizeOverlay(
 
         WidgetCustomizeSheet(
             visible = showSheet,
+            liquidGlassBackdrop = glassBackdrop,
             themeMode = themeMode,
             onThemeModeChange = {
                 themeMode = it
@@ -719,6 +720,7 @@ private fun WidgetCustomizeSheet(
     hasWallpaper: Boolean,
     onHeightChange: (Float) -> Unit,
     onDismiss: () -> Unit,
+    liquidGlassBackdrop: GlassBackdrop? = null,
 ) {
     val isTablet = isTabletWidth()
     val contentScroll = rememberScrollState()
@@ -843,6 +845,7 @@ private fun WidgetCustomizeSheet(
         BlurBottomSheet(
             show = visible,
             title = SchedStr.customize(),
+            liquidGlassBackdrop = liquidGlassBackdrop,
             onDismissRequest = onDismiss,
             startAction = { SheetCloseButton(onClick = onDismiss) },
             contentRecordKey = contentRecordKey,

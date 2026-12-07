@@ -97,6 +97,7 @@ import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.math.sqrt
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -152,6 +153,16 @@ fun WeatherScreen(
         // 雨/雪/雷暴要把整页当贴图做折射：先录进 backdrop，再让 shader 叠回去
         val weatherBackdrop = rememberLayerBackdrop()
         val needsShaderPass = flowSpec.kind.needsShaderPass
+        // 弹窗玻璃要采到页面本身；采样层只在弹窗显示（含退场）或 shader pass 需要时挂载，
+        // 晴天常态不挂，避免多一层全屏逐帧 blit。
+        val sheetWanted = sheetTarget != null
+        var sheetGlassActive by remember { mutableStateOf(sheetWanted) }
+        if (sheetWanted) sheetGlassActive = true
+        LaunchedEffect(sheetWanted) {
+            if (sheetWanted) return@LaunchedEffect
+            delay(420.milliseconds)
+            sheetGlassActive = false
+        }
         val dropletRects = remember { CardDropletRects() }
         val listState = rememberLazyListState()
         val dropletCorner = with(LocalDensity.current) { 20.dp.toPx() }
@@ -163,7 +174,7 @@ fun WeatherScreen(
         }
         Box(modifier = Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalCardDropletRects provides dropletRects) {
-            WeatherBackdropHost(backdrop = weatherBackdrop.takeIf { needsShaderPass }) {
+            WeatherBackdropHost(backdrop = weatherBackdrop.takeIf { needsShaderPass || sheetGlassActive }) {
                 BgEffectBackgroundWithPreset(
                     // 天空流光本身就是常驻动效，可见时一直跑；被上层盖住后停掉，
                     // 否则动画循环会在后台继续每帧请求绘制。转场滑动期间也停，落定后相位接着走
@@ -272,12 +283,7 @@ fun WeatherScreen(
                             }
                         }
 
-                        // 面板压在最上层（含遮罩），必须在 LazyColumn 之后组合
-                        snapshot?.let { snap ->
-                            WeatherSheetHost(target = sheetTarget, snapshot = snap) { sheetTarget = null }
-                        }
-
-                        // 落雨雨丝：叠在卡片与面板之上，随后的 shader 会把它一起折射
+                        // 落雨雨丝：叠在卡片之上，随后的 shader 会把它一起折射
                         if (flowSpec.kind == WeatherFlowKind.Rain ||
                             flowSpec.kind == WeatherFlowKind.Thunder
                         ) {
@@ -303,6 +309,16 @@ fun WeatherScreen(
                 )
             }
             }
+            // 面板放在采样子树之外：weatherBackdrop 录的是 WeatherBackdropHost 的内容，
+            // 面板若留在其中会被自己采进去形成空采样。这里它在最上层，玻璃采到的是背景+卡片。
+            snapshot?.let { snap ->
+                WeatherSheetHost(
+                    target = sheetTarget,
+                    snapshot = snap,
+                    onDismiss = { sheetTarget = null },
+                    liquidGlassBackdrop = weatherBackdrop,
+                )
+            }
         }
     }
 }
@@ -312,7 +328,7 @@ fun WeatherScreen(
 private val CARD_H_PADDING = 18.dp
 
 /**
- * 页面录制壳：只有雨/雪/雷暴需要整页采样时才挂 `layerBackdrop`。
+ * 页面录制壳：雨/雪/雷暴的 shader pass，或底部面板显示（含退场）时才挂 `layerBackdrop`。
  *
  * Box 始终存在（只切换 modifier），这样天气现象变化时列表状态不会被重置。
  */
