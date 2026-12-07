@@ -57,6 +57,7 @@ import com.haooz.chedule.data.model.truncateAgendaTitle
 import com.haooz.chedule.ui.components.CardRevealSpec
 import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateNote
+import com.haooz.chedule.data.platform.AgendaCalendarBridge
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.util.todayLocalDate
@@ -86,6 +87,7 @@ import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.checkbox.Checkbox
+import com.haooz.nexioui.checkbox.CheckboxDefaults
 import com.haooz.nexioui.colorpalette.ColorPalette
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.PaddingValues
@@ -98,6 +100,7 @@ import com.haooz.nexioui.segmentedcontrol.SegmentedControl
 import com.haooz.nexioui.segmentedcontrol.SegmentedControlDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.Check
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.Delete
@@ -110,6 +113,7 @@ import com.haooz.nexioui.blurbottomsheet.LocalSheetContentBackdrop
 import com.haooz.nexioui.blurbottomsheet.LocalSheetTopBarMaterial
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.softglass.shape.continuousBorder
 import com.haooz.softglass.shape.continuousClip
 import com.haooz.chedule.ui.components.sheetContentBottomInset
@@ -267,8 +271,23 @@ fun AddCourseDialog(
     }
     var showAgendaDateDialog by remember(openKey) { mutableStateOf(false) }
     var showAgendaTimeDialog by remember(openKey) { mutableStateOf(false) }
+    // 提醒分两级：先选「不提醒 / 开始时 / 自定义」，自定义才进轮盘
+    var showAgendaReminderMenu by remember(openKey) { mutableStateOf(false) }
+    var showAgendaReminderDialog by remember(openKey) { mutableStateOf(false) }
     var showAgendaDeleteDialog by remember(openKey) { mutableStateOf(false) }
     var agendaTimeError by remember(openKey) { mutableStateOf(false) }
+    // 提醒轮盘的暂存值：数字 + 单位（0=分钟 1=小时 2=天），确定才写回表单
+    val initialReminder = remember(openKey) { reminderParts(agendaForm.reminderMinutes) }
+    var agendaTempReminderValue by remember(openKey) { mutableIntStateOf(initialReminder.first) }
+    var agendaTempReminderUnit by remember(openKey) { mutableIntStateOf(initialReminder.second) }
+    // 轮盘只从菜单的「自定义」进：菜单先收起，暂存值按当前值预置
+    val openReminderWheel: () -> Unit = {
+        val parts = reminderParts(agendaForm.reminderMinutes)
+        agendaTempReminderValue = parts.first
+        agendaTempReminderUnit = parts.second
+        showAgendaReminderMenu = false
+        showAgendaReminderDialog = true
+    }
     var agendaTempStartHour by remember(openKey) { mutableIntStateOf(parseTimeHour(agendaForm.startTime)) }
     var agendaTempStartMinute by remember(openKey) { mutableIntStateOf(parseTimeMinute(agendaForm.startTime)) }
     var agendaTempEndHour by remember(openKey) { mutableIntStateOf(parseTimeHour(agendaForm.endTime)) }
@@ -331,7 +350,7 @@ fun AddCourseDialog(
         SchedStr.overlapHint(hint.courseName, hint.weeks.sorted().joinToString("、"))
     }
 
-    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(21) }
+    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(22) }
     val contentMustRecord: () -> Boolean = remember(contentScroll, contentSnapshot) {
         {
             val now = arrayOf<Any?>(
@@ -342,6 +361,7 @@ fun AddCourseDialog(
                 // 日程模式换的是整屏内容，不并入比对的话玻璃采样层会停在上一屏
                 editorMode, agendaForm.title, agendaForm.note, agendaForm.date,
                 agendaForm.startTime, agendaForm.endTime, agendaForm.selectedColor,
+                agendaForm.reminderMinutes,
             )
             val changed = !now.contentEquals(contentSnapshot)
             if (changed) now.copyInto(contentSnapshot)
@@ -375,11 +395,25 @@ fun AddCourseDialog(
                         location = agendaForm.location.trim().truncateAgendaLocation(),
                         note = agendaForm.note.trim().truncateNote(),
                         color = agendaForm.selectedColor,
+                        reminderMinutes = agendaForm.reminderMinutes,
                         lastModified = Clock.System.now().toEpochMilliseconds(),
                     )
                     dismissKeyboard()
-                    onAgendaConfirm(item)
-                    onDismiss()
+                    // 日程要落进系统日历（提醒只能挂在日历事件上）：没授权就先要，拒了就不存。
+                    // 收键盘放在申请之前 —— 系统权限框弹出时键盘还托着会遮住对话框。
+                    if (AgendaCalendarBridge.supported && !AgendaCalendarBridge.hasPermission()) {
+                        AgendaCalendarBridge.requestPermission { granted ->
+                            if (granted) {
+                                onAgendaConfirm(item)
+                                onDismiss()
+                            } else {
+                                showToast(AgendaStr.calendarPermissionRequired())
+                            }
+                        }
+                    } else {
+                        onAgendaConfirm(item)
+                        onDismiss()
+                    }
                 }
             }
         } else if (form.name.isBlank()) {
@@ -485,6 +519,7 @@ fun AddCourseDialog(
                 agendaTimeError = false
                 showAgendaTimeDialog = true
             },
+            onShowAgendaReminderMenu = { showAgendaReminderMenu = true },
             onAgendaDeleteClick = { showAgendaDeleteDialog = true },
             onShowSectionDialog = {
                 tempStartSection = form.startSection
@@ -516,6 +551,7 @@ fun AddCourseDialog(
             show = show,
             title = sheetTitle,
             dimBackground = true,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             onDismissRequest = dismissSheet,
             header = sheetHeader,
             headerTopPadding = SheetHeaderTopPadding,
@@ -558,6 +594,7 @@ fun AddCourseDialog(
             show = show,
             title = sheetTitle,
             dimBackground = true,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             onDismissRequest = dismissSheet,
             header = sheetHeader,
             headerTopPadding = SheetHeaderTopPadding,
@@ -968,6 +1005,143 @@ fun AddCourseDialog(
         }
     }
 
+    // 提醒选择菜单：前两项是「选一个」的互斥项，用勾选；第三项要进下一级，用箭头。
+    // 「不提醒」独占一张卡 —— 它与下面两项不是同类：那两项都在回答「提前多久」。
+    OverlayDialog(
+        title = AgendaStr.reminder(),
+        show = showAgendaReminderMenu,
+        onDismissRequest = { showAgendaReminderMenu = false },
+        liquidGlassBackdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
+    ) {
+        AppNexioTheme(colors = appDialogColors) {
+            CompositionLocalProvider(LocalForcedDarkTheme provides isDark) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Card(modifier = Modifier.fillMaxWidth(), colors = dialogCardColors()) {
+                        ReminderChoiceRow(
+                            title = AgendaStr.reminderOff(),
+                            selected = agendaForm.reminderMinutes == null,
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                agendaForm.reminderMinutes = null
+                                showAgendaReminderMenu = false
+                            },
+                        )
+                    }
+                    Card(modifier = Modifier.fillMaxWidth(), colors = dialogCardColors()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            ReminderChoiceRow(
+                                title = AgendaStr.reminderAtStart(),
+                                selected = agendaForm.reminderMinutes == 0,
+                                onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    agendaForm.reminderMinutes = 0
+                                    showAgendaReminderMenu = false
+                                },
+                            )
+                            ArrowPreference(
+                                title = AgendaStr.reminderCustom(),
+                                endActions = {
+                                    // 已设了自定义值就显示出来，不然这一行看不出当前是多久
+                                    val custom = agendaForm.reminderMinutes
+                                    if (custom != null && custom != 0) {
+                                        Text(
+                                            text = agendaReminderText(custom),
+                                            fontSize = 14.5.sp,
+                                            color = NexioTheme.colorScheme.onSurfaceVariantActions,
+                                            textAlign = TextAlign.End,
+                                        )
+                                    }
+                                },
+                                onClick = openReminderWheel,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    OverlayDialog(
+        title = AgendaStr.reminder(),
+        show = showAgendaReminderDialog,
+        onDismissRequest = { showAgendaReminderDialog = false },
+        liquidGlassBackdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
+    ) {
+        AppNexioTheme(colors = appDialogColors) {
+            CompositionLocalProvider(LocalForcedDarkTheme provides isDark) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // 左数字、右单位：两个轮盘都换档，范围随单位变（分钟 60 档、小时 24 档、天 30 档）
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        NumberPicker(
+                            value = agendaTempReminderValue,
+                            onValueChange = { agendaTempReminderValue = it },
+                            range = reminderValueRange(agendaTempReminderUnit),
+                            visibleItemCount = 3,
+                            itemHeight = 60.dp,
+                            label = { it.toString() },
+                            wrapAround = true,
+                            textStyle = NexioTheme.textStyles.title2,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NumberPicker(
+                            value = agendaTempReminderUnit,
+                            onValueChange = { unit ->
+                                // 换单位时把数字夹回新档位：59 分钟切到「小时」不能留成 59 小时
+                                agendaTempReminderUnit = unit
+                                agendaTempReminderValue =
+                                    agendaTempReminderValue.coerceIn(reminderValueRange(unit))
+                            },
+                            range = 0..2,
+                            visibleItemCount = 3,
+                            itemHeight = 60.dp,
+                            label = { reminderUnitLabel(it) },
+                            wrapAround = true,
+                            textStyle = NexioTheme.textStyles.title2,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    // 「不提醒」在上一级菜单里，这里只管提前多久
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        FlatTextButton(
+                            text = CommonStr.cancel(),
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                showAgendaReminderDialog = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FlatTextButton(
+                            text = CommonStr.ok(),
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                agendaForm.reminderMinutes = reminderTotalMinutes(
+                                    agendaTempReminderValue, agendaTempReminderUnit
+                                )
+                                showAgendaReminderDialog = false
+                            },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     OverlayDialog(
         title = AgendaStr.deleteAgenda(),
         summary = AgendaStr.deleteAgendaConfirm(editingAgenda?.title.orEmpty()),
@@ -1037,6 +1211,8 @@ private fun AddCourseDialogContent(
     agendaIsEdit: Boolean,
     onShowAgendaDateDialog: () -> Unit,
     onShowAgendaTimeDialog: () -> Unit,
+    /** 提醒：点开的是「不提醒 / 开始时 / 自定义」的选择菜单，不是轮盘。 */
+    onShowAgendaReminderMenu: () -> Unit,
     onAgendaDeleteClick: () -> Unit,
     onShowSectionDialog: () -> Unit,
     onShowTimeDialog: () -> Unit,
@@ -1081,8 +1257,17 @@ private fun AddCourseDialogContent(
                     onShowTimeDialog = onShowAgendaTimeDialog,
                 )
             }
+            // 提醒只在接了系统日历的平台上出现：它本质是日历事件上的 Reminders，应用不自己调度
+            if (AgendaCalendarBridge.supported) {
+                CardReveal(index = 2) {
+                    AgendaReminderCard(
+                        form = agendaForm,
+                        onShowReminderDialog = onShowAgendaReminderMenu,
+                    )
+                }
+            }
             // 日程也有卡片颜色，色板与课程同一套
-            CardReveal(index = 2) {
+            CardReveal(index = 3) {
                 ColorCard(
                     title = AgendaStr.color(),
                     isDark = isDark,
@@ -1092,7 +1277,7 @@ private fun AddCourseDialogContent(
                 )
             }
             if (agendaIsEdit) {
-                CardReveal(index = 3) {
+                CardReveal(index = 4) {
                     Button(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1214,7 +1399,7 @@ private fun BasicInfoCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
-            color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1343,7 +1528,7 @@ private fun WeekdayCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
-            color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1369,7 +1554,8 @@ private fun WeekdayCard(
                 )
                 Checkbox(
                     state = if (isCustomTime) ToggleableState.On else ToggleableState.Off,
-                    onClick = { form.isCustomTime = !isCustomTime }
+                    onClick = { form.isCustomTime = !isCustomTime },
+                    colors = dialogCheckboxColors(isDark),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
@@ -1387,7 +1573,7 @@ private fun WeekdayCard(
                 for (day in 1..7) {
                     val isSelected = day == currentDay
                     val bgColor = if (isSelected) NexioTheme.colorScheme.primary
-                    else if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHighest else if (isDark) Color(0xFF363636) else Color(0xFFF2F2F2)
+                    else if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f)
                     val textColor = if (isSelected) Color.White
                     else NexioTheme.colorScheme.onSurfaceVariantSummary
                     Box(
@@ -1428,7 +1614,7 @@ private fun SectionTimeCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
-            color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1481,7 +1667,7 @@ private fun WeekSettingCard(
             .fillMaxWidth()
             .alpha(if (noDaySelected) 0.5f else 1f),
         colors = CardDefaults.defaultColors(
-            color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1539,6 +1725,7 @@ private fun WeekSettingCard(
                                     }
                                 }
                             },
+                            colors = dialogCheckboxColors(isDark),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
@@ -1569,6 +1756,7 @@ private fun WeekSettingCard(
                                     }
                                 }
                             },
+                            colors = dialogCheckboxColors(isDark),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
@@ -1598,8 +1786,8 @@ private fun WeekSettingCard(
                                     }
                                 }
                             },
-
-                            )
+                            colors = dialogCheckboxColors(isDark),
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = CourseEditStr.evenWeeks(),
@@ -1653,7 +1841,7 @@ private fun ColorCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
-            color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1793,7 +1981,7 @@ private fun RowScope.CustomColorSwatch(
                 .continuousClip(8.dp)
                 .background(
                     if (isCustomColor) Color(current).copy(alpha = if (isDark) 0.22f else 0.16f)
-                    else if (isDark) Color(0xFF424242) else Color(0xFFF0F0F0)
+                    else if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f)
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1941,6 +2129,88 @@ private const val AgendaMinuteStep = 1
 private fun minuteOptions(step: Int, current: Int): List<Int> {
     val base = (0..59 step step).toList()
     return if (current in base) base else (base + current).sorted()
+}
+
+/**
+ * 弹窗内卡片配色，与所有 bottom sheet 卡片统一。
+ *
+ * 不能用表单那套 `agendaCardColors()` —— 那是给页面上的卡用的（浅色纯白），
+ * 放进弹窗里与对话框底色几乎同色，卡的分组就看不出来了。
+ */
+@Composable
+private fun dialogCardColors() = CardDefaults.defaultColors(
+    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+    contentColor = NexioTheme.colorScheme.onSurface,
+)
+
+/** 弹窗内 checkbox 未选中底色，与分段滑块 idleColor 同步的半透明材质态。 */
+@Composable
+private fun dialogCheckboxColors(isDark: Boolean) = CheckboxDefaults.colors(
+    uncheckedBackgroundColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
+    disabledUncheckedBackgroundColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
+)
+
+/**
+ * 提醒菜单里的「选一个」行：只有标题 + 勾选，没有箭头。
+ *
+ * 不用 ArrowPreference 是因为它恒定画右侧箭头，而这两项点了就选中并收起，
+ * 后面没有下一级 —— 给个箭头等于骗人去点。
+ */
+@Composable
+private fun ReminderChoiceRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    BasicComponent(
+        title = title,
+        modifier = Modifier.fillMaxWidth(),
+        endActions = {
+            if (selected) {
+                Icon(
+                    imageVector = NexioIcons.Basic.Check,
+                    contentDescription = null,
+                    tint = NexioTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+        onClick = onClick,
+    )
+}
+
+// ── 提醒轮盘：单位 0 = 分钟、1 = 小时、2 = 天 ──
+/**
+ * 各单位的数字档位。天从 1 起：0 天与 0 分钟表达的是同一件事（日程开始时），
+ * 留两档等价选项只会让「不提醒」和「准时提醒」看起来像一回事。
+ */
+private fun reminderValueRange(unit: Int): IntRange = when (unit) {
+    1 -> 0..AgendaItem.REMINDER_HOUR_MAX
+    2 -> 1..AgendaItem.REMINDER_DAY_MAX
+    else -> 0..AgendaItem.REMINDER_MINUTE_MAX
+}
+
+private fun reminderUnitLabel(unit: Int): String = when (unit) {
+    1 -> AgendaStr.reminderUnitHour()
+    2 -> AgendaStr.reminderUnitDay()
+    else -> AgendaStr.reminderUnitMinute()
+}
+
+private fun reminderTotalMinutes(value: Int, unit: Int): Int = when (unit) {
+    1 -> value * MINUTES_PER_HOUR
+    2 -> value * MINUTES_PER_DAY
+    else -> value
+}
+
+/** 已存的分钟数 → 轮盘的「数字 + 单位」；未设置时给 15 分钟，最常见的提前量。 */
+private fun reminderParts(minutes: Int?): Pair<Int, Int> = when {
+    minutes == null -> 15 to 0
+    minutes == 0 -> 0 to 0
+    minutes % MINUTES_PER_DAY == 0 ->
+        (minutes / MINUTES_PER_DAY).coerceIn(1, AgendaItem.REMINDER_DAY_MAX) to 2
+    minutes % MINUTES_PER_HOUR == 0 ->
+        (minutes / MINUTES_PER_HOUR).coerceIn(0, AgendaItem.REMINDER_HOUR_MAX) to 1
+    else -> minutes.coerceIn(0, AgendaItem.REMINDER_MINUTE_MAX) to 0
 }
 
 /** 标题栏与顶部常驻组件（课程 / 日程滑块）之间的竖向间距 */

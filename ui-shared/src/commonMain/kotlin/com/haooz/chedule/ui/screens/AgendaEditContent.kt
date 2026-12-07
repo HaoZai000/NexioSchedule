@@ -22,11 +22,11 @@ import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateNote
+import com.haooz.chedule.data.platform.AgendaCalendarBridge
 import com.haooz.chedule.i18n.AgendaStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.ui.components.text.material.Text as Text
-import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
@@ -62,6 +62,12 @@ internal class AgendaFormState(
     var selectedColor by mutableLongStateOf(
         item?.color?.takeIf { it != AgendaItem.NO_COLOR } ?: DefaultAgendaColor
     )
+    /**
+     * 提前提醒的分钟数；null = 不提醒。
+     *
+     * 只影响系统日历事件上那条 Reminders，应用自己不排闹钟 —— 两边都排会响两次。
+     */
+    var reminderMinutes by mutableStateOf(item?.reminderMinutes)
 
     fun dateValue(): LocalDate =
         runCatching { LocalDate.parse(date) }.getOrElse { defaultDate }
@@ -146,14 +152,53 @@ internal fun AgendaScheduleCard(
     }
 }
 
-/** 日程卡配色：与课程表单的 BasicInfoCard 同源。 */
+/**
+ * 提醒：单独一张卡挂在日期 / 时间下方。
+ *
+ * 值只写进系统日历事件的 Reminders，本应用不排闹钟，所以这张卡在没接日历的平台上直接不出现
+ * （[AgendaCalendarBridge.supported]），免得给出一个永远不会响的开关。
+ */
+@Composable
+internal fun AgendaReminderCard(
+    form: AgendaFormState,
+    onShowReminderDialog: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = agendaCardColors()) {
+        ArrowPreference(
+            title = AgendaStr.reminder(),
+            endActions = {
+                Text(
+                    text = agendaReminderText(form.reminderMinutes),
+                    fontSize = 14.5.sp,
+                    color = NexioTheme.colorScheme.onSurfaceVariantActions,
+                    textAlign = TextAlign.End,
+                )
+            },
+            onClick = onShowReminderDialog,
+        )
+    }
+}
+
+/**
+ * 提醒文案：按最大整除单位还原成「提前 N 天 / 小时 / 分钟」。
+ *
+ * 轮盘给的是「数字 × 单位」，所以 1440 的整数倍必然是整天的值，反推不会失真。
+ */
+internal fun agendaReminderText(minutes: Int?): String = when {
+    minutes == null -> AgendaStr.reminderOff()
+    minutes == 0 -> AgendaStr.reminderAtStart()
+    minutes % MINUTES_PER_DAY == 0 -> AgendaStr.reminderLeadDay(minutes / MINUTES_PER_DAY)
+    minutes % MINUTES_PER_HOUR == 0 -> AgendaStr.reminderLeadHour(minutes / MINUTES_PER_HOUR)
+    else -> AgendaStr.reminderLeadMinute(minutes)
+}
+
+internal const val MINUTES_PER_HOUR = 60
+internal const val MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
+
+/** 日程卡配色：与所有 bottom sheet 卡片统一。 */
 @Composable
 private fun agendaCardColors() = CardDefaults.defaultColors(
-    color = when {
-        NexioTheme.isDynamicColor -> NexioTheme.colorScheme.surfaceContainerHigh
-        isAppDarkTheme() -> Color(0xFF303030)
-        else -> Color(0xFFFFFFFF)
-    },
+    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
     contentColor = NexioTheme.colorScheme.onSurface,
 )
 

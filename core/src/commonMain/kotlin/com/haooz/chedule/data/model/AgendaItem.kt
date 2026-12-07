@@ -24,6 +24,13 @@ data class AgendaItem(
     val note: String = "",
     /** 卡片颜色（ARGB 打包 Long，与课程 `colorRes` 同口径）。[NO_COLOR] = 跟随主题强调色。 */
     val color: Long = NO_COLOR,
+    /**
+     * 提前提醒的分钟数；null = 不提醒，0 = 日程开始时。
+     *
+     * 提醒不由本应用发通知，它只是系统日历事件上那条 `Reminders` 的提前量 ——
+     * 应用自己排闹钟会与日历重复响一次，且用户删掉日历事件后仍会响。
+     */
+    val reminderMinutes: Int? = null,
     val lastModified: Long = Clock.System.now().toEpochMilliseconds(),
 ) {
     companion object {
@@ -38,6 +45,11 @@ data class AgendaItem(
 
         /** 「未设置颜色」：0 不与任何合法 ARGB 冲突（alpha=0 的透明色无意义）。 */
         const val NO_COLOR = 0L
+
+        /** 提醒轮盘的档位上限：分钟 0..59、小时 0..23、天 1..30（天从 1 起，0 天与 0 分钟重复）。 */
+        const val REMINDER_MINUTE_MAX = 59
+        const val REMINDER_HOUR_MAX = 23
+        const val REMINDER_DAY_MAX = 30
     }
 
     fun occursOn(date: LocalDate): Boolean = this.date == date.toString()

@@ -14,6 +14,7 @@ import kotlin.concurrent.Volatile
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
@@ -111,6 +112,8 @@ class AgendaRepository private constructor() {
                     "note" to JsonPrimitive(item.note),
                     // 后加字段：缺键 = NO_COLOR（跟随主题）
                     "color" to JsonPrimitive(item.color),
+                    // 后加字段：缺键 / null = 不提醒
+                    "reminder" to (item.reminderMinutes?.let { JsonPrimitive(it) } ?: JsonNull),
                     "modified" to JsonPrimitive(item.lastModified),
                 )
             )
@@ -156,6 +159,9 @@ class AgendaRepository private constructor() {
             // 老数据无 color 键：按 NO_COLOR，别把 0 当黑色
             color = runCatching { this["color"]!!.jsonPrimitive.content.toLong() }.getOrNull()
                 ?: AgendaItem.NO_COLOR,
+            // 老数据无 reminder 键，或存的是 JsonNull：都是「不提醒」
+            reminderMinutes = runCatching { this["reminder"]?.jsonPrimitive?.content?.toInt() }
+                .getOrNull()?.takeIf { it >= 0 },
             lastModified = runCatching { this["modified"]!!.jsonPrimitive.content.toLong() }
                 .getOrNull() ?: 0L,
         )
@@ -185,4 +191,6 @@ private fun AgendaItem.normalized(): AgendaItem = copy(
     note = note.trim().truncateNote(),
     startTime = startTime.takeIf { parseHmMinutes(it) != null } ?: "08:00",
     endTime = endTime.takeIf { parseHmMinutes(it) != null } ?: "09:00",
+    // 轮盘上限之外的值（导入 / 老数据）夹回 0..30 天：日历侧对超大提前量没有意义
+    reminderMinutes = reminderMinutes?.coerceIn(0, AgendaItem.REMINDER_DAY_MAX * 24 * 60),
 )

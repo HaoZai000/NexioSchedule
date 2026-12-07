@@ -128,7 +128,28 @@ class NexioApplication : Application() {
         if (com.haooz.chedule.data.mcp.McpServicePrefs.isEnabled()) {
             com.haooz.chedule.mcp.McpForegroundService.start(this)
         }
+        installAgendaCalendarBridge()
         enableWebViewRemoteDebugging()
+    }
+
+    /**
+     * 日程 ↔ 系统日历的装配。
+     *
+     * 读写与权限检查在这里（只需要 Context）；**权限请求留在 MainActivity** ——
+     * 那一步要 Activity 级的 ActivityResultLauncher，Application 拿不到。
+     */
+    private fun installAgendaCalendarBridge() {
+        val app = this
+        com.haooz.chedule.data.platform.AgendaCalendarBridge.supported = true
+        com.haooz.chedule.data.platform.AgendaCalendarBridge.hasPermission = {
+            com.haooz.chedule.calendar.AgendaCalendarSync.hasPermission(app)
+        }
+        com.haooz.chedule.data.platform.AgendaCalendarBridge.upsertEvent = { item ->
+            com.haooz.chedule.calendar.AgendaCalendarSync.upsert(app, item)
+        }
+        com.haooz.chedule.data.platform.AgendaCalendarBridge.deleteEvent = { id ->
+            com.haooz.chedule.calendar.AgendaCalendarSync.delete(app, id)
+        }
     }
 
     /** 仅 debuggable 包开启 WebView 远程调试（chrome://inspect），排查资源加载问题时可直接看到每个请求状态码/MIME。 */

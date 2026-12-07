@@ -7,6 +7,7 @@ import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TeachingWeekReorganization
+import com.haooz.chedule.data.platform.AgendaCalendarBridge
 import com.haooz.chedule.data.platform.ScheduleEffects
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.randomUuidV4
@@ -512,12 +513,24 @@ class CourseViewModel : ViewModel() {
         _addDialogDate.value = null
     }
 
+    /**
+     * 保存日程，并**覆盖写入**系统日历里对应的事件。
+     *
+     * 每次编辑都先删后插（按 `CUSTOM_APP_URI` 认领），不做增量对比：
+     * 日历事件的字段散落在 Events / Reminders 两张表，逐字段对账的成本远高于重写一条。
+     */
     fun upsertAgenda(item: AgendaItem) {
         agendaRepository.upsert(item)
+        val bridge = AgendaCalendarBridge
+        if (!bridge.supported) return
+        viewModelScope.launch(ioDispatcher) { bridge.upsertEvent(item) }
     }
 
     fun deleteAgenda(id: String) {
         agendaRepository.delete(id)
+        val bridge = AgendaCalendarBridge
+        if (!bridge.supported) return
+        viewModelScope.launch(ioDispatcher) { bridge.deleteEvent(id) }
     }
 
     fun showJumpWeekDialog() {

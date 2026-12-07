@@ -122,6 +122,18 @@ class MainActivity : ComponentActivity() {
     private var lastStatusDark = false
     private var lastNavDark = false
 
+    /** 日历权限请求的等待方；系统权限框是异步回调，用它把结果接回调用点（同 `rememberCalendarSyncAction`）。 */
+    private var pendingCalendarPermission: ((Boolean) -> Unit)? = null
+
+    // 必须在 STARTED 之前注册：属性初始化正好在 onCreate 之前，跟着宿主生命周期活，不受页面重组影响
+    private val calendarPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val callback = pendingCalendarPermission
+        pendingCalendarPermission = null
+        callback?.invoke(grants.values.all { it })
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     fun syncSystemBars(statusDark: Boolean, navDark: Boolean) {
         lastStatusDark = statusDark
@@ -190,6 +202,14 @@ class MainActivity : ComponentActivity() {
 
         // 刷新隐私同意为可观察状态；上报由 setContent 内的 LaunchedEffect 按同意状态触发（首次同意发生在引导里）。
         PrivacyConsent.refresh()
+
+        // 日程保存前要过日历权限；读写与检查在 NexioApplication 装配，这里只补「怎么问系统」
+        com.haooz.chedule.data.platform.AgendaCalendarBridge.requestPermission = { callback ->
+            pendingCalendarPermission = callback
+            calendarPermissionLauncher.launch(
+                com.haooz.chedule.calendar.AgendaCalendarSync.missingPermissions(this)
+            )
+        }
 
 
         setContent {
@@ -567,6 +587,8 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
                 showClassroom = d.showClassroom,
                 showTeacher = d.showTeacher,
                 surfaceOpacity = d.surfaceOpacity,
+                glassBackdrop = d.glassBackdrop,
+                glassStyle = d.glassStyle,
                 // 下课烟花仍留在 Android（依赖 LocalContext / System.nanoTime）
                 fireworksOverlay = { trigger, modifier ->
                     FireworksOverlay(trigger = trigger, modifier = modifier)
