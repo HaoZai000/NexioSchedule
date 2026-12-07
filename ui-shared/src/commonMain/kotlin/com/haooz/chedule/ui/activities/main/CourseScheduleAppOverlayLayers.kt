@@ -1255,8 +1255,18 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     viewModel.deleteCourse(courseId)
                     expandedCardRequest = null
                 },
-                onAgendaConfirm = { item -> viewModel.upsertAgenda(item) },
-                onAgendaDelete = { id -> viewModel.deleteAgenda(id) },
+                onAgendaConfirm = { item ->
+                    viewModel.upsertAgenda(item)
+                    // 与课程同理：浮层读的是 request 快照，不写回就还是编辑前的样子
+                    expandedCardRequest = expandedCardRequest?.let { current ->
+                        current.copy(agendas = current.agendas + (item.id to item))
+                    }
+                },
+                onAgendaDelete = { id ->
+                    viewModel.deleteAgenda(id)
+                    // 与删课程同一口径：卡片没了，浮层跟着收，不留一张指向已删数据的空壳
+                    expandedCardRequest = null
+                },
                 sectionTimes = addDialogSectionTimes,
             )
         }
