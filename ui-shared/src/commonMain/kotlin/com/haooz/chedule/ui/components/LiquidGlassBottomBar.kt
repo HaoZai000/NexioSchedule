@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -114,7 +113,7 @@ fun LiquidGlassBottomBar(
         remember(glassBlur, glassEffectsOn, barGlassStyle) {
             {
                 if (glassEffectsOn) {
-                    blur(glassBlur.dp.toPx(), TileMode.Mirror)
+                    blur(glassBlur.dp.toPx())
                     runtimeShaderEffect(
                         // 可见栏与录制副本尺寸差一圈，key 必须带尺寸，否则两边的 uniform 会互相覆盖
                         key = "${LIQUID_BAR_GLASS_KEY}_" +

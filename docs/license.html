@@ -7,9 +7,6 @@
   <title>开源协议 - Nexio 课程表</title>
   <meta name="description" content="Nexio 课程表开源协议：采用 GNU Affero General Public License v3.0 (AGPL-3.0)，本页提供中文摘要与完整协议原文。" data-page-node-id="YnQ879M7OFlyrRZmqQSkJn">
   <meta name="robots" content="index, follow" data-page-node-id="cwVgwWBKCExdrpr61WEBJk">
-  <link rel="preconnect" href="https://fonts.googleapis.com" data-page-node-id="xCVPBYejgGAa6B9zU2Espl">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin data-page-node-id="JO39lm8FlHjUc0LCkgowOX">
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&display=swap" rel="stylesheet" data-page-node-id="jwNVLElINLN1h8Cc2OGO7Z">
   <link rel="stylesheet" href="style.css" data-page-node-id="TvAggrNxEzycLg7kPBXInX">
   <link rel="icon" type="image/jpeg" href="picture/favicon.jpg" data-page-node-id="8hJG1gDKbSB65GtDJ9vo5J">
   <script>
@@ -23,118 +20,18 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <style>
-
-    /* ==================== 开源协议页专用样式 ==================== */
-    .legal-page{padding:150px 0 40px;position:relative;z-index:1}
-    .legal-inner{max-width:920px;margin:0 auto}
-    .legal-head{text-align:center;margin-bottom:32px}
-    .legal-head h1{font-size:clamp(28px,4vw,40px);font-weight:700;letter-spacing:-.02em;line-height:1.2}
-    .legal-head .lic-sub{margin-top:10px;font-size:14px;color:var(--text-2)}
-    .legal-meta{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-    .legal-meta span{
-      display:inline-flex;align-items:center;padding:5px 13px;border-radius:999px;
-      font-size:12px;font-weight:600;color:var(--text-2);
-      background:var(--glass);border:1px solid var(--stroke);
-      backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);
-    }
-    .legal-meta span.lic-badge{
-      color:var(--accent);border-color:var(--accent);background:var(--accent-soft);
-    }
-    .legal-card{padding:20px 36px 22px;margin-bottom:18px}
-    .legal-toc{padding:24px 30px}
-    .legal-toc h2{font-size:15px;font-weight:700;margin-bottom:14px}
-    .legal-toc ol{margin:0;padding-left:20px;columns:2;column-gap:32px}
-    .legal-toc li{margin:5px 0;font-size:13.5px;color:var(--text-2)}
-    .legal-toc a{color:var(--text-2);text-decoration:none;transition:color .2s ease}
-    .legal-toc a:hover{color:var(--accent)}
-    .legal-toc .toc-sub{
-      margin:18px 0 8px;padding-top:14px;border-top:1px solid var(--stroke);
-      font-size:12.5px;font-weight:650;color:var(--text-3);columns:1;
-    }
-    .legal-toc ol.toc-sections{columns:3;column-gap:24px}
-    .legal-toc ol.toc-sections li{font-size:12.5px;margin:4px 0}
-    .legal-toc ol.toc-sections a{color:var(--text-3)}
-
-    .lic-title-cn{
-      margin:0 0 4px;font-size:clamp(19px,2.6vw,23px);font-weight:700;
-      letter-spacing:-.01em;color:var(--text);line-height:1.3;
-    }
-    .lic-title-en{
-      margin:0 0 14px;font-size:13.5px;color:var(--text-3);
-      font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    }
-    .lic-copy-note{
-      margin:0 0 4px;padding:12px 15px;border-radius:var(--radius-sm);
-      background:var(--accent-soft);border:1px solid var(--stroke);
-      font-size:12.5px;color:var(--text-2);line-height:1.65;
-      word-break:break-word;
-    }
-    .lic-copy-note a{color:var(--accent);text-decoration:none;word-break:break-all}
-    .lic-copy-note a:hover{text-decoration:underline}
-    .legal-body h2{font-size:19px;font-weight:700;letter-spacing:-.01em;margin:0 0 14px;scroll-margin-top:96px}
-    .legal-body section+section{margin-top:30px;padding-top:30px;border-top:1px solid var(--stroke)}
-    .legal-body h3{font-size:14.5px;font-weight:650;margin:20px 0 8px;scroll-margin-top:96px}
-    .legal-body h3:first-child{margin-top:0}
-    .legal-body p{font-size:14px;color:var(--text-2);margin:0 0 10px}
-    .legal-body ul,.legal-body ol{margin:8px 0 12px;padding-left:22px}
-    .legal-body li{font-size:14px;color:var(--text-2);margin:6px 0}
-    .legal-body strong{color:var(--text);font-weight:650}
-    .legal-body a{color:var(--accent);text-decoration:none;word-break:break-word}
-    .legal-body a:hover{text-decoration:underline}
-    .legal-body em{font-style:normal;color:var(--text);font-weight:600}
-    .legal-intro{
-      margin:0 0 18px;padding:11px 15px;border-radius:var(--radius-sm);
-      background:var(--accent-soft);border:1px solid var(--stroke);
-      font-size:13px;color:var(--text-2);
-    }
-    .legal-note{
-      margin:16px 0 0;padding:13px 16px;border-radius:var(--radius-sm);
-      background:var(--accent-soft);border:1px solid var(--stroke);
-      font-size:13.5px;color:var(--text-2);
-    }
-    .legal-note strong{color:var(--accent)}
-    .legal-pre{
-      margin:12px 0;padding:14px 16px;border-radius:var(--radius-sm);
-      background:var(--accent-soft);border:1px solid var(--stroke);
-      font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-      font-size:12.5px;line-height:1.7;color:var(--text-2);
-      white-space:pre-wrap;word-break:break-word;overflow-x:auto;
-    }
-    .lic-links{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
-    .lic-links a{
-      display:inline-flex;align-items:center;padding:8px 15px;border-radius:999px;
-      font-size:13px;font-weight:600;text-decoration:none;color:var(--text);
-      background:var(--glass);border:1px solid var(--stroke-strong);
-      transition:color .2s ease,border-color .2s ease,box-shadow .25s ease;
-    }
-    .lic-links a:hover{color:var(--accent);border-color:var(--accent);box-shadow:var(--glow);text-decoration:none}
-    .legal-foot-note{
-      margin:6px 0 0;text-align:center;font-size:12.5px;color:var(--text-3);
-    }
-
-    @media (max-width:860px){
-      .legal-toc ol.toc-sections{columns:2}
-    }
-    @media (max-width:640px){
-      .legal-page{padding:120px 0 30px}
-      .legal-card{padding:18px 20px 20px}
-      .legal-toc{padding:20px}
-      .legal-toc ol{columns:1}
-      .legal-toc ol.toc-sections{columns:1}
-    }
-
-  </style>
 </head>
 <body data-page-node-id="2LJnqnzPLzGKoBOIysgaWS">
+<div class="ambient" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
   <nav class="navbar" data-page-node-id="HHU3ufUCIReMCvGY5GUVll">
     <div class="container nav-content" data-page-node-id="r1esADkNmPO9cu9qa3z5TK">
-      <a href="index.html" class="logo" data-page-node-id="xkFllqBZsDzykCdKFTd7vF"><img class="logo-icon" src="picture/app-icon.jpg" alt="Nexio 图标" data-page-node-id="2PZVoxCWEEXKobARRP5EFu">Nexio课程表</a>
+      <a href="index.html" class="logo" data-page-node-id="xkFllqBZsDzykCdKFTd7vF"><img class="logo-icon" src="picture/app-icon.jpg" alt="Nexio 图标" data-page-node-id="2PZVoxCWEEXKobARRP5EFu">Nexio 课程表</a>
       <div class="nav-right" data-page-node-id="znDke3AHlHzqcbdMwMLeL4">
         <div class="nav-links" data-page-node-id="Xv90AynIIRxNDwne2k11zC">
           <a href="index.html#features" data-page-node-id="OTkjegrJ7LnFf64LE4Ds7O">功能</a>
-          <a href="index.html#preview" data-page-node-id="dBhmv4XhKY5W6CqxXHs4uf">预览</a>
+          <a href="index.html#preview" data-page-node-id="dBhmv4XhKY5W6CqxXHs4uf">界面</a>
           <a href="index.html#download" data-page-node-id="EF4kYDSyab72BBJ1jrYo9a">下载</a>
+        <a href="index.html#support">支持</a>
           <a href="https://github.com/HaoZai000/NexioSchedule" target="_blank" class="nav-cta" data-page-node-id="SKdCkZP1q6EZVgxvg0DMq7">GitHub</a>
         </div>
         <button class="hamburger" id="hamburger" type="button" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-menu" data-page-node-id="o1T5Jzx1HhI2nX9E4Bz7iZ">
@@ -150,8 +47,9 @@
 
   <div class="mobile-menu" id="mobile-menu" aria-hidden="true" data-page-node-id="j3pkJU9q1U1waXuPs11FDf">
     <a href="index.html#features" data-page-node-id="n3D8n89NJQke1FOhHBNm7e">功能</a>
-    <a href="index.html#preview" data-page-node-id="DtwOaBpQlSMmXSisz8Y6nr">预览</a>
+    <a href="index.html#preview" data-page-node-id="DtwOaBpQlSMmXSisz8Y6nr">界面</a>
     <a href="index.html#download" data-page-node-id="alLA22XS3iPCaEkLZadbzS">下载</a>
+  <a href="index.html#support">支持</a>
   </div>
 
   <main class="legal-page" data-page-node-id="ybSZFqTyUvyHLNmGzwCl3P">
@@ -463,7 +361,8 @@
     var mobileMenu = document.getElementById('mobile-menu');
     function closeMobileMenu() {
       hamburger.setAttribute('aria-expanded', 'false');
-      mobileMenu.classList.remove('open');
+      hamburger.classList.remove('is-open');
+      mobileMenu.classList.remove('is-open');
       mobileMenu.setAttribute('aria-hidden', 'true');
     }
     hamburger.addEventListener('click', function () {
@@ -472,7 +371,8 @@
         closeMobileMenu();
       } else {
         hamburger.setAttribute('aria-expanded', 'true');
-        mobileMenu.classList.add('open');
+        hamburger.classList.add('is-open');
+        mobileMenu.classList.add('is-open');
         mobileMenu.setAttribute('aria-hidden', 'false');
       }
     });

@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -250,6 +249,17 @@ private val HeaderFoldOnlyFling = object : FlingBehavior {
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float = 0f
 }
 
+/**
+ * 日视图列表跨天共享的滚动位置。
+ *
+ * 每页必须各持一份真实的 [LazyListState]：同一个 state 同时挂到三页的 LazyColumn 上时，
+ * 内容更短的邻页测量后会把位移夹到自己的上限，当前页随即卡住、只剩回弹。位置靠这份量对齐。
+ */
+private class ListScrollMemory {
+    var index: Int = 0
+    var offset: Int = 0
+}
+
 // 冲突组的竖脊 / 圆点共用同一条 6dp 槽位，中心严格对齐
 private val TodayConflictSpineWidth = 3.dp
 private val TodayConflictDotSize = 6.dp
@@ -302,7 +312,9 @@ fun BlurCard(
     }
 
     val density = LocalDensity.current
-    val glassOrigin = remember { arrayOf(Offset.Zero) }
+    // 存坐标而不是位置：翻页 / 回弹是图层平移，布局不动，onGloballyPositioned 不会重发，
+    // 缓存下来的位置会让玻璃停在拖动前那一帧（像贴纸一样跟着卡片走）。位置在绘制期再求。
+    val glassCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val glassRadiusPx = with(density) { cornerRadius.toPx() }
     val glassModifier: Modifier? = when {
         glassBackdrop != null && glassStyle != null -> {
@@ -318,7 +330,9 @@ fun BlurCard(
             remember(softGlass, glassRadiusPx, density, glassRedraw) {
                 softGlass.modifier(
                     density = density,
-                    origin = { glassOrigin[0] },
+                    origin = {
+                        glassCoords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+                    },
                     radiusPx = glassRadiusPx,
                     redraw = glassRedraw,
                 )
@@ -338,7 +352,7 @@ fun BlurCard(
                 .clip(shape)
                 // Record inside the source clip so its live subtree cannot replace retained rows.
                 .then(transitionRecording)
-                .onGloballyPositioned { glassOrigin[0] = it.positionInWindow() }
+                .onGloballyPositioned { glassCoords[0] = it }
                 .then(glassModifier)
                 .background(flatSurfaceColor, shape)
                 .then(barModifier)
@@ -858,23 +872,11 @@ fun TodayScreen(
     val glassStyle = rememberScheduleGlassStyle(effectiveAppearance)
     val headerGlassBackdrop: GlassBackdrop? = if (glassLayersEnabled) chromeBackdrop else null
     val headerGlassStyle: SoftGlassStyle? = if (glassLayersEnabled) glassStyle else null
-    // 日视图的格言/助手卡：只有壁纸态才走采样玻璃；无壁纸时传 null，
-    // BlurCard 会落到 softGlassSurface（无壁纸时也为 null）→ 纯色 Card，不再垫采样底色。
-    val dayCardGlassBackdrop: GlassBackdrop? =
-        if (glassLayersEnabled && wallpaperBackdrop != null) wallpaperBackdrop else null
-    val dayCardGlassStyle: SoftGlassStyle? =
-        if (glassLayersEnabled && wallpaperBackdrop != null) glassStyle else null
+    val dayCardGlassBackdrop: GlassBackdrop? = null
+    val dayCardGlassStyle: SoftGlassStyle? = null
 
-    // 时间轴刻度单独一层：课程卡是它的兄弟节点，采样时不会把自身 RenderNode 录进去。
+    // 时间轴刻度单独一层：只给 TimelineAxis 自己用，卡片不再采它。
     val timelineGridBackdrop = rememberLayerBackdrop()
-    // 时间轴卡片：只有壁纸态才走采样玻璃；无壁纸时传 null → 走纯色 Card，不采刻度层。
-    val timelineGlassBackdrop: GlassBackdrop? =
-        if (glassLayersEnabled && wallpaperBackdrop != null) {
-            rememberCombinedBackdrop(wallpaperBackdrop, timelineGridBackdrop)
-        } else {
-            null
-        }
-
     // 时间轴卡片走课表页那张 CourseCard：外观参数与课表页一一对应，字号额外 ×1.2。
     val timelineCardStyle = TodayTimelineStyle(
         isDark = todayIsDark,
@@ -883,8 +885,8 @@ fun TodayScreen(
         showClassroom = showClassroom,
         showTeacher = showTeacher,
         softGlassSurface = softGlassSurface,
-        glassBackdrop = timelineGlassBackdrop,
-        glassStyle = if (timelineGlassBackdrop != null) glassStyle else null,
+        glassBackdrop = null,
+        glassStyle = null,
         gridBackdrop = timelineGridBackdrop,
         cardAlpha = effectiveAppearance.cardAlpha,
         cardSurfaceAlpha = AppMaterialSettings.cardSurfaceAlpha(
@@ -964,7 +966,7 @@ fun TodayScreen(
             NexioTheme.colorScheme.surface
         }
     ) { paddingValues ->
-        val sharedListState = rememberLazyListState()
+        val listScrollMemory = remember { ListScrollMemory() }
         val sharedTimelineScroll = rememberScrollState()
         val timelinePlaced = remember { mutableStateOf(false) }
         Box(
@@ -995,15 +997,8 @@ fun TodayScreen(
                         else -> pageContentBackdrop
                     }
                 } else null
-                val pageTimelineGlassBackdrop: GlassBackdrop? =
-                    if (glassLayersEnabled && wallpaperBackdrop != null) {
-                        rememberCombinedBackdrop(wallpaperBackdrop, pageGridBackdrop)
-                    } else {
-                        null
-                    }
+                // 时间轴卡片始终走金字塔静态壁纸；pageGridBackdrop 只留给 TimelineAxis 刻度。
                 val pageTimelineCardStyle = timelineCardStyle.copy(
-                    glassBackdrop = pageTimelineGlassBackdrop,
-                    glassStyle = if (pageTimelineGlassBackdrop != null) glassStyle else null,
                     gridBackdrop = pageGridBackdrop,
                 )
                 val pageContentBackdropModifier =
@@ -1014,21 +1009,45 @@ fun TodayScreen(
                     } else {
                         Modifier
                     }
-                val pageListState = sharedListState
+                // 列表位置每页一份真实状态，翻到这一页时再由 listScrollMemory 对齐
+                val pageListState = remember(page) {
+                    LazyListState(listScrollMemory.index, listScrollMemory.offset)
+                }
                 val pageTimelineScroll = sharedTimelineScroll
-                SideEffect { currentListState.value = pageListState }
+                // 只让当前页改写采样信号：邻页组合时抢走指针，滚动中玻璃就采不到当前页
+                if (isActivePage) SideEffect { currentListState.value = pageListState }
                 SideEffect { currentTimelineScroll.value = pageTimelineScroll }
-                // 滚动量已由共享 state 天然同步，这里只上报给顶栏材质判据。
-                // 不按页 gating：任何一页滚都代表共享 state 在滚。
-                LaunchedEffect(pageListState) {
+                // 顶栏材质判据只认当前页；邻页的位移与顶栏无关
+                LaunchedEffect(pageListState, page) {
                     snapshotFlow {
-                        Pair(
+                        Triple(
                             pageListState.isScrollInProgress,
-                            pageListState.firstVisibleItemScrollOffset
+                            pageListState.firstVisibleItemIndex,
+                            pageListState.firstVisibleItemScrollOffset,
                         )
-                    }.collect { (scrolling, offset) ->
-                        onListScrollInProgress(scrolling)
-                        onScrollYChanged(offset)
+                    }.collect { (scrolling, index, offset) ->
+                        if (page == pageState.currentPage) {
+                            onListScrollInProgress(scrolling)
+                            onScrollYChanged(offset)
+                            // 只在真正滚动时记：静止时的发射带着邻页自己的旧值，写回去会盖掉当前位置
+                            if (scrolling) {
+                                listScrollMemory.index = index
+                                listScrollMemory.offset = offset
+                            }
+                        }
+                    }
+                }
+                // 预组合的邻页建得比当前页早，读到的共享量可能已经过时；
+                // 翻到这一页时把位置对齐过去（首帧就是原位，不用等落位）
+                LaunchedEffect(page, isActivePage) {
+                    if (!isActivePage) return@LaunchedEffect
+                    val drifted = listScrollMemory.index != pageListState.firstVisibleItemIndex ||
+                        listScrollMemory.offset != pageListState.firstVisibleItemScrollOffset
+                    if (drifted) {
+                        pageListState.scrollToItem(
+                            listScrollMemory.index,
+                            listScrollMemory.offset,
+                        )
                     }
                 }
                 LaunchedEffect(pageTimelineScroll) {
@@ -2093,11 +2112,13 @@ private fun CourseSectionTitle(
     if (softGlass != null) {
         val shape = ContinuousCapsule()
         val density = LocalDensity.current
-        val glassOrigin = remember { arrayOf(Offset.Zero) }
+        val glassCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
         val softGlassModifier = remember(softGlass, density, glassRedraw) {
             softGlass.modifier(
                 density = density,
-                origin = { glassOrigin[0] },
+                origin = {
+                    glassCoords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+                },
                 // 胶囊由 softGlass 的半径钳制自动得到：style.cornerRadius 会被钳到高度一半
                 radiusPx = null,
                 redraw = glassRedraw,
@@ -2111,7 +2132,7 @@ private fun CourseSectionTitle(
             modifier = modifier
                 .padding(vertical = 6.dp)
                 .clip(shape)
-                .onGloballyPositioned { glassOrigin[0] = it.positionInWindow() }
+                .onGloballyPositioned { glassCoords[0] = it }
                 .then(softGlassModifier)
                 .background(flatTitleColor, shape)
         ) {
