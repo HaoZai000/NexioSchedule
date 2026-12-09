@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -101,7 +102,8 @@ fun SemesterSchedulePreviewScreen(
     onSaveImage: ((ImageBitmap) -> Unit)? = null,
 ) {
     val isTablet = isTabletWidth()
-    val horizontalPadding = if (isTablet) 32.dp else 28.dp
+    val horizontalPadding = if (isTablet) 32.dp else 16.dp
+    val gridHorizontalPadding = if (isTablet) horizontalPadding else 4.dp
     val hasCourses = courses.isNotEmpty()
     val subtitleColor = NexioTheme.colorScheme.onSurfaceVariantSummary
     val emptyColor = NexioTheme.colorScheme.onSurface.copy(alpha = 0.45f)
@@ -136,8 +138,6 @@ fun SemesterSchedulePreviewScreen(
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .verticalScroll(contentScroll)
                     .padding(
-                        start = horizontalPadding,
-                        end = horizontalPadding,
                         top = paddingValues.calculateTopPadding() +
                             CollapsibleTopAppBarDefaults.CollapsedHeight +
                             pageTopExtra(isTablet, hasSmallTitle = false),
@@ -148,6 +148,7 @@ fun SemesterSchedulePreviewScreen(
                     text = if (hasCourses) SwitchStr.semesterPreview() else SwitchStr.noCourses(),
                     fontSize = 14.sp,
                     color = if (hasCourses) subtitleColor else emptyColor,
+                    modifier = Modifier.padding(start = horizontalPadding + 12.dp, end = horizontalPadding),
                 )
                 Spacer(Modifier.height(16.dp))
                 if (!hasCourses) {
@@ -157,7 +158,9 @@ fun SemesterSchedulePreviewScreen(
                         fontSize = 15.sp,
                         color = emptyColor,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding),
                     )
                 } else {
                     SemesterScheduleGrid(
@@ -165,6 +168,7 @@ fun SemesterSchedulePreviewScreen(
                         morningSections = morningSections,
                         afternoonSections = afternoonSections,
                         eveningSections = eveningSections,
+                        modifier = Modifier.padding(horizontal = gridHorizontalPadding),
                     )
                 }
             }
@@ -201,7 +205,6 @@ internal fun SemesterScheduleGrid(
     val cellVPadding = 2.dp
 
     val isDark = isAppDarkTheme()
-    val gridLine = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
     val headerText = NexioTheme.colorScheme.onSurfaceVariantSummary
 
     // (day, startSection) -> 该格课程列表
@@ -308,7 +311,9 @@ internal fun SemesterScheduleGrid(
                                             PreviewCourseChip(
                                                 course = course,
                                                 corner = corner,
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .weight(1f),
                                             )
                                         }
                                     }
@@ -320,7 +325,10 @@ internal fun SemesterScheduleGrid(
                                         .defaultMinSize(minHeight = emptyCellMinHeight)
                                         .fillMaxHeight()
                                         .clip(ContinuousRoundedRectangle(corner))
-                                        .background(gridLine.copy(alpha = gridLine.alpha * 0.35f)),
+                                        .background(
+                                            if (isDark) Color.White.copy(alpha = 0.04f)
+                                            else Color.Black.copy(alpha = 0.02f)
+                                        ),
                                 )
                             }
                         }
@@ -339,10 +347,11 @@ private fun PreviewCourseChip(
     modifier: Modifier = Modifier,
 ) {
     val base = Color(course.colorRes)
+    val isDark = NexioTheme.colorScheme.surface.luminance() < 0.5f
     Column(
         modifier = modifier
             .clip(ContinuousRoundedRectangle(corner))
-            .background(base.copy(alpha = 0.88f))
+            .background(base.copy(if (isDark) 0.15f else 0.12f))
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -351,7 +360,7 @@ private fun PreviewCourseChip(
             text = course.name,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = base,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -360,7 +369,7 @@ private fun PreviewCourseChip(
             Text(
                 text = weekText,
                 fontSize = 11.sp,
-                color = Color.White.copy(alpha = 0.85f),
+                color = base.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
