@@ -2,7 +2,6 @@ package com.haooz.chedule.ui.activities.classschedule
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -43,35 +43,34 @@ import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.activities.main.PageMoreMenuState
-import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.chedule.ui.components.PageSwitchState
-import com.haooz.chedule.ui.components.topBarPageDrag
 import com.haooz.chedule.ui.components.LocalChromeStartInset
+import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.tabletNavRailStartPadding
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.miuix.Text
+import com.haooz.chedule.ui.components.topBarPageDrag
 import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.LocalNativeTopBarHost
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.ArrowUpDown
+import com.haooz.nexioui.icon.extended.Background
+import com.haooz.nexioui.icon.extended.ConvertFile
+import com.haooz.nexioui.icon.extended.GridView
+import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.progressiveblurtopbar.NoStatusBarBlurReduction
+import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults.CollapsedHeight
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.platform.isRenderEffectSupported
-import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.basic.ArrowUpDown
-import com.haooz.nexioui.icon.basic.FastForward
-import com.haooz.nexioui.icon.extended.Background
-import com.haooz.nexioui.icon.extended.GridView
-import com.haooz.nexioui.icon.extended.ConvertFile
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults.CollapsedHeight
-import com.haooz.nexioui.progressiveblurtopbar.NoStatusBarBlurReduction
-import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
-import com.haooz.nexioui.theme.NexioTheme
+import kotlin.math.roundToInt
 
 private val DAY_NAMES = listOf(
     CommonStr.weekdayMon, CommonStr.weekdayTue, CommonStr.weekdayWed, CommonStr.weekdayThu,
