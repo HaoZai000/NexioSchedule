@@ -11,6 +11,7 @@ import android.net.Uri
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.CommonStr
@@ -151,8 +152,8 @@ class TodayCoursesProvider : ContentProvider() {
         }
 
         val totalWeeks = repository.getTotalWeeks()
-        val lastWeekWithCourses = repository.getLastWeekWithCourses()
-        val isHoliday = currentWeek > totalWeeks || (currentWeek >= 1 && currentWeek > lastWeekWithCourses)
+        val weeksWithContent = ScheduleWeekContent.weeksWithContent(repository)
+        val isHoliday = ScheduleWeekContent.isHoliday(currentWeek, totalWeeks, weeksWithContent)
 
         // 标题星期用日历日，不用调休映射日（周日补周二课时写「周日」而非「周二」）
         val title = dayNames()[(resolution.calendarDayOfWeek - 1).coerceIn(0, 6)]

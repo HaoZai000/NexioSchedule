@@ -10,6 +10,7 @@ import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlin.time.Clock
 import kotlinx.datetime.DatePeriod
@@ -92,7 +93,8 @@ object IosWidgetSnapshot {
         val today = now.toLocalDateTime(zone).date
         val holidays = HolidayManager.loadAllByYear()
         val totalWeeks = repository.getTotalWeeks()
-        val lastCourseWeek = repository.getLastWeekWithCourses()
+        // 与顶栏同一口径：只有首尾两端的空档算假期，学期中间整周没课不算
+        val weeksWithContent = ScheduleWeekContent.weeksWithContent(repository)
 
         return buildJsonObject {
             put("schemaVersion", 1)
@@ -121,7 +123,9 @@ object IosWidgetSnapshot {
                         put("status", when {
                             resolution.displayWeek < 1 -> "notStarted"
                             resolution.isHolidayDate || resolution.displayWeek > totalWeeks ||
-                                resolution.displayWeek > lastCourseWeek -> "holiday"
+                                ScheduleWeekContent.isHoliday(
+                                    resolution.displayWeek, totalWeeks, weeksWithContent,
+                                ) -> "holiday"
                             else -> "normal"
                         })
                         putJsonArray("courses") { courses.forEach { add(it.second) } }

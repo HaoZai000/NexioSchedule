@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.holiday.HolidayEntry
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.lengthOfMonth
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.SettingsStr
@@ -454,6 +455,9 @@ fun SettingsScreen(
     val totalWeeks by viewModel.totalWeeks.collectAsState()
     val currentWeek by viewModel.currentWeek.collectAsState()
     val isSemesterStarted by viewModel.isSemesterStarted.collectAsState()
+    val weeksWithContent by viewModel.weeksWithContent.collectAsState()
+    // 与顶栏同一口径：这一周没有任何课程/日程就算放假，而不是只看「超出总周数」
+    val isHoliday = ScheduleWeekContent.isHoliday(currentWeek, totalWeeks, weeksWithContent)
     val classStartTime by viewModel.classStartTime.collectAsState()
     val scheduleNames by scheduleViewModel.scheduleNames.collectAsState()
     // 不可在 forEach 内 collectAsState：remember 槽位会随课表增删错位
@@ -566,7 +570,7 @@ fun SettingsScreen(
                     !isSemesterStarted -> SettingsStr.scheduleSettingsIdleSummary(
                         classStartTime, SettingsStr.notStarted(), totalWeeks
                     )
-                    currentWeek > totalWeeks -> SettingsStr.scheduleSettingsIdleSummary(
+                    isHoliday -> SettingsStr.scheduleSettingsIdleSummary(
                         classStartTime, SettingsStr.onBreak(), totalWeeks
                     )
                     else -> SettingsStr.scheduleSettingsSummary(

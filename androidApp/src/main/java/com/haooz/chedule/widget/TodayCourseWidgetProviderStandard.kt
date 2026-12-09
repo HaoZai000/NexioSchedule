@@ -18,6 +18,7 @@ import com.haooz.chedule.data.WidgetWallpaperStore
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.i18n.AndroidWidgetStr
 import com.haooz.chedule.i18n.CommonStr
@@ -107,8 +108,8 @@ class TodayCourseWidgetProviderStandard : AppWidgetProvider() {
         val targetCourses = resolution.courses
 
         val totalWeeks = repository.getTotalWeeks()
-        val lastWeekWithCourses = repository.getLastWeekWithCourses()
-        val isHoliday = currentWeek > totalWeeks || (currentWeek >= 1 && currentWeek > lastWeekWithCourses)
+        val weeksWithContent = ScheduleWeekContent.weeksWithContent(repository)
+        val isHoliday = ScheduleWeekContent.isHoliday(currentWeek, totalWeeks, weeksWithContent)
 
         val titleText = if (showTomorrow) {
             AndroidWidgetStr.tomorrow()

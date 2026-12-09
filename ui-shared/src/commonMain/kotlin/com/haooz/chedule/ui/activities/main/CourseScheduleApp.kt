@@ -302,6 +302,7 @@ fun CourseScheduleApp(
         // 这些 collect 必须留在根组合：子组合读 state 的普通字段，靠这里的重组带新值。
         totalWeeks = viewModel.totalWeeks.collectAsState().value
         currentWeek = viewModel.currentWeek.collectAsState().value
+        weeksWithContent = viewModel.weeksWithContent.collectAsState().value
         classStartTime = viewModel.classStartTime.collectAsState().value
         morningSections = settingsViewModel.morningSections.collectAsState().value
         afternoonSections = settingsViewModel.afternoonSections.collectAsState().value

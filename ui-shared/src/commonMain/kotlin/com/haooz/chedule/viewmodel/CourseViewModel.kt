@@ -15,6 +15,7 @@ import com.haooz.chedule.data.platform.synchronizedOn
 import com.haooz.chedule.data.repo.AgendaRepository
 import com.haooz.chedule.data.repo.CourseConflictHint
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.formatSlashDate
 import com.haooz.chedule.data.util.minusDays
 import com.haooz.chedule.data.util.todayLocalDate
@@ -117,6 +118,10 @@ class CourseViewModel : ViewModel() {
 
     private val _isHoliday = MutableStateFlow(false)
 
+    /** 学期内实际有课程或日程的周次；顶栏据此判断「放假中」。 */
+    private val _weeksWithContent = MutableStateFlow<Set<Int>>(emptySet())
+    val weeksWithContent: StateFlow<Set<Int>> = _weeksWithContent.asStateFlow()
+
     private val courseChangedListener: (String, String) -> Unit = { action, changeId ->
         val reorganizationChanged = action == "settings" &&
             changeId == "teaching_week_reorganizations"
@@ -144,6 +149,7 @@ class CourseViewModel : ViewModel() {
     private val agendaChangedListener: () -> Unit = {
         viewModelScope.launch(ioDispatcher) {
             _agendaItems.value = agendaRepository.getAll()
+            recomputeWeeksWithContent()
         }
     }
 
@@ -154,7 +160,10 @@ class CourseViewModel : ViewModel() {
         viewModelScope.launch(ioDispatcher) {
             synchronizedOn(courseRefreshLock) { loadCourses() }
         }
-        viewModelScope.launch(ioDispatcher) { _agendaItems.value = agendaRepository.getAll() }
+        viewModelScope.launch(ioDispatcher) {
+            _agendaItems.value = agendaRepository.getAll()
+            synchronizedOn(courseRefreshLock) { recomputeWeeksWithContent() }
+        }
     }
 
     private fun rescheduleReminders() {
@@ -195,6 +204,7 @@ class CourseViewModel : ViewModel() {
             repository.setCurrentWeek(calculatedWeek)
         }
 
+        recomputeWeeksWithContent()
         val holiday = isWeekHoliday(calculatedWeek)
         if (_isHoliday.value != holiday) changed = true
         _isHoliday.value = holiday
@@ -205,6 +215,7 @@ class CourseViewModel : ViewModel() {
         val newCourses = repository.getAllCourses()
         var changed = _courses.value != newCourses
         _courses.value = newCourses
+        recomputeWeeksWithContent()
         val holiday = isWeekHoliday(_currentWeek.value)
         if (_isHoliday.value != holiday) changed = true
         _isHoliday.value = holiday
@@ -217,6 +228,7 @@ class CourseViewModel : ViewModel() {
             _courses.value = courses
             // 调课/交换可能不改变 size，必须 bump 才能让 dayRange 等按 dataVersion 记忆的 UI 重算
             _dataVersion.value++
+            recomputeWeeksWithContent()
             _isHoliday.value = isWeekHoliday(_currentWeek.value)
             updateWidgets()
         }
@@ -319,6 +331,7 @@ class CourseViewModel : ViewModel() {
             val newWeek = calculateCurrentWeekFromDate(normalized)
             _currentWeek.value = newWeek
             repository.setCurrentWeek(newWeek)
+            recomputeWeeksWithContent()
             _isHoliday.value = isWeekHoliday(newWeek)
             rescheduleReminders()
         }
@@ -329,6 +342,7 @@ class CourseViewModel : ViewModel() {
         synchronizedOn(courseRefreshLock) {
             _totalWeeks.value = weeks
             repository.setTotalWeeks(weeks)
+            recomputeWeeksWithContent()
             _isHoliday.value = isWeekHoliday(_currentWeek.value)
         }
     }
@@ -353,14 +367,28 @@ class CourseViewModel : ViewModel() {
         }
     }
 
-    // 假期 = 超出总周数，或已过最后一个有课周
-    fun isWeekHoliday(week: Int): Boolean {
-        val total = _totalWeeks.value
-        if (week > total) return true
-        if (week < 1) return false
-        val lastWeekWithCourses = repository.getLastWeekWithCourses()
-        return week > lastWeekWithCourses
+    /** 重算「有课程或日程」的周次；课程和日程任一变化都要刷新。 */
+    private fun recomputeWeeksWithContent() {
+        val semesterStartDate = runCatching {
+            LocalDate.parse(_classStartTime.value.replace("/", "-"))
+        }.getOrNull()
+        val next = if (semesterStartDate == null) {
+            emptySet()
+        } else {
+            ScheduleWeekContent.weeksWithContent(
+                totalWeeks = _totalWeeks.value,
+                courses = _courses.value,
+                agendaItems = _agendaItems.value,
+                semesterStartDate = semesterStartDate,
+                rules = _teachingWeekReorganizations.value,
+            )
+        }
+        if (_weeksWithContent.value != next) _weeksWithContent.value = next
     }
+
+    // 假期 = 超出总周数，或学期内这一周没有任何课程/日程。
+    fun isWeekHoliday(week: Int): Boolean =
+        ScheduleWeekContent.isHoliday(week, _totalWeeks.value, _weeksWithContent.value)
 
     fun addCourse(course: Course) {
         mutateCourses { repository.addCourse(course) }

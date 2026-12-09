@@ -8,6 +8,7 @@ import com.haooz.chedule.data.platform.AppFiles
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.util.CourseTimeSpan
@@ -73,16 +74,16 @@ internal object OhosWidgetSnapshot {
         val today = now.toLocalDateTime(zone).date
         val holidays = HolidayManager.loadAllByYear()
         val totalWeeks = repository.getTotalWeeks()
-        val lastCourseWeek = repository.getLastWeekWithCourses()
+        val weeksWithContent = ScheduleWeekContent.weeksWithContent(repository)
 
-        val todayBlock = resolveDay(today, repository, holidays, zone, totalWeeks, lastCourseWeek)
+        val todayBlock = resolveDay(today, repository, holidays, zone, totalWeeks, weeksWithContent)
         val tomorrowBlock = resolveDay(
             today.plus(DatePeriod(days = 1)),
             repository,
             holidays,
             zone,
             totalWeeks,
-            lastCourseWeek,
+            weeksWithContent,
         )
 
         // 与安卓同一条「次日提醒」规则：开关开着、到了提醒时间、今天的课上完了 → 卡片改显示明天
@@ -117,14 +118,15 @@ internal object OhosWidgetSnapshot {
         holidays: Map<Int, List<HolidayEntry>>,
         zone: TimeZone,
         totalWeeks: Int,
-        lastCourseWeek: Int,
+        weeksWithContent: Set<Int>,
     ): DayBlock {
         val resolution = DayScheduleResolver.resolveDaySchedule(date, repository, holidays)
         val status = when {
             resolution.displayWeek < 1 -> "notStarted"
-            resolution.isHolidayDate ||
-                resolution.displayWeek > totalWeeks ||
-                resolution.displayWeek > lastCourseWeek -> "holiday"
+            resolution.isHolidayDate || resolution.displayWeek > totalWeeks ||
+                ScheduleWeekContent.isHoliday(
+                    resolution.displayWeek, totalWeeks, weeksWithContent,
+                ) -> "holiday"
             else -> "normal"
         }
         val courses = if (status == "normal") {

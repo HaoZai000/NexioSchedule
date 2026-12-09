@@ -45,6 +45,7 @@ import com.haooz.chedule.data.appearance.ThemeMode
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.UpdateController
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
@@ -197,6 +198,8 @@ class CourseScheduleAppState {
     var isShiftMode: Boolean = false
     var totalWeeks: Int = 0
     var currentWeek: Int = 0
+    /** 学期内实际有课程或日程的周次；顶栏据此显示「第N周 / 放假中」。 */
+    var weeksWithContent: Set<Int> = emptySet()
     var classStartTime: String = ""
     var morningSections: Int = 0
     var afternoonSections: Int = 0
@@ -745,7 +748,8 @@ class CourseScheduleAppState {
             return if (target >= 1 && target != live) target else live
         }
 
-    val viewingIsHoliday get() = viewModel.isWeekHoliday(currentViewingWeek)
+    val viewingIsHoliday get() =
+        ScheduleWeekContent.isHoliday(currentViewingWeek, totalWeeks, weeksWithContent)
 
     // 主界面切页不做圆角裁切：各 tab 页都方角铺满。
     // 平板（rail）走自己的缩放 / 模糊淡入淡出转场（见 TabletTabTransitionSpec），
