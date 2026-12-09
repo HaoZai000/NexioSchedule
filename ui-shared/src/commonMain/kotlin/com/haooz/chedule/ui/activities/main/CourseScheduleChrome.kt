@@ -58,7 +58,6 @@ import com.haooz.chedule.ui.utils.rememberAppSettingDark
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowUpDown
-import com.haooz.nexioui.icon.basic.FastForward
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Background
 import com.haooz.nexioui.icon.extended.Settings
@@ -386,9 +385,12 @@ internal fun TodayTopBar(
     /** 顶栏横滑松手后的落点页。 */
     onMainTabSwipeEnd: (Int) -> Unit = {},
     titleEndPadding: Dp = 0.dp,
-    /** 周视图没有「点空白处添加」这个入口，顶栏右上角补一个「添加」按钮 */
+    /** 日视图没有「点空白处添加」这个入口，顶栏右上角补一个「添加」按钮 */
     showAdd: Boolean = false,
     onAdd: () -> Unit = {},
+    /** 当前视图；平板右上角的切换按钮读它。 */
+    viewMode: ScheduleViewMode = ScheduleViewMode.WEEK,
+    onViewModeChange: (ScheduleViewMode) -> Unit = {},
 ) {
     val backdrop = liquidGlassBackdrop ?: return
     val isRail = navBarStyle == "rail"
@@ -466,10 +468,11 @@ internal fun TodayTopBar(
                             backdrop = backdrop,
                             backdropAlpha = backdropAlpha,
                             shadowAlpha = shadowAlpha,
-                            onJumpToDate = onJumpToDate,
                             onEnterCustomize = onEnterCustomize,
                             showAdd = showAdd,
                             onAdd = onAdd,
+                            viewMode = viewMode,
+                            onViewModeChange = onViewModeChange,
                         )
                     } else {
                         Row(
@@ -501,16 +504,17 @@ internal fun TodayTopBar(
     }
 }
 
-/** 平板右上角的玻璃按钮：课程管理已在侧栏，这里留添加、跳转日期与课表外观。 */
+/** 平板右上角的玻璃按钮：课程管理已在侧栏；跳转日期改成点标题，这里留添加、课表外观和「日 / 时间轴」切换。 */
 @Composable
 private fun RailTopBarActions(
     backdrop: GlassBackdrop,
     backdropAlpha: Float,
     shadowAlpha: Float,
-    onJumpToDate: () -> Unit,
     onEnterCustomize: () -> Unit,
     showAdd: Boolean = false,
     onAdd: () -> Unit = {},
+    viewMode: ScheduleViewMode = ScheduleViewMode.WEEK,
+    onViewModeChange: (ScheduleViewMode) -> Unit = {},
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -528,19 +532,32 @@ private fun RailTopBarActions(
             )
         }
         IconButton(
-            onClick = onJumpToDate,
+            onClick = onEnterCustomize,
             backdrop = backdrop,
-            icon = NexioIcons.Basic.FastForward,
-            contentDescription = ChromeStr.jumpToDate(),
+            icon = NexioIcons.Background,
+            contentDescription = ChromeStr.scheduleAppearance(),
             iconSize = 23.dp,
             backdropAlpha = backdropAlpha,
             shadowAlpha = shadowAlpha,
         )
         IconButton(
-            onClick = onEnterCustomize,
+            onClick = {
+                onViewModeChange(
+                    if (viewMode == ScheduleViewMode.WEEK) {
+                        ScheduleViewMode.TIMELINE
+                    } else {
+                        ScheduleViewMode.WEEK
+                    }
+                )
+            },
             backdrop = backdrop,
-            icon = NexioIcons.Background,
-            contentDescription = ChromeStr.scheduleAppearance(),
+            icon = NexioIcons.GridView,
+            contentDescription =
+                if (viewMode == ScheduleViewMode.WEEK) {
+                    SchedStr.viewAsTimeline()
+                } else {
+                    SchedStr.viewAsDay()
+                },
             iconSize = 23.dp,
             backdropAlpha = backdropAlpha,
             shadowAlpha = shadowAlpha,

@@ -71,7 +71,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -129,6 +128,7 @@ import com.haooz.chedule.ui.components.LocalPageStartPadding
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.LocalSoftGlassSurface
 import com.haooz.chedule.ui.components.SoftGlassSurface
+import com.haooz.chedule.ui.components.rememberDatePickerColumnWidths
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -1765,7 +1765,7 @@ fun TodayScreen(
                     onMoreMaterial = { moreMaterialAlpha.floatValue = it },
                     onMoreExpand = { c.moreMenu?.onExpand?.invoke() },
                     titleEndPadding = c.titleEndPadding,
-                    // 周视图没有「点空白处添加」，顶栏补一个；时间轴视图点空白就加
+                    // 日视图没有「点空白处添加」，顶栏补一个；时间轴视图点空白就加
                     showAdd = scheduleViewMode == ScheduleViewMode.WEEK,
                     onAdd = {
                         openTodayPendingAdd(
@@ -1776,6 +1776,8 @@ fun TodayScreen(
                             durationMinutes = AgendaItem.DEFAULT_DURATION_MINUTES,
                         )
                     },
+                    viewMode = scheduleViewMode,
+                    onViewModeChange = c.onViewModeChange,
                 )
                 }
                 c.moreMenu?.let { menu ->
@@ -1810,44 +1812,6 @@ fun TodayScreen(
     }
 }
 
-/** 跳转日期三列宽度 */
-@Composable
-private fun rememberDatePickerColumnWidths(
-    yearLabels: List<String>,
-    monthLabels: List<String>,
-    dayLabels: List<String>,
-    textStyle: TextStyle,
-    availableWidth: Dp,
-): List<Dp> {
-    // NumberPicker 未指定字重时按 SemiBold 渲染，测量必须与渲染保持同一口径
-    val measureStyle = remember(textStyle) {
-        if (textStyle.fontWeight == null) {
-            textStyle.copy(fontWeight = FontWeight.SemiBold)
-        } else {
-            textStyle
-        }
-    }
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer(cacheSize = 64)
-    val textWidths = remember(yearLabels, monthLabels, dayLabels, measureStyle, density) {
-        fun widestWidth(labels: List<String>): Dp {
-            val widestPx = labels.maxOf { label ->
-                measurer.measure(label, measureStyle, maxLines = 1).size.width
-            }
-            return with(density) { widestPx.toDp() }
-        }
-        listOf(widestWidth(yearLabels), widestWidth(monthLabels), widestWidth(dayLabels))
-    }
-    // 剩余宽度平均分到三列的左右两侧；文字宽于可用宽时退化为 0 留白，交给中心布局对称溢出
-    val remaining = (availableWidth - textWidths.fold(0.dp) { acc, width -> acc + width })
-        .coerceAtLeast(0.dp)
-    val sidePadding = remaining / 6
-    return textWidths.map { it + sidePadding * 2 }
-}
-
-// 格言 = 课表场景 × 时段加菜；场景优先，时段补充
-// 别的日子分两支：往后翻（未来）和往前翻（过去）说的话不一样——
-// 未来是「别提前焦虑」，过去是「改不了，别沉浸」。
 private enum class QuoteScene {
     DEEP_NIGHT,
     NO_CLASS,

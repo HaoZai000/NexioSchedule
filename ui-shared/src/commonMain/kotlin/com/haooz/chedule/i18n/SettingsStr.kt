@@ -27,6 +27,7 @@ object SettingsStr {
     val smartWeekend = L("智能显示周末", "Smart Weekend Display", "智慧顯示週末", "智能顯示週末", "週末をスマートに表示")
     val smartWeekendSummary = L("开启后隐藏无课的周六日", "Hide weekends with no classes when enabled", "開啟後隱藏無課的週六日", "開啓後隱藏無課的週六日", "オンにすると、授業のない土曜・日曜を非表示にします")
     val showNonCurrentWeek = L("显示非本周课程", "Show Courses from Other Weeks", "顯示非本週課程", "顯示非本週課程", "他の週の授業を表示")
+    val yearN = L("%d年", "%d", "%d年", "%d年", "%d年")
     val monthN = L("%d月", "%d", "%d月", "%d月", "%d月")
     val selectCurrentWeek = L("选择当前周次", "Select Current Week", "選擇當前周次", "選擇當前周次", "現在の週を選択")
     val selectTotalWeeks = L("选择学期总周数", "Select Total Weeks", "選擇學期總週數", "選擇學期總週數", "学期の総週数を選択")
