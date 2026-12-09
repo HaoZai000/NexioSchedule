@@ -160,8 +160,9 @@ internal fun courseCardRects(
 /**
  * 返回从底到顶的绘制顺序，保持源界面既有的遮挡关系。
  *
- * 每张卡都上报了绘制序才用注册表里的真实序号；缺一张就整体退回 [fallback]，
+ * 每张卡都上报了有效绘制序（>= 0）才用注册表里的真实序号；缺一张就整体退回 [fallback]，
  * 不做混拼（混拼会把没上报的卡推到末尾，层级就和源界面对不上）。
+ * 列表卡与逐卡拍摄副本上报的是 -1，即「不参与层序」，按缺卡处理。
  */
 internal fun courseCardLayerOrder(
     registry: CourseCardCaptureRegistry,
@@ -175,6 +176,7 @@ internal fun courseCardLayerOrder(
     val fallbackSet = fallback.toSet()
     val reported = selectCaptures(registry, ids, nearAnchor, preferredSource)
         .entries
+        .filter { it.value.drawOrder >= 0 }
         .sortedBy { it.value.drawOrder }
         .map { it.key }
     if (reported.size == ids.size) return reported

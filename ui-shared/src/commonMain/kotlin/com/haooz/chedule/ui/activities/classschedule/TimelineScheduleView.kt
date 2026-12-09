@@ -68,7 +68,9 @@ import com.haooz.chedule.ui.components.rememberScheduleRevealState
 import com.haooz.chedule.ui.components.scheduleRevealLayer
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.theme.scheduleAccentColor
+import com.haooz.chedule.ui.utils.CardLayerItem
 import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.chedule.ui.utils.cardLayerRanks
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -96,23 +98,6 @@ internal val MinuteHeight = 1.2.dp
 /** 卡片最小高度：极短的课也要可点。 */
 internal const val MIN_CARD_HEIGHT_DP = 22f
 
-/** 时间轴层序的键：开始时间 + id + 是否本周。 */
-internal data class TimelineLayerKey(
-    val startMinute: Int,
-    val id: String,
-    val isActive: Boolean,
-)
-
-/** 时间轴层序：开始越早越靠上（越晚绘制），返回 id → 层级值，值越大越靠上 */
-internal fun timelineLayerOrder(keys: List<TimelineLayerKey>): Map<String, Float> = keys
-    .sortedWith(
-        compareBy<TimelineLayerKey> { if (it.isActive) 1 else 0 }
-            .thenByDescending { it.startMinute }
-            .thenBy { it.id }
-    )
-    .withIndex()
-    .associate { (index, key) -> key.id to index.toFloat() }
-
 /** 加号卡永远压在所有卡之上。 */
 internal const val PENDING_ADD_LAYER_Z = 100_000f
 
@@ -123,9 +108,9 @@ internal data class TimelineSlot(
     val course: Course,
     val startMinute: Int,
     val endMinute: Int,
-    /** 其它周同槽还有课（画圆点；本周真冲突由 [conflictCount] 画数字） */
+    /** 这一格外还有与它起止完全重合的其它课（画圆点；本周真冲突由 [conflictCount] 画数字） */
     val hasMultiple: Boolean = false,
-    /** 本周同槽课程数：>=2 表示真冲突，圆点换成数字 */
+    /** 与这张卡起止完全重合、且本周生效的课程数（含自己）：>=2 表示真冲突，圆点换成数字 */
     val conflictCount: Int = 0,
     /** 同槽被折叠的课程及其独立分钟区间，用于原位截图。 */
     val hiddenSlots: List<TimelineSlot> = emptyList(),
@@ -277,9 +262,9 @@ private fun pickRepresentative(
 /**
  * 把一天的课程铺到时间轴上。
  *
- * 与网格同一套出牌逻辑：按 [courseSlotKey] 归并成一张代表卡（同格只显一张，其余进小圆点），
- * 叠在同一时段的两张卡**整列宽上下叠压**，不拆左右分栏 —— 网格里自定义时间卡就是按时间插值
- * 压在节次卡上的（叠整齐时看着就是一张），时间轴拆成两列会与网格对不上。
+ * 与网格同一套出牌逻辑：按 [courseSlotKey]（起止完全重合）归并成一张代表卡（同格只显一张，
+ * 其余进小圆点），叠在同一时段的两张卡**整列宽上下叠压**，不拆左右分栏 —— 网格里自定义时间
+ * 卡就是按时间插值压在节次卡上的（叠整齐时看着就是一张），时间轴拆成两列会与网格对不上。
  */
 internal fun buildTimelineWeek(
     days: List<TimelineDay>,
@@ -290,7 +275,7 @@ internal fun buildTimelineWeek(
 
     days.forEach { day ->
         val representatives = day.courses
-            .groupBy { courseSlotKey(it) }
+            .groupBy { courseSlotKey(it, sectionTimes) }
             .mapNotNull { (_, group) ->
                 val course = pickRepresentative(group, day.displayWeek, day.cancelledIds)
                 val range = courseMinuteRange(course, sectionTimes) ?: return@mapNotNull null
@@ -744,18 +729,24 @@ private fun TimelineDayLane(
     isAgendaHidden: (AgendaItem) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
-    // 课程与日程同一条层序（开始越早越靠上），浮层 sourceLayerOrder 也用它
+    // 课程与日程同一条层序（全应用同一份 cardLayerRanks），浮层 sourceLayerOrder 也用它
     val layerOrder = remember(slots, agendaSlots, day.displayWeek) {
-        timelineLayerOrder(
+        cardLayerRanks(
             slots.map {
-                TimelineLayerKey(
-                    startMinute = it.startMinute,
+                CardLayerItem(
                     id = it.course.id,
+                    startMinute = it.startMinute,
+                    endMinute = it.endMinute,
                     isActive = it.course.isActiveInWeek(day.displayWeek),
                 )
             } + agendaSlots.map {
                 // 日程只存在于当天，一律算本周
-                TimelineLayerKey(it.startMinute, it.item.id, isActive = true)
+                CardLayerItem(
+                    id = it.item.id,
+                    startMinute = it.startMinute,
+                    endMinute = it.endMinute,
+                    isActive = true,
+                )
             }
         )
     }
@@ -804,12 +795,12 @@ private fun TimelineDayLane(
                     showNote = style.showTeacher,
                     captureSource = CourseCardSource.Schedule,
                     // 绘制序与 zIndex 必须同源，否则浮层还原的层序会对不上
-                    sourceOrder = layerOrder[slot.item.id]?.toInt() ?: index,
+                    sourceOrder = layerOrder[slot.item.id] ?: index,
                     modifier = Modifier
                         .fillMaxWidth()
                         .alpha(if (isAgendaHidden(slot.item)) 0f else 1f)
                         .offset(y = top)
-                        .zIndex(layerOrder[slot.item.id] ?: 0f),
+                        .zIndex((layerOrder[slot.item.id] ?: 0).toFloat()),
                     onClick = { anchor -> onAgendaExpand(slot.item, anchor) },
                 )
             }
@@ -878,7 +869,7 @@ internal fun TimelineCardsLayer(
     isWorkSwap: Boolean,
     isCourseHidden: (Course) -> Boolean = { false },
     /** 本列层序表（id → 层级）：课程与日程共用 */
-    layerOrder: Map<String, Float> = emptyMap(),
+    layerOrder: Map<String, Int> = emptyMap(),
     onCourseClick: (Course, Rect) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
 ) {
@@ -957,8 +948,8 @@ internal fun TimelineCardsLayer(
                 isHidden = isCourseHidden(slot.course),
                 revealModifier = revealModifier,
                 captureOnly = false,
-                sourceOrder = layerOrder[slot.course.id]?.toInt() ?: drawOrder,
-                zIndex = layerOrder[slot.course.id] ?: 0f,
+                sourceOrder = layerOrder[slot.course.id] ?: drawOrder,
+                zIndex = (layerOrder[slot.course.id] ?: 0).toFloat(),
                 onClick = { anchor -> onCourseClick(slot.course, anchor) },
                 onLongPress = { cx, cy, w, h -> onCourseLongPress(slot.course, cx, cy, w, h) },
             )

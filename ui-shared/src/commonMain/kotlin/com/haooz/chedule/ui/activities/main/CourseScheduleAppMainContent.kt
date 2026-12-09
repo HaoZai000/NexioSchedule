@@ -1124,21 +1124,6 @@ internal fun CourseScheduleAppMainContent(
                                                                         )
                                                                     }
                                                                 },
-                                                                onAgendaExpand = { item, anchor, week ->
-                                                                    coroutineScope.launch {
-                                                                        expandAgendaCard(
-                                                                            item, anchor, week,
-                                                                            sourceCornerRadius = cardCornerRadiusDp,
-                                                                            axisMode =
-                                                                                if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
-                                                                                    ExpandAxisMode.TIMELINE
-                                                                                } else {
-                                                                                    ExpandAxisMode.SECTION
-                                                                                },
-                                                                            sourceTag = CourseCardSource.Schedule,
-                                                                        )
-                                                                    }
-                                                                },
                                                                 expandedCourseIds = hiddenSourceIds,
                                                                 onEmptyLongPress = { day, section, centerX, cellTopY, width, _, addDay, addWeek ->
                                                                     shortcutMenuCourse = null

@@ -106,10 +106,12 @@ import com.haooz.chedule.ui.components.CourseInfoCard
 import com.haooz.chedule.ui.components.CourseInfoGlass
 import com.haooz.chedule.ui.components.rememberCardRevealState
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.chedule.ui.utils.CardLayerItem
 import com.haooz.chedule.ui.utils.CourseCardCaptureRegistry
 import com.haooz.chedule.ui.utils.CourseCardShot
 import com.haooz.chedule.ui.utils.CourseCardSource
 import com.haooz.chedule.ui.utils.captureCourseCards
+import com.haooz.chedule.ui.utils.cardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardCapture
 import com.haooz.chedule.ui.utils.rememberCourseCardCapture
 import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
@@ -219,13 +221,6 @@ internal fun buildExpandCardChain(
     fun startOf(course: Course) =
         CourseTimeResolver.minuteRange(course, sectionTimes)?.first ?: 0
 
-    // 这一摞里的卡：**连非本周的一起收**。
-    //
-    // 源界面上它们本来就画着（淡显），层序里也排在本周卡之下；浮层若只收本周的，
-    // 点开就会凭空少几张 —— 浮层还原的遮挡关系必须与用户看见的那一摞同源。
-    // 是否"该看见"由调用方决定：关掉「显示非本周课程」时，传进来的集合里本就没有它们。
-    //
-    // 时间解析不出来的仍要剔掉，免得退化成节次区间把不相邻的课连起来。
     val candidates = buildList {
         courses.forEach { course ->
             if (course.id != target.id &&
@@ -259,12 +254,17 @@ internal fun buildExpandCardChain(
 
     val rest = group.sortedWith(compareBy({ startOf(it) }, { it.id }))
     val all = listOf(target) + rest
-    // 源界面层序（从底到顶）：非本周 → 本周，组内开始越早越靠上，同时间按 id
-    val order = all.sortedWith(
-        compareBy<Course> { if (it.isActiveInWeek(week)) 1 else 0 }
-            .thenByDescending { startOf(it) }
-            .thenBy { it.id }
-    ).map { it.id }
+    val order = cardLayerOrder(
+        all.map { course ->
+            val range = CourseTimeResolver.minuteRange(course, sectionTimes)
+            CardLayerItem(
+                id = course.id,
+                startMinute = range?.first ?: startOf(course),
+                endMinute = range?.second ?: (startOf(course) + 45),
+                isActive = course.isActiveInWeek(week),
+            )
+        }
+    )
     return ExpandCardChain(all, order)
 }
 

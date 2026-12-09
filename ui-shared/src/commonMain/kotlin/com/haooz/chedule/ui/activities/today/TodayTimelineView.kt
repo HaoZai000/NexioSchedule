@@ -49,7 +49,9 @@ import com.haooz.chedule.ui.activities.classschedule.parseHmMinutes
 import com.haooz.chedule.ui.activities.classschedule.rememberAppMinuteClock
 import com.haooz.chedule.ui.activities.classschedule.rememberTimelinePlacement
 import com.haooz.chedule.ui.components.SoftGlassSurface
+import com.haooz.chedule.ui.utils.CardLayerItem
 import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.chedule.ui.utils.cardLayerComparatorBy
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
@@ -429,7 +431,8 @@ private fun todaySectionMinutes(
 /**
  * 时间轴卡片层：课程与日程同一层、同一条绘制序列。
  *
- * 绘制顺序只认开始时间（越早越晚画、越在上），同时间按 id；浮层 sourceLayerOrder 同规则。
+ * 顺序走全应用唯一的 [cardLayerComparatorBy]（开始越早越在上、同开始短卡在上、再按 id），
+ * 浮层 sourceLayerOrder 同规则。
  */
 private data class TodayLayerEntry(
     val startMinute: Int,
@@ -458,7 +461,17 @@ private fun TodayTimelineCardLayer(
             agendaSlots.forEach {
                 add(TodayLayerEntry(it.startMinute, it.endMinute, it.item.id, agenda = it))
             }
-        }.sortedWith(compareByDescending<TodayLayerEntry> { it.startMinute }.thenBy { it.id })
+        }.sortedWith(
+            cardLayerComparatorBy { entry ->
+                // 今日页只画当天的课，没有「非本周」淡显，一律按本周参与排序
+                CardLayerItem(
+                    id = entry.id,
+                    startMinute = entry.startMinute,
+                    endMinute = entry.endMinute,
+                    isActive = true,
+                )
+            }
+        )
     }
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
         entries.forEachIndexed { order, entry ->

@@ -51,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -105,7 +104,6 @@ import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
 import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
-import com.haooz.chedule.ui.components.topBarPageDrag
 import com.haooz.chedule.ui.components.LocalPageStartPadding
 import com.haooz.chedule.ui.components.LocalSoftGlassSurface
 import com.haooz.chedule.ui.components.PageSwitchState
@@ -116,8 +114,12 @@ import com.haooz.chedule.ui.components.scheduleRevealLayer
 import com.haooz.chedule.ui.components.tabletNavSamplingSignal
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.chedule.ui.screens.buildExpandCardChain
+import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.CardLayerItem
 import com.haooz.chedule.ui.utils.LocalHostNavigation
+import com.haooz.chedule.ui.utils.cardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -126,29 +128,27 @@ import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
-import com.haooz.chedule.ui.screens.buildExpandCardChain
-import com.haooz.chedule.ui.screens.toExpandCourse
+import com.haooz.nexioui.overscroll.LocalOverScrollState
+import com.haooz.nexioui.overscroll.OverScrollState
+import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.addContinuousRoundRect
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.LocalOverScrollState
-import com.haooz.nexioui.overscroll.OverScrollState
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
-import com.haooz.nexioui.scrolledge.scrollEdge
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 一页课表的几何快照，供长按浮层、落点检测与写库换算。
@@ -189,8 +189,6 @@ fun MainScheduleScreen(
     onCourseExpand: (
         courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
     ) -> Unit = { _, _, _, _ -> },
-    /** 点日程卡：与课程同一套全屏展开浮层 */
-    onAgendaExpand: (item: AgendaItem, anchor: Rect, week: Int) -> Unit = { _, _, _ -> },
     expandedCourseIds: Set<String> = emptySet(),
     // 空白格长按：返回 Root 绝对坐标供上层定位快捷菜单
     onEmptyLongPress: (
@@ -273,7 +271,6 @@ fun MainScheduleScreen(
 
     val isTablet = isTabletWidth()
     val density = LocalDensity.current
-    val hapticFeedback = LocalHapticFeedback.current
     // 沉浸式：滚动视口不避开底栏，底部留白写进滚动 layout 高度
     val nativeChromeInset = LocalHostNavigation.current
         ?.takeIf { it.showsNativeTabBar && !isTablet }
@@ -543,7 +540,7 @@ fun MainScheduleScreen(
         while (true) {
             val next = computeOngoingIds()
             if (next != ongoingCourseIdsState.ids) ongoingCourseIdsState.ids = next
-            delay(30_000L)
+            delay(30_000L.milliseconds)
         }
     }
     // 数据或周次一变立刻重算，不等节拍
@@ -564,7 +561,7 @@ fun MainScheduleScreen(
 
     val contentBackdrop = chrome?.contentBackdrop ?: rememberLayerBackdrop()
     val glassLayersEnabled =
-        !com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier() && chrome != null
+        !AppMaterialSettings.isNoneTier() && chrome != null
     val wallpaperBackdrop = chrome?.wallpaperBackdrop
     val chromeBackdrop: GlassBackdrop = if (wallpaperBackdrop != null) {
         rememberCombinedBackdrop(wallpaperBackdrop, contentBackdrop)
@@ -721,7 +718,6 @@ fun MainScheduleScreen(
                 onGridGeometryChange = onGridGeometryChange,
                 onCourseLongPress = onCourseLongPress,
                 onCourseExpand = onCourseExpand,
-                onAgendaExpand = onAgendaExpand,
                 expandedCourseIds = expandedCourseIds,
                 onEmptyLongPress = onEmptyLongPress,
                 dateForTeachingPosition = dateForTeachingPosition,
@@ -978,7 +974,10 @@ private class WeekDataCache(
         days.associateWith { dayOfWeek ->
             val date = dateForPosition(week, dayOfWeek)
                 ?: return@associateWith DaySchedule(
-                    dayOfWeek, week, emptyList(), false, false, emptySet(), emptySet()
+                    dayOfWeek, week, emptyList(), false,
+                    isWorkSwap = false,
+                    exemptCourseIds = emptySet(),
+                    cancelledCourseIds = emptySet()
                 )
             val dateText = date.toString()
             val swap = workswapIndex[dateText]
@@ -1157,7 +1156,6 @@ private fun ScheduleWeekPage(
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
-    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
@@ -1204,7 +1202,6 @@ private fun ScheduleWeekPage(
                         dateForTeachingPosition = dateForTeachingPosition,
                         onCourseLongPress = onCourseLongPress,
                         onCourseExpand = onCourseExpand,
-                        onAgendaExpand = onAgendaExpand,
                         expandedCourseIds = expandedCourseIds,
                         draggingSlotsState = draggingSlotsState,
                     )
@@ -1231,7 +1228,6 @@ private fun ScheduleWeekPage(
                         onGridGeometryChange = onGridGeometryChange,
                         onCourseLongPress = onCourseLongPress,
                         onCourseExpand = onCourseExpand,
-                        onAgendaExpand = onAgendaExpand,
                         expandedCourseIds = expandedCourseIds,
                         onEmptyLongPress = onEmptyLongPress,
                         dateForTeachingPosition = dateForTeachingPosition,
@@ -1258,7 +1254,6 @@ private fun TimelineWeekPage(
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
-    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     draggingSlotsState: DraggingSlotsState,
 ) {
@@ -1369,9 +1364,7 @@ private fun TimelineWeekPage(
                 )
                 onCourseExpand(
                     coursesAtSlot.orderFrom(course), anchor, displayWeek,
-                    coursesAtSlot.sourceLayerOrder(
-                        displayWeek, viewModel.courses.value, config.sectionTimes
-                    ),
+                    coursesAtSlot.sourceLayerOrder(displayWeek, config.sectionTimes),
                 )
             } else {
                 val chain = buildExpandCardChain(
@@ -1416,7 +1409,6 @@ private fun WeekGridPage(
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
-    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
@@ -1611,7 +1603,6 @@ private fun WeekGridPage(
                         // 关闭时整条绘制直接跳过，稳态不产生任何线段
                         if (progress <= 0f) return@drawBehind
                         val line = lineColor.copy(alpha = lineColor.alpha * progress)
-                        val hairline = hairlinePx
                         val columnCount = dayRange.size
                         val dayWidthPx = if (columnCount > 0) {
                             (size.width - sectionWidthPx) / columnCount
@@ -1619,13 +1610,13 @@ private fun WeekGridPage(
                             0f
                         }
                         // 分界带中间不画，不贯穿午/晚休
-                        val topEdgeY = hairline / 2f
-                        val bottomEdgeY = size.height - hairline / 2f
+                        val topEdgeY = hairlinePx / 2f
+                        val bottomEdgeY = size.height - hairlinePx / 2f
                         drawLine(
                             color = line,
                             start = Offset(sectionWidthPx, topEdgeY),
                             end = Offset(size.width, topEdgeY),
-                            strokeWidth = hairline,
+                            strokeWidth = hairlinePx,
                         )
                         var lastY = topEdgeY
                         for (y in gridRowYsPx) {
@@ -1636,7 +1627,7 @@ private fun WeekGridPage(
                                 color = line,
                                 start = Offset(sectionWidthPx, lineY),
                                 end = Offset(size.width, lineY),
-                                strokeWidth = hairline,
+                                strokeWidth = hairlinePx,
                             )
                         }
                         if (bottomEdgeY > lastY + 1f) {
@@ -1644,14 +1635,14 @@ private fun WeekGridPage(
                                 color = line,
                                 start = Offset(sectionWidthPx, bottomEdgeY),
                                 end = Offset(size.width, bottomEdgeY),
-                                strokeWidth = hairline,
+                                strokeWidth = hairlinePx,
                             )
                         }
                         if (dayWidthPx > 0f) {
                             for (index in 0..columnCount) {
                                 val x = if (index == columnCount) {
                                     // 内缩半个线宽，右封边才不会被裁掉一半
-                                    size.width - hairline / 2f
+                                    size.width - hairlinePx / 2f
                                 } else {
                                     sectionWidthPx + dayWidthPx * index
                                 }
@@ -1663,7 +1654,7 @@ private fun WeekGridPage(
                                             color = line,
                                             start = Offset(x, segStart),
                                             end = Offset(x, segEnd),
-                                            strokeWidth = hairline,
+                                            strokeWidth = hairlinePx,
                                         )
                                     }
                                     segStart = bandBottom.coerceIn(0f, size.height).coerceAtLeast(segStart)
@@ -1673,7 +1664,7 @@ private fun WeekGridPage(
                                         color = line,
                                         start = Offset(x, segStart),
                                         end = Offset(x, size.height),
-                                        strokeWidth = hairline,
+                                        strokeWidth = hairlinePx,
                                     )
                                 }
                             }
@@ -1711,25 +1702,24 @@ private fun WeekGridPage(
                     val addDayForCol = if (isWorkSwap) displayDayForCol else dayOfWeek
                     val addWeekForCol = if (isWorkSwap) displayWeekForDay else -1
 
+                    // 当天日程按真实日期匹配（调休列显示别的星期的课，日程跟这一格的日期）
+                    val dayAgenda = remember(dayOfWeek, week, agendaByDate, dateForTeachingPosition) {
+                        val dateKey = dateForTeachingPosition(week, dayOfWeek)?.toString()
+                        if (dateKey == null) emptyList() else agendaByDate[dateKey].orEmpty()
+                    }
                     val stableOnCourseClick: (Course, Rect) -> Unit = remember(
-                        viewModel, onCourseExpand, page, dayOfWeek, week, displayWeekForDay,
+                        onCourseExpand, dayInfo, dayAgenda, displayWeekForDay,
                         config.sectionTimes
                     ) {
                         { course, anchor ->
-                            val coursesAtSlot = viewModel.getCoursesAtSlot(
-                                displayWeekForDay,
-                                course.dayOfWeek,
-                                course.startSection,
-                                course.endSection,
-                                startTime = course.customStartTime.takeIf { course.hasValidCustomTime() },
-                                endTime = course.customEndTime.takeIf { course.hasValidCustomTime() },
+                            val chain = buildExpandCardChain(
+                                target = course,
+                                courses = dayInfo?.courses.orEmpty(),
+                                agenda = dayAgenda,
+                                week = displayWeekForDay,
+                                sectionTimes = config.sectionTimes,
                             )
-                            onCourseExpand(
-                                coursesAtSlot.orderFrom(course), anchor, displayWeekForDay,
-                                coursesAtSlot.sourceLayerOrder(
-                                    displayWeekForDay, viewModel.courses.value, config.sectionTimes
-                                ),
-                            )
+                            onCourseExpand(chain.courses, anchor, displayWeekForDay, chain.sourceOrder)
                         }
                     }
                     // 休课日列永远渲染为空：键里带 dateForTeachingPosition，改完重组回主页不会沿用旧判断
@@ -1777,11 +1767,6 @@ private fun WeekGridPage(
                             pushFreshGeometry()
                             onCourseLongPress(course, left, top, width, height, cWeek)
                         }
-                    }
-                    // 当天日程按真实日期匹配（调休列显示别的星期的课，日程跟这一格的日期）
-                    val dayAgenda = remember(dayOfWeek, week, agendaByDate, dateForTeachingPosition) {
-                        val dateKey = dateForTeachingPosition(week, dayOfWeek)?.toString()
-                        if (dateKey == null) emptyList() else agendaByDate[dateKey].orEmpty()
                     }
                     val stableOnAgendaClick: (AgendaItem, Rect) -> Unit = remember(
                         onCourseExpand, dayInfo, dayAgenda, week, displayWeekForDay,
@@ -1953,7 +1938,6 @@ private fun BreakDivider(offsetY: Int, text: String, config: WeekPageConfig) {
     val dividerCornerRadius = 10.dp
     val dividerShape = remember { ContinuousRoundedRectangle(dividerCornerRadius) }
     val dividerHorizontalPadding = if (config.isTablet) 24.dp else 4.dp
-    val density = LocalDensity.current
     val baseColor = when {
         config.hasWallpaper -> Color.Transparent
         NexioTheme.isDynamicColor -> NexioTheme.colorScheme.surfaceContainerHigh
@@ -2488,20 +2472,20 @@ private fun List<Course>.orderFrom(course: Course): List<Course> =
     listOf(course) + filter { it.id != course.id }
 
 /**
- * 源视图的真实绘制顺序（从底到顶）：非本周先画、本周后画；组内按开始时间倒序，
- * 即开始越早的越晚画、越在上面。与网格 / 时间轴同一口径，展开时才能「点哪层还是哪层」。
+ * 源视图的真实绘制顺序（从底到顶）：走全应用唯一 [cardLayerOrder]（本周压非本周、开始越早
+ * 越在上、同开始短卡在上、再按 id），展开时才能「点哪层还是哪层」。
  */
 private fun List<Course>.sourceLayerOrder(
     displayWeek: Int,
-    allCourses: List<Course>,
     sectionTimes: Map<Int, String>,
-): List<String> = sortedWith(
-    compareBy<Course> { if (it.isActiveInWeek(displayWeek)) 1 else 0 }
-        .thenByDescending {
-            CourseTimeResolver.startMinutes(it, sectionTimes) ?: (it.startSection * 60)
-        }
-        .thenBy { course ->
-            val index = allCourses.indexOfFirst { it.id == course.id }
-            if (index >= 0) index else Int.MAX_VALUE
-        }
-).map { it.id }
+): List<String> = cardLayerOrder(
+    map { course ->
+        val range = CourseTimeResolver.minuteRange(course, sectionTimes)
+        CardLayerItem(
+            id = course.id,
+            startMinute = range?.first ?: (course.startSection * 60),
+            endMinute = range?.second ?: ((course.endSection + 1) * 60),
+            isActive = course.isActiveInWeek(displayWeek),
+        )
+    }
+)

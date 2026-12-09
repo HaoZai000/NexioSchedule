@@ -61,6 +61,26 @@ object CourseTimeResolver {
     fun startMinutes(course: Course, sectionTimes: Map<Int, String>): Int? =
         minuteRange(course, sectionTimes)?.first
 
+    /**
+     * 卡片在时间轴上的「槽位键」：**起止分钟完全相同才算同一格**。
+     *
+     * 网格、时间轴的合并与冲突角标共用这一份
+     * 时间解析不出来时退回起止节次，宁可少合并也不要合并错。
+     */
+    fun spanKey(course: Course, sectionTimes: Map<Int, String>): String {
+        val range = minuteRange(course, sectionTimes)
+            ?: return "section|${course.startSection}|${course.endSection}"
+        return "time|${range.first}|${range.second}"
+    }
+
+    /** 两张卡是否在时间轴上完全重合（同一天、起止都相同）。 */
+    fun sameSpan(a: Course, b: Course, sectionTimes: Map<Int, String>): Boolean {
+        if (a.dayOfWeek != b.dayOfWeek) return false
+        val aRange = minuteRange(a, sectionTimes) ?: return false
+        val bRange = minuteRange(b, sectionTimes) ?: return false
+        return aRange == bRange
+    }
+
     /** 两门课的活跃周次是否有交集（统一用 Course.isActiveInWeek 口径）。 */
     fun weeksIntersect(a: Course, b: Course): Boolean {
         val candidates = buildSet {
