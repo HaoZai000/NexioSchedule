@@ -1,0 +1,89 @@
+package com.haooz.chedule.ui.screens
+
+import com.haooz.chedule.data.model.Course
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * 点击展开的范围：按「时间连通」的一整摞，不是「与点中这张直接相交」的那几张。
+ *
+ * 1-2、2-3、3-4 依次搭着，点 3-4 时 1-2 与 3-4 本身并不相交，必须靠 2-3 连过去才收得全。
+ */
+class ExpandCardChainTest {
+
+    private val sectionTimes = Course.defaultSectionTimes
+
+    @Test
+    fun `链式叠压点末尾也要整串展开`() {
+        val first = base("12", startSection = 1, endSection = 2)
+        val middle = base("23", startSection = 2, endSection = 3)
+        val last = base("34", startSection = 3, endSection = 4)
+
+        val chain = buildExpandCardChain(
+            target = last,
+            courses = listOf(first, middle, last),
+            agenda = emptyList(),
+            week = 5,
+            sectionTimes = sectionTimes,
+        )
+
+        assertEquals("34", chain.courses.first().id, "点中的那张必须在首位")
+        assertEquals(setOf("12", "23", "34"), chain.courses.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `不相接的课不会被带出来`() {
+        val first = base("12", startSection = 1, endSection = 2)
+        val middle = base("23", startSection = 2, endSection = 3)
+        val last = base("34", startSection = 3, endSection = 4)
+        val unrelated = base("56", startSection = 5, endSection = 6)
+
+        val chain = buildExpandCardChain(
+            target = last,
+            courses = listOf(first, middle, last, unrelated),
+            agenda = emptyList(),
+            week = 5,
+            sectionTimes = sectionTimes,
+        )
+
+        assertEquals(setOf("12", "23", "34"), chain.courses.map { it.id }.toSet())
+        assertTrue("56" !in chain.sourceOrder)
+    }
+
+    @Test
+    fun `别周的课也留在这一摞里`() {
+        val current = base("now", startSection = 3, endSection = 4, startWeek = 1, endWeek = 9)
+        val other = base("later", startSection = 3, endSection = 4, startWeek = 10, endWeek = 16)
+
+        val chain = buildExpandCardChain(
+            target = current,
+            courses = listOf(current, other),
+            agenda = emptyList(),
+            week = 5,
+            sectionTimes = sectionTimes,
+        )
+
+        assertEquals(2, chain.courses.size, "别周同格课在源界面淡显，展开时必须一起还原")
+    }
+
+    private fun base(
+        id: String,
+        startSection: Int,
+        endSection: Int,
+        startWeek: Int = 1,
+        endWeek: Int = 16,
+    ) = Course(
+        id = id,
+        name = id,
+        classroom = "",
+        teacher = "",
+        dayOfWeek = 1,
+        startSection = startSection,
+        endSection = endSection,
+        startWeek = startWeek,
+        endWeek = endWeek,
+        weekType = Course.WEEK_TYPE_ALL,
+        colorRes = 0L,
+    )
+}
