@@ -54,6 +54,7 @@ import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.components.overlayCardColors
 import com.haooz.chedule.ui.screens.AddCourseDialog
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.web.EduImportBridgeCore
@@ -312,9 +313,7 @@ fun AiEduPreviewScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(0.dp),
-                colors = CardDefaults.defaultColors(
-                    color = if (isAppDarkTheme()) Color.White.copy(0.1f) else Color.Black.copy(0.06f)
-                ),
+                colors = overlayCardColors(),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     OptionDropdownMenu(

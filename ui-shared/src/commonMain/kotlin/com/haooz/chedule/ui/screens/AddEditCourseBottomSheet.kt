@@ -82,6 +82,7 @@ import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.softglass.shape.continuousClip
 import com.haooz.chedule.ui.components.sheetContentBottomInset
+import com.haooz.chedule.ui.components.overlayCardColor
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -241,7 +242,7 @@ fun AddEditCourseBottomSheet(
 
     // 4 张卡共用一套配色，别各建一次；与所有 bottom sheet 卡片统一。
     val sheetCardColors = CardDefaults.defaultColors(
-        color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+        color = overlayCardColor(),
         contentColor = NexioTheme.colorScheme.onSurface
     )
     // checkbox 未选中底色与分段滑块 idleColor 同步的半透明材质态。

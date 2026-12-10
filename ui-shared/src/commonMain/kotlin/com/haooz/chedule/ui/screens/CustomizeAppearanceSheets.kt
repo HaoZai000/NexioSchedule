@@ -34,6 +34,7 @@ import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.sheetContentBottomInset
+import com.haooz.chedule.ui.components.overlayCardColor
 import com.haooz.chedule.ui.utils.TodayViewMode
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
@@ -103,7 +104,7 @@ internal fun SheetCard(content: @Composable () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
         colors = CardDefaults.defaultColors(
-            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+            color = overlayCardColor(),
             contentColor = NexioTheme.colorScheme.onSurface
         ),
     ) { content() }

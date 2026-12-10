@@ -71,6 +71,7 @@ import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.sheetContentBottomInset
 import com.haooz.chedule.ui.components.text.miuix.Text
+import com.haooz.chedule.ui.components.overlayCardColor
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.blurbottomsheet.BackdropHolder
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
@@ -1003,7 +1004,7 @@ private fun TeachingWeekRuleEditDialog(
                 insideMargin = PaddingValues(0.dp),
                 colors = CardDefaults.defaultColors(
                     // 卡底色与所有 bottom sheet 卡片统一
-                    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+                    color = overlayCardColor(),
                     contentColor = NexioTheme.colorScheme.onSurface,
                 ),
             ) {
@@ -1027,7 +1028,7 @@ private fun TeachingWeekRuleEditDialog(
                 insideMargin = PaddingValues(0.dp),
                 colors = CardDefaults.defaultColors(
                     // 同上：与所有 bottom sheet 卡片统一
-                    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+                    color = overlayCardColor(),
                     contentColor = NexioTheme.colorScheme.onSurface,
                 ),
             ) {
@@ -1181,7 +1182,7 @@ private fun TeachingWeekRulePreviewCard(
         insideMargin = PaddingValues(0.dp),
         colors = CardDefaults.defaultColors(
             // 卡底色与所有 bottom sheet 卡片统一（本组件只在 sheet 内使用）
-            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+            color = overlayCardColor(),
             contentColor = NexioTheme.colorScheme.onSurface,
         ),
     ) {
@@ -1959,7 +1960,7 @@ private fun EntryEditDialog(
     val hapticFeedback = LocalHapticFeedback.current
     val isTablet = isTabletWidth()
     val isDark = NexioTheme.colorScheme.background.luminance() < 0.5f
-    val cardColor = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f)
+    val cardColor = overlayCardColor()
     val canSave = name.isNotBlank()
 
     // 顶栏按钮：左 × 取消，右 ✓ 保存。backdrop 取 LocalSheetContentBackdrop，否则顶栏是实心色块。

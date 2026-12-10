@@ -99,6 +99,7 @@ import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.cardRevealLayer
 import com.haooz.chedule.ui.components.rememberCardRevealState
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.chedule.ui.components.overlayCardColors
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
@@ -1919,16 +1920,12 @@ private fun MoveTargetRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
-    val cancelButtonColors = ButtonDefaults.textButtonColors()
-    val rowColor = remember(cancelButtonColors) {
-        cancelButtonColors.color.copy(alpha = cancelButtonColors.alpha)
-    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
         showIndication = true,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        colors = CardDefaults.defaultColors(color = rowColor),
+        colors = overlayCardColors(),
         onClick = onClick
     ) {
         Row(

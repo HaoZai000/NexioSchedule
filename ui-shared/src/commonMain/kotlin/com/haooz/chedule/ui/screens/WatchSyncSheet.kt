@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.ui.components.text.miuix.Text
+import com.haooz.chedule.ui.components.overlayCardColor
 import com.haooz.chedule.ui.utils.screenWidthDp
 import kotlinx.coroutines.launch
 import com.haooz.nexioui.card.Card
@@ -88,7 +89,7 @@ fun WatchSyncSheet(
     val isTablet = screenWidthDp() >= 600
     // 与所有 bottom sheet 卡片同色。
     val cardColors = CardDefaults.defaultColors(
-        color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+        color = overlayCardColor(),
         contentColor = NexioTheme.colorScheme.onSurface,
     )
 

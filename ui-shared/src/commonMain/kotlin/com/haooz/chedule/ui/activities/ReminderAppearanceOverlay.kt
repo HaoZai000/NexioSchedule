@@ -70,6 +70,7 @@ import com.haooz.chedule.i18n.ReminderStr
 import com.haooz.chedule.ui.basic.AiSparkleIcon
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.components.overlayCardColor
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
@@ -460,7 +461,7 @@ private fun ReminderAppearancePanel(
     }
     // 卡片配色跟所有 bottom sheet 统一。
     val cardColors = CardDefaults.defaultColors(
-        color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+        color = overlayCardColor(),
         contentColor = NexioTheme.colorScheme.onSurface,
     )
 

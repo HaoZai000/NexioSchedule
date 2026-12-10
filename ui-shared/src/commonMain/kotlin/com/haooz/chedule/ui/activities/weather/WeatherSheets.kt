@@ -45,6 +45,7 @@ import com.haooz.chedule.weather.weatherTextDisplay
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.chedule.ui.components.sheetContentBottomInset
+import com.haooz.chedule.ui.components.overlayCardColor
 import org.jetbrains.compose.resources.painterResource
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
@@ -144,7 +145,7 @@ private val SHEET_TABLET_TOP_BAR = 74.dp
 // sheet 内卡片底色与所有 bottom sheet 卡片统一。
 @Composable
 internal fun weatherSheetCardColors() = CardDefaults.defaultColors(
-    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+    color = overlayCardColor(),
     contentColor = NexioTheme.colorScheme.onSurface,
 )
 
