@@ -34,7 +34,6 @@ object CommonStr {
     val unknown = L("未知", "Unknown", "未知", "未知", "不明")
     val notSet = L("未设置", "Not set", "未設定", "未設定", "未設定")
     val loading = L("加载中…", "Loading…", "載入中…", "加載中…", "読み込み中…")
-    val downloading = L("正在下载", "Downloading", "正在下載", "正在下載", "ダウンロード中")
     val success = L("成功", "Success", "成功", "成功", "成功")
     val failed = L("失败", "Failed", "失敗", "失敗", "失敗")
     val deleteSuccess = L("删除成功", "Deleted", "刪除成功", "刪除成功", "削除しました")
