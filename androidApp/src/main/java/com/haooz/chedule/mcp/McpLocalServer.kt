@@ -10,6 +10,8 @@ import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.mcp.McpServicePrefs
 import com.haooz.chedule.data.mcp.McpToolCatalog
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.SpecialBlock
+import com.haooz.chedule.data.model.SpecialItem
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.util.todayLocalDate
@@ -254,6 +256,45 @@ object McpLocalServer {
             emptyList(),
         )
 
+        "get_special_courses" -> schema(
+            listOf("day" to prop("integer", "只看某一天（1=周一 … 7=周日），不传为全部")),
+            emptyList(),
+        )
+
+        "add_special_course" -> writeSchema(
+            listOf(
+                "name" to prop("string", "特殊课程名（横带标题，如「早读」）"),
+                "start_time" to prop("string", "开始时间 HH:mm"),
+                "end_time" to prop("string", "结束时间 HH:mm，须晚于开始"),
+                "days" to prop("array", "生效星期 1-7 的数组，可含不连续日"),
+                "item_name" to prop("string", "按星期显示的名称，默认同 name"),
+            ),
+            listOf("name", "start_time", "end_time", "days"),
+        )
+
+        "update_special_course" -> writeSchema(
+            listOf(
+                "block_id" to prop("integer", "特殊课程块 id，优先"),
+                "block_name" to prop("string", "按块名匹配"),
+                "start_time" to prop("string", "新的开始时间 HH:mm"),
+                "end_time" to prop("string", "新的结束时间 HH:mm"),
+                "name" to prop("string", "新的块名"),
+                "days" to prop("array", "重排生效星期 1-7 的数组"),
+                "item_name" to prop("string", "配合 days：新安排名"),
+                "day_of_week" to prop("integer", "配合 item_name：只改这一天的安排名"),
+            ),
+            emptyList(),
+        )
+
+        "delete_special_course" -> writeSchema(
+            listOf(
+                "block_id" to prop("integer", "特殊课程块 id，优先"),
+                "block_name" to prop("string", "按块名匹配"),
+                "day_of_week" to prop("integer", "只取消这一天，不传删除整块"),
+            ),
+            emptyList(),
+        )
+
         "add_course" -> writeSchema(
             listOf(
                 "name" to prop("string", "课程名"),
@@ -400,11 +441,25 @@ object McpLocalServer {
                 if (query.isEmpty()) throw IllegalArgumentException("缺少 query 参数")
                 searchCoursesJson(repository, query)
             }
+            "get_special_courses" -> {
+                val day = args.int("day")
+                day?.let { require(it in 1..7) { "day 需为 1-7" } }
+                specialCoursesJson(repository, day)
+            }
 
             // ── 写操作：先预览，确认后再执行 ──
             "add_course" -> runWrite(name, args, repository) { buildAddCourse(repository, args) }
             "update_course" -> runWrite(name, args, repository) { buildUpdateCourse(repository, args) }
             "delete_course" -> runWrite(name, args, repository) { buildDeleteCourse(repository, args) }
+            "add_special_course" -> runWrite(name, args, repository, captureSpecial = true) {
+                buildAddSpecialCourse(repository, args)
+            }
+            "update_special_course" -> runWrite(name, args, repository, captureSpecial = true) {
+                buildUpdateSpecialCourse(repository, args)
+            }
+            "delete_special_course" -> runWrite(name, args, repository, captureSpecial = true) {
+                buildDeleteSpecialCourse(repository, args)
+            }
             "move_course_occurrence" -> runWrite(name, args, repository) {
                 buildMoveOccurrence(repository, args)
             }
@@ -440,12 +495,14 @@ object McpLocalServer {
     private class ScheduleSnapshot(
         val courses: List<Course>,
         val holidays: Map<Int, List<HolidayEntry>>,
+        val specialBlocks: List<SpecialBlock>? = null,
     )
 
     private fun runWrite(
         toolName: String,
         args: JsonObject,
         repository: CourseRepository,
+        captureSpecial: Boolean = false,
         build: () -> WritePlan,
     ): String {
         val confirm = args.bool("confirm") == true
@@ -459,11 +516,14 @@ object McpLocalServer {
             val snapshot = ScheduleSnapshot(
                 courses = courseList(repository),
                 holidays = runCatching { HolidayManager.loadAllByYear() }.getOrDefault(emptyMap()),
+                // 特殊课程存在作息方案里，只有特殊课程工具需要回滚它
+                specialBlocks = if (captureSpecial) specialBlocks(repository) else null,
             )
             val result = pending.action()
             lastUndo = pending.summary to {
                 repository.saveCourses(snapshot.courses)
                 snapshot.holidays.forEach { (year, entries) -> HolidayManager.save(year, entries) }
+                snapshot.specialBlocks?.let { writeSpecialBlocks(repository, it) }
                 okJson("已撤销：${pending.summary}")
             }
             return result
@@ -659,6 +719,189 @@ object McpLocalServer {
             repository.saveCourses(courseList(repository).filterNot { it.id in ids })
             okJson(summary)
         }
+    }
+
+    // ── 写操作：特殊课程 ──────────────────────────────────────────────────
+
+    private fun buildAddSpecialCourse(repository: CourseRepository, args: JsonObject): WritePlan {
+        val name = args.string("name")?.trim().orEmpty()
+        require(name.isNotEmpty()) { "缺少特殊课程名 name" }
+        val start = args.string("start_time")?.trim()
+            ?: throw IllegalArgumentException("缺少 start_time（HH:mm）")
+        val end = args.string("end_time")?.trim()
+            ?: throw IllegalArgumentException("缺少 end_time（HH:mm）")
+        val startMinutes = hmToMinutes(start)
+        val endMinutes = hmToMinutes(end)
+        require(startMinutes != null && endMinutes != null && endMinutes > startMinutes) {
+            "时间需为 HH:mm，且结束晚于开始"
+        }
+        val days = args.intList("days")?.distinct()?.sorted()
+            ?: throw IllegalArgumentException("缺少 days（1-7 的数组）")
+        require(days.isNotEmpty() && days.all { it in 1..7 }) { "days 需为 1-7" }
+        val itemName = args.string("item_name")?.trim().takeUnless { it.isNullOrEmpty() } ?: name
+
+        val summary = "新增特殊课程《$name》$start-$end：${daysText(days)}"
+        return WritePlan(summary) {
+            val blocks = specialBlocks(repository)
+            val items = mergeDays(days).mapIndexed { index, (from, to) ->
+                SpecialItem(id = index + 1L, name = itemName, startDay = from, endDay = to)
+            }
+            val block = SpecialBlock(
+                id = (blocks.maxOfOrNull { it.id } ?: 0L) + 1L,
+                name = name,
+                startTime = start,
+                endTime = end,
+                items = items,
+            )
+            writeSpecialBlocks(repository, sortSpecialBlocks(blocks + block))
+            okJson(summary)
+        }
+    }
+
+    private fun buildUpdateSpecialCourse(repository: CourseRepository, args: JsonObject): WritePlan {
+        val target = resolveSpecialBlocks(specialBlocks(repository), args)
+        val start = args.string("start_time")?.trim()
+        val end = args.string("end_time")?.trim()
+        val newName = args.string("name")?.trim()
+        val days = args.intList("days")?.distinct()?.sorted()
+        val itemName = args.string("item_name")?.trim()
+        val day = args.int("day_of_week")
+
+        require(start != null || end != null || newName != null || days != null || itemName != null) {
+            "没有要修改的字段"
+        }
+        require(start == null || hmToMinutes(start) != null) { "start_time 需为 HH:mm" }
+        require(end == null || hmToMinutes(end) != null) { "end_time 需为 HH:mm" }
+        require(days == null || (days.isNotEmpty() && days.all { it in 1..7 })) { "days 需为 1-7" }
+        day?.let { require(it in 1..7) { "day_of_week 需为 1-7" } }
+        if (itemName != null) {
+            require(days != null || day != null) {
+                "改安排名需同时给 days（整块重排）或 day_of_week（只改那一天）"
+            }
+        }
+
+        val summary = target.joinToString("；") { block ->
+            val changes = mutableListOf<String>()
+            newName?.let { changes += "名称 ${block.name} → $it" }
+            if (start != null || end != null) {
+                changes += "时间 ${block.startTime}-${block.endTime} → " +
+                    "${start ?: block.startTime}-${end ?: block.endTime}"
+            }
+            days?.let { changes += "星期 ${describeBlockDays(block)} → ${daysText(it)}" }
+            itemName?.let { name -> changes += "安排名 → $name" }
+            "修改特殊课程《${block.name}》：${changes.joinToString("，")}"
+        }
+
+        return WritePlan(summary) {
+            val ids = target.map { it.id }.toSet()
+            val updated = specialBlocks(repository).map { block ->
+                if (block.id !in ids) return@map block
+                val newStart = start ?: block.startTime
+                val newEnd = end ?: block.endTime
+                require((hmToMinutes(newEnd) ?: 0) > (hmToMinutes(newStart) ?: 0)) {
+                    "结束时间需晚于开始时间"
+                }
+                val newItems = when {
+                    // 给了 days 就按它重排整块，安排名沿用旧名或新名
+                    days != null -> {
+                        val rangeName = itemName ?: block.safeItems.firstOrNull()?.name ?: block.name
+                        mergeDays(days).mapIndexed { index, (from, to) ->
+                            SpecialItem(id = index + 1L, name = rangeName, startDay = from, endDay = to)
+                        }
+                    }
+                    // 只改某天：覆盖该天就改名，没覆盖就补一条只含当天的安排
+                    day != null && itemName != null -> {
+                        if (block.safeItems.none { day >= it.startDay && day <= it.endDay }) {
+                            val nextId = (block.safeItems.maxOfOrNull { it.id } ?: 0L) + 1L
+                            block.safeItems + SpecialItem(
+                                id = nextId,
+                                name = itemName,
+                                startDay = day,
+                                endDay = day,
+                            )
+                        } else {
+                            block.safeItems.map { item ->
+                                if (day >= item.startDay && day <= item.endDay) {
+                                    item.copy(name = itemName)
+                                } else {
+                                    item
+                                }
+                            }
+                        }
+                    }
+                    else -> block.safeItems
+                }
+                block.copy(
+                    name = newName ?: block.name,
+                    startTime = newStart,
+                    endTime = newEnd,
+                    items = newItems.sortedBy { it.startDay },
+                )
+            }
+            writeSpecialBlocks(repository, sortSpecialBlocks(updated))
+            okJson(summary)
+        }
+    }
+
+    private fun buildDeleteSpecialCourse(repository: CourseRepository, args: JsonObject): WritePlan {
+        val blocks = specialBlocks(repository)
+        val target = resolveSpecialBlocks(blocks, args)
+        val day = args.int("day_of_week")
+        day?.let { require(it in 1..7) { "day_of_week 需为 1-7" } }
+        day?.let { d ->
+            require(target.any { block -> block.safeItems.any { item -> d >= item.startDay && d <= item.endDay } }) {
+                "选中的特殊课程在周${weekdayName(d)}没有安排"
+            }
+        }
+
+        val summary = if (day == null) {
+            "删除特殊课程" + target.joinToString("、") { "《${it.name}》${it.startTime}-${it.endTime}" }
+        } else {
+            "取消" + target.joinToString("、") { "《${it.name}》在周${weekdayName(day)}的安排" }
+        }
+
+        return WritePlan(summary) {
+            val ids = target.map { it.id }.toSet()
+            var nextId = (blocks.flatMap { it.safeItems }.maxOfOrNull { it.id } ?: 0L) + 1L
+            val remaining = blocks.mapNotNull { block ->
+                if (block.id !in ids) return@mapNotNull block
+                if (day == null) return@mapNotNull null
+                val items = block.safeItems.flatMap { item ->
+                    if (day < item.startDay || day > item.endDay) {
+                        listOf(item)
+                    } else {
+                        buildList {
+                            // 跨天区间拆成左右两段，只挖掉这一天
+                            if (item.startDay < day) add(item.copy(endDay = day - 1))
+                            if (day < item.endDay) {
+                                add(item.copy(id = nextId++, startDay = day + 1))
+                            }
+                        }
+                    }
+                }
+                if (items.isEmpty()) null else block.copy(items = items)
+            }
+            writeSpecialBlocks(repository, sortSpecialBlocks(remaining))
+            okJson(summary)
+        }
+    }
+
+    private fun resolveSpecialBlocks(blocks: List<SpecialBlock>, args: JsonObject): List<SpecialBlock> {
+        val id = runCatching { args.long("block_id") }.getOrNull()
+        if (id != null) {
+            val byId = blocks.filter { it.id == id }
+            require(byId.isNotEmpty()) { "找不到 id=$id 的特殊课程" }
+            return byId
+        }
+        val name = args.string("block_name")?.trim()
+        require(!name.isNullOrBlank()) { "请提供 block_id 或 block_name" }
+        val matches = blocks.filter { it.name == name }
+        require(matches.isNotEmpty()) { "找不到特殊课程「$name」" }
+        require(matches.size == 1) {
+            "匹配到 ${matches.size} 个同名特殊课程，请用 block_id 指定：" +
+                matches.joinToString("；") { "${it.name} ${it.startTime}-${it.endTime}" }
+        }
+        return matches
     }
 
     /** 只移动某一天的那次课：原课程去掉那一周，再补一条只含目标周的新课程。 */
@@ -880,6 +1123,12 @@ object McpLocalServer {
             add("courses", JsonArray().apply {
                 courses.forEach { add(courseJson(it, week, sectionTimes)) }
             })
+            // 特殊课程没有节次/周次，按起止时间独立列出；遗漏它们会让「今天有什么课」少课
+            add("specialCourses", JsonArray().apply {
+                specialBlocksOnDay(repository, weekday).forEach { (block, item) ->
+                    add(specialEntryJson(block, item, weekday))
+                }
+            })
         })
     }
 
@@ -888,16 +1137,21 @@ object McpLocalServer {
             .coerceIn(1, CourseRepository.MAX_TOTAL_WEEKS)
         val sectionTimes = sectionTimes(repository)
         val courses = courseList(repository).filter { it.isActiveInWeek(week) }
+        val blocks = specialBlocks(repository)
 
         // 按星期分组，保持 1..7 顺序；没课的星期不输出，减少无意义返回
         val days = JsonArray()
         (1..7).forEach { day ->
             val dayCourses = courses.filter { it.dayOfWeek == day }.sortedBy { it.startSection }
-            if (dayCourses.isEmpty()) return@forEach
+            val daySpecial = specialBlocksOnDay(blocks, day)
+            if (dayCourses.isEmpty() && daySpecial.isEmpty()) return@forEach
             days.add(JsonObject().apply {
                 addProperty("dayOfWeek", day)
                 add("courses", JsonArray().apply {
                     dayCourses.forEach { add(courseJson(it, week, sectionTimes)) }
+                })
+                add("specialCourses", JsonArray().apply {
+                    daySpecial.forEach { (block, item) -> add(specialEntryJson(block, item, day)) }
                 })
             })
         }
@@ -919,16 +1173,49 @@ object McpLocalServer {
             addProperty("today", date.toString())
             addProperty("weekday", date.dayOfWeek.isoDayNumber)
             addProperty("courseCount", courses.size)
+            addProperty("specialCourseCount", specialBlocks(repository).size)
         })
     }
 
-    /** 从今天起最多找 7 天；今天的课要过滤掉已经开始的那几节。 */
+    /** 特殊课程块及其按星期的安排；不带 day 时返回全部。 */
+    private fun specialCoursesJson(repository: CourseRepository, day: Int?): String {
+        val blocks = specialBlocks(repository)
+        val targets = if (day == null) blocks else blocks.filter { it.itemOn(day) != null }
+        return gson.toJson(JsonObject().apply {
+            addProperty("count", targets.size)
+            day?.let { addProperty("day", it) }
+            add("blocks", JsonArray().apply {
+                targets.forEach { block ->
+                    add(JsonObject().apply {
+                        addProperty("id", block.id)
+                        addProperty("name", block.name)
+                        addProperty("startTime", block.startTime)
+                        addProperty("endTime", block.endTime)
+                        add("items", JsonArray().apply {
+                            block.safeItems.forEach { item ->
+                                add(JsonObject().apply {
+                                    addProperty("id", item.id)
+                                    addProperty("name", item.name)
+                                    addProperty("startDay", item.startDay)
+                                    addProperty("endDay", item.endDay)
+                                    addProperty("days", daysText(item.startDay, item.endDay))
+                                })
+                            }
+                        })
+                    })
+                }
+            })
+        })
+    }
+
+    /** 从今天起最多找 7 天；今天的课要过滤掉已经开始的那几节；特殊课程与普通课程一起排序。 */
     private fun nextClassJson(repository: CourseRepository): String {
         val zone = TimeZone.currentSystemDefault()
         val now = Clock.System.now().toLocalDateTime(zone)
         val nowMinutes = now.hour * 60 + now.minute
         val sectionTimes = sectionTimes(repository)
         val courses = courseList(repository)
+        val blocks = specialBlocks(repository)
 
         for (offset in 0..7) {
             val date = now.date.plus(DatePeriod(days = offset))
@@ -939,18 +1226,25 @@ object McpLocalServer {
                 .mapNotNull { course ->
                     val start = course.getEffectiveStartTime(sectionTimes)?.let(::hmToMinutes)
                         ?: return@mapNotNull null
-                    course to start
+                    start to courseJson(course, week, sectionTimes)
                 }
-                .filter { (_, start) -> offset > 0 || start >= nowMinutes }
-                .sortedBy { (_, start) -> start }
-
-            val (course, _) = candidates.firstOrNull() ?: continue
+            val specialCandidates = specialBlocksOnDay(blocks, weekday).mapNotNull { (block, item) ->
+                val start = hmToMinutes(block.startTime) ?: return@mapNotNull null
+                start to specialEntryJson(block, item, weekday)
+            }
+            val (start, entry) = (candidates + specialCandidates)
+                .filter { (start, _) -> offset > 0 || start >= nowMinutes }
+                .minByOrNull { (start, _) -> start }
+                ?: continue
+            val isSpecial = entry.get("special")?.asBoolean == true
             return gson.toJson(JsonObject().apply {
                 addProperty("found", true)
                 addProperty("date", date.toString())
                 addProperty("weekday", weekday)
                 addProperty("week", week)
-                add("course", courseJson(course, week, sectionTimes))
+                addProperty("type", if (isSpecial) "special" else "course")
+                addProperty("startMinutes", start)
+                add("course", entry)
             })
         }
 
@@ -972,12 +1266,39 @@ object McpLocalServer {
                 course.weekNotes.values.any { it.contains(query, ignoreCase = true) }
         }.sortedWith(compareBy({ it.dayOfWeek }, { it.startSection }))
 
+        // 特殊课程块名与逐日安排名都要参与搜索，否则按名字查会漏
+        val specialMatches = specialBlocks(repository).filter { block ->
+            block.name.contains(query, ignoreCase = true) ||
+                block.safeItems.any { it.name.contains(query, ignoreCase = true) }
+        }
+
         return gson.toJson(JsonObject().apply {
             addProperty("query", query)
             addProperty("schedule", repository.getCurrentScheduleId())
             addProperty("count", matches.size)
             add("courses", JsonArray().apply {
                 matches.take(50).forEach { add(courseJson(it, week, sectionTimes)) }
+            })
+            addProperty("specialCount", specialMatches.size)
+            add("specialCourses", JsonArray().apply {
+                specialMatches.take(50).forEach { block ->
+                    add(JsonObject().apply {
+                        addProperty("blockId", block.id)
+                        addProperty("blockName", block.name)
+                        addProperty("startTime", block.startTime)
+                        addProperty("endTime", block.endTime)
+                        addProperty("special", true)
+                        add("items", JsonArray().apply {
+                            block.safeItems.forEach { item ->
+                                add(JsonObject().apply {
+                                    addProperty("id", item.id)
+                                    addProperty("name", item.name)
+                                    addProperty("days", daysText(item.startDay, item.endDay))
+                                })
+                            }
+                        })
+                    })
+                }
             })
         })
     }
@@ -1065,6 +1386,98 @@ object McpLocalServer {
             if (course.hasValidCustomTime()) addProperty("customTime", true)
         }
 
+    // ── 特殊课程（早读/大课间等无编号时段） ─────────────────────────────
+    //
+    // 特殊课程存在当前作息配置的 specialBlocks 里，不是 Course：没有节次与周次，
+    // 用起止时间定位，逐日安排（SpecialItem）才有名字。只读工具必须把它们一并带出，
+    // 否则「今天有什么课」会漏掉早读这类课。
+
+    private fun specialBlocks(repository: CourseRepository): List<SpecialBlock> =
+        sortSpecialBlocks(
+            runCatching { repository.getEffectiveTimeConfig().safeSpecialBlocks }.getOrDefault(emptyList())
+        )
+
+    /** 起止时间升序，同一时间按 id 稳定排序。 */
+    private fun sortSpecialBlocks(blocks: List<SpecialBlock>): List<SpecialBlock> =
+        blocks.sortedWith(compareBy({ hmToMinutes(it.startTime) ?: Int.MAX_VALUE }, { it.id }))
+
+    /** 某天生效的（块，当日安排）；块没有逐日安排时不算当天的课。 */
+    private fun specialBlocksOnDay(
+        repository: CourseRepository,
+        day: Int,
+    ): List<Pair<SpecialBlock, SpecialItem>> = specialBlocksOnDay(specialBlocks(repository), day)
+
+    /** 同上，配置只读一次时用这个重载（周视图要按 7 天摊开）。 */
+    private fun specialBlocksOnDay(
+        blocks: List<SpecialBlock>,
+        day: Int,
+    ): List<Pair<SpecialBlock, SpecialItem>> =
+        blocks.mapNotNull { block -> block.itemOn(day)?.let { block to it } }
+
+    private fun SpecialBlock.itemOn(day: Int): SpecialItem? =
+        safeItems.firstOrNull { day >= it.startDay && day <= it.endDay }
+
+    private fun specialEntryJson(block: SpecialBlock, item: SpecialItem?, day: Int): JsonObject =
+        JsonObject().apply {
+            addProperty("id", "special_${block.id}_${item?.id ?: 0L}")
+            addProperty("blockId", block.id)
+            item?.let { addProperty("itemId", it.id) }
+            addProperty("name", item?.name?.takeIf { it.isNotBlank() } ?: block.name)
+            addProperty("blockName", block.name)
+            addProperty("dayOfWeek", day)
+            addProperty("startTime", block.startTime)
+            addProperty("endTime", block.endTime)
+            item?.let { addProperty("days", daysText(it.startDay, it.endDay)) }
+            addProperty("special", true)
+        }
+
+    /** 星期区间文案，连接符用 en dash，与设置页保持一致。 */
+    private fun daysText(startDay: Int, endDay: Int): String =
+        if (startDay == endDay) {
+            "周${weekdayName(startDay)}"
+        } else {
+            "周${weekdayName(startDay)}–周${weekdayName(endDay)}"
+        }
+
+    /** 一组星期（可含不连续）→ "周一、周三–周四"。 */
+    private fun daysText(days: List<Int>): String =
+        mergeDays(days.distinct().sorted()).joinToString("、") { (from, to) -> daysText(from, to) }
+
+    private fun describeBlockDays(block: SpecialBlock): String =
+        block.safeItems.joinToString("、") { daysText(it.startDay, it.endDay) }
+            .ifBlank { "未安排" }
+
+    /** 特殊课程整批写回：走当前生效作息的「可写」入口，与设置页保存同一条路径。 */
+    private fun writeSpecialBlocks(repository: CourseRepository, blocks: List<SpecialBlock>) {
+        val base = repository.getWritableCurrentTimeConfig()
+        val config = base.effective()
+        val routineId = base.effectiveRoutineId()
+        val updated = config.copy(specialBlocks = blocks)
+        repository.saveTimeConfig(
+            if (routineId == null) updated else base.withRoutineTimesApplied(routineId, updated)
+        )
+        repository.notifyTimeConfigChanged()
+    }
+
+    /** 勾选的星期 → 连续区间（与设置页的合并规则一致，减少无意义的碎块）。 */
+    private fun mergeDays(days: List<Int>): List<Pair<Int, Int>> {
+        if (days.isEmpty()) return emptyList()
+        val ranges = mutableListOf<Pair<Int, Int>>()
+        var start = days.first()
+        var end = days.first()
+        days.drop(1).forEach { day ->
+            if (day == end + 1) {
+                end = day
+            } else {
+                ranges.add(start to end)
+                start = day
+                end = day
+            }
+        }
+        ranges.add(start to end)
+        return ranges
+    }
+
     /** "HH:mm" → 当天分钟数；格式不对返回 null。 */
     private fun hmToMinutes(value: String): Int? {
         val parts = value.split(":")
@@ -1082,6 +1495,9 @@ object McpLocalServer {
 
     private fun JsonObject.int(key: String): Int? =
         get(key)?.takeIf { it.isJsonPrimitive }?.asInt
+
+    private fun JsonObject.long(key: String): Long? =
+        get(key)?.takeIf { it.isJsonPrimitive }?.asLong
 
     private fun JsonObject.bool(key: String): Boolean? =
         get(key)?.takeIf { it.isJsonPrimitive }?.asBoolean

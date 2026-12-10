@@ -23,13 +23,13 @@ object McpToolCatalog {
     val tools: List<McpToolSpec> = listOf(
         McpToolSpec(
             name = "get_courses_on_date",
-            descriptionZh = "查某天课程，不传 date 为今天。",
-            descriptionEn = "List courses on a date; today when omitted.",
+            descriptionZh = "查某天课程与特殊课程，不传 date 为今天。",
+            descriptionEn = "List courses and special blocks on a date; today when omitted.",
         ),
         McpToolSpec(
             name = "get_week_courses",
-            descriptionZh = "查某教学周课表，不传 week 为当前周。",
-            descriptionEn = "List a teaching week; current week when omitted.",
+            descriptionZh = "查某教学周课表与特殊课程，不传 week 为当前周。",
+            descriptionEn = "List a teaching week with special blocks; current week when omitted.",
         ),
         McpToolSpec(
             name = "get_semester_info",
@@ -38,13 +38,18 @@ object McpToolCatalog {
         ),
         McpToolSpec(
             name = "get_next_class",
-            descriptionZh = "下一节要上的课。",
-            descriptionEn = "The next upcoming class.",
+            descriptionZh = "下一节要上的课，含特殊课程。",
+            descriptionEn = "The next upcoming class, special blocks included.",
         ),
         McpToolSpec(
             name = "search_courses",
-            descriptionZh = "按课程名、教师、地点或备注搜索。",
-            descriptionEn = "Search courses by name, teacher, location or note.",
+            descriptionZh = "按课程名、教师、地点或备注搜索，含特殊课程。",
+            descriptionEn = "Search courses and special blocks by name, teacher, location or note.",
+        ),
+        McpToolSpec(
+            name = "get_special_courses",
+            descriptionZh = "特殊课程（早读/大课间等无编号时段）及其按星期的安排。",
+            descriptionEn = "Special blocks (morning reading, long breaks) and their weekly arrangements.",
         ),
         McpToolSpec(
             name = "add_course",
@@ -60,6 +65,21 @@ object McpToolCatalog {
             name = "delete_course",
             descriptionZh = "删除课程；先预览后确认。",
             descriptionEn = "Delete a course; preview then confirm.",
+        ),
+        McpToolSpec(
+            name = "add_special_course",
+            descriptionZh = "新增特殊课程（自定时间与星期）；先预览后确认。",
+            descriptionEn = "Add a special block with times and days; preview then confirm.",
+        ),
+        McpToolSpec(
+            name = "update_special_course",
+            descriptionZh = "改特殊课程的时间、名称或星期安排；先预览后确认。",
+            descriptionEn = "Edit a special block's time, name or day arrangements; preview then confirm.",
+        ),
+        McpToolSpec(
+            name = "delete_special_course",
+            descriptionZh = "删除特殊课程，可按某一天取消；先预览后确认。",
+            descriptionEn = "Delete a special block, optionally only on one day; preview then confirm.",
         ),
         McpToolSpec(
             name = "move_course_occurrence",
