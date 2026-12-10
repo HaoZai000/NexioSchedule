@@ -1,5 +1,7 @@
 package com.haooz.chedule.data.repo
 
+import com.haooz.chedule.data.backup.decodeAgendaItems
+import com.haooz.chedule.data.backup.encodeAgendaItems
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateAgendaTitle
@@ -8,16 +10,9 @@ import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.synchronizedOn
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueStore
-import com.haooz.chedule.data.util.parseJsonArray
 import com.haooz.chedule.data.util.parseHmMinutes
 import kotlin.concurrent.Volatile
 import kotlinx.datetime.LocalDate
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * 日程仓库（单例）：整份列表序列化成一条 JSON 存在键值层。
@@ -44,11 +39,16 @@ class AgendaRepository private constructor() {
         return cache
     }
 
-    /** 某一天的日程，按开始时间排序。 */
-    fun itemsOn(date: LocalDate): List<AgendaItem> {
-        val key = date.toString()
-        return getAll().filter { it.date == key }
-    }
+    /**
+     * 某一天命中的日程（含重复规则铺到这一天的），按开始时间排序。
+     *
+     * 不能直接沿用缓存顺序：缓存按锚点日期排，重复日程锚点在别的日子，
+     * 落到同一天时顺序会按锚点而不是时刻排。
+     */
+    fun itemsOn(date: LocalDate): List<AgendaItem> =
+        getAll()
+            .filter { it.occursOn(date) }
+            .sortedWith(compareBy({ it.startTime }, { it.title }, { it.id }))
 
     fun upsert(item: AgendaItem) {
         val normalized = item.normalized()
@@ -66,6 +66,31 @@ class AgendaRepository private constructor() {
         }
     }
 
+    /**
+     * 全量备份用：原样返回落库的那段 JSON。
+     *
+     * 不再解码再编码一次：备份要的是「和库里逐字一致」的快照，
+     * 二次编码会在坏数据上悄悄丢条，等于把空日程写进备份、恢复时清空用户日程。
+     */
+    fun rawJsonForBackup(): String {
+        hydrateIfNeeded()
+        return prefs.getString(ITEMS_KEY, "")
+    }
+
+    /**
+     * 全量备份恢复用：**整份替换**，不逐条合并。
+     *
+     * 备份是一份完整快照，合并会让恢复后多出备份里没有的旧日程；
+     * 传空列表即清空（备份里日程本来就是空的）。
+     */
+    fun replaceAll(items: List<AgendaItem>) {
+        val normalized = items.map { it.normalized() }
+        synchronizedOn(lock) {
+            hydrateIfNeeded()
+            commit(normalized)
+        }
+    }
+
     fun addChangedListener(listener: () -> Unit) {
         synchronizedOn(lock) { if (listener !in listeners) listeners.add(listener) }
     }
@@ -77,7 +102,7 @@ class AgendaRepository private constructor() {
     private fun commit(items: List<AgendaItem>) {
         val sorted = items.sortedWith(compareBy({ it.date }, { it.startTime }, { it.title }))
         cache = sorted
-        prefs.edit { putString(ITEMS_KEY, encode(sorted)) }
+        prefs.edit { putString(ITEMS_KEY, encodeAgendaItems(sorted)) }
         listeners.toList().forEach { listener ->
             try {
                 listener()
@@ -92,79 +117,10 @@ class AgendaRepository private constructor() {
         if (hydrated) return
         synchronizedOn(lock) {
             if (!hydrated) {
-                cache = decode(prefs.getString(ITEMS_KEY, ""))
+                cache = decodeAgendaItems(prefs.getString(ITEMS_KEY, ""))
                 hydrated = true
             }
         }
-    }
-
-    private fun encode(items: List<AgendaItem>): String {
-        val array = JsonArray(items.map { item ->
-            JsonObject(
-                mapOf(
-                    "id" to JsonPrimitive(item.id),
-                    "title" to JsonPrimitive(item.title),
-                    "date" to JsonPrimitive(item.date),
-                    "start" to JsonPrimitive(item.startTime),
-                    "end" to JsonPrimitive(item.endTime),
-                    // 后加字段：老数据缺键，读时兜空串
-                    "location" to JsonPrimitive(item.location),
-                    "note" to JsonPrimitive(item.note),
-                    // 后加字段：缺键 = NO_COLOR（跟随主题）
-                    "color" to JsonPrimitive(item.color),
-                    // 后加字段：缺键 / null = 不提醒
-                    "reminder" to (item.reminderMinutes?.let { JsonPrimitive(it) } ?: JsonNull),
-                    "modified" to JsonPrimitive(item.lastModified),
-                )
-            )
-        })
-        return array.toString()
-    }
-
-    /** 读盘一律「坏一条丢一条」：日程是附加数据，不能因为它让整个今日页起不来。 */
-    private fun decode(text: String): List<AgendaItem> {
-        if (text.isBlank()) return emptyList()
-        val parsed = runCatching { parseJsonArray(text) }.getOrElse { error ->
-            NexioLog.w(TAG, "agenda decode failed: ${error.message}")
-            return emptyList()
-        }
-        return parsed.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            obj.toAgendaItem()
-        }
-    }
-
-    private fun JsonObject.toAgendaItem(): AgendaItem? {
-        val id = runCatching { this["id"]!!.jsonPrimitive.content }.getOrNull()
-            ?.takeIf { it.isNotBlank() } ?: return null
-        val date = runCatching { this["date"]!!.jsonPrimitive.content }.getOrNull()
-            ?: return null
-        // 日期解析不过说明这条是脏数据，直接丢；保留它只会在分组时炸
-        runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
-        val start = runCatching { this["start"]!!.jsonPrimitive.content }.getOrNull()
-            ?.takeIf { parseHmMinutes(it) != null } ?: return null
-        val end = runCatching { this["end"]!!.jsonPrimitive.content }.getOrNull()
-            ?.takeIf { parseHmMinutes(it) != null } ?: start
-        return AgendaItem(
-            id = id,
-            title = runCatching { this["title"]!!.jsonPrimitive.content }.getOrNull()
-                .orEmpty().truncateAgendaTitle(),
-            date = date,
-            startTime = start,
-            endTime = end,
-            location = runCatching { this["location"]!!.jsonPrimitive.content }.getOrNull()
-                .orEmpty().truncateAgendaLocation(),
-            note = runCatching { this["note"]!!.jsonPrimitive.content }.getOrNull()
-                .orEmpty().truncateNote(),
-            // 老数据无 color 键：按 NO_COLOR，别把 0 当黑色
-            color = runCatching { this["color"]!!.jsonPrimitive.content.toLong() }.getOrNull()
-                ?: AgendaItem.NO_COLOR,
-            // 老数据无 reminder 键，或存的是 JsonNull：都是「不提醒」
-            reminderMinutes = runCatching { this["reminder"]?.jsonPrimitive?.content?.toInt() }
-                .getOrNull()?.takeIf { it >= 0 },
-            lastModified = runCatching { this["modified"]!!.jsonPrimitive.content.toLong() }
-                .getOrNull() ?: 0L,
-        )
     }
 
     companion object {
@@ -193,4 +149,8 @@ private fun AgendaItem.normalized(): AgendaItem = copy(
     endTime = endTime.takeIf { parseHmMinutes(it) != null } ?: "09:00",
     // 轮盘上限之外的值（导入 / 老数据）夹回 0..30 天：日历侧对超大提前量没有意义
     reminderMinutes = reminderMinutes?.coerceIn(0, AgendaItem.REMINDER_DAY_MAX * 24 * 60),
+    // 规则从锚点日算起；锚点本身解析不过就不留重复（否则整条日程会铺到不知道哪一天）
+    repeat = repeat?.let { rule ->
+        runCatching { LocalDate.parse(date) }.getOrNull()?.let { rule.normalized(it) }
+    },
 )

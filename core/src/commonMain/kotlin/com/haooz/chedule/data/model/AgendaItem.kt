@@ -31,6 +31,8 @@ data class AgendaItem(
      * 应用自己排闹钟会与日历重复响一次，且用户删掉日历事件后仍会响。
      */
     val reminderMinutes: Int? = null,
+    /** 重复规则；null = 只在这一天。锚点就是 [date]，规则从这一天起算。 */
+    val repeat: AgendaRepeat? = null,
     val lastModified: Long = Clock.System.now().toEpochMilliseconds(),
 ) {
     companion object {
@@ -52,7 +54,21 @@ data class AgendaItem(
         const val REMINDER_DAY_MAX = 30
     }
 
-    fun occursOn(date: LocalDate): Boolean = this.date == date.toString()
+    /** 锚点日期；解析失败返回 null（脏数据不参与任何日期匹配）。 */
+    fun anchorDate(): LocalDate? = runCatching { LocalDate.parse(date) }.getOrNull()
+
+    /**
+     * 这条日程是否落在 [date] 上。
+     *
+     * 不重复就是锚点当天；带重复时委托给 [AgendaRepeat.occurs]。
+     * 锚点日期解析失败返回 false（脏数据不往任何一天上铺）。
+     */
+    fun occursOn(date: LocalDate): Boolean {
+        val anchor = anchorDate() ?: return false
+        if (date < anchor) return false
+        val repeat = repeat ?: return date == anchor
+        return repeat.occurs(anchor, date)
+    }
 
     /**
      * 落在时间轴上的分钟区间（当天 00:00 起算）。解析失败或起止相同返回 null，这条不上轴。
