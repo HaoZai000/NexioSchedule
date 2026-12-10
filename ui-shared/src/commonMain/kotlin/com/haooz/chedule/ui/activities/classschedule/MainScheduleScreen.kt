@@ -1264,16 +1264,14 @@ private fun TimelineWeekPage(
     val timelineDays = remember(dayRange, weekData, week, agendaItems) {
         dayRange.map { day ->
             val info = weekData.day(week, day)
-            // 日程按真实日期匹配：调休列显示的是别的星期的课，但它的日期就是那一格的日子
-            val dateKey = dateForTeachingPosition(week, day)?.toString()
+            // 日程按真实日期匹配（含重复规则铺到这一天的）：调休列显示的是别的星期的课，但它的日期就是那一格的日子
+            val date = dateForTeachingPosition(week, day)
             TimelineDay(
                 day = day,
                 displayWeek = info?.displayWeek ?: week,
                 displayDay = info?.displayDay ?: day,
                 courses = info?.courses.orEmpty(),
-                agenda = if (dateKey == null) emptyList() else {
-                    agendaItems.filter { it.date == dateKey }
-                },
+                agenda = date?.let { d -> agendaItems.filter { it.occursOn(d) } }.orEmpty(),
                 cancelledIds = info?.cancelledCourseIds.orEmpty(),
                 exemptIds = info?.exemptCourseIds.orEmpty(),
                 isHoliday = info?.isHoliday ?: false,
@@ -1419,7 +1417,6 @@ private fun WeekGridPage(
 
     // 日程按真实日期落到列上，与时间轴视图同一口径
     val agendaItems by viewModel.agendaItems.collectAsState()
-    val agendaByDate = remember(agendaItems) { agendaItems.groupBy { it.date } }
 
     Column(
         modifier = Modifier
@@ -1703,9 +1700,10 @@ private fun WeekGridPage(
                     val addWeekForCol = if (isWorkSwap) displayWeekForDay else -1
 
                     // 当天日程按真实日期匹配（调休列显示别的星期的课，日程跟这一格的日期）
-                    val dayAgenda = remember(dayOfWeek, week, agendaByDate, dateForTeachingPosition) {
-                        val dateKey = dateForTeachingPosition(week, dayOfWeek)?.toString()
-                        if (dateKey == null) emptyList() else agendaByDate[dateKey].orEmpty()
+                    val dayAgenda = remember(dayOfWeek, week, agendaItems, dateForTeachingPosition) {
+                        dateForTeachingPosition(week, dayOfWeek)
+                            ?.let { date -> agendaItems.filter { it.occursOn(date) } }
+                            .orEmpty()
                     }
                     val stableOnCourseClick: (Course, Rect) -> Unit = remember(
                         onCourseExpand, dayInfo, dayAgenda, displayWeekForDay,

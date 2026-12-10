@@ -1105,8 +1105,7 @@ fun TodayScreen(
                     }
                 }
                 val pageAgenda = remember(agendaItems, pageDate) {
-                    val key = pageDate.toString()
-                    agendaItems.filter { it.date == key }
+                    agendaItems.filter { it.occursOn(pageDate) }
                 }
                 val agendaById = remember(pageAgenda) { pageAgenda.associateBy { it.id } }
                 val listCards = remember(pageCourses, pageAgenda, displayWeek, sectionTimes) {

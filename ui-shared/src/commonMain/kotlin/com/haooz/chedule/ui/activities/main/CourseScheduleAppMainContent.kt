@@ -315,7 +315,9 @@ internal fun CourseScheduleAppMainContent(
             val chain = buildExpandCardChain(
                 target = target,
                 courses = emptyList(),
-                agenda = viewModel.agendaItems.value.filter { it.date == item.date },
+                agenda = item.anchorDate()
+                    ?.let { date -> viewModel.agendaItems.value.filter { it.occursOn(date) } }
+                    .orEmpty(),
                 week = week,
                 sectionTimes = currentSectionTimes,
             )

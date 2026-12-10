@@ -4,6 +4,7 @@ import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TeachingWeekReorganization
+import com.haooz.chedule.data.util.plusDays
 import kotlinx.datetime.LocalDate
 
 /**
@@ -26,10 +27,23 @@ object ScheduleWeekContent {
         for (week in 1..totalWeeks) {
             if (courses.any { it.isActiveInWeek(week) }) weeks.add(week)
         }
+        val semesterEnd = semesterStartDate.plusDays(totalWeeks.toLong() * 7 - 1)
         agendaItems.forEach { item ->
-            val date = runCatching { LocalDate.parse(item.date) }.getOrNull() ?: return@forEach
-            val week = TeachingWeekReorganization.mapDate(semesterStartDate, date, rules).week
-            if (week in 1..totalWeeks.toLong()) weeks.add(week.toInt())
+            if (item.repeat == null) {
+                val date = runCatching { LocalDate.parse(item.date) }.getOrNull() ?: return@forEach
+                val week = TeachingWeekReorganization.mapDate(semesterStartDate, date, rules).week
+                if (week in 1..totalWeeks.toLong()) weeks.add(week.toInt())
+                return@forEach
+            }
+            // 重复日程可能一路铺到学期外，判假只认学期内：扫一遍学期天数（≤ 周数 × 7）
+            var date = semesterStartDate
+            while (date <= semesterEnd) {
+                if (item.occursOn(date)) {
+                    val week = TeachingWeekReorganization.mapDate(semesterStartDate, date, rules).week
+                    if (week in 1..totalWeeks.toLong()) weeks.add(week.toInt())
+                }
+                date = date.plusDays(1)
+            }
         }
         return weeks
     }
