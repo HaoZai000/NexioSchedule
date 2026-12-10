@@ -62,6 +62,11 @@ object AboutStr {
     val latestVersionN = L("最新版本：%s", "Latest version: %s", "最新版本：%s", "最新版本：%s", "最新バージョン：%s")
     val checkForUpdates = L("检查更新", "Check for Updates", "檢查更新", "檢查更新", "更新を確認")
 
+    /** 更新弹窗：忽略该版本（之后不再提示这个版本）。 */
+    val ignoreThisVersion = L("忽略本次", "Skip this version", "忽略本次", "忽略本次", "今回はスキップ")
+    /** 更新弹窗：跳转到更新页。 */
+    val goToUpdate = L("前往更新", "Go to Update", "前往更新", "前往更新", "更新へ進む")
+
     /** 更新弹窗标题。 */
     val newVersionFound = L("发现新版本", "Update Available", "發現新版本", "發現新版本", "新しいバージョンがあります")
     val checkUpdateFailedNetwork = L("检查更新失败，请检查网络连接", "Failed to check for updates. Check your network connection", "檢查更新失敗，請檢查網路連線", "檢查更新失敗，請檢查網絡連接", "更新の確認に失敗しました。ネットワーク接続を確認してください")
@@ -75,9 +80,6 @@ object AboutStr {
     /** 更新页版本卡正面：状态行（正在检查时） */
     val heroChecking = L("检查中…", "Checking…", "檢查中…", "檢查中…", "確認中…")
 
-    /** 更新页版本卡背面：新版本没有写更新说明时的占位 */
-    val updateHasNoNotes = L("这个版本没有附更新说明", "This release has no notes", "這個版本沒有附更新說明", "這個版本沒有附更新説明", "このバージョンには更新履歴がありません")
-
     /** 更新页版本卡背面：本次更新的条目数。 */
     val changelogItemCount = L("共 %d 项", "%d items", "共 %d 項", "共 %d 項", "計 %d 件")
 
@@ -90,36 +92,27 @@ object AboutStr {
     val autoCheckUpdatesSummary = L("启动时自动检查是否有新版本", "Check for new versions on launch", "啟動時自動檢查是否有新版本", "啓動時自動檢查是否有新版本", "起動時に新しいバージョンがないか確認する")
     val updateReminder = L("更新提醒", "Update Reminder", "更新提醒", "更新提醒", "更新のお知らせ")
     val updateReminderSummary = L("发现新版本时弹出提醒", "Show a reminder when a new version is found", "發現新版本時彈出提醒", "發現新版本時彈出提醒", "新しいバージョンが見つかったときに通知する")
-    val installing = L("安装中", "Installing", "安裝中", "安裝中", "インストール中")
-    val downloadComplete = L("下载完成", "Download Complete", "下載完成", "下載完成", "ダウンロード完了")
 
-    /** 弹窗标题「正在获取下载地址」。 */
-    val gettingDownloadUrl = L("正在获取下载地址", "Getting Download Link", "正在獲取下載地址", "正在獲取下載地址", "ダウンロード先を取得中")
-
-    /** 弹窗正文「正在获取下载地址...」。 */
-    val gettingDownloadUrlDots = L("正在获取下载地址…", "Getting download link…", "正在獲取下載地址…", "正在獲取下載地址…", "ダウンロード先を取得中…")
-
-    /** 弹窗标题「正在获取链接」。 */
-    val gettingLink = L("正在获取链接", "Getting Link", "正在獲取連結", "正在獲取鏈接", "リンクを取得中")
-    val getLink = L("获取链接", "Get Link", "獲取連結", "獲取鏈接", "リンクを取得")
-    val install = L("安装", "Install", "安裝", "安裝", "インストール")
-    val startDownload = L("开始下载", "Start Download", "開始下載", "開始下載", "ダウンロード開始")
-    val backgroundDownload = L("后台下载", "Download in Background", "後臺下載", "後台下載", "バックグラウンドでダウンロード")
-    val later = L("稍后", "Later", "稍後", "稍後", "後で")
-    val installingSummary = L("正在安装应用，请稍候…", "Installing the app, please wait…", "正在安裝應用，請稍候…", "正在安裝應用，請稍候…", "アプリをインストール中です。しばらくお待ちください…")
     val versionInfoNotFound = L("未找到版本信息", "Version info not found", "未找到版本資訊", "未找到版本資訊", "バージョン情報が見つかりません")
+
+    // ---- 更新页底部悬浮按钮 ----
+
+    /** 底部按钮：已查到新版本。 */
+    val updateNow = L("立即更新", "Update Now", "立即更新", "立即更新", "今すぐ更新")
+
+    /** 底部按钮：安装包已就绪。 */
+    val installNow = L("立即安装", "Install Now", "立即安裝", "立即安裝", "今すぐインストール")
+
+    /** 底部按钮：下载进度，%d 为百分比整数。 */
+    val downloadingPercent = L("下载中 %d%%", "Downloading %d%%", "下載中 %d%%", "下載中 %d%%", "ダウンロード中 %d%%")
 
     // ---- 应用商店更新（与 Release 下载并存） ----
 
     /** 设置页入口：跳转应用商店更新。 */
     val updateViaStore = L("前往应用商店更新", "Update in App Store", "前往應用商店更新", "前往應用商店更新", "アプリストアで更新する")
 
-    /** 更新弹窗里的次要按钮：改用商店更新。 */
-    val openAppStore = L("应用商店更新", "Store Update", "應用商店更新", "應用商店更新", "ストアでの更新")
-
     /** 商店调起失败提示。 */
     val openAppStoreFailed = L("无法打开应用商店，请检查是否安装应用商店", "Could not open the app store. Check whether an app store is installed", "無法開啟應用商店，請檢查是否安裝應用商店", "無法打開應用商店，請檢查是否安裝應用商店", "アプリストアを開けません。アプリストアがインストールされているか確認してください")
-    val getDownloadUrlFailedRetry = L("获取下载地址失败，请稍后重试", "Failed to get the download link. Try again later", "獲取下載地址失敗，請稍後重試", "獲取下載地址失敗，請稍後重試", "ダウンロード URL の取得に失敗しました。しばらくしてからもう一度お試しください")
     val getDownloadUrlFailedSettings = L("获取下载地址失败，请到「设置 - 更新」中重试", "Failed to get the download link. Try again in Settings - Update Settings", "獲取下載地址失敗，請到「設定 - 更新」中重試", "獲取下載地址失敗，請到「設定 - 更新」中重試", "ダウンロード先の取得に失敗しました。「設定 - 更新」で再試行してください")
     val downloadFailedN = L("下载失败：%s", "Download failed: %s", "下載失敗：%s", "下載失敗：%s", "ダウンロード失敗: %s")
 

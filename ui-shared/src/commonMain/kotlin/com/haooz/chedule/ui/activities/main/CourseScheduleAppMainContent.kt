@@ -1772,10 +1772,15 @@ internal fun CourseScheduleAppMainContent(
                     )
 
                     // 更新能力（检查/下载/校验/安装）由宿主注入
+                    val updatePageRouter = LocalAppRouter.current
                     UpdateDialog(
                         updateController = updateController ?: NoopUpdateController,
                         liquidGlassBackdrop = overlayGlassBackdrop,
                         onShowChanged = { updateDialogShowing = it },
+                        // 「前往更新」跳到更新页，下载与安装都在那边完成。
+                        onGoToUpdate = {
+                            updatePageRouter.navigate(AppRoute.UpdateSettings)
+                        },
                     )
 
                     var jumpWeekTemp by remember { mutableIntStateOf(1) }

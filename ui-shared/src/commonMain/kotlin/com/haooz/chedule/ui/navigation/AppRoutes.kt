@@ -130,7 +130,6 @@ import com.haooz.chedule.ui.activities.ScheduleDataManageMode
 import com.haooz.chedule.ui.activities.TimeConfigCardBounds
 import com.haooz.chedule.ui.activities.UpdateChangelogMorphLayer
 import com.haooz.chedule.ui.activities.UpdateChangelogOrigin
-import com.haooz.chedule.ui.activities.UpdateHeroChromeState
 import com.haooz.chedule.ui.activities.UpdatePreferencesScreen
 import com.haooz.chedule.ui.activities.UpdateSettingsScreen
 import com.haooz.chedule.ui.activities.WebDavBottomActionState
@@ -832,8 +831,6 @@ fun UpdateSettingsRoute(
 ) {
     // 页面级模糊由脚手架挂在整页根节点（可覆盖折叠标题），此处仅持有进度源
     val pageBlur = remember { Animatable(0f) }
-    // 翻开更新日志时，顶栏（返回 / 更多）要把点击让给卡片：状态由页面写、脚手架读
-    val heroChrome = remember { UpdateHeroChromeState() }
     // 更新日志页：由同一张卡在翻转中长成的整页，全程在本路由内完成，不 navigate、不换页。
     var changelogOrigin by remember { mutableStateOf<UpdateChangelogOrigin?>(null) }
     var changelogOpen by remember { mutableStateOf(false) }
@@ -1025,8 +1022,9 @@ fun UpdateSettingsRoute(
                 title = ChromeStr.updateSettingsTitle(),
                 onBack = { router.popBack() },
                 pageBlurDp = { pageBlur.value },
-                chromeBlocked = heroChrome.blocked,
-                onChromeBlockedTap = { heroChrome.dismiss() },
+                // 日志页接管时，顶栏（返回 / 更多）的点击先让给页面：点空白等同收起日志页。
+                chromeBlocked = changelogMounted && changelogOpen,
+                onChromeBlockedTap = { changelogOpen = false },
                 endAction = { barAlpha, _, _ ->
                     SideEffect { moreMaterialAlpha.floatValue = barAlpha }
                     Box(
@@ -1086,7 +1084,11 @@ fun UpdateSettingsRoute(
                                 onExpand = {
                                     // 更新日志卡片展开期间，更多按钮位于顶栏之上，顶栏拦截覆盖不到；
                                     // 此处直接转为退出卡片，与点遮罩等价
-                                    if (heroChrome.blocked) heroChrome.dismiss() else moreOpen = true
+                                    if (changelogMounted && changelogOpen) {
+                                        changelogOpen = false
+                                    } else {
+                                        moreOpen = true
+                                    }
                                 },
                                 triggerIcon = NexioIcons.More,
                                 triggerContentDescription = CommonStr.more(),
@@ -1110,7 +1112,6 @@ fun UpdateSettingsRoute(
                     liquidGlassBackdrop = backdrop,
                     updateController = updateController,
                     pageBlur = pageBlur,
-                    heroChrome = heroChrome,
                     heroHidden = changelogCardReady,
                     onOpenChangelog = { origin ->
                         changelogOrigin = origin
