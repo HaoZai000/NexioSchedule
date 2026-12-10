@@ -1,10 +1,10 @@
 package com.haooz.chedule.ui.utils
 
+import com.haooz.chedule.data.backup.toJsonMap
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TeachingWeekReorganization
-import com.haooz.chedule.data.model.TimeRoutine
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.MiscStr
@@ -57,12 +57,15 @@ fun buildShareScheduleMap(
         "section_names" to timeConfig.sectionNames,
     )
     // times 只带当天生效那套；routines 带全部作息，导入后按日期自动切换。
+    // 作息必须显式转成字段 Map 再传输：data class 交给 JSON 编码器会被写成
+    // "TimeRoutine(id=..)" 这样的字符串，服务端按对象校验会整批丢弃，
+    // 连带作息里的 specialBlocks（特殊课程）一起丢失。
     return buildShareSchedulePayload(
         scheduleName = scheduleName,
         settings = settings,
         times = times,
         courses = courses,
-        routines = timeConfig.safeRoutines,
+        routines = timeConfig.safeRoutines.map { it.toJsonMap() },
         holiday = HolidayManager.exportBackupDataFor(scheduleName),
     )
 }
@@ -92,7 +95,7 @@ fun buildShareSchedulePayload(
     settings: Map<String, Any>,
     times: Map<String, Any>,
     courses: List<Course>,
-    routines: List<TimeRoutine> = emptyList(),
+    routines: List<Map<String, Any?>> = emptyList(),
     holiday: Map<String, Any>? = null,
 ): Map<String, Any> = buildMap {
     put("schedule_name", scheduleName)
