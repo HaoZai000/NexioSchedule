@@ -546,6 +546,20 @@ fun UpdateSettingsScreen(
             // 所以列表单独录一层，按钮在层外采样——层里只有列表，不存在自采样。
             val actionBackdrop = rememberLayerBackdrop()
             val actionGlassOn = !AppMaterialSettings.isNoneTier()
+            val listState = rememberLazyListState()
+            // 层里只有日志列表：内容变化只来自滚动与日志本身，静止时重录等于让按钮玻璃空转重画
+            val actionMustRecord: () -> Boolean = remember(listState) {
+                var lastIndex = -1
+                var lastOffset = -1
+                {
+                    val index = listState.firstVisibleItemIndex
+                    val offset = listState.firstVisibleItemScrollOffset
+                    val moved = index != lastIndex || offset != lastOffset
+                    lastIndex = index
+                    lastOffset = offset
+                    moved
+                }
+            }
             // 只模糊列表这层；日志页形变层与顶栏各自绘制。
             Box(
                 modifier = Modifier
@@ -558,11 +572,18 @@ fun UpdateSettingsScreen(
                         } else null
                     }
             ) {
-                val listState = rememberLazyListState()
                 // 采样层里要有页面底色：按钮底下大多是没卡片的空白，不铺底玻璃就采到「空」。
                 Box(
                     modifier = Modifier.fillMaxSize().then(
-                        if (actionGlassOn) Modifier.layerBackdrop(actionBackdrop) else Modifier
+                        if (actionGlassOn) {
+                            Modifier.layerBackdrop(
+                                actionBackdrop,
+                                recordKey = changelogCard,
+                                mustRecord = actionMustRecord,
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
                 ) {
                     if (actionGlassOn) {

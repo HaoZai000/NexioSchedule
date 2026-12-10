@@ -586,11 +586,24 @@ internal fun TimelineAxis(
     val hairlinePx = with(density) { 1.dp.toPx() }.coerceAtLeast(1f)
 
     Box(modifier = modifier.fillMaxWidth().height(gridHeight)) {
-        // 刻度骨架单独录一层，课程卡是它的兄弟节点：卡片采样刻度不会形成 RenderNode 环。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (gridBackdrop != null) Modifier.layerBackdrop(gridBackdrop) else Modifier)
+                .then(
+                    if (gridBackdrop != null) {
+                        Modifier.layerBackdrop(
+                            gridBackdrop,
+                            recordKey = listOf(
+                                layout.windowStart,
+                                layout.windowEnd,
+                                hourLineColor,
+                                railColor,
+                            ),
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Box(
                 modifier = Modifier

@@ -86,6 +86,7 @@ import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.chedule.ui.screens.AddCourseDialog
@@ -883,6 +884,8 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         isDark = overlayEffectiveDark,
                         // 按钮玻璃在浮层之上再叠页面层，采到浮层下透出的页面内容
                         addButtonBackdrop = state.overlayGlassBackdrop,
+                        // 浮层自录一层，供盖在它上面的编辑弹窗叠采
+                        recordBackdrop = state.expandOverlayBackdrop,
                         // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
                         sectionTimes = settingsViewModel.sectionTimes.collectAsState().value,
                         // 背景模糊跟形变进度同一条曲线：卡片长多少，底下就糊多少
@@ -1213,6 +1216,10 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
         val addDialogAllowAgenda by viewModel.addDialogAllowAgenda.collectAsState()
         val addDialogDate by viewModel.addDialogDate.collectAsState()
         val addDialogEditingAgenda by viewModel.editingAgenda.collectAsState()
+        val sheetGlassBackdrop = rememberCombinedBackdrop(
+            state.fullScreenBackdrop,
+            state.expandOverlayBackdrop,
+        )
         HostedOverlay(
             active = showAddDialog,
             abovePopups = true,
@@ -1221,7 +1228,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 show = showAddDialog,
                 course = addDialogEditingCourse,
                 selectedDay = viewModel.selectedDay.collectAsState().value,
-                liquidGlassBackdrop = state.fullScreenBackdrop,
+                liquidGlassBackdrop = sheetGlassBackdrop,
                 totalWeeks = totalWeeks,
                 totalSections = totalSections,
                 defaultStartSection = addDialogEditingCourse?.startSection ?: addDialogSelectedStart,

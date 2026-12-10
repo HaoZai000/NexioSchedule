@@ -928,12 +928,15 @@ fun TodayScreen(
             .fillMaxSize()
             .onGloballyPositioned { pageRootCoords[0] = it }
     ) {
-    // 无壁纸兜底采样层
+    // 无壁纸兜底采样层：层里只有一块页面底色，底色不变就没有重录的理由
     if (useNoWallpaperBase) {
         Box(
             Modifier
                 .fillMaxSize()
-                .layerBackdrop(noWallpaperBaseBackdrop)
+                .layerBackdrop(
+                    noWallpaperBaseBackdrop,
+                    recordKey = NexioTheme.colorScheme.surface,
+                )
                 .background(NexioTheme.colorScheme.surface)
         )
     }
@@ -1001,11 +1004,27 @@ fun TodayScreen(
                 val pageTimelineCardStyle = timelineCardStyle.copy(
                     gridBackdrop = pageGridBackdrop,
                 )
+                // 相邻日页会一起组合：没键的层会把整页逐帧重录，采它的玻璃跟着逐帧失效，
+                // 屏幕不动也跑满帧率。页号 + 宿主指纹进键（含课程数据版本 / 主题），滚动交给 mustRecord。
+                val pageContentRecordKey = listOf(page, chrome?.contentRecordKey)
                 val pageContentBackdropModifier =
-                    if (glassLayersEnabled) Modifier.layerBackdrop(pageContentBackdrop) else Modifier
+                    if (glassLayersEnabled) {
+                        Modifier.layerBackdrop(
+                            pageContentBackdrop,
+                            recordKey = pageContentRecordKey,
+                            mustRecord = chrome.contentMustRecord,
+                        )
+                    } else {
+                        Modifier
+                    }
+                // 头部层只被顶栏玻璃采，内容是助手卡（含每分钟跳一次的倒计时），页号 + 滚动即可
                 val pageHeaderLayerModifier =
                     if (isActivePage && glassLayersEnabled) {
-                        Modifier.layerBackdrop(headerBackdrop)
+                        Modifier.layerBackdrop(
+                            headerBackdrop,
+                            recordKey = pageContentRecordKey,
+                            mustRecord = chrome.contentMustRecord,
+                        )
                     } else {
                         Modifier
                     }
@@ -1732,7 +1751,7 @@ fun TodayScreen(
             PageLockedTopBarTheme(c.forcedDarkTheme) {
                 Box(Modifier.then(
                     if (glassLayersEnabled && topBarLayerWanted) {
-                        Modifier.layerBackdrop(topBarBackdrop)
+                        Modifier.layerBackdrop(topBarBackdrop, alwaysRecord = true)
                     } else Modifier
                 )) {
                 TodayTopBar(

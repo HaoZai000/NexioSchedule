@@ -149,6 +149,8 @@ class CourseScheduleAppState {
     lateinit var overlayGlassBackdrop: GlassBackdrop
     /** 整屏采样层：顶栏 + 页内容 + 底栏的合成画面，供需要采到顶栏的弹窗（添加课程）使用。 */
     lateinit var fullScreenBackdrop: LayerBackdrop
+    /** 课程展开浮层自己的录制层（整屏压暗 + 大卡） */
+    lateinit var expandOverlayBackdrop: LayerBackdrop
     lateinit var windowInfo: WindowInfo
     lateinit var densityProvider: Density
     lateinit var morphLayerLayoutDirection: LayoutDirection

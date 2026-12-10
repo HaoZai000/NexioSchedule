@@ -128,6 +128,7 @@ import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
@@ -363,6 +364,8 @@ internal fun CourseExpandOverlay(
     isDark: Boolean = false,
     /** 按钮采样用的页面层 */
     addButtonBackdrop: GlassBackdrop,
+    /** 浮层自己这层的录制层（压暗 + 大卡） */
+    recordBackdrop: LayerBackdrop? = null,
     /** 节次号 -> "HH:mm-HH:mm" */
     sectionTimes: Map<Int, String> = emptyMap(),
 ) {
@@ -593,7 +596,7 @@ internal fun CourseExpandOverlay(
 
     val dimColor = if (isDark) Color(0xFF2C2C2C) else Color.Black
     // 按钮放在录制层外，避免玻璃自采样
-    val overlayRecordLayer = rememberLayerBackdrop()
+    val overlayRecordLayer = recordBackdrop ?: rememberLayerBackdrop()
     val actionButtonBackdrop = rememberCombinedBackdrop(addButtonBackdrop, overlayRecordLayer)
     val listScroll = rememberScrollState()
     // 滚动状态须由浮层持有，底板卸载不丢

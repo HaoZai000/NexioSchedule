@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Constraints
+import com.haooz.chedule.ui.utils.skipDrawWhen
 import kotlin.math.abs
 
 /**
@@ -371,8 +372,15 @@ private fun Pages(
                 key(index) {
                     // 首次入窗时离锚点 >= 2 的页一定在屏外，分帧组合，避免整页挤进一帧
                     val staged = remember { abs(index - anchor) >= 2 }
+                    // 屏外的邻页只占着窗外的位置：不挡绘制的话，滚动时它也跟着整窗重画、
+                    // 里面的采样层也跟着重录，付的是没有像素回报的整页成本。
+                    // 判定在 draw 阶段做，滑动中两页重叠的那段时间照常画。
+                    val offscreen: () -> Boolean = {
+                        val gap = index - state.visual
+                        gap <= -1f || gap >= 1f
+                    }
                     // 一页 = 一个 measurable
-                    Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().skipDrawWhen(offscreen)) {
                         if (staged) StagedPageMount { content(index) } else content(index)
                     }
                 }
