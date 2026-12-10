@@ -86,4 +86,69 @@ object AgendaStr {
         }
         return "$md $weekday"
     }
+
+    // ── 重复：日程的重复规则只换日期，不改时刻 ──
+    val repeat = L("重复", "Repeat", "重複", "重複", "繰り返し")
+    val repeatOff = L("不重复", "Never", "不重複", "不重複", "繰り返さない")
+    val repeatDaily = L("每天", "Daily", "每天", "每天", "毎日")
+    val repeatWeekly = L("每周", "Weekly", "每週", "每週", "毎週")
+    val repeatMonthly = L("每月", "Monthly", "每月", "每月", "毎月")
+    val repeatYearly = L("每年", "Yearly", "每年", "每年", "毎年")
+    val repeatCustom = L("自定义", "Custom", "自訂", "自訂", "カスタム")
+    /** 自定义弹窗顶部那一行：下拉选「天 / 周 / 月 / 年」。 */
+    val repeatRule = L("重复频率", "Frequency", "重複頻率", "重複頻率", "繰り返しの頻度")
+    /** 月频率下的二级下拉：按号数还是按第几个星期。 */
+    val repeatMonthMode = L("按月", "By month", "按月", "按月", "月ごと")
+    val repeatOnDate = L("日期", "Date", "日期", "日期", "日付")
+    val repeatOnWeekday = L("星期", "Weekday", "星期", "星期", "曜日")
+
+    /** 周一至周五 / 周末 / 整周：既是快捷选择，也是摘要里的整体说法。 */
+    val repeatWeekdays = L("周一至周五", "Mon–Fri", "週一至週五", "週一至週五", "月〜金")
+    val repeatWeekend = L("周末", "weekends", "週末", "週末", "週末")
+    val repeatWholeWeek = L("整周", "every day", "整週", "整週", "毎日")
+    /** 并列日期/号数的分隔符：中文顿号、英文逗号、日文中点。 */
+    val repeatListSeparator = L("、", ", ", "、", "、", "・")
+
+    val repeatOrdinalFirst = L("第一个", "1st", "第一個", "第一個", "1")
+    val repeatOrdinalSecond = L("第二个", "2nd", "第二個", "第二個", "2")
+    val repeatOrdinalThird = L("第三个", "3rd", "第三個", "第三個", "3")
+    val repeatOrdinalLast = L("最后一个", "last", "最後一個", "最後一個", "最後")
+
+    /** 摘要模板：各语言的参数顺序统一为「间隔 → 第几个 → 星期/号数 → 日」，一次调用即可。 */
+    val repeatEveryNDays = L("每 %d 天", "Every %d days", "每 %d 天", "每 %d 天", "%d 日ごと")
+    val repeatEveryNWeeksOn = L(
+        "每 %d 周的 %s", "Every %d weeks on %s", "每 %d 週的 %s", "每 %d 週的 %s", "%d 週ごとの %s"
+    )
+    val repeatEveryWeekOn = L("每周 %s", "Every week on %s", "每週 %s", "每週 %s", "毎週 %s")
+    val repeatEveryNMonthsOn = L(
+        "每 %d 月的 %s 日", "Every %d months on day %s", "每 %d 月的 %s 日", "每 %d 月的 %s 日", "%d か月ごとの %s 日"
+    )
+    val repeatEveryMonthOn = L("每月 %s 日", "Monthly on day %s", "每月 %s 日", "每月 %s 日", "毎月 %s 日")
+    val repeatEveryNMonthsOrdinal = L(
+        "每 %d 月的%s%s", "Every %d months: the %s %s", "每 %d 月的%s%s", "每 %d 月的%s%s", "%d か月ごとの%s%s"
+    )
+    val repeatEveryMonthOrdinal = L(
+        "每月%s%s", "The %s %s of every month", "每月%s%s", "每月%s%s", "毎月%s%s"
+    )
+    val repeatEveryNYearsOnMonths = L(
+        "每 %d 年的 %s %d 日", "Every %d years in %s on day %d",
+        "每 %d 年的 %s %d 日", "每 %d 年的 %s %d 日", "%d 年ごとの %s %d 日"
+    )
+    val repeatEveryYearOnMonths = L(
+        "每年 %s %d 日", "Every year in %s on day %d", "每年 %s %d 日", "每年 %s %d 日", "毎年 %s %d 日"
+    )
+
+    /** 参数弹窗里的静态说明：年份规则的日子取锚点当天。 */
+    val repeatYearlyDayHint = L("日期：%d 日（当前日）", "Day: %d (the anchor day)", "日期：%d 日（當前日）", "日期：%d 日（當前日）", "日：%d 日（基準日）")
+    val repeatDayUnit = L("天", "days", "天", "天", "日")
+    val repeatWeekUnit = L("周", "weeks", "週", "週", "週")
+    val repeatMonthUnit = L("月", "months", "月", "月", "か月")
+    val repeatYearUnit = L("年", "years", "年", "年", "年")
+
+    // ---- 结束重复 ----
+    val repeatEnd = L("结束重复", "Repeat until", "結束重複", "結束重複", "繰り返しの終了")
+    val repeatEndNever = L("永不", "Never", "永不", "永不", "なし")
+    val repeatEndOnDate = L("时间", "On a date", "時間", "時間", "日付")
+    val repeatEndAfterCount = L("次数", "After a count", "次數", "次數", "回数")
+    val repeatTimesUnit = L("次", "times", "次", "次", "回")
 }

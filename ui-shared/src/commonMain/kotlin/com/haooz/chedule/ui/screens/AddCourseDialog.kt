@@ -117,6 +117,7 @@ import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.softglass.shape.continuousBorder
 import com.haooz.softglass.shape.continuousClip
 import com.haooz.chedule.ui.components.sheetContentBottomInset
+import com.haooz.chedule.ui.components.overlayCardColor
 
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -274,6 +275,11 @@ fun AddCourseDialog(
     // 提醒分两级：先选「不提醒 / 开始时 / 自定义」，自定义才进轮盘
     var showAgendaReminderMenu by remember(openKey) { mutableStateOf(false) }
     var showAgendaReminderDialog by remember(openKey) { mutableStateOf(false) }
+    // 重复：主菜单选「不重复 / 每天…每年 / 自定义」，自定义另开一窗，窗内用下拉选规则
+    var showAgendaRepeatMenu by remember(openKey) { mutableStateOf(false) }
+    var showAgendaRepeatCustom by remember(openKey) { mutableStateOf(false) }
+    // 结束重复：重复卡片里的第二行，点开是独立一窗
+    var showAgendaRepeatEnd by remember(openKey) { mutableStateOf(false) }
     var showAgendaDeleteDialog by remember(openKey) { mutableStateOf(false) }
     var agendaTimeError by remember(openKey) { mutableStateOf(false) }
     // 提醒轮盘的暂存值：数字 + 单位（0=分钟 1=小时 2=天），确定才写回表单
@@ -350,7 +356,7 @@ fun AddCourseDialog(
         SchedStr.overlapHint(hint.courseName, hint.weeks.sorted().joinToString("、"))
     }
 
-    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(22) }
+    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(24) }
     val contentMustRecord: () -> Boolean = remember(contentScroll, contentSnapshot) {
         {
             val now = arrayOf<Any?>(
@@ -361,7 +367,8 @@ fun AddCourseDialog(
                 // 日程模式换的是整屏内容，不并入比对的话玻璃采样层会停在上一屏
                 editorMode, agendaForm.title, agendaForm.note, agendaForm.date,
                 agendaForm.startTime, agendaForm.endTime, agendaForm.selectedColor,
-                agendaForm.reminderMinutes,
+                agendaForm.reminderMinutes, agendaForm.repeat,
+                agendaForm.location,
             )
             val changed = !now.contentEquals(contentSnapshot)
             if (changed) now.copyInto(contentSnapshot)
@@ -396,6 +403,7 @@ fun AddCourseDialog(
                         note = agendaForm.note.trim().truncateNote(),
                         color = agendaForm.selectedColor,
                         reminderMinutes = agendaForm.reminderMinutes,
+                        repeat = agendaForm.repeat,
                         lastModified = Clock.System.now().toEpochMilliseconds(),
                     )
                     dismissKeyboard()
@@ -520,6 +528,8 @@ fun AddCourseDialog(
                 showAgendaTimeDialog = true
             },
             onShowAgendaReminderMenu = { showAgendaReminderMenu = true },
+            onShowAgendaRepeatMenu = { showAgendaRepeatMenu = true },
+            onShowAgendaRepeatEnd = { showAgendaRepeatEnd = true },
             onAgendaDeleteClick = { showAgendaDeleteDialog = true },
             onShowSectionDialog = {
                 tempStartSection = form.startSection
@@ -1142,6 +1152,36 @@ fun AddCourseDialog(
         }
     }
 
+    // 重复菜单：不重复 / 每天…每年 / 自定义（另开一窗，窗内再选具体规则与参数）。
+    // 与提醒同一套二级结构：先关上一层再开下一层，避免两层玻璃叠着采样。
+    AgendaRepeatMenuDialog(
+        show = showAgendaRepeatMenu,
+        form = agendaForm,
+        isDark = isDark,
+        backdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
+        onDismiss = { showAgendaRepeatMenu = false },
+        onOpenCustom = {
+            showAgendaRepeatMenu = false
+            showAgendaRepeatCustom = true
+        },
+    )
+
+    AgendaRepeatCustomDialog(
+        show = showAgendaRepeatCustom,
+        form = agendaForm,
+        isDark = isDark,
+        backdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
+        onDismiss = { showAgendaRepeatCustom = false },
+    )
+
+    AgendaRepeatEndDialog(
+        show = showAgendaRepeatEnd,
+        form = agendaForm,
+        isDark = isDark,
+        backdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
+        onDismiss = { showAgendaRepeatEnd = false },
+    )
+
     OverlayDialog(
         title = AgendaStr.deleteAgenda(),
         summary = AgendaStr.deleteAgendaConfirm(editingAgenda?.title.orEmpty()),
@@ -1213,6 +1253,10 @@ private fun AddCourseDialogContent(
     onShowAgendaTimeDialog: () -> Unit,
     /** 提醒：点开的是「不提醒 / 开始时 / 自定义」的选择菜单，不是轮盘。 */
     onShowAgendaReminderMenu: () -> Unit,
+    /** 重复：点开「不重复 / 每天…每年 / 自定义」的选择菜单。 */
+    onShowAgendaRepeatMenu: () -> Unit,
+    /** 结束重复：点开「永不 / 时间 / 次数」的独立弹窗。 */
+    onShowAgendaRepeatEnd: () -> Unit,
     onAgendaDeleteClick: () -> Unit,
     onShowSectionDialog: () -> Unit,
     onShowTimeDialog: () -> Unit,
@@ -1257,9 +1301,16 @@ private fun AddCourseDialogContent(
                     onShowTimeDialog = onShowAgendaTimeDialog,
                 )
             }
+            CardReveal(index = 2) {
+                AgendaRepeatCard(
+                    form = agendaForm,
+                    onShowRepeatMenu = onShowAgendaRepeatMenu,
+                    onShowRepeatEnd = onShowAgendaRepeatEnd,
+                )
+            }
             // 提醒只在接了系统日历的平台上出现：它本质是日历事件上的 Reminders，应用不自己调度
             if (AgendaCalendarBridge.supported) {
-                CardReveal(index = 2) {
+                CardReveal(index = 3) {
                     AgendaReminderCard(
                         form = agendaForm,
                         onShowReminderDialog = onShowAgendaReminderMenu,
@@ -1267,7 +1318,7 @@ private fun AddCourseDialogContent(
                 }
             }
             // 日程也有卡片颜色，色板与课程同一套
-            CardReveal(index = 3) {
+            CardReveal(index = 4) {
                 ColorCard(
                     title = AgendaStr.color(),
                     isDark = isDark,
@@ -1277,7 +1328,7 @@ private fun AddCourseDialogContent(
                 )
             }
             if (agendaIsEdit) {
-                CardReveal(index = 4) {
+                CardReveal(index = 5) {
                     Button(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1399,7 +1450,7 @@ private fun BasicInfoCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
-            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+            color = overlayCardColor(),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1528,7 +1579,7 @@ private fun WeekdayCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
-            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+            color = overlayCardColor(),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1614,7 +1665,7 @@ private fun SectionTimeCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
-            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+            color = overlayCardColor(),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1667,7 +1718,7 @@ private fun WeekSettingCard(
             .fillMaxWidth()
             .alpha(if (noDaySelected) 0.5f else 1f),
         colors = CardDefaults.defaultColors(
-            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+            color = overlayCardColor(),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -1841,7 +1892,7 @@ private fun ColorCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
-            color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+            color = overlayCardColor(),
             contentColor = NexioTheme.colorScheme.onSurface
         )
     ) {
@@ -2132,14 +2183,12 @@ private fun minuteOptions(step: Int, current: Int): List<Int> {
 }
 
 /**
- * 弹窗内卡片配色，与所有 bottom sheet 卡片统一。
- *
- * 不能用表单那套 `agendaCardColors()` —— 那是给页面上的卡用的（浅色纯白），
- * 放进弹窗里与对话框底色几乎同色，卡的分组就看不出来了。
+ * 浮层内的大卡配色，与所有 bottom sheet / overlay dialog 的分组卡统一：
+ * 浅色 6% 黑，深色 10% 白。卡内的小格子（周次格、色块、复选框底）不归这里管。
  */
 @Composable
 private fun dialogCardColors() = CardDefaults.defaultColors(
-    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+    color = overlayCardColor(),
     contentColor = NexioTheme.colorScheme.onSurface,
 )
 

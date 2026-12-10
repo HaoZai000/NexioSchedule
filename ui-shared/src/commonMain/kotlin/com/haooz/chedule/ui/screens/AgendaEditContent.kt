@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.AgendaItem
+import com.haooz.chedule.data.model.AgendaRepeat
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateNote
@@ -27,6 +28,7 @@ import com.haooz.chedule.i18n.AgendaStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.components.overlayCardColor
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
@@ -68,6 +70,8 @@ internal class AgendaFormState(
      * 只影响系统日历事件上那条 Reminders，应用自己不排闹钟 —— 两边都排会响两次。
      */
     var reminderMinutes by mutableStateOf(item?.reminderMinutes)
+    /** 重复规则；null = 不重复。锚点取 [date]，修改日期不会重置已选规则，但规则会从新日期重新落位。 */
+    var repeat by mutableStateOf(item?.repeat)
 
     fun dateValue(): LocalDate =
         runCatching { LocalDate.parse(date) }.getOrElse { defaultDate }
@@ -198,7 +202,7 @@ internal const val MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
 /** 日程卡配色：与所有 bottom sheet 卡片统一。 */
 @Composable
 private fun agendaCardColors() = CardDefaults.defaultColors(
-    color = if (!NexioTheme.isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF484848).copy(alpha = 0.5f),
+    color = overlayCardColor(),
     contentColor = NexioTheme.colorScheme.onSurface,
 )
 
@@ -214,7 +218,125 @@ internal fun agendaDateText(date: LocalDate): String {
     return AgendaStr.dateWithWeek(date.month.number, date.day, weekday)
 }
 
-/** 文本值在行内读取：敲字只重组这一行，不带动整张表单。 */
+/**
+ * 重复：单独一张卡挂在日期 / 时间下方。
+ *
+ * 重复只改日期、不改时刻，所以和日期/时间同一套行样式；点开的是选择菜单（不重复 / 每天… / 自定义）。
+ */
+@Composable
+internal fun AgendaRepeatCard(
+    form: AgendaFormState,
+    onShowRepeatMenu: () -> Unit,
+    onShowRepeatEnd: () -> Unit,
+) {
+    val repeat = form.repeat
+    val anchor = form.dateValue()
+    Card(modifier = Modifier.fillMaxWidth(), colors = agendaCardColors()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            ArrowPreference(
+                title = AgendaStr.repeat(),
+                endActions = {
+                    Text(
+                        text = agendaRepeatText(repeat, anchor),
+                        fontSize = 14.5.sp,
+                        color = NexioTheme.colorScheme.onSurfaceVariantActions,
+                        textAlign = TextAlign.End,
+                    )
+                },
+                onClick = onShowRepeatMenu,
+            )
+            // 结束重复只在「会重复」时有意义：不重复就没有终点可选。点开是独立一窗。
+            if (repeat != null) {
+                ArrowPreference(
+                    title = AgendaStr.repeatEnd(),
+                    endActions = {
+                        Text(
+                            text = agendaRepeatEndText(repeat),
+                            fontSize = 14.5.sp,
+                            color = NexioTheme.colorScheme.onSurfaceVariantActions,
+                            textAlign = TextAlign.End,
+                        )
+                    },
+                    onClick = onShowRepeatEnd,
+                )
+            }
+        }
+    }
+}
+
+/** 结束重复的一行文案：永不 / 某年某月某日 / 共 N 次。 */
+internal fun agendaRepeatEndText(repeat: AgendaRepeat): String {
+    val until = repeat.untilDate()
+    return when {
+        until != null -> agendaDateText(until)
+        repeat.count != null -> "${repeat.count} ${AgendaStr.repeatTimesUnit()}"
+        else -> AgendaStr.repeatEndNever()
+    }
+}
+
+
+/**
+ * 重复规则摘要。
+ *
+ * 预设档（每天 / 每周 / 每月 / 每年）用最简说法；自定义档把「每 N …」和命中条件拼出来，
+ * 让用户在关掉菜单后仍能一眼看出这条日程会铺到哪些日子。
+ */
+internal fun agendaRepeatText(repeat: AgendaRepeat?, anchor: LocalDate): String {
+    if (repeat == null) return AgendaStr.repeatOff()
+    val n = repeat.interval.coerceAtLeast(1)
+    return when (repeat.unit) {
+        AgendaRepeat.DAILY ->
+            if (n == 1) AgendaStr.repeatDaily() else AgendaStr.repeatEveryNDays(n)
+        AgendaRepeat.WEEKLY -> {
+            val days = agendaRepeatDaysText(repeat.days.ifEmpty { listOf(anchor.dayOfWeek.isoDayNumber) })
+            if (n == 1) AgendaStr.repeatEveryWeekOn(days) else AgendaStr.repeatEveryNWeeksOn(n, days)
+        }
+        AgendaRepeat.MONTHLY -> {
+            val days = repeat.monthDays.ifEmpty { listOf(anchor.day) }.sorted()
+                .joinToString(AgendaStr.repeatListSeparator()) { it.toString() }
+            if (n == 1) AgendaStr.repeatEveryMonthOn(days) else AgendaStr.repeatEveryNMonthsOn(n, days)
+        }
+        AgendaRepeat.MONTHLY_WEEKDAY -> {
+            val ordinal = agendaRepeatOrdinalText(repeat.ordinal)
+            val days = agendaRepeatDaysText(repeat.days.ifEmpty { listOf(anchor.dayOfWeek.isoDayNumber) })
+            if (n == 1) AgendaStr.repeatEveryMonthOrdinal(ordinal, days)
+            else AgendaStr.repeatEveryNMonthsOrdinal(n, ordinal, days)
+        }
+        AgendaRepeat.YEARLY -> {
+            // 月份可多选：新字段优先，老数据只有单月
+            val months = repeat.months.filter { it in 1..12 }.distinct().sorted()
+                .ifEmpty { listOf(repeat.month.takeIf { it in 1..12 } ?: anchor.month.number) }
+            val monthsText = months.joinToString(AgendaStr.repeatListSeparator()) {
+                it.toString() + AgendaStr.repeatMonthUnit()
+            }
+            if (n == 1) AgendaStr.repeatEveryYearOnMonths(monthsText, anchor.day)
+            else AgendaStr.repeatEveryNYearsOnMonths(n, monthsText, anchor.day)
+        }
+        else -> AgendaStr.repeatOff()
+    }
+}
+
+/** 星期集合的说法：整周 / 周一至周五 / 周末 用整体词，其余逐个列。 */
+internal fun agendaRepeatDaysText(days: List<Int>): String {
+    val sorted = days.filter { it in 1..7 }.distinct().sorted()
+    return when (sorted) {
+        (1..7).toList() -> AgendaStr.repeatWholeWeek()
+        (1..5).toList() -> AgendaStr.repeatWeekdays()
+        listOf(6, 7) -> AgendaStr.repeatWeekend()
+        else -> sorted.joinToString(AgendaStr.repeatListSeparator()) { agendaWeekdayLabel(it) }
+    }
+}
+
+internal fun agendaWeekdayLabel(dayOfWeek: Int): String =
+    AgendaStr.weekdayPrefix() + CourseEditStr.dayLabels[(dayOfWeek - 1).coerceIn(0, 6)]()
+
+internal fun agendaRepeatOrdinalText(ordinal: Int): String = when (ordinal) {
+    AgendaRepeat.ORDINAL_LAST -> AgendaStr.repeatOrdinalLast()
+    2 -> AgendaStr.repeatOrdinalSecond()
+    3 -> AgendaStr.repeatOrdinalThird()
+    else -> AgendaStr.repeatOrdinalFirst()
+}
+
 @Composable
 private fun AgendaTextFieldRow(
     label: String,
