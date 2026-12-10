@@ -150,6 +150,9 @@ class NexioApplication : Application() {
         com.haooz.chedule.data.platform.AgendaCalendarBridge.deleteEvent = { id ->
             com.haooz.chedule.calendar.AgendaCalendarSync.delete(app, id)
         }
+        com.haooz.chedule.data.platform.AgendaCalendarBridge.clearAllEvents = {
+            com.haooz.chedule.calendar.AgendaCalendarSync.clearAll(app)
+        }
     }
 
     /** 仅 debuggable 包开启 WebView 远程调试（chrome://inspect），排查资源加载问题时可直接看到每个请求状态码/MIME。 */

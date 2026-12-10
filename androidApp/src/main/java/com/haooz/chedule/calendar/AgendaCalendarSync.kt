@@ -62,6 +62,12 @@ object AgendaCalendarSync {
                 put(CalendarContract.Events.DTEND, times.second)
                 put(CalendarContract.Events.EVENT_TIMEZONE, ZoneId.systemDefault().id)
                 put(CalendarContract.Events.HAS_ALARM, if (item.reminderMinutes != null) 1 else 0)
+                // 重复日程只写一条带 RRULE 的事件，由日历应用展开每一次；逐条插会写爆日历且改一次要删一堆
+                item.repeat?.let { rule ->
+                    runCatching { LocalDate.parse(item.date) }.getOrNull()?.let { anchor ->
+                        rule.toRrule(anchor)?.let { put(CalendarContract.Events.RRULE, it) }
+                    }
+                }
                 put(CalendarContract.Events.CUSTOM_APP_PACKAGE, context.packageName)
                 put(CalendarContract.Events.CUSTOM_APP_URI, ownerUri)
             }
@@ -77,6 +83,25 @@ object AgendaCalendarSync {
     fun delete(context: Context, id: String) {
         if (!hasPermission(context)) return
         synchronizedOn(lock) { deleteByUri(context, eventUri(id)) }
+    }
+
+    /**
+     * 清掉本应用写过的全部日程事件（`nexio://agenda/` 前缀）。
+     *
+     * 全量恢复前先清一次再逐条重写：备份里已不存在的旧日程，其事件与提醒不该继续留在日历里。
+     * 只按归属前缀删，不会碰用户自己建的、或课表写入的事件。
+     */
+    fun clearAll(context: Context) {
+        if (!hasPermission(context)) return
+        synchronizedOn(lock) {
+            runCatching {
+                context.contentResolver.delete(
+                    CalendarContract.Events.CONTENT_URI,
+                    "${CalendarContract.Events.CUSTOM_APP_URI} LIKE ?",
+                    arrayOf("nexio://agenda/%"),
+                )
+            }.onFailure { NexioLog.w(TAG, "clear failed: ${it.message}") }
+        }
     }
 
     private fun eventUri(id: String): String = "nexio://agenda/$id"
