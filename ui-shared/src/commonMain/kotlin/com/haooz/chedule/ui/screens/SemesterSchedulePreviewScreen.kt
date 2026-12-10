@@ -2,17 +2,18 @@
 package com.haooz.chedule.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
@@ -32,6 +33,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -46,6 +48,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -176,10 +179,156 @@ fun SemesterSchedulePreviewScreen(
     }
 }
 
+/** 预览网格的一行：节次号 + 顶部偏移与行高（dp）。行高固定，节次号才与行对齐。 */
+internal data class PreviewSectionRow(
+    val section: Int,
+    val top: Float,
+    val height: Float,
+)
+
+/** 课程卡片在网格上的纵向范围（相对网格内容顶部，单位 dp）。 */
+internal data class PreviewCardSpan(
+    val top: Float,
+    val height: Float,
+)
+
+/** 某天一门课的泳道：[lane] 从左数第几条（0 起），[lanes] 同簇共几条。 */
+internal data class PreviewSlot(
+    val course: Course,
+    val lane: Int,
+    val lanes: Int,
+)
+
+/** 按上午/下午/晚上分段生成节次行，段间留 [bandGap]，节次号跨段连续。 */
+internal fun buildPreviewSectionRows(
+    bandSectionCounts: List<Int>,
+    rowHeight: Float,
+    bandGap: Float,
+): List<PreviewSectionRow> {
+    val rows = ArrayList<PreviewSectionRow>(bandSectionCounts.sum())
+    var top = 0f
+    var section = 1
+    bandSectionCounts.forEach { count ->
+        if (count <= 0) return@forEach
+        // 段缝只在两段之间，空段不留空白
+        if (rows.isNotEmpty()) top += bandGap
+        repeat(count) {
+            rows += PreviewSectionRow(section = section, top = top, height = rowHeight)
+            section++
+            top += rowHeight
+        }
+    }
+    return rows
+}
+
+/** 卡片从 [startSection] 首行顶铺到 [endSection] 末行底，跨段时连段间距一起吃掉。 */
+internal fun previewCardSpan(
+    rows: List<PreviewSectionRow>,
+    startSection: Int,
+    endSection: Int,
+): PreviewCardSpan? {
+    if (rows.isEmpty()) return null
+    val startIndex = (startSection - 1).coerceIn(0, rows.lastIndex)
+    val endIndex = (endSection - 1).coerceIn(startIndex, rows.lastIndex)
+    val first = rows[startIndex]
+    val last = rows[endIndex]
+    return PreviewCardSpan(top = first.top, height = last.top + last.height - first.top)
+}
+
 /**
- * 学期课表网格：只包含表头与课程格，不带标题/滚动，调用方自行包裹。
+ * 课程按天排泳道：只有时间真重叠的课才左右分开，泳道空出来即复用，
+ * 不冲突的课仍占满整列。
+ */
+internal fun assignPreviewLanes(courses: List<Course>): Map<Int, List<PreviewSlot>> =
+    courses
+        .filter { it.dayOfWeek in 1..7 }
+        .groupBy { it.dayOfWeek }
+        .mapValues { (_, dayCourses) -> layoutDayLanes(dayCourses) }
+
+private fun layoutDayLanes(dayCourses: List<Course>): List<PreviewSlot> {
+    // 起始节早的在前，起始相同则长课在前
+    val sorted = dayCourses.sortedWith(
+        compareBy({ it.startSection }, { -(it.endSection.coerceAtLeast(it.startSection)) })
+    )
+    val result = ArrayList<PreviewSlot>(sorted.size)
+    var cluster = ArrayList<Course>()
+    var clusterEnd = 0
+
+    fun flushCluster() {
+        if (cluster.isEmpty()) return
+        val laneEnds = ArrayList<Int>()
+        val laneOf = HashMap<String, Int>()
+        cluster.forEach { course ->
+            val start = course.startSection
+            val end = course.endSection.coerceAtLeast(start)
+            var lane = laneEnds.indexOfFirst { it < start }
+            if (lane < 0) {
+                lane = laneEnds.size
+                laneEnds.add(end)
+            } else {
+                laneEnds[lane] = end
+            }
+            laneOf[course.id] = lane
+        }
+        cluster.forEach { course ->
+            result += PreviewSlot(
+                course = course,
+                lane = laneOf.getValue(course.id),
+                lanes = laneEnds.size,
+            )
+        }
+        cluster = ArrayList()
+        clusterEnd = 0
+    }
+
+    sorted.forEach { course ->
+        val start = course.startSection
+        val end = course.endSection.coerceAtLeast(start)
+        // 与当前簇断开就结算；相邻不算重叠
+        if (cluster.isNotEmpty() && start > clusterEnd) flushCluster()
+        cluster.add(course)
+        clusterEnd = maxOf(clusterEnd, end)
+    }
+    flushCluster()
+    return result
+}
+
+/** 预览网格的固定尺寸：行高统一，节次号与行一一对齐；导出图按同一套 dp 渲染 */
+private val PreviewDayLabelHeight = 28.dp
+private val PreviewSectionRowHeight = 60.dp
+private val PreviewBandGap = 16.dp
+private val PreviewSectionColumnWidth = 20.dp
+private val PreviewCellPaddingH = 2.dp
+private val PreviewCellPaddingV = 2.dp
+private val PreviewLaneGap = 4.dp
+/** 单张课程卡的最小宽度：再窄就把整张表横向滚动 */
+private val PreviewMinCardWidth = 60.dp
+
+/** 并排 [laneCount] 张卡时的列宽下限：每张卡都保住最小宽度，卡间留 [PreviewLaneGap]。 */
+private fun previewMinColumnWidth(laneCount: Int): Dp {
+    val lanes = laneCount.coerceAtLeast(1)
+    return PreviewMinCardWidth * lanes +
+        PreviewLaneGap * (lanes - 1) +
+        PreviewCellPaddingH * 2
+}
+
+/** 整张表里同一天最多同时并排几张卡（决定列宽下限） */
+private fun previewMaxLanes(daySlots: Map<Int, List<PreviewSlot>>): Int =
+    daySlots.values.maxOfOrNull { slots -> slots.maxOfOrNull { it.lanes } ?: 1 } ?: 1
+
+private val PreviewChipHPadding = 4.dp
+private val PreviewChipVPadding = 3.dp
+private val PreviewChipNameFontSize = 13.sp
+private val PreviewChipNameLineHeight = 17.sp
+private val PreviewChipInfoFontSize = 11.sp
+private val PreviewChipInfoLineHeight = 14.sp
+private val PreviewCorner = 10.dp
+
+/**
+ * 学期课表网格：表头 + 课程格，不含标题与滚动，调用方自行包裹。
  *
- * 尺寸全部用 dp/sp，配合固定密度即可得到与设备无关的导出图。
+ * 背景按固定行高铺行，卡片另起一层按起止节次绝对定位，高度即实际跨的节数；
+ * 尺寸全用 dp/sp，配合固定密度得到与设备无关的导出图。
  */
 @Composable
 internal fun SemesterScheduleGrid(
@@ -196,141 +345,152 @@ internal fun SemesterScheduleGrid(
     val configTotal = morningSections + afternoonSections + eveningSections
     val totalSections = maxOf(configTotal, maxCourseSection).coerceAtLeast(1)
 
-    val dayLabelHeight = 28.dp
-    val breakHeight = 24.dp
-    val sideWidth = 20.dp
-    val corner = 10.dp
-    val emptyCellMinHeight = 48.dp
-    val cellHPadding = 2.dp
-    val cellVPadding = 2.dp
+    // 严格按上午/下午/晚上三段渲染；配置外多出的节次追加在末尾
+    val extraSections = (totalSections - configTotal).coerceAtLeast(0)
+    val bands = remember(morningSections, afternoonSections, eveningSections, extraSections) {
+        buildList {
+            if (morningSections > 0) add(morningSections)
+            if (afternoonSections > 0) add(afternoonSections)
+            if (eveningSections > 0) add(eveningSections)
+            if (extraSections > 0) add(extraSections)
+        }
+    }
+    val rows = remember(bands) {
+        buildPreviewSectionRows(
+            bandSectionCounts = bands,
+            rowHeight = PreviewSectionRowHeight.value,
+            bandGap = PreviewBandGap.value,
+        )
+    }
 
     val isDark = isAppDarkTheme()
     val headerText = NexioTheme.colorScheme.onSurfaceVariantSummary
+    val emptyFill = if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.02f)
 
-    // (day, startSection) -> 该格课程列表
-    val slotMap = remember(courses) {
-        val map = HashMap<Pair<Int, Int>, MutableList<Course>>()
-        courses.forEach { c ->
-            if (c.dayOfWeek in 1..7 && c.startSection >= 1) {
-                map.getOrPut(c.dayOfWeek to c.startSection) { mutableListOf() }.add(c)
-            }
+    // 星期 -> 当天课程（含泳道）
+    val daySlots = remember(courses) { assignPreviewLanes(courses) }
+
+    val minColumnWidth = previewMinColumnWidth(previewMaxLanes(daySlots))
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // 列宽自适应，但守住单卡最小宽度；放不下就整表横向滚动
+        val evenWidth = (maxWidth - PreviewSectionColumnWidth) / 7
+        val columnWidth = if (evenWidth.value.isFinite()) {
+            maxOf(evenWidth, minColumnWidth)
+        } else {
+            minColumnWidth
         }
-        map.values.forEach { list -> list.sortBy { it.name } }
-        map
-    }
+        val gridWidth = PreviewSectionColumnWidth + columnWidth * 7
+        val horizontalScroll = rememberScrollState()
 
-    // 严格按上午/下午/晚上三段渲染；配置外多出的节次追加在末尾
-    val extraSections = (totalSections - configTotal).coerceAtLeast(0)
-    val periodBands = buildList {
-        if (morningSections > 0) add(morningSections)
-        if (afternoonSections > 0) add(afternoonSections)
-        if (eveningSections > 0) add(eveningSections)
-        if (extraSections > 0) add(extraSections)
-    }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .width(sideWidth)
-                    .height(dayLabelHeight),
-            )
-            PreviewDayLabels.forEach { label ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(dayLabelHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label(),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = headerText,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-
-        // 每段独立绘制，段间留空；节次号全局连续
-        var sectionNo = 1
-        periodBands.forEachIndexed { bandIndex, bandCount ->
-            if (bandIndex > 0) {
-                Spacer(Modifier.height(breakHeight))
-            }
-            repeat(bandCount) {
-                val section = sectionNo++
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(sideWidth)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = section.toString(),
-                            fontSize = 12.sp,
-                            color = headerText,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-
-                    PreviewDayLabels.forEachIndexed { dayIndex, _ ->
-                        val day = dayIndex + 1
-                        val stack = slotMap[day to section]
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(horizontalScroll),
+        ) {
+            Box(modifier = Modifier.width(gridWidth)) {
+                Column(modifier = Modifier.width(gridWidth)) {
+                    // 表头：星期
+                    Row(modifier = Modifier.width(gridWidth)) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .padding(horizontal = cellHPadding, vertical = cellVPadding),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (stack != null) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .defaultMinSize(minHeight = emptyCellMinHeight),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    if (stack.size == 1) {
-                                        PreviewCourseChip(
-                                            course = stack[0],
-                                            corner = corner,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .fillMaxHeight(),
-                                        )
-                                    } else {
-                                        stack.forEach { course ->
-                                            PreviewCourseChip(
-                                                course = course,
-                                                corner = corner,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .weight(1f),
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = emptyCellMinHeight)
-                                        .fillMaxHeight()
-                                        .clip(ContinuousRoundedRectangle(corner))
-                                        .background(
-                                            if (isDark) Color.White.copy(alpha = 0.04f)
-                                            else Color.Black.copy(alpha = 0.02f)
-                                        ),
+                                .width(PreviewSectionColumnWidth)
+                                .height(PreviewDayLabelHeight),
+                        )
+                        PreviewDayLabels.forEach { label ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(PreviewDayLabelHeight),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label(),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = headerText,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
+                        }
+                    }
+
+                    // 背景：每段独立铺行，段间留空；节次号跨段连续，与课程数据同号
+                    var sectionNo = 1
+                    bands.forEachIndexed { bandIndex, bandCount ->
+                        if (bandIndex > 0) {
+                            Spacer(Modifier.height(PreviewBandGap))
+                        }
+                        repeat(bandCount) {
+                            val section = sectionNo++
+                            Row(
+                                modifier = Modifier
+                                    .width(gridWidth)
+                                    .height(PreviewSectionRowHeight),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(PreviewSectionColumnWidth)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = section.toString(),
+                                        fontSize = 12.sp,
+                                        color = headerText,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                                repeat(PreviewDayLabels.size) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .padding(
+                                                horizontal = PreviewCellPaddingH,
+                                                vertical = PreviewCellPaddingV,
+                                            )
+                                            .clip(ContinuousRoundedRectangle(PreviewCorner))
+                                            .background(emptyFill),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 课程层：按起止节次绝对定位；同格重叠的课并排，中间留 PreviewLaneGap
+                daySlots.forEach { (day, slots) ->
+                    val columnLeft = PreviewSectionColumnWidth +
+                        columnWidth * (day - 1) +
+                        PreviewCellPaddingH
+                    slots.forEach { slot ->
+                        val course = slot.course
+                        val span = previewCardSpan(
+                            rows = rows,
+                            startSection = course.startSection,
+                            endSection = course.endSection.coerceAtLeast(course.startSection),
+                        ) ?: return@forEach
+                        val laneWidth = (
+                            (columnWidth - PreviewCellPaddingH * 2 -
+                                PreviewLaneGap * (slot.lanes - 1)) / slot.lanes
+                            ).coerceAtLeast(1.dp)
+                        Box(
+                            modifier = Modifier
+                                .offset(
+                                    x = columnLeft + (laneWidth + PreviewLaneGap) * slot.lane,
+                                    y = PreviewDayLabelHeight + span.top.dp,
+                                )
+                                .width(laneWidth)
+                                .height(span.height.dp),
+                        ) {
+                            PreviewCourseChip(
+                                course = course,
+                                corner = PreviewCorner,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(vertical = PreviewCellPaddingV),
+                            )
                         }
                     }
                 }
@@ -339,7 +499,10 @@ internal fun SemesterScheduleGrid(
     }
 }
 
-/** 课卡：高度随文字变化，同一格多门课上下堆叠 */
+/**
+ * 课卡：先垫实色底再叠课程色（否则半透明会透出网格缝）。
+ * 行数分配同 CourseCard：课名优先，但先给地点、周次各留一行，余量再平分。
+ */
 @Composable
 private fun PreviewCourseChip(
     course: Course,
@@ -347,38 +510,89 @@ private fun PreviewCourseChip(
     modifier: Modifier = Modifier,
 ) {
     val base = Color(course.colorRes)
-    val isDark = NexioTheme.colorScheme.surface.luminance() < 0.5f
-    Column(
+    val surface = NexioTheme.colorScheme.surface
+    val isDark = surface.luminance() < 0.5f
+    val weekText = course.weekTextLocalized()
+    val classroom = course.classroom.trim()
+    // 行高换成 dp 才能按高度算行数
+    val density = LocalDensity.current
+    val nameLine = with(density) { PreviewChipNameLineHeight.toDp() }
+    val infoLine = with(density) { PreviewChipInfoLineHeight.toDp() }
+
+    BoxWithConstraints(
         modifier = modifier
             .clip(ContinuousRoundedRectangle(corner))
+            .background(surface)
             .background(base.copy(if (isDark) 0.15f else 0.12f))
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = PreviewChipHPadding, vertical = PreviewChipVPadding),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = course.name,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = base,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        val weekText = course.weekTextLocalized()
-        if (weekText.isNotEmpty()) {
+        // 行数分配同 CourseCard：课名优先，先给地点/周次各留一行，余量再平分
+        val boxHeight = if (maxHeight.value.isFinite()) maxHeight else PreviewSectionRowHeight
+        val hasClassroom = classroom.isNotEmpty()
+        val hasWeek = weekText.isNotEmpty()
+        val infoCount = (if (hasClassroom) 1 else 0) + (if (hasWeek) 1 else 0)
+        val nameMaxLines = ((boxHeight - infoLine * infoCount) / nameLine)
+            .toInt()
+            .coerceAtLeast(1)
+        var nameLines by remember(course.name, nameMaxLines) { mutableIntStateOf(1) }
+        val infoMaxLines = if (infoCount == 0) {
+            1
+        } else {
+            val leftover = boxHeight - nameLine * nameLines.coerceIn(1, nameMaxLines)
+            ((leftover / infoLine).toInt() / infoCount).coerceAtLeast(1)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             Text(
-                text = weekText,
-                fontSize = 11.sp,
-                color = base.copy(alpha = 0.8f),
+                text = course.name,
+                fontSize = PreviewChipNameFontSize,
+                lineHeight = PreviewChipNameLineHeight,
+                fontWeight = FontWeight.Medium,
+                color = base,
                 textAlign = TextAlign.Center,
+                maxLines = nameMaxLines,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { nameLines = it.lineCount },
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (hasClassroom) {
+                Text(
+                    text = "@$classroom",
+                    fontSize = PreviewChipInfoFontSize,
+                    lineHeight = PreviewChipInfoLineHeight,
+                    color = base.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
+                    maxLines = infoMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (hasWeek) {
+                Text(
+                    text = weekText,
+                    fontSize = PreviewChipInfoFontSize,
+                    lineHeight = PreviewChipInfoLineHeight,
+                    color = base.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                    maxLines = infoMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
 
-/** 导出图宽度：固定 dp，配合固定 3x 密度得到 2160px；与内容高度大致相当，避免细长 */
+/** 导出图宽度：固定 dp（配合固定 3x 密度得到 2160px）；同格有并排冲突时按列宽下限加宽 */
 private val PosterWidth = 720.dp
+private val PosterPadding = 20.dp
 private const val PosterDensity = 3f
 
 /**
@@ -485,15 +699,23 @@ private fun SchedulePosterExporter(
     var laidOut by remember { mutableStateOf(false) }
     val latestOnCaptured by rememberUpdatedState(onCaptured)
     val latestOnFailed by rememberUpdatedState(onFailed)
+    // 有并排冲突时表会变宽，导出图跟着加宽，避免右半张被裁
+    val posterWidth = remember(courses) {
+        val neededColumn = previewMinColumnWidth(previewMaxLanes(assignPreviewLanes(courses)))
+        maxOf(
+            PosterWidth,
+            PosterPadding * 2 + PreviewSectionColumnWidth + neededColumn * 7,
+        )
+    }
 
     CompositionLocalProvider(LocalDensity provides Density(PosterDensity, 1f)) {
         Layout(
             content = {
                 Column(
                     modifier = Modifier
-                        .requiredWidth(PosterWidth)
+                        .requiredWidth(posterWidth)
                         .background(NexioTheme.colorScheme.surface)
-                        .padding(20.dp),
+                        .padding(PosterPadding),
                 ) {
                     Text(
                         text = scheduleName,
