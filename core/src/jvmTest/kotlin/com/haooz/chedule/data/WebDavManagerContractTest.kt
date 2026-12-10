@@ -1,5 +1,6 @@
 package com.haooz.chedule.data
 
+import com.haooz.chedule.data.backup.AGENDA_ITEMS_KEY
 import com.haooz.chedule.data.backup.BackupInfo
 import com.haooz.chedule.data.backup.BackupResult
 import com.haooz.chedule.data.backup.RestoreResult
@@ -291,6 +292,8 @@ class WebDavManagerContractTest {
         assertTrue(parsed["backupId"] is String)
         assertTrue(parsed["backupTime"] is String)
         assertTrue(parsed["data"] is Map<*, *>)
+        // 云端备份固定全量：日程是全局数据，必须跟着走
+        assertTrue(AGENDA_ITEMS_KEY in (parsed["data"] as Map<*, *>), "云端备份 data 必须带日程段")
         // backupId 形如 backup_yyyyMMdd_HHmmss
         val backupId = parsed["backupId"] as String
         assertTrue(Regex("^backup_\\d{8}_\\d{6}$").matches(backupId), "实际: $backupId")

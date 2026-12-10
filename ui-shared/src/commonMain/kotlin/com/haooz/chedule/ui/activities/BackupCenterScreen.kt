@@ -36,8 +36,10 @@ import com.haooz.chedule.data.backup.BackupResult
 import com.haooz.chedule.data.backup.NoopBackupFileController
 import com.haooz.chedule.data.backup.RestoreResult
 import com.haooz.chedule.data.backup.WebDavManager
+import com.haooz.chedule.data.backup.agendaItemsCountInBackup
 import com.haooz.chedule.data.backup.encodeBackupJson
 import com.haooz.chedule.data.backup.parseBackupPayload
+import com.haooz.chedule.data.backup.restoreFullBackup
 import com.haooz.chedule.data.backup.toJsonMap
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.model.TeachingWeekReorganization
@@ -125,6 +127,7 @@ object BackupCenterPrefs {
     private const val STORE = "backup_center"
     private const val KEY_SNAPSHOT = "snapshot_before_restore"
     private const val KEY_LAST_BACKUP = "last_backup_at"
+    private const val KEY_TARGET = "backup_target"
 
     private val prefs get() = AppStorage.store(STORE)
 
@@ -135,6 +138,13 @@ object BackupCenterPrefs {
     var lastBackupAt: Long
         get() = prefs.getLong(KEY_LAST_BACKUP, 0L)
         set(value) = prefs.edit { putLong(KEY_LAST_BACKUP, value) }
+
+    /** 上次选的备份目标；页面每次打开沿用，不用重选。未设置过按本机。 */
+    internal var backupTarget: BackupTarget
+        get() = prefs.getString(KEY_TARGET, "").let { raw ->
+            BackupTarget.entries.firstOrNull { it.name == raw } ?: BackupTarget.Local
+        }
+        set(value) = prefs.edit { putString(KEY_TARGET, value.name) }
 
     /** 最近一次备份时间；组合期读它，备份完成后设置页入口摘要即时刷新。 */
     private val lastBackupTick = mutableLongStateOf(0L)
@@ -150,7 +160,7 @@ object BackupCenterPrefs {
 // ── 记录模型 ────────────────────────────────────────────────
 
 /** 备份写到哪里。 */
-private enum class BackupTarget { Local, Cloud, Both }
+internal enum class BackupTarget { Local, Cloud, Both }
 
 /** 备份范围；云端固定全量，单课表只对本机有意义。 */
 private enum class BackupScope { All, Single }
@@ -323,7 +333,8 @@ private suspend fun applyPayload(
             }
 
             is BackupPayload.Full -> {
-                repository.importAllPreferences(payload.data)
+                // 与本机/云端同一入口：内部先过日历授权闸，再逐条把日程写回系统日历
+                restoreFullBackup(payload.data, repository)
                 onHolidayDataChanged()
             }
         }
@@ -370,12 +381,21 @@ private class BackupCenterState(
             bottomAction.busy = value
         }
 
-    var target by mutableStateOf(BackupTarget.Local)
+    var target by mutableStateOf(BackupCenterPrefs.backupTarget)
+        private set
     var backupScope by mutableStateOf(BackupScope.All)
     var scheduleName by mutableStateOf("")
     var expanded by mutableStateOf(false)
     var pendingRestore by mutableStateOf<PendingRestore?>(null)
     var pendingDelete by mutableStateOf<BackupRecord?>(null)
+
+    init {
+        // 上次选的「云端 / 两者」在云端未配置时退回本机：只影响本次展示，不覆盖用户的选择，
+        // 配好 WebDAV 后重新打开仍是上次那档。
+        if (target != BackupTarget.Local && !cloudReady) target = BackupTarget.Local
+        // 平台没有本机备份（桌面 / iOS 的空实现）时别停在「本机」，否则立即备份永远点不动
+        if (target == BackupTarget.Local && !localAvailable && cloudReady) target = BackupTarget.Cloud
+    }
 
     val localAvailable: Boolean get() = files !is NoopBackupFileController
     val cloudReady: Boolean get() = webDav.isConfigured()
@@ -584,6 +604,7 @@ private class BackupCenterState(
             return
         }
         target = value
+        BackupCenterPrefs.backupTarget = value
         if (value != BackupTarget.Local) backupScope = BackupScope.All
     }
 }
@@ -1017,6 +1038,7 @@ internal fun restoreSummary(
     }
     val names = fullScheduleNames(data.orEmpty())
     val current = currentNames.toSet()
+    val agendaCount = agendaItemsCountInBackup(data.orEmpty())
     return buildString {
         append("「").append(label).append("」\n")
         append(
@@ -1029,6 +1051,10 @@ internal fun restoreSummary(
         )
         append("\n")
         append(BackupStr.fullRestoreWarning())
+        if (agendaCount > 0) {
+            append("\n")
+            append(BackupStr.fullRestoreAgendaNoteN(agendaCount))
+        }
         append("\n\n")
         append(if (snapshotEnabled) BackupStr.snapshotNote() else BackupStr.noSnapshotNote())
     }

@@ -195,6 +195,13 @@ object BackupStr {
     val cloudConfiguredN = L("已连接 · 上次 %s", "Connected · last %s", "已連線 · 上次 %s", "已連接 · 上次 %s", "接続済み · 前回 %s")
     val fullRestoreDiffN = L("全量备份，包含 %d 个课表。与当前数据相比：新增 %d 个、覆盖 %d 个、移除 %d 个。", "Full backup with %d schedules. Compared with current data: %d added, %d overwritten, %d removed.", "完整備份，包含 %d 個課程表。與目前資料相比：新增 %d 個、覆蓋 %d 個、移除 %d 個。", "完整備份，包含 %d 個課程表。與現有資料相比：新增 %d 個、覆蓋 %d 個、移除 %d 個。", "すべてバックアップします（%d 件の時間割）。現在のデータと比較して：追加 %d 件、上書き %d 件、削除 %d 件。")
     val fullRestoreWarning = L("恢复会先清除现有全部课表与时间配置，再整体覆盖为备份内容。", "Restoring clears all current schedules and time settings, then overwrites them with the backup.", "還原會先清除現有全部課表與時間設定，再整體覆蓋為備份內容。", "還原會先清除現有全部課表與時間設定，再整體覆蓋為備份內容。", "復元すると、現在のすべての時間割と時間設定を削除し、バックアップの内容でまとめて上書きします")
+    val fullRestoreAgendaNoteN = L(
+        "备份里有 %d 条日程，恢复时会逐条写入系统日历（需要日历权限，拒绝授权则取消恢复）。",
+        "The backup contains %d events. Restoring writes them into the system calendar one by one (calendar access is required; the restore is cancelled if denied).",
+        "備份裡有 %d 條日程，恢復時會逐條寫入系統日曆（需要日曆權限，拒絕授權則取消恢復）。",
+        "備份裡有 %d 條日程，恢復時會逐條寫入系統日曆（需要日曆權限，拒絕授權則取消恢復）。",
+        "バックアップに %d 件の予定があります。復元時にシステムカレンダーへ 1 件ずつ書き込みます（カレンダー権限が必要で、拒否すると復元を中止します）。"
+    )
     val snapshotNote = L("恢复前会先保存当前数据为本机备份。", "Current data will be saved as a local backup first.", "恢復前會先儲存當前資料為本機備份。", "恢復前會先保存當前數據為本機備份。", "復元前に、現在のデータを端末内のバックアップとして保存します。")
     val noSnapshotNote = L("未开启恢复前快照，恢复后不可撤销。", "No pre-restore snapshot is enabled; restoring cannot be undone.", "未開啟恢復前快照，恢復後不可撤銷。", "未開啓恢復前快照，恢復後不可撤銷。", "復元前のスナップショットが有効になっていません。復元後は取り消せません。")
     val snapshotFailedN = L("恢复前快照失败，已取消恢复：%s", "Pre-restore snapshot failed; restore cancelled: %s", "恢復前快照失敗，已取消恢復：%s", "恢復前快照失敗，已取消恢復：%s", "復元前のスナップショット作成に失敗したため、復元を取り消しました：%s")

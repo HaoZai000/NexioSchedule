@@ -1,13 +1,16 @@
 package com.haooz.chedule.data.repo
 
+import com.haooz.chedule.data.backup.AGENDA_ITEMS_KEY
 import com.haooz.chedule.data.backup.decodeCourses
 import com.haooz.chedule.data.backup.decodeScheduleFolders
 import com.haooz.chedule.data.backup.decodeStringList
+import com.haooz.chedule.data.backup.encodeAgendaItems
 import com.haooz.chedule.data.backup.encodeCourses
 import com.haooz.chedule.data.backup.encodeScheduleFolders
 import com.haooz.chedule.data.backup.encodeStringList
 import com.haooz.chedule.data.backup.encodeTimeConfig
 import com.haooz.chedule.data.backup.ensureEmptyScheduleCourseEntries
+import com.haooz.chedule.data.backup.isAgendaItemsTextValid
 import com.haooz.chedule.data.backup.normalizeFullScheduleBackup
 import com.haooz.chedule.data.backup.parseLongIdList
 import com.haooz.chedule.data.backup.parseTimeConfigSnapshotOrNull
@@ -70,6 +73,15 @@ internal class BackupTransfer(private val host: RepoHost) {
         result.putAll(HolidayManager.exportAllSchedulesBackupData(names))
         // 文件夹用清洗后的结果：历史坏数据里的幽灵课表名不该跟着备份走
         result[KEY_SCHEDULE_FOLDERS] = encodeScheduleFolders(host.getScheduleFolders())
+        // 日程不挂课表，只在全量备份里出现；单课表导出走 importSingleSchedule 那条路径，不经过这里。
+        // 优先原样落库 JSON（逐字快照）；库里那段坏了就退回按解码结果重新编码，备份至少还能恢复
+        val agenda = AgendaRepository()
+        val rawAgenda = agenda.rawJsonForBackup().ifBlank { "[]" }
+        result[AGENDA_ITEMS_KEY] = if (isAgendaItemsTextValid(rawAgenda)) {
+            rawAgenda
+        } else {
+            encodeAgendaItems(agenda.getAll())
+        }
         return result
     }
 

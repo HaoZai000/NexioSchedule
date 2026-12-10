@@ -423,7 +423,8 @@ class WebDavManager(
                         return@withContext RestoreResult.Error(displayText("备份数据为空", "Backup data is empty", "備份資料為空", "備份資料為空", "バックアップデータが空です"))
                     }
 
-                    repository.importAllPreferences(data)
+                    // 与本机文件恢复同一条路径：结构校验 → 日历授权闸 → 写表 → 逐条写日历
+                    restoreFullBackup(data, repository)
                     onHolidayDataChanged()
                     lastSyncTime = Clock.System.now().toEpochMilliseconds()
                     NexioLog.d(TAG, "Restore succeeded from ${latest.backupTime}")
@@ -474,7 +475,7 @@ class WebDavManager(
                 return@withContext RestoreResult.Error(it.message ?: displayText("下载备份失败", "Failed to download backup", "下載備份失敗", "下載備份失敗", "バックアップのダウンロードに失敗しました"))
             }
             try {
-                repository.importAllPreferences(data)
+                restoreFullBackup(data, repository)
                 onHolidayDataChanged()
                 lastSyncTime = Clock.System.now().toEpochMilliseconds()
                 RestoreResult.Success(BackupInfo(backupId, "").backupTime)
@@ -705,6 +706,11 @@ fun validateFullScheduleBackupStructure(data: Map<String, Any>): List<String> {
         data.containsKey("schedule_${name}_courses") ||
             data.containsKey("schedule_time_config_$name")
     }) { "Invalid full schedule backup: no matching schedule data" }
+
+    // 日程只在全量备份里出现；容器坏了就整份拒绝，恢复前先暴露，不能等写到一半才发现
+    if (data.containsKey(AGENDA_ITEMS_KEY)) {
+        validateAgendaItemsValue(data[AGENDA_ITEMS_KEY])
+    }
 
     if (data.containsKey("schedule_folders")) {
         val rawFolders = data["schedule_folders"] as? String
