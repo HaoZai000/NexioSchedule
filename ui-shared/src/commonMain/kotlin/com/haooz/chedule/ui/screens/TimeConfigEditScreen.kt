@@ -598,6 +598,7 @@ fun TimeConfigEditScreen(
                                 startAction = if (usesNativeControls) null else { backdropAlpha, shadowAlpha ->
                                     IconButton(
                                         onClick = {
+                                            // 触感由本页唯一负责：IconButton 内部不要再报一次
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                                             triggerExitAndBack()
                                         },
@@ -605,17 +606,20 @@ fun TimeConfigEditScreen(
                                         icon = NexioIcons.Normal.Close,
                                         contentDescription = CommonStr.cancel(),
                                         iconSize = 24.dp,
+                                        performHapticFeedback = false,
                                         backdropAlpha = backdropAlpha,
                                         shadowAlpha = shadowAlpha,
                                     )
                                 },
                                 endAction = if (usesNativeControls) null else { backdropAlpha, shadowAlpha ->
                                     IconButton(
+                                        // requestSave 内部会先判 morph 再震动，这里关掉 IconButton 自带的那一次
                                         onClick = { requestSave() },
                                         backdrop = liquidGlassBackdrop,
                                         icon = NexioIcons.Ok,
                                         contentDescription = TimeEditStr.saveAndClose(),
                                         iconSize = 25.dp,
+                                        performHapticFeedback = false,
                                         backdropAlpha = backdropAlpha,
                                         shadowAlpha = shadowAlpha,
                                     )
