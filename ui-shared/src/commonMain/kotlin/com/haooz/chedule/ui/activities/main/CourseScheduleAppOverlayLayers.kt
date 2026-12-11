@@ -80,7 +80,7 @@ import com.haooz.nexioui.motion.CustomizePageEasing
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
@@ -1340,7 +1340,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         coroutineScope.launch {
                             settingsPageBlurRadius.animateTo(
                                 0f,
-                                animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing),
+                                animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing),
                             )
                         }
                         coroutineScope.launch {

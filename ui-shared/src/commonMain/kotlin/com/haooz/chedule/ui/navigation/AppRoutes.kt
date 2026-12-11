@@ -210,7 +210,7 @@ import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
@@ -1710,7 +1710,7 @@ fun CourseReminderRoute(
                                     backdropBlur.animateTo(
                                         0f,
                                         tween(
-                                            appearanceMillis(MORPH_EXIT_MILLIS),
+                                            appearanceMillis(MORPH_EXIT_BLUR_MILLIS),
                                             easing = OobeCubicOutEasing,
                                         ),
                                     )
@@ -2080,7 +2080,7 @@ fun CourseTimeSettingsRoute(
                                 launch {
                                     managePageBlurRadius.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing)
+                                        animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing)
                                     )
                                 }
                                 launch {
@@ -2424,7 +2424,7 @@ fun CourseManageRoute(
                         launch {
                             managePageBlurRadius.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing)
+                                animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing)
                             )
                         }
                         launch {

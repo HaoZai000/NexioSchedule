@@ -59,7 +59,7 @@ import com.haooz.nexioui.background.BgEffectConfig
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
@@ -374,7 +374,7 @@ private fun OnboardingFlowContent(
                                 launch {
                                     bgBlur.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing),
+                                        animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing),
                                     )
                                 }
                             }
