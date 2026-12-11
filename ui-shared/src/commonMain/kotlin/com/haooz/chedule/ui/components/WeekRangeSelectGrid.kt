@@ -1,4 +1,4 @@
-/** 周次网格：点选切换 + 按住滑动选中连续周次区间 */
+/** 周次 / 星期网格：点选切换 + 按住滑动选中连续区间 */
 package com.haooz.chedule.ui.components
 
 import androidx.compose.foundation.background
@@ -33,8 +33,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import kotlin.math.max
 import kotlin.math.min
@@ -42,10 +44,13 @@ import com.haooz.softglass.shape.continuousClip
 import com.haooz.nexioui.theme.NexioTheme
 
 /**
- * 周次选择网格：单击切换该周；长按震动后拖动，把起止周之间的连续周次并入已选集合。
- * 任意周可选，冲突由表单文字提示。
+ * 周次 / 星期选择网格：单击切换该格；长按震动后拖动，把起止格之间的连续区间并入已选集合。
+ * 任意格可选，冲突由表单文字提示。
  *
  * 滑选始终追加不反选，取消请单击。
+ *
+ * 上课星期（7 列单行）也走这里：触摸接管只有一份实现，两边不会各自漂移。
+ * [multiSelect] = false 时退化成单选：按下抬起就整段替换成这一格，长按与拖动都不接管。
  */
 @Composable
 fun WeekRangeSelectGrid(
@@ -54,6 +59,10 @@ fun WeekRangeSelectGrid(
     enabled: Boolean,
     isDark: Boolean,
     columns: Int = 6,
+    /** 格子文案：周次是数字，上课星期是「一…日」 */
+    cellLabel: (Int) -> String = { it.toString() },
+    cellFontSize: TextUnit = 13.sp,
+    multiSelect: Boolean = true,
     onToggleWeek: (week: Int) -> Unit,
     onReplaceWeeks: (weeks: Set<Int>) -> Unit,
     modifier: Modifier = Modifier,
@@ -109,7 +118,7 @@ fun WeekRangeSelectGrid(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { gridWidth = it.width }
-            .pointerInput(enabled, totalWeeks, columns) {
+            .pointerInput(enabled, totalWeeks, columns, multiSelect) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -122,6 +131,14 @@ fun WeekRangeSelectGrid(
                         return@awaitEachGesture
                     }
                     val downWeek: Int = hitWeek
+
+                    if (!multiSelect) {
+                        // 单选：抬起即整段替换成这一格；被父级消费（滚走了）则什么都不做
+                        if (waitForUpOrCancellation() != null) {
+                            onReplaceWeeksState.value(setOf(downWeek))
+                        }
+                        return@awaitEachGesture
+                    }
 
                     // 阶段一：等长按且不消费事件，让上滑滚页面与滑选周次不抢同一手势。
                     var longPressed = false
@@ -176,7 +193,8 @@ fun WeekRangeSelectGrid(
                     if (idx < totalWeeks) {
                         val weekNum = idx + 1
                         WeekRangeCell(
-                            weekNum = weekNum,
+                            label = cellLabel(weekNum),
+                            fontSize = cellFontSize,
                             isSelected = weekNum in selectedWeeks,
                             enabled = enabled,
                             isDark = isDark,
@@ -197,7 +215,8 @@ fun WeekRangeSelectGrid(
 
 @Composable
 private fun RowScope.WeekRangeCell(
-    weekNum: Int,
+    label: String,
+    fontSize: TextUnit,
     isSelected: Boolean,
     enabled: Boolean,
     isDark: Boolean,
@@ -227,10 +246,38 @@ private fun RowScope.WeekRangeCell(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "$weekNum",
-            fontSize = 13.sp,
+            text = label,
+            fontSize = fontSize,
             color = textColor,
             textAlign = TextAlign.Center,
         )
     }
+}
+
+/**
+ * 上课星期多选行：点一下切换一天，长按后横滑选中连续几天（与周次网格同一套手势）。
+ * 添加课程时用多选一次铺到多天；编辑课程时 [multiSelect] = false，只认一天。
+ */
+@Composable
+fun WeekdayRangeSelectRow(
+    selectedDays: Set<Int>,
+    isDark: Boolean,
+    multiSelect: Boolean = true,
+    onToggleDay: (Int) -> Unit,
+    onReplaceDays: (Set<Int>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    WeekRangeSelectGrid(
+        totalWeeks = 7,
+        selectedWeeks = selectedDays,
+        enabled = true,
+        isDark = isDark,
+        columns = 7,
+        cellLabel = { CourseEditStr.dayLabels[it - 1]() },
+        cellFontSize = 14.sp,
+        multiSelect = multiSelect,
+        onToggleWeek = onToggleDay,
+        onReplaceWeeks = onReplaceDays,
+        modifier = modifier,
+    )
 }

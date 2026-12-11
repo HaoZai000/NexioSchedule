@@ -6,7 +6,6 @@ object SchedStr {
     // ── 课表顶栏 ──
     val onBreak = L("放假中", "On break", "放假中", "放假中", "休暇中")
     val semesterNotStarted = L("学期未开始", "Semester not started", "學期未開始", "學期未開始", "学期がまだ始まっていません")
-    val jumpToWeek = L("跳转周数", "Jump to Week", "跳轉週數", "跳轉週數", "週へ移動")
     val scheduleAppearance = L("课表外观", "Appearance", "課表外觀", "課表外觀", "時間割の外観")
     val switchSchedule = L("课表切换", "Switch schedule", "課表切換", "課表切換", "時間割の切り替え")
 
@@ -19,9 +18,7 @@ object SchedStr {
     val viewAsWeek = L("周视图", "Week view", "周檢視", "周視圖", "週表示")
     /** 今日页的列表视图只显示选中那一天，菜单里叫「日视图」而不是「周视图」。 */
     val viewAsDay = L("日视图", "Day view", "日檢視", "日視圖", "日表示")
-    val viewAs = L("课表视图", "Schedule view", "課表檢視", "課表視圖", "時間割ビュー")
     val switchView = L("切换视图", "Switch view", "切換檢視", "切換視圖", "表示を切り替え")
-    val todayViewAs = L("今日页视图", "Today view", "今日頁檢視", "今日頁視圖", "今日ページのビュー")
     val timelineFixedHeight = L("时间轴按真实时长", "Real duration", "時間軸按真即時長", "時間軸按真實時長", "タイムラインを実際の時間で表示")
 
     // ── 课表网格 / 课程详情 ──
@@ -34,6 +31,8 @@ object SchedStr {
     val enterName = L("请输入名称", "Please enter a name", "請輸入名稱", "請輸入名稱", "名前を入力してください")
     val selectAtLeastOneDay = L("请选择至少一个星期", "Please select at least one day", "請選擇至少一個星期", "請選擇至少一個星期", "曜日を1つ以上選択してください")
     val overlapHint = L("与「%s」在第 %s 周重叠", "Overlaps with \"%s\" in week(s) %s", "與「%s」在第 %s 周重疊", "與「%s」在第 %s 周重疊", "「%s」と第%s週で重複しています")
+    /** 选了多天时的重叠提示：同一天的重叠要能看出是周几 */
+    val overlapHintDay = L("周%s 与「%s」在第 %s 周重叠", "%s: overlaps with \"%s\" in week(s) %s", "週%s 與「%s」在第 %s 週重疊", "週%s 與「%s」在第 %s 週重疊", "%s曜日：「%s」と第%s週で重複しています")
     /** 重叠展开浮层标题：本周同一处真冲突的课程数量。 */
     val overlapCoursesN = L("%d门重叠课程", "%d overlapping courses", "%d門重疊課程", "%d門重疊課程", "%d 件の授業が重複")
 

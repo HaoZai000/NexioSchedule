@@ -14,6 +14,7 @@ object CourseEditStr {
 
     // ---- 校验提示 ----
     val enterCourseName = L("请输入课程名称", "Please enter the course name", "請輸入課程名稱", "請輸入課程名稱", "授業名を入力してください")
+    val selectCourseDay = L("请选择上课星期", "Please select a weekday", "請選擇上課星期", "請選擇上課星期", "授業の曜日を選択してください")
     val selectCourseWeeks = L("请选择上课周次", "Please select the course weeks", "請選擇上課周次", "請選擇上課周次", "授業の週を選択してください")
     val selectWeeksFirst = L("请先选择上课周次", "Please select the course weeks first", "請先選擇上課周次", "請先選擇上課周次", "まず授業の週次を選択してください")
     val timeSameError = L("开始与结束时间不能相同", "Start and end time cannot be the same", "開始與結束時間不能相同", "開始與結束時間不能相同", "開始時刻と終了時刻は同じにできません")

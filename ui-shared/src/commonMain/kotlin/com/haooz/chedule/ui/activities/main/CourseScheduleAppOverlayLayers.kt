@@ -1247,6 +1247,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 },
                 onDismiss = { viewModel.hideDialog() },
                 onConfirm = { course ->
+                    // 添加时多天会连续回调多次，每次都是一条新课程；编辑只有一条、沿用原 id
                     if (addDialogEditingCourse != null) {
                         viewModel.updateCourse(course)
                         expandedCardRequest = expandedCardRequest?.let { current ->

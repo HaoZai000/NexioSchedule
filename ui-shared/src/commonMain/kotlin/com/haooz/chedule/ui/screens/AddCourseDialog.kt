@@ -74,6 +74,7 @@ import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.CardReveal
 import com.haooz.chedule.ui.components.WeekRangeSelectGrid
+import com.haooz.chedule.ui.components.WeekdayRangeSelectRow
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
@@ -138,7 +139,19 @@ private class AddCourseFormState(
     var teacher by mutableStateOf(course?.teacher ?: "")
     // 备注：这张表单没有周次上下文，只能写「所有周」那条；按周覆盖走详情弹窗
     var note by mutableStateOf(course?.note ?: "")
-    var dayOfWeek by mutableIntStateOf(course?.dayOfWeek ?: selectedDay)
+
+    /**
+     * 上课星期：添加时可以多选，一次把同一门课铺到几天；编辑时只认一天。
+     * 编辑态的多选既没有意义（课已经存在，改的是它自己），又会带出「合并 / 拆行」的歧义，
+     * 所以这里直接按 `course` 是否为 null 分成两套行为。
+     */
+    val multiSelect: Boolean = course == null
+
+    val selectedDays: MutableSet<Int> = mutableStateSetOf<Int>().apply {
+        course?.dayOfWeek?.takeIf { it in 1..7 }?.let { add(it) }
+        if (isEmpty() && selectedDay in 1..7) add(selectedDay)
+    }
+
     var startSection by mutableIntStateOf(course?.startSection ?: defaultStartSection)
     var endSection by mutableIntStateOf(course?.endSection ?: defaultEndSection)
     var selectedColor by mutableLongStateOf(course?.colorRes ?: Course.courseColors.first())
@@ -169,9 +182,32 @@ private class AddCourseFormState(
         }
     }
 
-    /** 切换星期：已选周次一并清空 */
-    fun selectDay(day: Int) {
-        dayOfWeek = day
+    fun toggleDay(day: Int) {
+        if (multiSelect) {
+            if (!selectedDays.remove(day)) selectedDays.add(day)
+        } else {
+            selectSingleDay(day)
+        }
+    }
+
+    /** 滑选：整段替换，只在已选集合之外追加由手势层自己拼好 */
+    fun replaceDays(days: Set<Int>) {
+        if (multiSelect) {
+            selectedDays.clear()
+            selectedDays.addAll(days)
+        } else {
+            days.firstOrNull { it in 1..7 }?.let { selectSingleDay(it) }
+        }
+    }
+
+    /**
+     * 编辑态单选：点哪天就搬到哪天，不会把这一天取消掉（没有「没有星期」的课）。
+     * 换天仍按原逻辑清空周次，免得带着上一天选的周次一路存下去。
+     */
+    private fun selectSingleDay(day: Int) {
+        if (selectedDays.size == 1 && day in selectedDays) return
+        selectedDays.clear()
+        selectedDays.add(day)
         selectedWeeks.clear()
     }
 
@@ -325,9 +361,10 @@ fun AddCourseDialog(
         }
     }
 
-    var conflictHints by remember { mutableStateOf<List<CourseConflictHint>>(emptyList()) }
+    // 添加时可以多选几天：冲突按天各查一遍，不能只查其中一天
+    var conflictHints by remember { mutableStateOf<List<Pair<Int, CourseConflictHint>>>(emptyList()) }
     LaunchedEffect(
-        form.dayOfWeek,
+        form.selectedDays.toSet(),
         form.startSection,
         form.endSection,
         form.isCustomTime,
@@ -336,24 +373,35 @@ fun AddCourseDialog(
         course?.id,
         form.selectedWeeks.toSet(),
     ) {
-        conflictHints = getConflictHints(
-            form.dayOfWeek,
-            form.startSection,
-            form.endSection,
-            form.selectedWeeks.toSet(),
-            listOfNotNull(course?.id).toSet(),
-            if (form.isCustomTime) form.customStartTime.ifBlank { null } else null,
-            if (form.isCustomTime) form.customEndTime.ifBlank { null } else null
-        )
+        val startTime = if (form.isCustomTime) form.customStartTime.ifBlank { null } else null
+        val endTime = if (form.isCustomTime) form.customEndTime.ifBlank { null } else null
+        conflictHints = form.selectedDays.sorted().flatMap { day ->
+            getConflictHints(
+                day,
+                form.startSection,
+                form.endSection,
+                form.selectedWeeks.toSet(),
+                listOfNotNull(course?.id).toSet(),
+                startTime,
+                endTime,
+            ).map { day to it }
+        }
     }
 
     val allWeeks = remember(totalWeeks) { (1..totalWeeks).toList() }
     val oddWeeks = remember(allWeeks) { allWeeks.filter { it % 2 == 1 } }
     val evenWeeks = remember(allWeeks) { allWeeks.filter { it % 2 == 0 } }
 
-    // 仓储只返回「已选周次里真正重叠」的那几周；没选就是空集，自然不提示
-    val conflictHintText = conflictHints.joinToString("\n") { hint ->
-        SchedStr.overlapHint(hint.courseName, hint.weeks.sorted().joinToString("、"))
+    // 仓储只返回「已选周次里真正重叠」的那几周；没选就是空集，自然不提示。
+    // 选了多天就得标明是哪天，否则两条一模一样的提示分不清周几。
+    val showHintDay = form.selectedDays.size > 1
+    val conflictHintText = conflictHints.joinToString("\n") { (day, hint) ->
+        val weeks = hint.weeks.sorted().joinToString("、")
+        if (showHintDay) {
+            SchedStr.overlapHintDay(CourseEditStr.dayLabels[day - 1](), hint.courseName, weeks)
+        } else {
+            SchedStr.overlapHint(hint.courseName, weeks)
+        }
     }
 
     val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(24) }
@@ -361,7 +409,7 @@ fun AddCourseDialog(
         {
             val now = arrayOf<Any?>(
                 form.name, form.classroom, form.teacher, form.note,
-                form.dayOfWeek, form.startSection, form.endSection, form.selectedColor,
+                form.selectedDays.hashCode(), form.startSection, form.endSection, form.selectedColor,
                 form.isCustomTime, form.customStartTime, form.customEndTime,
                 form.selectedWeeks.hashCode(), conflictHintText, isDark,
                 // 日程模式换的是整屏内容，不并入比对的话玻璃采样层会停在上一屏
@@ -426,6 +474,8 @@ fun AddCourseDialog(
             }
         } else if (form.name.isBlank()) {
             showToast(CourseEditStr.enterCourseName())
+        } else if (form.selectedDays.isEmpty()) {
+            showToast(CourseEditStr.selectCourseDay())
         } else if (form.selectedWeeks.isEmpty()) {
             showToast(CourseEditStr.selectCourseWeeks())
         } else if (form.startSection <= form.endSection) {
@@ -439,29 +489,34 @@ fun AddCourseDialog(
             val newNote = form.note.trim().truncateNote()
             val noteChanged = newNote != (course?.note ?: "")
 
-            val newCourse = Course(
-                id = course?.id ?: randomUuidV4(),
-                name = form.name.trim(),
-                classroom = form.classroom.trim(),
-                teacher = form.teacher.trim(),
-                dayOfWeek = form.dayOfWeek,
-                startSection = form.startSection,
-                endSection = form.endSection,
-                startWeek = minWeek,
-                endWeek = maxWeek,
-                weekType = weekType,
-                colorRes = form.selectedColor,
-                selectedWeeks = weeksToSave,
-                isCustomTime = form.isCustomTime,
-                customStartTime = if (form.isCustomTime) form.customStartTime else null,
-                customEndTime = if (form.isCustomTime) form.customEndTime else null,
-                note = newNote,
-                weekNotes = if (noteChanged) emptyMap() else course?.weekNotes ?: emptyMap()
-            )
+            // 添加时选中几天就落几行（一天一行，便于一次把同一门课铺到多天）；
+            // 编辑时只有一天，沿用原 id 与课表归属，不涉及任何合并／拆行。
+            val courses = form.selectedDays.sorted().map { day ->
+                Course(
+                    id = course?.id ?: randomUuidV4(),
+                    name = form.name.trim(),
+                    classroom = form.classroom.trim(),
+                    teacher = form.teacher.trim(),
+                    dayOfWeek = day,
+                    startSection = form.startSection,
+                    endSection = form.endSection,
+                    startWeek = minWeek,
+                    endWeek = maxWeek,
+                    weekType = weekType,
+                    colorRes = form.selectedColor,
+                    selectedWeeks = weeksToSave,
+                    scheduleId = course?.scheduleId ?: "",
+                    isCustomTime = form.isCustomTime,
+                    customStartTime = if (form.isCustomTime) form.customStartTime else null,
+                    customEndTime = if (form.isCustomTime) form.customEndTime else null,
+                    note = newNote,
+                    weekNotes = if (noteChanged) emptyMap() else course?.weekNotes ?: emptyMap(),
+                )
+            }
 
             // 先收键盘再回调：onConfirm 之后弹窗就开始关闭动画，晚一步键盘会托在动画上
             dismissKeyboard()
-            onConfirm(newCourse)
+            courses.forEach(onConfirm)
             onDismiss()
         }
     }
@@ -1570,7 +1625,7 @@ private fun BasicInfoCard(
     }
 }
 
-/** 上课星期卡片：自定义时间勾选 + 星期按钮行 */
+/** 上课星期卡片：自定义时间勾选 + 星期多选行（点选 / 长按横滑） */
 @Composable
 private fun WeekdayCard(
     isDark: Boolean,
@@ -1615,41 +1670,15 @@ private fun WeekdayCard(
                     color = NexioTheme.colorScheme.onSurfaceVariantSummary
                 )
             }
-            Row(
+            // 添加：点选多天 / 长按横滑连续几天（与周次格子同一套手势）；编辑：只选一天
+            WeekdayRangeSelectRow(
+                selectedDays = form.selectedDays,
+                isDark = isDark,
+                multiSelect = form.multiSelect,
+                onToggleDay = { form.toggleDay(it) },
+                onReplaceDays = { form.replaceDays(it) },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val dayLabels = CourseEditStr.dayLabels
-                val currentDay = form.dayOfWeek
-                for (day in 1..7) {
-                    val isSelected = day == currentDay
-                    val bgColor = if (isSelected) NexioTheme.colorScheme.primary
-                    else if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f)
-                    val textColor = if (isSelected) Color.White
-                    else NexioTheme.colorScheme.onSurfaceVariantSummary
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                            .continuousClip(10.dp)
-                            .background(bgColor)
-                            .clickable(
-                                interactionSource = null,
-                                indication = null,
-                            ) {
-                                form.selectDay(day)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = dayLabels[day - 1](),
-                            fontSize = 14.sp,
-                            color = textColor,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
+            )
         }
     }
 }
@@ -1712,7 +1741,7 @@ private fun WeekSettingCard(
     selectableEvenWeeks: List<Int>,
     conflictHintText: String,
 ) {
-    val noDaySelected = form.dayOfWeek == 0
+    val noDaySelected = form.selectedDays.isEmpty()
     Card(
         modifier = Modifier
             .fillMaxWidth()
