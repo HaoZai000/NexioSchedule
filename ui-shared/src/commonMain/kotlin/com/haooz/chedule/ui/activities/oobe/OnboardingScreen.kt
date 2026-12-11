@@ -98,6 +98,7 @@ import com.haooz.chedule.ui.utils.KEY_TODAY_INFO_CARDS
 import com.haooz.chedule.ui.utils.LocalLocationPermissionRequester
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.clipDuringTransition
+import com.haooz.chedule.ui.utils.isAndroidPlatform
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.screenWidthDp
@@ -993,18 +994,21 @@ private fun BasicSettingsCard(
                 liquidGlassBackdrop = backdrop,
                 dropdownColors = glassDropdownColors,
             )
-            SwitchPreference(
-                title = PreferenceStr.predictiveBack(),
-                summary = PreferenceStr.predictiveBackSummary(),
-                checked = state.predictiveBackOn,
-                onCheckedChange = {
-                    state.predictiveBackOn = it
-                    PredictiveBackSettings.enabled = it
-                    appPrefs.edit {
-                        putBoolean(PredictiveBackSettings.KEY_PREDICTIVE_BACK_ANIMATION, it)
-                    }
-                },
-            )
+            // 只有 Android 有系统返回手势的进度源，其它宿主拨了也没有动画
+            if (isAndroidPlatform) {
+                SwitchPreference(
+                    title = PreferenceStr.predictiveBack(),
+                    summary = PreferenceStr.predictiveBackSummary(),
+                    checked = state.predictiveBackOn,
+                    onCheckedChange = {
+                        state.predictiveBackOn = it
+                        PredictiveBackSettings.enabled = it
+                        appPrefs.edit {
+                            putBoolean(PredictiveBackSettings.KEY_PREDICTIVE_BACK_ANIMATION, it)
+                        }
+                    },
+                )
+            }
         }
     }
 }

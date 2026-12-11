@@ -845,163 +845,166 @@ fun CourseReminderScreen(
                         }
                     }
 
-                    // 权限与增强：概要行 + 分割线，权限项常显。
-                    item(key = "reminder_permissions") {
-                        Card(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                            insideMargin = PaddingValues(0.dp)
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = if (pendingPermissionCount == 0) {
-                                        ReminderStr.allReady()
-                                    } else {
-                                        ReminderStr.pendingN(pendingPermissionCount)
-                                    },
-                                    fontSize = 17.sp,
-                                    color = if (pendingPermissionCount == 0) {
-                                        StatusGreen
-                                    } else {
-                                        StatusAmber
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                                )
-                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                if (reminderController.supportsPromotedNotifications) {
-                                    ArrowPreference(
-                                        title = ReminderStr.liveNotificationPermission(),
-                                        endActions = {
-                                            PermissionStatusText(
-                                                good = canPostPromoted,
-                                                goodText = ReminderStr.authorized(),
-                                                badText = ReminderStr.notAuthorized(),
-                                            )
+                    // 权限卡只有 Android 有：其它平台没有可授予的系统权限，渲染出来就是一排点不动的待处理
+                    if (reminderController.supportsPermissionChecklist) {
+                        // 权限与增强：概要行 + 分割线，权限项常显。
+                        item(key = "reminder_permissions") {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                insideMargin = PaddingValues(0.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = if (pendingPermissionCount == 0) {
+                                            ReminderStr.allReady()
+                                        } else {
+                                            ReminderStr.pendingN(pendingPermissionCount)
                                         },
-                                        onClick = {
-                                            rlog("permission_promoted_click", "granted=$canPostPromoted")
-                                            if (!canPostPromoted) {
-                                                rlog("permission_promoted_launch")
-
-                                                reminderController.openPromotedNotificationSettings(onPromotedSettingsResult)
-                                            }
-                                        }
+                                        fontSize = 17.sp,
+                                        color = if (pendingPermissionCount == 0) {
+                                            StatusGreen
+                                        } else {
+                                            StatusAmber
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 16.dp),
                                     )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    if (reminderController.supportsPromotedNotifications) {
+                                        ArrowPreference(
+                                            title = ReminderStr.liveNotificationPermission(),
+                                            endActions = {
+                                                PermissionStatusText(
+                                                    good = canPostPromoted,
+                                                    goodText = ReminderStr.authorized(),
+                                                    badText = ReminderStr.notAuthorized(),
+                                                )
+                                            },
+                                            onClick = {
+                                                rlog("permission_promoted_click", "granted=$canPostPromoted")
+                                                if (!canPostPromoted) {
+                                                    rlog("permission_promoted_launch")
+
+                                                    reminderController.openPromotedNotificationSettings(onPromotedSettingsResult)
+                                                }
+                                            }
+                                        )
+                                    }
+                                        if (ReminderPermissionRow.EXACT_ALARM !in hiddenPermissionRows) {
+                                            ArrowPreference(
+                                                title = ReminderStr.exactAlarmPermission(),
+                                                endActions = {
+                                                    PermissionStatusText(
+                                                        good = canScheduleExactAlarms,
+                                                        goodText = ReminderStr.authorized(),
+                                                        badText = ReminderStr.notAuthorized(),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    rlog("permission_exact_alarm_click", "granted=$canScheduleExactAlarms")
+                                                    if (!canScheduleExactAlarms) {
+                                                        rlog("permission_exact_alarm_launch")
+                                                        reminderController.openExactAlarmSettings { onExactAlarmResult() }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        if (ReminderPermissionRow.BATTERY_OPTIMIZATION !in hiddenPermissionRows) {
+                                            ArrowPreference(
+                                                title = ReminderStr.batteryOptimization(),
+                                                endActions = {
+                                                    PermissionStatusText(
+                                                        good = isIgnoringBattery,
+                                                        goodText = ReminderStr.optimizationDisabled(),
+                                                        badText = ReminderStr.optimizationNotDisabled(),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    rlog("permission_battery_click", "ignoring=$isIgnoringBattery")
+                                                    if (!isIgnoringBattery) {
+                                                        rlog("permission_battery_launch")
+
+                                                        reminderController.openBatteryOptimizationSettings(onBatterySettingsResult)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        if (ReminderPermissionRow.DND !in hiddenPermissionRows) {
+                                            ArrowPreference(
+                                                title = ReminderStr.dndPermission(),
+                                                endActions = {
+                                                    PermissionStatusText(
+                                                        good = dndPermissionGranted,
+                                                        goodText = ReminderStr.authorized(),
+                                                        badText = ReminderStr.notAuthorized(),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    rlog("permission_dnd_click", "granted=$dndPermissionGranted")
+                                                    if (!dndPermissionGranted) {
+                                                        rlog("permission_dnd_launch")
+                                                        try {
+                                                            reminderController.openNotificationAccessSettings { onDndPermissionResult() }
+                                                        } catch (_: Exception) {
+                                                            showToast(ReminderStr.dndPermissionManual())
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+
+                                        if (shizukuInUse) {
+                                            ArrowPreference(
+                                                title = ReminderStr.shizukuEntry(),
+                                                summary = if (!shizukuRunning) ReminderStr.installShizuku() else null,
+                                                endActions = {
+                                                    Text(
+                                                        text = when {
+                                                            !shizukuRunning -> ReminderStr.notRunning()
+                                                            !shizukuAuthorized -> ReminderStr.notAuthorized()
+                                                            else -> ReminderStr.ready()
+                                                        },
+                                                        fontSize = 14.sp,
+                                                        color = when {
+                                                            !shizukuRunning -> StatusAmber
+                                                            !shizukuAuthorized -> StatusAmber
+                                                            else -> StatusGreen
+                                                        },
+                                                        textAlign = TextAlign.End,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    rlog("permission_shizuku_click", "running=$shizukuRunning auth=$shizukuAuthorized")
+                                                    if (!shizukuRunning) {
+                                                        showToast(ReminderStr.installShizuku())
+                                                    } else if (!shizukuAuthorized) {
+                                                        reminderController.requestShizukuPermission { granted ->
+                                                            rlog("shizuku_authorize_result", "granted=$granted")
+                                                            shizukuAuthorized = granted
+                                                            if (!granted) showToast(ReminderStr.shizukuAuthFailed())
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        if (ReminderPermissionRow.AUTOSTART !in hiddenPermissionRows) {
+                                            ArrowPreference(
+                                                title = ReminderStr.autostartPermission(),
+                                                endActions = {
+                                                    Text(
+                                                        text = ReminderStr.goToCheck(),
+                                                        fontSize = 14.sp,
+                                                        color = NexioTheme.colorScheme.onSurfaceVariantActions
+                                                    )
+                                                },
+                                                onClick = {
+                                                    rlog("permission_autostart_click")
+                                                    reminderController.openAppDetailsSettings(onBatterySettingsResult)
+                                                }
+                                            )
+                                        }
                                 }
-                                    if (ReminderPermissionRow.EXACT_ALARM !in hiddenPermissionRows) {
-                                        ArrowPreference(
-                                            title = ReminderStr.exactAlarmPermission(),
-                                            endActions = {
-                                                PermissionStatusText(
-                                                    good = canScheduleExactAlarms,
-                                                    goodText = ReminderStr.authorized(),
-                                                    badText = ReminderStr.notAuthorized(),
-                                                )
-                                            },
-                                            onClick = {
-                                                rlog("permission_exact_alarm_click", "granted=$canScheduleExactAlarms")
-                                                if (!canScheduleExactAlarms) {
-                                                    rlog("permission_exact_alarm_launch")
-                                                    reminderController.openExactAlarmSettings { onExactAlarmResult() }
-                                                }
-                                            }
-                                        )
-                                    }
-                                    if (ReminderPermissionRow.BATTERY_OPTIMIZATION !in hiddenPermissionRows) {
-                                        ArrowPreference(
-                                            title = ReminderStr.batteryOptimization(),
-                                            endActions = {
-                                                PermissionStatusText(
-                                                    good = isIgnoringBattery,
-                                                    goodText = ReminderStr.optimizationDisabled(),
-                                                    badText = ReminderStr.optimizationNotDisabled(),
-                                                )
-                                            },
-                                            onClick = {
-                                                rlog("permission_battery_click", "ignoring=$isIgnoringBattery")
-                                                if (!isIgnoringBattery) {
-                                                    rlog("permission_battery_launch")
-
-                                                    reminderController.openBatteryOptimizationSettings(onBatterySettingsResult)
-                                                }
-                                            }
-                                        )
-                                    }
-                                    if (ReminderPermissionRow.DND !in hiddenPermissionRows) {
-                                        ArrowPreference(
-                                            title = ReminderStr.dndPermission(),
-                                            endActions = {
-                                                PermissionStatusText(
-                                                    good = dndPermissionGranted,
-                                                    goodText = ReminderStr.authorized(),
-                                                    badText = ReminderStr.notAuthorized(),
-                                                )
-                                            },
-                                            onClick = {
-                                                rlog("permission_dnd_click", "granted=$dndPermissionGranted")
-                                                if (!dndPermissionGranted) {
-                                                    rlog("permission_dnd_launch")
-                                                    try {
-                                                        reminderController.openNotificationAccessSettings { onDndPermissionResult() }
-                                                    } catch (_: Exception) {
-                                                        showToast(ReminderStr.dndPermissionManual())
-                                                    }
-                                                }
-                                            }
-                                        )
-                                    }
-
-                                    if (shizukuInUse) {
-                                        ArrowPreference(
-                                            title = ReminderStr.shizukuEntry(),
-                                            summary = if (!shizukuRunning) ReminderStr.installShizuku() else null,
-                                            endActions = {
-                                                Text(
-                                                    text = when {
-                                                        !shizukuRunning -> ReminderStr.notRunning()
-                                                        !shizukuAuthorized -> ReminderStr.notAuthorized()
-                                                        else -> ReminderStr.ready()
-                                                    },
-                                                    fontSize = 14.sp,
-                                                    color = when {
-                                                        !shizukuRunning -> StatusAmber
-                                                        !shizukuAuthorized -> StatusAmber
-                                                        else -> StatusGreen
-                                                    },
-                                                    textAlign = TextAlign.End,
-                                                )
-                                            },
-                                            onClick = {
-                                                rlog("permission_shizuku_click", "running=$shizukuRunning auth=$shizukuAuthorized")
-                                                if (!shizukuRunning) {
-                                                    showToast(ReminderStr.installShizuku())
-                                                } else if (!shizukuAuthorized) {
-                                                    reminderController.requestShizukuPermission { granted ->
-                                                        rlog("shizuku_authorize_result", "granted=$granted")
-                                                        shizukuAuthorized = granted
-                                                        if (!granted) showToast(ReminderStr.shizukuAuthFailed())
-                                                    }
-                                                }
-                                            }
-                                        )
-                                    }
-                                    if (ReminderPermissionRow.AUTOSTART !in hiddenPermissionRows) {
-                                        ArrowPreference(
-                                            title = ReminderStr.autostartPermission(),
-                                            endActions = {
-                                                Text(
-                                                    text = ReminderStr.goToCheck(),
-                                                    fontSize = 14.sp,
-                                                    color = NexioTheme.colorScheme.onSurfaceVariantActions
-                                                )
-                                            },
-                                            onClick = {
-                                                rlog("permission_autostart_click")
-                                                reminderController.openAppDetailsSettings(onBatterySettingsResult)
-                                            }
-                                        )
-                                    }
                             }
                         }
                     }

@@ -52,6 +52,7 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.KEY_TODAY_INFO_CARDS
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
+import com.haooz.chedule.ui.utils.isAndroidPlatform
 import com.haooz.chedule.ui.utils.rememberWeatherVisible
 import com.haooz.chedule.uishared.resources.Res
 import com.haooz.chedule.uishared.resources.theme_preview_light
@@ -496,7 +497,7 @@ fun PreferenceSettingsScreen(
                                     )
                                 )
                             }
-                            if (showPredictiveBackAnimation) {
+                            if (showPredictiveBackAnimation && isAndroidPlatform) {
                                 SwitchPreference(
                                     title = PreferenceStr.predictiveBack(),
                                     summary = PreferenceStr.predictiveBackSummary(),
@@ -536,7 +537,7 @@ fun PreferenceSettingsScreen(
                                     }
                                 }
                             )
-                            if (showHideFromRecents) {
+                            if (showHideFromRecents && isAndroidPlatform) {
                                 SwitchPreference(
                                     title = PreferenceStr.hideFromRecents(),
                                     summary = PreferenceStr.hideFromRecentsSummary(),

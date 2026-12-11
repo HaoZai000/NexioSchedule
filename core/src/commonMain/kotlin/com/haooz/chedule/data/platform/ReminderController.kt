@@ -34,6 +34,14 @@ interface ReminderController {
     /** 该平台能否改写系统勿扰状态。 */
     fun supportsDnd(): Boolean = false
 
+    /**
+     * 是否有「去系统设置页授权」的权限清单：通知 / 精确闹钟 / 电池优化 / 勿扰 / 自启动。
+     *
+     * 只有 Android 有这些系统开关。iOS / 桌面 / 鸿蒙没有可授予项，若仍渲染这张卡，
+     * 就等于永久挂着一行排不掉的「N 项待处理」，点进去也没有任何系统页可跳。
+     */
+    val supportsPermissionChecklist: Boolean get() = false
+
     /** 设备是否支持超级岛（非 HyperOS 返回 false）。 */
     fun isIslandSupported(): Boolean
 
