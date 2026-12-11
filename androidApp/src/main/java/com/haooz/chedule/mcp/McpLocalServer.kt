@@ -254,6 +254,11 @@ object McpLocalServer {
             emptyList(),
         )
 
+        "get_special_blocks" -> schema(
+            listOf("date" to prop("string", "YYYY-MM-DD，默认今天")),
+            emptyList(),
+        )
+
         "add_course" -> writeSchema(
             listOf(
                 "name" to prop("string", "课程名"),
@@ -393,6 +398,14 @@ object McpLocalServer {
                 coursesOnDateJson(repository, date)
             }
             "get_week_courses" -> weekCoursesJson(repository, today, args.int("week"))
+            "get_special_blocks" -> {
+                val date = if (args.string("date") == null) {
+                    today
+                } else {
+                    requireDate(args.date("date"), "date")
+                }
+                specialBlocksJson(repository, date)
+            }
             "get_semester_info" -> semesterInfoJson(repository, today)
             "get_next_class" -> nextClassJson(repository)
             "search_courses" -> {
@@ -983,6 +996,36 @@ object McpLocalServer {
     }
 
     // ── 通用工具 ──────────────────────────────────────────────────────────
+
+    /** 作息里的特殊课程/时段；按 date 取当天生效的作息方案，不读顶层镜像。 */
+    private fun specialBlocksJson(repository: CourseRepository, date: LocalDate): String {
+        val config = repository.getCurrentTimeConfig().effective(date)
+        return gson.toJson(JsonObject().apply {
+            addProperty("date", date.toString())
+            addProperty("schedule", repository.getCurrentScheduleId())
+            config.effectiveRoutineId(date)?.let { addProperty("routine", it) }
+            add("specialBlocks", JsonArray().apply {
+                config.safeSpecialBlocks.forEach { block ->
+                    add(JsonObject().apply {
+                        addProperty("id", block.id)
+                        addProperty("name", block.name)
+                        addProperty("startTime", block.startTime)
+                        addProperty("endTime", block.endTime)
+                        add("items", JsonArray().apply {
+                            block.safeItems.forEach { item ->
+                                add(JsonObject().apply {
+                                    addProperty("id", item.id)
+                                    addProperty("name", item.name)
+                                    addProperty("startDay", item.startDay)
+                                    addProperty("endDay", item.endDay)
+                                })
+                            }
+                        })
+                    })
+                }
+            })
+        })
+    }
 
     private fun resolveCourses(repository: CourseRepository, args: JsonObject): List<Course> {
         val id = args.string("course_id")

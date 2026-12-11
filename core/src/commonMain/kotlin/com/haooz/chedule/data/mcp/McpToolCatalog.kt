@@ -87,6 +87,11 @@ object McpToolCatalog {
             descriptionEn = "Update start date, total weeks or current week.",
         ),
         McpToolSpec(
+            name = "get_special_blocks",
+            descriptionZh = "查看作息里的特殊课程/时段（早读、大课间等），不传 date 为今天。",
+            descriptionEn = "List special blocks in the schedule (e.g. morning reading); today when omitted.",
+        ),
+        McpToolSpec(
             name = "undo_last_change",
             descriptionZh = "撤销上一次修改。",
             descriptionEn = "Undo the last change.",
