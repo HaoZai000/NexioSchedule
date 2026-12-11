@@ -1109,7 +1109,6 @@ fun UpdateSettingsRoute(
             ) { scrollBehavior, backdrop ->
                 UpdateSettingsScreen(
                     scrollBehavior = scrollBehavior,
-                    liquidGlassBackdrop = backdrop,
                     updateController = updateController,
                     pageBlur = pageBlur,
                     heroHidden = changelogCardReady,
