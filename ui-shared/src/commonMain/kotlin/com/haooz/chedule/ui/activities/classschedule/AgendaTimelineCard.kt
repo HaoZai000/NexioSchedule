@@ -78,7 +78,6 @@ internal fun AgendaTimelineCard(
         timeEndMinute = endMinute,
         showClassroom = showLocation,
         showTeacher = showNote,
-        dragEnabled = false,
         captureSource = captureSource,
         sourceOrder = sourceOrder,
         onClick = onClick,

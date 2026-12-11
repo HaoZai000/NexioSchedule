@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -45,6 +47,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -136,18 +141,18 @@ internal data class TimelineDay(
 /**
  * 空白处点出的「待添加」槽位。
  *
- * [centerMinute] 是点下的那一分钟，加号卡片的**上下中心**就落在这里；卡片高度取一节课的时长
- * [durationMinutes]。点卡片即按卡片的起止新建一条自定义时间课程。
+ * [startMinute] 是卡片上缘的分钟，已吸附到整点 / 15 / 30 / 45（见 [addStartMinuteForTap]）。
+ * 卡片仍然以点击处为中心，高度取一节课的时长 [durationMinutes]；点卡片即按这段起止新建课程。
  */
 internal data class TimelinePendingAdd(
     val day: Int,
-    val centerMinute: Int,
+    val startMinute: Int,
     val durationMinutes: Int,
 ) {
-    /** 卡片实际起点：以点击处为中心，必要时钳进窗口，避免卡片探出上下边界 */
+    /** 卡片实际起点：钳进窗口，避免卡片探出上下边界 */
     fun startMinuteIn(windowStart: Int, windowEnd: Int): Int {
         val maxStart = (windowEnd - durationMinutes).coerceAtLeast(windowStart)
-        return (centerMinute - durationMinutes / 2).coerceIn(windowStart, maxStart)
+        return startMinute.coerceIn(windowStart, maxStart)
     }
 }
 
@@ -226,6 +231,14 @@ internal fun sectionAtMinute(sectionTimes: Map<Int, String>, minute: Int): Int {
     return sections.last().first
 }
 
+/** 落点分钟 → 起始节次：先认「正好等于某节开始」（连排作息里节末也是下一节开头），否则回退 [sectionAtMinute]。 */
+internal fun sectionForDropMinute(sectionTimes: Map<Int, String>, minute: Int): Int {
+    val exactStart = sectionTimes.entries.firstOrNull { (_, text) ->
+        parseHmMinutes(text.substringBefore('-').trim()) == minute
+    }?.key
+    return exactStart ?: sectionAtMinute(sectionTimes, minute)
+}
+
 /** 一节课的分钟数（作息里该节的时长）；解析不出来按 45 分钟。 */
 internal fun sectionMinutesOf(sectionTimes: Map<Int, String>, section: Int): Int {
     val text = sectionTimes[section] ?: return 45
@@ -239,6 +252,75 @@ internal fun minuteText(minute: Int): String {
     val h = clamped / 60
     val m = clamped % 60
     return "${if (h < 10) "0$h" else "$h"}:${if (m < 10) "0$m" else "$m"}"
+}
+
+/**
+ * 空白点击 → 加号卡起点：以点击处为卡片**中心**反推起点，再把起点吸附到整刻。
+ *
+ * 起点只能是 :00/:15/:30/:45，所以卡片中心最多偏离手指 7.5 分钟（1.2dp/分钟，约 9dp），
+ * 看起来仍是「点哪出哪」；换来的卡片上下缘和真实起止对齐，点下去不会跳时间。
+ */
+internal fun addStartMinuteForTap(tapMinute: Int, durationMinutes: Int): Int =
+    snapAddStartMinute(tapMinute - durationMinutes / 2, durationMinutes)
+
+/**
+ * 把分钟吸附到整点与一刻钟（15 分钟一档），并保证整张卡不越出当天
+ * （末尾不足一刻钟时退到最后一个整刻）。
+ */
+internal fun snapAddStartMinute(minute: Int, durationMinutes: Int): Int {
+    val maxStart = (TimelineDayEndMinute - durationMinutes).coerceAtLeast(TimelineDayStartMinute)
+    val snapped = ((minute.coerceIn(TimelineDayStartMinute, TimelineDayEndMinute) + 7) / 15) * 15
+    return snapped.coerceAtMost((maxStart / 15) * 15)
+}
+
+/** 拖拽落点的分钟精度：5 分钟一档，就近吸附。 */
+internal fun snapToFiveMinutes(minute: Int): Int = ((minute.coerceAtLeast(0) + 2) / 5) * 5
+
+/** 轴顶之上的容差（分钟）：超出才算拖出轴顶，避免贴边误杀。 */
+internal const val TimelineDropTopToleranceMinutes = 2
+
+/**
+ * 卡片顶边 → 落点开始分钟；轴顶之上返回 null（与网格 `localY < 0` 对齐），轴底按整卡不出当天钳位。
+ * 与网格「晚于末节贴末节末」的差异来自排版口径：时间轴按墙钟，落点本身就是分钟。
+ */
+internal fun dropStartMinuteAt(
+    layoutTopY: Float,
+    laneTopY: Float,
+    minuteHeightPx: Float,
+    durationMinutes: Int,
+    windowStart: Int = TimelineDayStartMinute,
+    windowEnd: Int = TimelineDayEndMinute,
+): Int? {
+    if (minuteHeightPx <= 0f) return null
+    val minute = windowStart + ((layoutTopY - laneTopY) / minuteHeightPx).roundToInt()
+    if (minute < windowStart - TimelineDropTopToleranceMinutes) return null
+    val maxStart = (windowEnd - durationMinutes).coerceAtLeast(windowStart)
+    return snapToFiveMinutes(minute).coerceIn(windowStart, maxStart)
+}
+
+/**
+ * 节内线性映射：卡片在节内的纵向比例 → 分钟。
+ * 周视图里自定义时间课按墙钟画卡片（节内线性），反过来读卡片顶边的位置就得到开始时刻。
+ * 跨午夜的节按 24 小时回环算跨度。
+ */
+internal fun minuteAtSectionFraction(sectionStart: Int, sectionEnd: Int, fraction: Float): Int {
+    val span = if (sectionEnd > sectionStart) {
+        sectionEnd - sectionStart
+    } else {
+        sectionEnd + 24 * 60 - sectionStart
+    }
+    return sectionStart + (span * fraction.coerceIn(0f, 1f)).roundToInt()
+}
+
+/** 反向映射：分钟 → 节内纵向比例（0..1），与 [minuteAtSectionFraction] 同一口径。 */
+internal fun sectionFractionAtMinute(sectionStart: Int, sectionEnd: Int, minute: Int): Float {
+    val span = if (sectionEnd > sectionStart) {
+        sectionEnd - sectionStart
+    } else {
+        sectionEnd + 24 * 60 - sectionStart
+    }
+    if (span <= 0) return 0f
+    return ((minute - sectionStart).toFloat() / span).coerceIn(0f, 1f)
 }
 
 /**
@@ -334,6 +416,156 @@ internal fun buildAgendaSlots(agenda: List<AgendaItem>): List<TimelineAgendaSlot
         .sortedWith(compareByDescending<TimelineAgendaSlot> { it.startMinute }.thenBy { it.item.id })
 }
 
+// ── 拖拽几何 ─────────────────────────────────────────────────────────
+
+/** 节次 → 开始分钟；节次表里没有这一节时返回 null。 */
+internal fun sectionStartMinute(sectionTimes: Map<Int, String>, section: Int): Int? =
+    parseHmMinutes(sectionTimes[section]?.substringBefore('-')?.trim())
+
+/** 节次 → 结束分钟；节次表里没有这一节时返回 null。 */
+internal fun sectionEndMinute(sectionTimes: Map<Int, String>, section: Int): Int? =
+    parseHmMinutes(sectionTimes[section]?.substringAfter('-', "")?.trim())
+
+/** 时间轴拖拽的落点：目标列的数据坐标（调休列已映射）与吸附后的开始分钟。 */
+data class MinuteDragTarget(
+    /** 列星期（几何坐标）：吸附、按列找中心都用它 */
+    val columnDay: Int,
+    /** 数据星期：调休列与列星期不同，写库要用它 */
+    val dayOfWeek: Int,
+    val week: Int,
+    val startMinute: Int,
+)
+
+/**
+ * 时间轴拖拽的几何登记处。
+ *
+ * 时间轴没有「节次 × 星期」的点阵几何，落点只能按分钟算：每列把自身的 LayoutCoordinates
+ * 登记进来，拖拽时用浮层卡片顶边的 root Y 反推分钟。存坐标对象而不是当场快照 ——
+ * 滚动与回弹都会改变位置，读的那一刻才是准的。
+ */
+class TimelineDragProbe {
+    private class Lane(
+        val page: Int,
+        val columnDay: Int,
+        val dataDay: Int,
+        val dataWeek: Int,
+        /** 休课日列（教学周重组把这一天整列摘掉）：能命中但不能落，口径与网格一致 */
+        val droppable: Boolean,
+        val coords: LayoutCoordinates,
+    )
+
+    // 键是 (物理页, 列星期)：滚动时 onGloballyPositioned 每帧都会回调，用 Int 键避免每帧建 Pair
+    private val lanes = mutableMapOf<Int, Lane>()
+
+    private fun laneKey(page: Int, columnDay: Int): Int = page * 8 + columnDay
+
+    /** 每分钟的像素高度，由时间轴页在组合期按当前密度写入。 */
+    var minuteHeightPx: Float = 0f
+
+    /** 卡面相对布局框的内缩（px），同样由时间轴页写入：浮层按卡面尺寸画，换算落点要扣掉它。 */
+    var cardInsetPx: Float = 0f
+    var windowStart: Int = TimelineDayStartMinute
+    var windowEnd: Int = TimelineDayEndMinute
+
+    /** 列按物理页登记：翻周动画期间相邻两页同时在组合，不按页分会读到邻页的列。 */
+    fun registerLane(
+        page: Int,
+        columnDay: Int,
+        dataDay: Int,
+        dataWeek: Int,
+        droppable: Boolean,
+        coords: LayoutCoordinates,
+    ) {
+        val key = laneKey(page, columnDay)
+        val existing = lanes[key]
+        if (existing != null && existing.coords === coords &&
+            existing.dataDay == dataDay && existing.dataWeek == dataWeek &&
+            existing.droppable == droppable
+        ) {
+            return
+        }
+        lanes[key] = Lane(page, columnDay, dataDay, dataWeek, droppable, coords)
+    }
+
+    fun unregisterLane(page: Int, columnDay: Int) {
+        lanes.remove(laneKey(page, columnDay))
+    }
+
+    /** 横坐标落在哪一列：列内距离为 0，列外取最近一列（拖到屏边也还有落点）。 */
+    fun columnAt(page: Int, x: Float): Int? = laneAt(page, x)?.columnDay
+
+    /** 解析落点：卡片顶边落在哪一列哪一分钟；轴顶之上为 null（见 [dropStartMinuteAt]）。 */
+    fun resolve(
+        page: Int,
+        centerX: Float,
+        cardTopY: Float,
+        durationMinutes: Int,
+    ): MinuteDragTarget? {
+        if (minuteHeightPx <= 0f) return null
+        val lane = laneAt(page, centerX) ?: return null
+        // 休课日列整列空白，落进去的课在本页与今日页都看不见
+        if (!lane.droppable) return null
+        val originY = lane.coords.positionInRoot().y
+        // 浮层顶边是卡面顶边，卡面比排版框内缩 cardInsetPx，扣掉才是真实排版位置
+        val layoutTopY = cardTopY - cardInsetPx
+        val startMinute = dropStartMinuteAt(
+            layoutTopY = layoutTopY,
+            laneTopY = originY,
+            minuteHeightPx = minuteHeightPx,
+            durationMinutes = durationMinutes,
+            windowStart = windowStart,
+            windowEnd = windowEnd,
+        ) ?: return null
+        return MinuteDragTarget(
+            columnDay = lane.columnDay,
+            dayOfWeek = lane.dataDay,
+            week = lane.dataWeek,
+            startMinute = startMinute,
+        )
+    }
+
+    /** 落点遮罩的矩形（root 坐标）：本页这一列从目标分钟起，按占用的分钟数铺开。 */
+    fun rectOf(page: Int, target: MinuteDragTarget, durationMinutes: Int): Rect? {
+        val lane = lanes[laneKey(page, target.columnDay)] ?: return null
+        if (!lane.coords.isAttached || minuteHeightPx <= 0f) return null
+        val origin = lane.coords.positionInRoot()
+        val top = origin.y + (target.startMinute - windowStart) * minuteHeightPx
+        return Rect(
+            left = origin.x,
+            top = top,
+            right = origin.x + lane.coords.size.width,
+            bottom = top + durationMinutes.coerceAtLeast(0) * minuteHeightPx,
+        )
+    }
+
+    /** 落点对应卡片的中心（root 坐标）：吸附动画与落地涟漪都以它为准。 */
+    fun centerOf(page: Int, target: MinuteDragTarget, cardHeightPx: Float): Offset? {
+        val lane = lanes[laneKey(page, target.columnDay)] ?: return null
+        if (!lane.coords.isAttached || minuteHeightPx <= 0f) return null
+        val origin = lane.coords.positionInRoot()
+        return Offset(
+            x = origin.x + lane.coords.size.width / 2f,
+            // 卡面顶边 = 布局顶边 + 内缩；加上半张卡面高就是浮层该落到的中心
+            y = origin.y + cardInsetPx +
+                (target.startMinute - windowStart) * minuteHeightPx + cardHeightPx / 2f,
+        )
+    }
+
+    private fun laneAt(page: Int, x: Float): Lane? =
+        lanes.values
+            .filter { it.page == page && it.coords.isAttached }
+            .minByOrNull { lane ->
+                val origin = lane.coords.positionInRoot()
+                val left = origin.x
+                val right = origin.x + lane.coords.size.width
+                when {
+                    x < left -> left - x
+                    x > right -> x - right
+                    else -> 0f
+                }
+            }
+}
+
 // ── 外观参数 ─────────────────────────────────────────────────────────
 
 /** 时间轴卡片沿用网格卡片的外观量（同一张 `CourseCard`，参数一一对应）。 */
@@ -387,6 +619,14 @@ internal fun TimelineWeekGrid(
     /** 特殊时间块（早读/午自习等），按真实时间画成横带；默认空。 */
     specialBlocks: List<SpecialBlock> = emptyList(),
     pendingAdd: TimelinePendingAdd? = null,
+    /** 当前物理页号：拖拽探针按页登记列，翻周动画中不会读到邻页 */
+    page: Int = 0,
+    /** 时间轴拖拽的几何登记处（上层按分钟算落点） */
+    dragProbe: TimelineDragProbe? = null,
+    /** 教学周重组摘掉的列：能命中但不能落 */
+    blockedColumns: Set<Int> = emptySet(),
+    /** 页面级触控状态：自定义时间课长按后交给页面 tracker 跟手 */
+    touchState: ScheduleTouchState? = null,
     modifier: Modifier = Modifier,
     /** 页级玻璃节点：插在「横线之下、卡片之上」，否则半透明卡片会透出横线 */
     glassBehindCards: @Composable (Modifier) -> Unit = {},
@@ -401,6 +641,16 @@ internal fun TimelineWeekGrid(
     // 键取数据本身而不是 lambda：调用方的 lambda 每次重组都是新实例
     val layout = remember(days, sectionTimes) {
         buildTimelineWeek(days, sectionTimes)
+    }
+    // 拖拽探针的刻度口径只随密度与窗口变：写普通字段，不进重组
+    val minuteHeightPx = with(density) { MinuteHeight.toPx() }
+    SideEffect {
+        dragProbe?.let { probe ->
+            probe.minuteHeightPx = minuteHeightPx
+            probe.cardInsetPx = with(density) { CourseCardInnerInset.toPx() }
+            probe.windowStart = layout.windowStart
+            probe.windowEnd = layout.windowEnd
+        }
     }
     val gridHeight = MinuteHeight * layout.windowMinutes.toFloat()
     // 横带与课程卡同处 TimelineAxis 的 fillMaxWidth 坐标系，外层 Column 已扣过屏边距，
@@ -526,6 +776,10 @@ internal fun TimelineWeekGrid(
                         day = day,
                         style = style,
                         isTablet = isTablet,
+                        page = page,
+                        dragProbe = dragProbe,
+                        blockedColumns = blockedColumns,
+                        touchState = touchState,
                         onCourseClick = onCourseClick,
                         onCourseLongPress = onCourseLongPress,
                         onAgendaExpand = onAgendaExpand,
@@ -732,6 +986,10 @@ private fun TimelineDayLane(
     day: TimelineDay,
     style: TimelineCardStyle,
     isTablet: Boolean,
+    page: Int,
+    dragProbe: TimelineDragProbe?,
+    blockedColumns: Set<Int>,
+    touchState: ScheduleTouchState?,
     onCourseClick: (Course, Rect, Int) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onAgendaExpand: (AgendaItem, Rect) -> Unit,
@@ -763,7 +1021,24 @@ private fun TimelineDayLane(
             }
         )
     }
-    Box(modifier = modifier.height(gridHeight)) {
+    // 列坐标只登记一次（对象稳定，位置查询是实时的）；翻页/摘列时撤掉，避免读到幽灵列
+    DisposableEffect(dragProbe, page, day.day) {
+        onDispose { dragProbe?.unregisterLane(page, day.day) }
+    }
+    Box(
+        modifier = modifier
+            .height(gridHeight)
+            .onGloballyPositioned { coords ->
+                dragProbe?.registerLane(
+                    page = page,
+                    columnDay = day.day,
+                    dataDay = day.displayDay,
+                    dataWeek = day.displayWeek,
+                    droppable = day.day !in blockedColumns,
+                    coords = coords,
+                )
+            }
+    ) {
         // 空白点击层：卡片自己消费点击，这里只接落在空时段上的点（空列也要能加课）
         Box(
             modifier = Modifier
@@ -831,12 +1106,13 @@ private fun TimelineDayLane(
             isWorkSwap = day.isWorkSwap,
             isCourseHidden = isCourseHidden,
             layerOrder = layerOrder,
+            touchState = touchState,
             onCourseClick = { course, anchor -> onCourseClick(course, anchor, day.displayWeek) },
             onCourseLongPress = { course, cx, cy, w, h ->
                 onCourseLongPress(course, cx, cy, w, h, day.displayWeek)
             },
         )
-        // 加号卡片：上下中心落在点下的那一分钟，高度按一节课的时长。直接显隐，不播动效
+        // 加号卡片：上缘落在吸附后的整刻上，高度按一节课的时长。直接显隐，不播动效
         pendingAdd?.let { add ->
             val startMinute = add.startMinuteIn(windowStart, windowEnd)
             val top = MinuteHeight * ((startMinute - windowStart).toFloat())
@@ -883,6 +1159,8 @@ internal fun TimelineCardsLayer(
     isCourseHidden: (Course) -> Boolean = { false },
     /** 本列层序表（id → 层级）：课程与日程共用 */
     layerOrder: Map<String, Int> = emptyMap(),
+    /** 页面级触控状态：自定义时间课拖拽时把指针登记给页面 tracker */
+    touchState: ScheduleTouchState? = null,
     onCourseClick: (Course, Rect) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
 ) {
@@ -961,6 +1239,7 @@ internal fun TimelineCardsLayer(
                 isHidden = isCourseHidden(slot.course),
                 revealModifier = revealModifier,
                 captureOnly = false,
+                touchState = touchState,
                 sourceOrder = layerOrder[slot.course.id] ?: drawOrder,
                 zIndex = (layerOrder[slot.course.id] ?: 0).toFloat(),
                 onClick = { anchor -> onCourseClick(slot.course, anchor) },
@@ -990,6 +1269,7 @@ private fun TimelineSlotCard(
     isHidden: Boolean,
     revealModifier: Modifier,
     captureOnly: Boolean,
+    touchState: ScheduleTouchState? = null,
     /** 本图层的绘制序号，浮层还原遮挡关系用。 */
     sourceOrder: Int = -1,
     /** 叠压层级：与层序表同值，越大越靠上 */
@@ -1032,8 +1312,8 @@ private fun TimelineSlotCard(
         timeEndMinute = endMinute,
         showClassroom = style.showClassroom,
         showTeacher = style.showTeacher,
-        // 阅读视图不做拖拽
-        dragEnabled = false,
+        // 能拖的只有本周真卡：截图副本要出像素，非本周卡没有落点（拖了也只是吞掉手势）
+        touchState = if (captureOnly || !isActive) null else touchState,
         onClick = onClick,
         onLongPressStart = onLongPress,
         sourceOrder = sourceOrder,

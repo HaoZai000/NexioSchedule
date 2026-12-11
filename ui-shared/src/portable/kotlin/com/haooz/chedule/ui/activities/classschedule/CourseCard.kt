@@ -117,6 +117,9 @@ val EmptyOngoingCourseIds = OngoingCourseIdsState()
 /** 当前正在上课的课程 id；无计时器的宿主默认不高亮。 */
 val LocalOngoingCourseIds = compositionLocalOf { DefaultOngoingCourseIds }
 
+/** 落点收尾后要「入场强调」的课程 id；provider lambda 让每张卡只在自己的作用域读，避免整页重组。 */
+val LocalEnterEmphasisCourseIds = compositionLocalOf<() -> Set<String>> { { emptySet() } }
+
 // ── 常量 ────────────────────────────────────────────────────────────────────
 
 /** 正在上课描边线宽；画在卡片外沿，内缘贴卡片边界。 */
@@ -149,12 +152,9 @@ private fun cardEdgePadding(isTablet: Boolean) =
 
 // ── 课程卡 ──────────────────────────────────────────────────────────────────
 
-/**
- * 课表课程卡。
- *
- * 渲染路径由采样源决定：有玻璃采样源时走「垫底纯色 + 柔光玻璃 + 表面色」分层表面，
- * 否则退回纯色表面；无材质档不挂任何玻璃节点。
- */
+/** 课表课程卡：有玻璃采样源走分层表面，否则纯色；无材质档不挂玻璃节点。[CourseCardInnerInset] 是卡面相对布局框的 2dp 内缩，落点换算中心坐标时要扣。 */
+internal val CourseCardInnerInset = 2.dp
+
 @Composable
 fun CourseCard(
     course: Course,
@@ -200,8 +200,6 @@ fun CourseCard(
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
     isDragging: Boolean = false,
-    /** 长按后是否允许拖动调课；自定义时间课无处可落，传 false。 */
-    dragEnabled: Boolean = true,
     disablePadding: Boolean = false,
     isDark: Boolean = isAppDarkTheme(),
     /** 非 state：滑动中坐标每帧变化，读取不触发重组。 */
@@ -259,6 +257,32 @@ fun CourseCard(
             sinkPressed = false
             sinkActive = false
             anims.sinkScale.snapTo(1f)
+        }
+    }
+
+    // 落点收尾强调：id 进集合时淡入 + 轻微放大一次
+    val enterEmphasisProvider = LocalEnterEmphasisCourseIds.current
+    val enterEmphasis by remember(course.id, enterEmphasisProvider) {
+        derivedStateOf { course.id in enterEmphasisProvider() }
+    }
+    var enterAnimating by remember { mutableStateOf(false) }
+    LaunchedEffect(enterEmphasis) {
+        if (enterEmphasis) {
+            enterAnimating = true
+            try {
+                anims.enterProgress.snapTo(0f)
+                anims.enterProgress.animateTo(1f, tween(durationMillis = 350))
+            } finally {
+                enterAnimating = false
+            }
+        } else if (anims.enterProgress.value < 1f) {
+            // 强调窗口先结束：补间走到常态，别硬切
+            enterAnimating = true
+            try {
+                anims.enterProgress.animateTo(1f, tween(durationMillis = 120))
+            } finally {
+                enterAnimating = false
+            }
         }
     }
 
@@ -369,13 +393,14 @@ fun CourseCard(
 
     val cardShape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius.dp) }
     // 静止卡不挂合成层：大量卡片的常驻 graphicsLayer 是滑动 draw 热点
-    val needTransformLayer = sinkPressed || sinkActive || isDragging || rippleAnimating
+    val needTransformLayer = sinkPressed || sinkActive || isDragging || rippleAnimating || enterAnimating
     val transformModifier = if (needTransformLayer) {
         Modifier.graphicsLayer {
-            val scale = anims.sinkScale.value * anims.rippleScale.value
+            val enter = anims.enterProgress.value
+            val scale = anims.sinkScale.value * anims.rippleScale.value * (0.94f + 0.06f * enter)
             scaleX = scale
             scaleY = scale
-            alpha = if (isDragging) 0f else 1f
+            alpha = if (isDragging) 0f else (0.4f + 0.6f * enter)
         }
     } else {
         Modifier
@@ -385,7 +410,7 @@ fun CourseCard(
         .fillMaxWidth()
         .height(cardHeight)
         .then(
-            if (disablePadding) Modifier else Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+            if (disablePadding) Modifier else Modifier.padding(CourseCardInnerInset)
         )
         .onGloballyPositioned { restCoords[0] = it }
         // 描边在变换层内侧，随缩放/alpha 一起变换
@@ -430,7 +455,6 @@ fun CourseCard(
             bounds = cardBoundsPx,
             refreshBounds = refreshCardBounds,
             scope = scope,
-            dragEnabled = dragEnabled,
             onSinkChange = { sinkPressed = it },
             onLongPressStart = onLongPressStart,
             // 报告含按压缩放的真实位姿，浮层首帧照此绘制；按压保持到浮层接手，超时兜底
@@ -497,6 +521,8 @@ fun CourseCard(
 private class CardAnims {
     val sinkScale by lazy { Animatable(1f) }
     val rippleScale by lazy { Animatable(1f) }
+    /** 落点收尾强调的入场进度：0 → 1。 */
+    val enterProgress by lazy { Animatable(1f) }
 }
 
 // ── 卡面配色与玻璃表面 ──────────────────────────────────────────────────────
@@ -666,11 +692,10 @@ private fun Modifier.courseCardGesture(
     bounds: FloatArray,
     refreshBounds: () -> Unit,
     scope: CoroutineScope,
-    dragEnabled: Boolean,
     onSinkChange: (Boolean) -> Unit,
     onLongPressStart: (Float, Float, Float, Float) -> Unit,
     onClick: (Rect) -> Unit,
-): Modifier = pointerInput(course, dragEnabled) {
+): Modifier = pointerInput(course) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         onSinkChange(true)
@@ -687,7 +712,7 @@ private fun Modifier.courseCardGesture(
             settled = true
             onSinkChange(false)
             refreshBounds()
-            if (dragEnabled && touchState != null) touchState.begin(down.id, course.id, downRoot)
+            touchState?.begin(down.id, course.id, downRoot)
             onLongPressStart(bounds[0], bounds[1], bounds[2], bounds[3])
         }
         try {

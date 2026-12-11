@@ -35,6 +35,7 @@ import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.ui.activities.classschedule.AgendaTimelineCard
+import com.haooz.chedule.ui.activities.classschedule.addStartMinuteForTap
 import com.haooz.chedule.ui.activities.classschedule.CourseCard
 import com.haooz.chedule.ui.activities.classschedule.MIN_CARD_HEIGHT_DP
 import com.haooz.chedule.ui.activities.classschedule.MinuteHeight
@@ -60,9 +61,12 @@ import kotlin.math.roundToInt
 /** 今日页时间轴的刻度列宽：与课表页手机端一致，两页观感对齐。 */
 private val TodayTimelineAxisWidth = 36.dp
 
-/** 今日页空白点出的加号卡片：中心落在点下的那一分钟，高度按一节课算。 */
+/**
+ * 今日页空白点出的加号卡片：卡片以点击处为中心，起点吸附到整点与一刻钟
+ * （与课表页时间轴同一口径，见 [addStartMinuteForTap]），高度按一节课算。
+ */
 private data class TodayPendingAdd(
-    val centerMinute: Int,
+    val startMinute: Int,
     val durationMinutes: Int,
 )
 
@@ -359,12 +363,10 @@ internal fun TodayTimelineSection(
                             ) {
                                 return@detectTapGestures
                             }
+                            val duration = todaySectionMinutes(sectionTimesSnapshot, minute)
                             pendingAdd = TodayPendingAdd(
-                                centerMinute = minute,
-                                durationMinutes = todaySectionMinutes(
-                                    sectionTimesSnapshot,
-                                    minute,
-                                ),
+                                startMinute = addStartMinuteForTap(minute, duration),
+                                durationMinutes = duration,
                             )
                         }
                     }
@@ -379,7 +381,7 @@ internal fun TodayTimelineSection(
                 expandedSourceId = expandedSourceId,
             )
             pendingAdd?.let { add ->
-                val startMinute = (add.centerMinute - add.durationMinutes / 2)
+                val startMinute = add.startMinute
                     .coerceIn(windowStart, (windowEnd - add.durationMinutes).coerceAtLeast(windowStart))
                 val top = MinuteHeight * ((startMinute - windowStart).toFloat())
                 val heightDp = (MinuteHeight * add.durationMinutes.toFloat())
@@ -564,7 +566,6 @@ private fun TodayTimelineCard(
         showClassroom = style.showClassroom,
         showTeacher = style.showTeacher,
         isDark = style.isDark,
-        dragEnabled = false,
         captureSource = CourseCardSource.Today,
         sourceOrder = captureOrder,
         modifier = modifier,

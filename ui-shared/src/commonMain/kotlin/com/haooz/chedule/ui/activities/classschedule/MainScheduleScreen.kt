@@ -186,6 +186,8 @@ fun MainScheduleScreen(
     /** 长距跳转借位页：让相邻页临时显示目标周。 */
     jumpNeighbor: PagerJumpNeighbor? = null,
     draggingCourseSlots: Set<Pair<String, Int>> = emptySet(),
+    /** 落点收尾后要入场强调的课程 id；lambda 让卡片各自读，不牵动整页。 */
+    enterEmphasisCourseIds: () -> Set<String> = { emptySet() },
     onCourseExpand: (
         courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
     ) -> Unit = { _, _, _, _ -> },
@@ -217,6 +219,8 @@ fun MainScheduleScreen(
     appearance: AppearanceConfig = AppearanceConfig(),
     /** 周页呈现方式：网格（可编辑）或时间轴（按真实时间比例、只读）。 */
     scheduleViewMode: ScheduleViewMode = ScheduleViewMode.WEEK,
+    /** 时间轴拖拽几何：每列登记 root 坐标，落点按分钟算（节次几何在时间轴上没有意义）。 */
+    timelineDragProbe: TimelineDragProbe = remember { TimelineDragProbe() },
     /** 切换周页呈现方式（「更多」菜单里的「视图管理」二级菜单调用）。 */
     onScheduleViewModeChange: (ScheduleViewMode) -> Unit = {},
     liquidGlassBackdrop: GlassBackdrop? = null,
@@ -707,6 +711,7 @@ fun MainScheduleScreen(
                 onPendingChange = onPendingChange,
                 draggingSlotsState = draggingSlotsState,
                 touchState = touchState,
+                timelineDragProbe = timelineDragProbe,
                 scrollInProgress = scheduleScrollInProgress,
                 glassRedrawSignal = glassRedrawSignal,
                 overScrollState = overScrollState,
@@ -722,6 +727,7 @@ fun MainScheduleScreen(
                 onEmptyLongPress = onEmptyLongPress,
                 dateForTeachingPosition = dateForTeachingPosition,
                 specialItemEditor = specialItemEditor,
+                enterEmphasisCourseIds = enterEmphasisCourseIds,
             )
         }
 
@@ -1146,6 +1152,7 @@ private fun ScheduleWeekPage(
     onPendingChange: (Int, Int) -> Unit,
     draggingSlotsState: DraggingSlotsState,
     touchState: ScheduleTouchState,
+    timelineDragProbe: TimelineDragProbe,
     scrollInProgress: MutableState<Boolean>,
     glassRedrawSignal: () -> Unit,
     overScrollState: OverScrollState,
@@ -1161,6 +1168,7 @@ private fun ScheduleWeekPage(
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     specialItemEditor: SpecialItemEditorState,
+    enterEmphasisCourseIds: () -> Set<String>,
 ) {
     // 借位页：长距跳转期间这一页临时按目标周出内容
     val page = jumpNeighbor?.resolve(physicalPage) ?: physicalPage
@@ -1188,6 +1196,8 @@ private fun ScheduleWeekPage(
                 } else {
                     EmptyOngoingCourseIds
                 },
+                // 网格与时间轴共用同一份 provider
+                LocalEnterEmphasisCourseIds provides enterEmphasisCourseIds,
             ) {
                 if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
                     TimelineWeekPage(
@@ -1205,6 +1215,9 @@ private fun ScheduleWeekPage(
                         onCourseExpand = onCourseExpand,
                         expandedCourseIds = expandedCourseIds,
                         draggingSlotsState = draggingSlotsState,
+                        dragProbe = timelineDragProbe,
+                        physicalPage = physicalPage,
+                        touchState = touchState,
                     )
                 } else {
                     WeekGridPage(
@@ -1257,10 +1270,18 @@ private fun TimelineWeekPage(
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
     expandedCourseIds: Set<String>,
     draggingSlotsState: DraggingSlotsState,
+    dragProbe: TimelineDragProbe,
+    /** 物理页号：探针的列按它登记，翻周动画里只读当前页 */
+    physicalPage: Int,
+    touchState: ScheduleTouchState,
 ) {
     // 空白处点出的待添加槽位（只在本页有效）
     var pendingAdd by remember(page) { mutableStateOf<TimelinePendingAdd?>(null) }
     val agendaItems by viewModel.agendaItems.collectAsState()
+    // 教学周重组把整列摘掉的那几天：拖拽能命中但落不进去（与网格 blockedColumns 同口径）
+    val blockedTimelineColumns = remember(week, dayRange) {
+        dayRange.filter { dateForTeachingPosition(week, it) == null }.toSet()
+    }
     // 列表身份要稳定：TimelineWeekGrid 按 days 内容做 remember，每次重组新建会重复布局
     val timelineDays = remember(dayRange, weekData, week, agendaItems) {
         dayRange.map { day ->
@@ -1305,14 +1326,17 @@ private fun TimelineWeekPage(
         scrollState = externalScrollState,
         scrollBehavior = scheduleScrollBehavior,
         pendingAdd = pendingAdd,
-        // 点空白：先立一张加号卡片（上下中心落在点下的那一分钟）
+        // 点空白：先立一张加号卡片。卡片以点击处为中心，起点吸附到整点/一刻钟
         onEmptyTap = { day, minute ->
             if (dateForTeachingPosition(week, day.day) != null) {
-                val section = sectionAtMinute(config.sectionTimes, minute)
+                val duration = sectionMinutesOf(
+                    config.sectionTimes,
+                    sectionAtMinute(config.sectionTimes, minute),
+                )
                 pendingAdd = TimelinePendingAdd(
                     day = day.day,
-                    centerMinute = minute,
-                    durationMinutes = sectionMinutesOf(config.sectionTimes, section),
+                    startMinute = addStartMinuteForTap(minute, duration),
+                    durationMinutes = duration,
                 )
             }
         },
@@ -1377,6 +1401,10 @@ private fun TimelineWeekPage(
             }
         },
         expandedCourseIds = expandedCourseIds,
+        page = physicalPage,
+        dragProbe = dragProbe,
+        blockedColumns = blockedTimelineColumns,
+        touchState = touchState,
         modifier = Modifier.fillMaxSize(),
         glassBehindCards = { _ ->
             // 柔光玻璃由每张卡自己画

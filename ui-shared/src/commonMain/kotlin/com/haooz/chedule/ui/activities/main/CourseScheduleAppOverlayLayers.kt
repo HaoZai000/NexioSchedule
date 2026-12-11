@@ -1,7 +1,9 @@
 package com.haooz.chedule.ui.activities.main
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,7 +24,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,8 +48,10 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.SwitchCardSnapshotStore
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.data.appearance.AppearanceConfig
@@ -65,6 +71,10 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.activities.SwitchScheduleScreen
 import com.haooz.chedule.ui.activities.classschedule.CourseCard
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
+import com.haooz.chedule.ui.activities.classschedule.minuteText
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import com.haooz.chedule.ui.activities.classschedule.CourseCardInnerInset
 import com.haooz.chedule.ui.basic.ShortcutMenu
 import com.haooz.chedule.ui.basic.ShortcutMenuItem
 import com.haooz.chedule.ui.basic.ShortcutMenuShadowPadding
@@ -72,6 +82,7 @@ import com.haooz.chedule.ui.screens.CourseExpandOverlay
 import com.haooz.chedule.ui.screens.ExpandOverlayBlurDp
 import com.haooz.chedule.ui.components.CrossWeekDropHint
 import com.haooz.chedule.ui.components.EdgeAutoPageIndicator
+import androidx.compose.material3.Text as M3Text
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.withNoteSaved
 import com.haooz.nexioui.interaction.InteractiveHighlight
@@ -88,6 +99,7 @@ import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
+import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.chedule.ui.screens.AddCourseDialog
 import com.haooz.chedule.ui.screens.CombinationThumbnail
@@ -127,6 +139,112 @@ import com.haooz.nexioui.icon.extended.Paste
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.nexioui.window.toShape
+
+/** 时间胶囊与浮层卡片的上间距。 */
+private val DragTimeCapsuleGap = 4.dp
+
+/** 时间轴调课时的开始时间胶囊 */
+@Composable
+private fun DragStartMinuteCapsule(
+    text: String,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val container = if (isDark) {
+        Color.Black.copy(alpha = 0.78f)
+    } else {
+        Color.White.copy(alpha = 0.94f)
+    }
+    val content = if (isDark) Color.White else Color.Black.copy(alpha = 0.86f)
+    Box(
+        modifier = modifier
+            .clip(ContinuousCapsule())
+            .background(container)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 纯 M3 文字：分钟每 5 分钟跳一格，套全局「文字变化模糊过渡」会一直闪
+        M3Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = content,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 分钟级落点遮罩：格子视图由网格自己画，时间轴与周视图自定义时间课按分钟自画（宽度左右各留 2dp 缝）。
+ * 单实例常驻：改档走 spring 补间，只有首次出现淡入；rect 为 null 表示当前无落点（淡出后留在原位）。
+ */
+@Composable
+private fun MinuteDropMask(
+    rect: Rect?,
+    isDark: Boolean,
+    cornerRadiusDp: Float,
+) {
+    val density = LocalDensity.current
+    val inset = with(density) { CourseCardInnerInset.toPx() }
+    val left = remember { Animatable(0f) }
+    val top = remember { Animatable(0f) }
+    val width = remember { Animatable(0f) }
+    val height = remember { Animatable(0f) }
+    val appear = remember { Animatable(0f) }
+    // 已出现过：下一次走补间，否则淡入
+    var placed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(rect) {
+        val target = rect
+        if (target != null) {
+            val targetLeft = target.left + inset
+            val targetTop = target.top + inset
+            val targetWidth = (target.width - inset * 2).coerceAtLeast(0f)
+            val targetHeight = (target.height - inset * 2).coerceAtLeast(0f)
+            if (!placed) {
+                left.snapTo(targetLeft)
+                top.snapTo(targetTop)
+                width.snapTo(targetWidth)
+                height.snapTo(targetHeight)
+                placed = true
+                appear.animateTo(1f, tween(durationMillis = 180))
+            } else {
+                // 与网格遮罩同一条 spring
+                val spec = spring<Float>(dampingRatio = 0.95f, stiffness = 800f)
+                coroutineScope {
+                    launch { left.animateTo(targetLeft, spec) }
+                    launch { top.animateTo(targetTop, spec) }
+                    launch { width.animateTo(targetWidth, spec) }
+                    launch { height.animateTo(targetHeight, spec) }
+                }
+                if (appear.value < 1f) appear.animateTo(1f, tween(durationMillis = 180))
+            }
+        } else if (placed) {
+            appear.animateTo(0f, tween(durationMillis = 160))
+            // 复位：下次从新位置淡入，不从旧位置滑回
+            placed = false
+        }
+    }
+
+    if (!placed && rect == null) return
+
+    val color = (if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.primary else Color(0xFF9E9E9E))
+        .copy(alpha = if (isDark) 0.13f else 0.15f)
+    val shape = remember(cornerRadiusDp) { ContinuousRoundedRectangle(cornerRadiusDp.dp) }
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(left.value.roundToInt(), top.value.roundToInt())
+            }
+            .size(
+                width = with(density) { width.value.coerceAtLeast(0f).toDp() },
+                height = with(density) { height.value.coerceAtLeast(0f).toDp() },
+            )
+            .graphicsLayer { alpha = appear.value }
+            .clip(shape)
+            .background(color)
+    )
+}
 
 /**
  * 课表主界面「浮层组」：浮动卡片 / 交换飞行、快捷菜单、课表外观页、课程展开大卡、详情页、切换课表、排班 loading。
@@ -264,6 +382,16 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             backdrop = mainContentBackdrop,
                         )
                     }
+                    // 分钟级落点遮罩（格子落点走网格自己的遮罩）
+                    MinuteDropMask(
+                        rect = if (isFloatingCardDragging && !isPasteFlight) {
+                            minuteDropMaskRect()
+                        } else {
+                            null
+                        },
+                        isDark = overlayEffectiveDark,
+                        cornerRadiusDp = displayAppearance.cardCornerRadius,
+                    )
                     if (floatingCardVisible) {
                         val course = draggedCardCourse
                         if (course != null) {
@@ -334,6 +462,21 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                     // 浮层 Box 高度原样传给卡片：两者高度不同时按顶部对齐，浮层视觉中心会偏上。
                                     customCardHeightDp = with(density) { heightPx.toDp().value },
                                 )
+                                // 分钟级调课（时间轴整列、周视图里的自定义时间课）：
+                                // 卡片上方 4dp 挂着实时开始时间，松手前就能看清落到几点
+                                val dragMinute = minuteDragMinute
+                                if (isFloatingCardDragging && !isPasteFlight && dragMinute >= 0) {
+                                    DragStartMinuteCapsule(
+                                        text = minuteText(dragMinute),
+                                        isDark = overlayEffectiveDark,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            // 按自身高度上移：胶囊高度随字号变，不写死间距
+                                            .graphicsLayer {
+                                                translationY = -size.height - DragTimeCapsuleGap.toPx()
+                                            },
+                                    )
+                                }
                             }
                         }
                     }

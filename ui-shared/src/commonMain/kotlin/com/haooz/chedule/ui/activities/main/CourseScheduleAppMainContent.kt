@@ -254,15 +254,6 @@ internal fun CourseScheduleAppMainContent(
             if (AppMaterialSettings.isNoneTier()) Modifier
             else Modifier.layerBackdrop(backdrop, liquidGlassRecordKey, liquidGlassMustRecord)
 
-        /** 调课/保留两节/粘贴后，原位置露出的非本周课程淡入放大 */
-        fun flashAnimateIn(ids: Set<String>) {
-            animateInCourseIds = ids
-            coroutineScope.launch {
-                delay(350.milliseconds)
-                animateInCourseIds = emptySet()
-            }
-        }
-
         /** 今日页与课表页共用的展开请求：截图、锚点和绘制序必须来自同一来源。 */
         suspend fun expandCourseCards(
             courses: List<Course>,
@@ -1108,10 +1099,13 @@ internal fun CourseScheduleAppMainContent(
                                                                 onOpenSettings = openSettingsEntry,
                                                                 scheduleViewMode = scheduleViewMode,
                                                                 onScheduleViewModeChange = { applyScheduleViewMode(it) },
+                                                                timelineDragProbe = timelineDragProbe,
                                                                 // 顶栏与内容共用同一份越界状态（顶栏材质判据需要）
                                                                 overScrollState = mainOverScrollState,
                                                                 jumpNeighbor = weekJumpNeighbor,
                                                                 draggingCourseSlots = draggingCourseSlots,
+                                                                // 落点收尾强调：卡片各自读
+                                                                enterEmphasisCourseIds = { animateInCourseIds },
                                                                 onCourseExpand = { courses, anchor, week, sourceLayerOrder ->
                                                                     coroutineScope.launch {
                                                                         expandCourseCards(
@@ -1147,8 +1141,7 @@ internal fun CourseScheduleAppMainContent(
                                                                     // 非本周的灰卡不给长按菜单：它只是「这格以后会上什么」的占位
                                                                     if (!course.isActiveInWeek(currentWeek)) return@longPress
                                                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                                    // 时间轴/自定义时间课按实测值定位，节次几何无意义；
-                                                                    // 时间轴卡 dragEnabled=false，浮层起来也拖不动
+                                                                    // 时间轴/自定义时间课按实测值定位，节次几何无意义
                                                                     val measuredAnchor = course.hasValidCustomTime() ||
                                                                         scheduleViewMode == ScheduleViewMode.TIMELINE
                                                                     // 浮层照常起：原卡隐藏、浮层顶在原地
@@ -1209,12 +1202,20 @@ internal fun CourseScheduleAppMainContent(
                                                                             Offset(width, height)
                                                                     }
                                                                     draggedCardPosition = anchorCenter
-                                                                    // 由卡片实测 X 反推所在列：数据星期在调课日列对不上列
+                                                                    // 由卡片实测 X 反推所在列：数据星期在调课日列对不上列。
+                                                                    // 时间轴没有网格几何，改问时间轴的列登记。
                                                                     draggedColumnDay =
-                                                                        geom?.dayBounds?.entries
-                                                                            ?.firstOrNull { (_, b) ->
-                                                                                b.size >= 2 && left >= b[0] && left <= b[1]
-                                                                            }?.key ?: course.dayOfWeek
+                                                                        if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+                                                                            timelineDragProbe.columnAt(
+                                                                                weekPageState.currentPage,
+                                                                                anchorCenter.x,
+                                                                            ) ?: course.dayOfWeek
+                                                                        } else {
+                                                                            geom?.dayBounds?.entries
+                                                                                ?.firstOrNull { (_, b) ->
+                                                                                    b.size >= 2 && left >= b[0] && left <= b[1]
+                                                                                }?.key ?: course.dayOfWeek
+                                                                        }
                                                                     dragMotion.reset()
                                                                     floatingOffsetX.floatValue = 0f
                                                                     floatingOffsetY.floatValue = 0f
@@ -1284,6 +1285,20 @@ internal fun CourseScheduleAppMainContent(
                                                                     val target = pendingDropTarget
                                                                     val week = draggedWeek
                                                                     setPendingDropTarget(null)
+                                                                    // 分钟级落位（时间轴整列、周视图里的自定义时间课）先收尾：
+                                                                    // 这两条自己会吸附浮层，后面的网格分支必须让开，否则浮层会被吸回原位
+                                                                    val minuteHandled =
+                                                                        scheduleViewMode == ScheduleViewMode.TIMELINE ||
+                                                                            (source != null &&
+                                                                                source.hasValidCustomTime())
+                                                                    if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+                                                                        commitTimelineDragDrop(source, week)
+                                                                    } else if (source != null &&
+                                                                        source.hasValidCustomTime()
+                                                                    ) {
+                                                                        // 自定义时间课不落格子：按开始时间在网格里的位置 5 分钟一档写库，时长照旧
+                                                                        commitWeekMinuteDrop(source, week)
+                                                                    }
                                                                     // 翻周未停时落点属于上一页，写库会写错周，
                                                                     // 宁可吸回原位。
                                                                     // 不能用 isAnimating 判断：拖拽期间它可能一直为真，
@@ -1294,7 +1309,9 @@ internal fun CourseScheduleAppMainContent(
                                                                     val geometryIsCurrent =
                                                                         geometryWeek == null ||
                                                                             geometryWeek == currentViewingWeek
-                                                                    if (source != null && target != null &&
+                                                                    if (scheduleViewMode != ScheduleViewMode.TIMELINE &&
+                                                                        !minuteHandled &&
+                                                                        source != null && target != null &&
                                                                         geometryIsCurrent
                                                                     ) {
                                                                         // 列→数据坐标：几何用列，写库用数据坐标
@@ -1318,7 +1335,7 @@ internal fun CourseScheduleAppMainContent(
                                                                             targetDay,
                                                                             targetStart,
                                                                             targetEnd,
-                                                                            targetWeek
+                                                                            targetWeek,
                                                                         )
                                                                         // 单周调课可能拆分/合并出新 id，按目标位重收并隐藏防叠影
                                                                         draggingCourseSlots =
@@ -1340,30 +1357,17 @@ internal fun CourseScheduleAppMainContent(
                                                                             targetStart,
                                                                             sectionSpan
                                                                         )
-                                                                        // 原位置露出的非本周课程淡入放大
-                                                                        val sourceCourses =
-                                                                            viewModel.getCoursesAtSlot(
-                                                                                week,
-                                                                                source.dayOfWeek,
-                                                                                source.startSection,
-                                                                                source.endSection
-                                                                            ).filter {
-                                                                                it.id != source.id && !it.isActiveInWeek(
-                                                                                    week
-                                                                                )
-                                                                            }
-                                                                        if (sourceCourses.isNotEmpty()) {
-                                                                            flashAnimateIn(
-                                                                                sourceCourses.map { it.id }.toSet()
-                                                                            )
-                                                                        }
+                                                                        // 原位置露出的非本周课淡入放大
+                                                                        flashSourceResidue(source, week)
                                                                         } else {
                                                                             snapFloatingCardToOrigin()
                                                                         }
-                                                                    } else if (source != null) {
+                                                                    } else if (scheduleViewMode != ScheduleViewMode.TIMELINE &&
+                                                                        source != null && !minuteHandled
+                                                                    ) {
                                                                         // 无落点（网格外/超节次/休课日/翻周中）同样吸回原位，不凭空消失
                                                                         snapFloatingCardToOrigin()
-                                                                    } else {
+                                                                    } else if (scheduleViewMode != ScheduleViewMode.TIMELINE) {
                                                                         dismissFloatingCard()
                                                                     }
                                                                 },
