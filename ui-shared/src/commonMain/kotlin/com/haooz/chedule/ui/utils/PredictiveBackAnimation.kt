@@ -38,7 +38,7 @@ fun PredictiveBackAnimation(
     LaunchedEffect(Unit) {
         var sawGesture = false
         var base = 1f
-        snapshotFlow { back.backProgress() }.collect { gesture ->
+        snapshotFlow { back.backProgressSmoothed() }.collect { gesture ->
             if (gesture == null) {
                 sawGesture = false
                 return@collect

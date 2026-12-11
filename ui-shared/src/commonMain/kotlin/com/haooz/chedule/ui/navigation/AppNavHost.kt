@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +36,7 @@ import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.skipDrawWhen
 import com.haooz.nexioui.motion.OobeQuartOutSoftStartEasing
 import com.haooz.nexioui.motion.SecondaryPageExitEasing
+import com.haooz.nexioui.navigationback.SWIPE_SMOOTH_ALPHA
 import com.haooz.nexioui.navigationback.rememberNavigationBack
 import com.haooz.nexioui.window.toShape
 import kotlin.math.abs
@@ -155,6 +157,10 @@ fun AppNavHost(
         },
     )
 
+    // 手势期的转场进度本身走一阶低通：横移、压暗、绘制判定、收尾时长全部跟着变平滑。
+    // NaN 表示不在手势中。
+    var smoothedTarget by remember { mutableFloatStateOf(Float.NaN) }
+
     // 手势期间 backProgress 为 0..1，非手势为 null（skiko 恒为 null）。
     LaunchedEffect(Unit) {
         var gestureBase = 1f
@@ -167,6 +173,7 @@ fun AppNavHost(
                     scope.launch { settleExit() }
                 }
                 sawGesture = false
+                smoothedTarget = Float.NaN
                 return@collect
             }
             if (!PredictiveBackSettings.enabled) return@collect
@@ -177,7 +184,14 @@ fun AppNavHost(
             }
             val remain = (1f - gestureProgress).coerceIn(0f, 1f)
             // snapTo 覆盖仍在执行的转场，避免下一帧把手势值盖回。
-            progress.snapTo(gestureBase * remain)
+            val target = gestureBase * remain
+            val snapped = if (smoothedTarget.isNaN()) {
+                target
+            } else {
+                smoothedTarget + (target - smoothedTarget) * SWIPE_SMOOTH_ALPHA
+            }
+            smoothedTarget = snapped
+            progress.snapTo(snapped)
             if (router.depth == 1) mainTransition.snapTo(mainGestureBase * remain)
         }
     }
