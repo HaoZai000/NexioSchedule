@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +48,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -535,7 +537,26 @@ private fun PreviewCourseChip(
         val nameMaxLines = ((boxHeight - infoLine * infoCount) / nameLine)
             .toInt()
             .coerceAtLeast(1)
-        var nameLines by remember(course.name, nameMaxLines) { mutableIntStateOf(1) }
+        val measurer = rememberTextMeasurer(cacheSize = 1)
+        val baseTextStyle = LocalTextStyle.current
+        val textWidthPx = constraints.maxWidth
+        val nameLines = remember(measurer, course.name, nameMaxLines, textWidthPx, baseTextStyle) {
+            if (textWidthPx <= 0) {
+                1
+            } else {
+                measurer.measure(
+                    text = course.name,
+                    style = baseTextStyle.merge(
+                        fontSize = PreviewChipNameFontSize,
+                        lineHeight = PreviewChipNameLineHeight,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    constraints = Constraints.fixedWidth(textWidthPx),
+                    maxLines = nameMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                ).lineCount
+            }
+        }
         val infoMaxLines = if (infoCount == 0) {
             1
         } else {
@@ -559,7 +580,6 @@ private fun PreviewCourseChip(
                 textAlign = TextAlign.Center,
                 maxLines = nameMaxLines,
                 overflow = TextOverflow.Ellipsis,
-                onTextLayout = { nameLines = it.lineCount },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (hasClassroom) {
