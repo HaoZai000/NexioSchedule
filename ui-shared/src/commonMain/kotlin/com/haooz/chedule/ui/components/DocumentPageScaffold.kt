@@ -328,6 +328,45 @@ private fun rememberPageBlurModifier(blurDp: (() -> Float)?): Modifier {
     }
 }
 
+/**
+ * 文档页（二级及以下）顶栏下方到第一块内容的额外留白，唯一来源。
+ *
+ * 口径：`top = 状态栏 + CollapsedHeight + pageTopExtra(...)`；
+ * SmallTitle：平板 12 / 手机 0；无小标题：平板 24 / 手机 12。
+ */
+fun pageTopExtra(isTablet: Boolean, hasSmallTitle: Boolean): Dp =
+    if (hasSmallTitle) {
+        if (isTablet) 12.dp else 0.dp
+    } else {
+        if (isTablet) 24.dp else 12.dp
+    }
+
+/**
+ * 平板弹窗卡片下边缘到内容的留白，唯一来源。
+ *
+ * 量到屏幕最下沿时须计入 [TabletSheetFloatGap] 的悬浮间距。
+ */
+val TabletSheetBottomInset: Dp = 16.dp
+
+/** 平板弹窗卡片下边缘与屏幕底的悬浮间距（`BlurBottomSheetTablet` 统一设定） */
+val TabletSheetFloatGap: Dp = 20.dp
+
+/**
+ * 弹窗内容底部留白：平板恒定 [TabletSheetBottomInset]，手机 = 状态栏 + [phoneExtra]。
+ */
+@Composable
+fun Modifier.sheetContentBottomInset(
+    isTablet: Boolean,
+    phoneExtra: Dp = 60.dp,
+): Modifier {
+    val inset = if (isTablet) {
+        TabletSheetBottomInset
+    } else {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + phoneExtra
+    }
+    return padding(bottom = inset)
+}
+
 /** 按半径缓存 [BlurEffect]：半径未变化时返回同一实例，避免重复设置图层效果。 */
 private class BlurEffectCache {
     private var radiusPx = Float.NaN
