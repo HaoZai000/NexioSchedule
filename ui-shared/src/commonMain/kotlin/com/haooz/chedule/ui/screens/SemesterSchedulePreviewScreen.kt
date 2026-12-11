@@ -302,7 +302,7 @@ private val PreviewCellPaddingH = 2.dp
 private val PreviewCellPaddingV = 2.dp
 private val PreviewLaneGap = 4.dp
 /** 单张课程卡的最小宽度：再窄就把整张表横向滚动 */
-private val PreviewMinCardWidth = 60.dp
+private val PreviewMinCardWidth = 40.dp
 
 /** 并排 [laneCount] 张卡时的列宽下限：每张卡都保住最小宽度，卡间留 [PreviewLaneGap]。 */
 private fun previewMinColumnWidth(laneCount: Int): Dp {
