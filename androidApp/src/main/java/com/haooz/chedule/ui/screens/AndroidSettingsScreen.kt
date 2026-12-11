@@ -12,6 +12,7 @@ import com.haooz.chedule.reminder.IslandNotificationHelper
 import com.haooz.chedule.ui.activities.setting.SettingsScreen
 import com.haooz.chedule.ui.activities.setting.SettingsSearchState
 import com.haooz.chedule.ui.utils.FeatureLog
+import com.haooz.chedule.ui.utils.StoreOpener
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
@@ -108,6 +109,8 @@ fun AndroidSettingsScreen(
             WidgetUpdateCache.updateInstalledWidgets(context)
         },
         onHolidayDataChanged = { CourseReminderHelper.onHolidayDataChanged(context) },
+        // 搜索索引要跟更新页同一口径：没上架的机型不出现「应用商店更新」
+        canOpenAppStore = { StoreOpener.isStoreListed() },
         // 节假日 API 拉取：原平板页内联 HttpURLConnection（10s 超时）+ parseSourceResponse 逐字迁入
         fetchHolidayEntries = { year ->
             val conn = URL(

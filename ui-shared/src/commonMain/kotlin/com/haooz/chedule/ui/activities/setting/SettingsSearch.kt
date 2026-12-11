@@ -31,6 +31,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.chedule.data.ai.AiByokStore
+import com.haooz.chedule.data.ai.AiProviders
+import com.haooz.chedule.data.platform.currentSdkLevel
 import com.haooz.chedule.i18n.AboutStr
 import com.haooz.chedule.i18n.AiStr
 import com.haooz.chedule.i18n.BackupStr
@@ -47,6 +50,7 @@ import com.haooz.chedule.i18n.TimeCfgStr
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.isAndroidPlatform
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.nexioui.card.Card
@@ -160,6 +164,7 @@ internal enum class SettingsSearchGroup(val label: L10n) {
  * 一条可搜索的设置项。
  *
  * @param ancestors 面包屑上级：分组名 +（可选的）页内小节名。
+ * @param summary 只参与关键词匹配、不在结果行里显示；可拼上同义说法当别名。
  * @param route 命中后打开的设置页。
  */
 internal data class SettingsSearchEntry(
@@ -188,10 +193,36 @@ private fun entry(
 )
 
 /**
+ * 搜索索引的可见性前提。
+ *
+ * 索引是静态表，页面上的入口却随宿主与机型变：iOS / 鸿蒙不渲染更新页、小米商店没上架，
+ * 这些项被索引收录后，用户搜到的是「这台机器上并不存在的设置」，跳过去只剩空页。
+ * 所以建索引时按本机真实可渲染的范围裁剪，而不是把「全平台全集」直接喂给搜索。
+ */
+internal data class SettingsSearchScope(
+    /** 宿主是否渲染「更新设置」入口（iOS / 鸿蒙不渲染）。 */
+    val showUpdate: Boolean = true,
+    /** 宿主是否渲染「桌面小部件」入口。 */
+    val showWidget: Boolean = true,
+    /** 本机应用商店是否已上架（决定「应用商店更新」；未上架跳过去只会看到空详情页）。 */
+    val appStoreListed: Boolean = false,
+    /** 是否超级岛设备（决定「超级岛光晕」）。 */
+    val islandSupported: Boolean = false,
+    /** 当前服务商是否不是免费额度（免费额度下 BYOK 输入框整组隐藏）。 */
+    val byokEnabled: Boolean = false,
+    /** 当前服务商是否自定义（只有自定义服务商才让填 Base URL）。 */
+    val byokCustom: Boolean = false,
+)
+
+/**
  * 设置项搜索索引。按设置首页入口顺序排列；每个入口下覆盖该页的可见设置项与开关。
  * 文案全部取 i18n，切换语言后重建即可跟随。
+ *
+ * 只收「本机当前真的能看见的行」：弹窗标题、折叠块内的项、平台不支持的能力都不进索引。
  */
-internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
+internal fun settingsSearchIndex(
+    scope: SettingsSearchScope = SettingsSearchScope(),
+): List<SettingsSearchEntry> = buildList {
     // ── 课表管理 ──
     val schedule = SettingsSearchGroup.Schedule
     add(entry(schedule, SettingsStr.scheduleSettings(), AppRoute.ScheduleSettings))
@@ -235,27 +266,25 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         )
     )
     add(entry(reminder, ReminderStr.enableReminders(), AppRoute.CourseReminder))
+    // 行标题是「课前提醒」；Lead 分钟数的弹窗叫「预提醒设置」，当别名收进 summary
     add(
         entry(
             reminder, ReminderStr.preClassReminder(), AppRoute.CourseReminder,
-            summary = ReminderStr.preClassReminderSummary(),
+            summary = ReminderStr.preClassReminderSummary() + " " + ReminderStr.preClassSettings(),
         )
     )
-    add(entry(reminder, ReminderStr.preClassSettings(), AppRoute.CourseReminder))
     add(
         entry(
             reminder, ReminderStr.nextDayReminder(), AppRoute.CourseReminder,
-            summary = ReminderStr.nextDayReminderSummary(),
+            summary = ReminderStr.nextDayReminderSummary() + " " + ReminderStr.reminderTime(),
         )
     )
-    add(entry(reminder, ReminderStr.reminderTime(), AppRoute.CourseReminder))
     add(
         entry(
             reminder, ReminderStr.inClassReminder(), AppRoute.CourseReminder,
-            summary = ReminderStr.inClassReminderSummary(),
+            summary = ReminderStr.inClassReminderSummary() + " " + ReminderStr.reminderTiming(),
         )
     )
-    add(entry(reminder, ReminderStr.reminderTiming(), AppRoute.CourseReminder))
     add(entry(reminder, ReminderStr.sectionAppearance(), AppRoute.CourseReminder))
     add(
         entry(
@@ -263,7 +292,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
             summary = ReminderStr.autoDndSummary(),
         )
     )
-    add(entry(reminder, ReminderStr.dndModeTitle(), AppRoute.CourseReminder))
+    // 「免打扰模式」嵌在「自动免打扰」的展开块里（开关打开才渲染），静态索引判不了状态，宁可不收
     add(entry(reminder, ReminderStr.thumbAbbreviation(), AppRoute.CourseReminder))
     add(entry(reminder, ReminderStr.abbreviationMethod(), AppRoute.CourseReminder))
     add(
@@ -272,16 +301,31 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
             summary = ReminderStr.viewAbbreviationPreviewSummary(),
         )
     )
+    // 权限卡只在 supportsPermissionChecklist 的宿主渲染（目前仅 Android）；其它平台整张卡不出现
+    if (isAndroidPlatform) {
+        add(entry(reminder, ReminderStr.exactAlarmPermission(), AppRoute.CourseReminder))
+        add(entry(reminder, ReminderStr.batteryOptimization(), AppRoute.CourseReminder))
+        add(entry(reminder, ReminderStr.dndPermission(), AppRoute.CourseReminder))
+        add(entry(reminder, ReminderStr.autostartPermission(), AppRoute.CourseReminder))
+        // 实况通知的系统设置入口 SDK 36 起才有
+        if (currentSdkLevel() >= 36) {
+            add(entry(reminder, ReminderStr.liveNotificationPermission(), AppRoute.CourseReminder))
+        }
+    }
 
     // ── AI 功能 ──
     val ai = SettingsSearchGroup.AiFeatures
     add(entry(ai, SettingsStr.aiFeatures(), AppRoute.AiFeatures))
     add(entry(ai, AiStr.freeQuota(), AppRoute.AiFeatures))
     add(entry(ai, AiStr.providerLabel(), AppRoute.AiFeatures, section = AiStr.byokSection()))
-    add(entry(ai, AiStr.byokBaseUrl(), AppRoute.AiFeatures, section = AiStr.byokSection()))
-    add(entry(ai, AiStr.byokModel(), AppRoute.AiFeatures, section = AiStr.byokSection()))
-    add(entry(ai, AiStr.byokApiKey(), AppRoute.AiFeatures, section = AiStr.byokSection()))
-    add(entry(ai, AiStr.testConnection(), AppRoute.AiFeatures, section = AiStr.byokSection()))
+    if (scope.byokCustom) {
+        add(entry(ai, AiStr.byokBaseUrl(), AppRoute.AiFeatures, section = AiStr.byokSection()))
+    }
+    if (scope.byokEnabled) {
+        add(entry(ai, AiStr.byokModel(), AppRoute.AiFeatures, section = AiStr.byokSection()))
+        add(entry(ai, AiStr.byokApiKey(), AppRoute.AiFeatures, section = AiStr.byokSection()))
+        add(entry(ai, AiStr.testConnection(), AppRoute.AiFeatures, section = AiStr.byokSection()))
+    }
     add(
         entry(
             ai, AiStr.entryShrink(), AppRoute.CourseReminder,
@@ -308,10 +352,14 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     )
 
     // ── 桌面小部件 ──
-    val widget = SettingsSearchGroup.Widget
-    add(entry(widget, SettingsStr.homeScreenWidget(), AppRoute.WidgetIntro))
-    add(entry(widget, AboutStr.widgetLayoutTitle(), AppRoute.WidgetIntro))
-    add(entry(widget, SchedStr.customize(), AppRoute.WidgetIntro))
+    if (scope.showWidget) {
+        val widget = SettingsSearchGroup.Widget
+        add(entry(widget, SettingsStr.homeScreenWidget(), AppRoute.WidgetIntro))
+        if (isAndroidPlatform) {
+            add(entry(widget, AboutStr.widgetLayoutTitle(), AppRoute.WidgetIntro))
+        }
+        add(entry(widget, SchedStr.customize(), AppRoute.WidgetIntro))
+    }
 
     // ── 应用个性化 ──
     val personalization = SettingsSearchGroup.Personalization
@@ -327,12 +375,14 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     )
     add(entry(personalization, PreferenceStr.appMaterialEffect(), AppRoute.PreferenceSettings))
     add(entry(personalization, PreferenceStr.progressiveBlurStyle(), AppRoute.PreferenceSettings))
-    add(
-        entry(
-            personalization, PreferenceStr.superIslandGlow(), AppRoute.PreferenceSettings,
-            summary = PreferenceStr.superIslandGlowSummary(),
+    if (scope.islandSupported) {
+        add(
+            entry(
+                personalization, PreferenceStr.superIslandGlow(), AppRoute.PreferenceSettings,
+                summary = PreferenceStr.superIslandGlowSummary(),
+            )
         )
-    )
+    }
     val appSettingsSection = PreferenceStr.appSettings()
     add(
         entry(
@@ -346,24 +396,29 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
             summary = PreferenceStr.defaultHomepageSummary(), section = appSettingsSection,
         )
     )
-    add(
-        entry(
-            personalization, PreferenceStr.predictiveBack(), AppRoute.PreferenceSettings,
-            summary = PreferenceStr.predictiveBackSummary(), section = appSettingsSection,
+    // 预测性返回没有系统手势进度源、隐藏后台靠 setTaskExcludedFromRecents，都只有 Android 渲染
+    if (isAndroidPlatform) {
+        add(
+            entry(
+                personalization, PreferenceStr.predictiveBack(), AppRoute.PreferenceSettings,
+                summary = PreferenceStr.predictiveBackSummary(), section = appSettingsSection,
+            )
         )
-    )
+    }
     add(
         entry(
             personalization, PreferenceStr.hapticFeedback(), AppRoute.PreferenceSettings,
             summary = PreferenceStr.hapticFeedbackSummary(), section = appSettingsSection,
         )
     )
-    add(
-        entry(
-            personalization, PreferenceStr.hideFromRecents(), AppRoute.PreferenceSettings,
-            summary = PreferenceStr.hideFromRecentsSummary(), section = appSettingsSection,
+    if (isAndroidPlatform) {
+        add(
+            entry(
+                personalization, PreferenceStr.hideFromRecents(), AppRoute.PreferenceSettings,
+                summary = PreferenceStr.hideFromRecentsSummary(), section = appSettingsSection,
+            )
         )
-    )
+    }
     add(
         entry(
             personalization, PreferenceStr.showWeather(), AppRoute.PreferenceSettings,
@@ -458,24 +513,27 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
             summary = BackupStr.shareCodeExportSummary(), section = exportSection,
         )
     )
-    add(
-        entry(
-            importExport, BackupStr.syncToCalendar(), AppRoute.ImportExport,
-            summary = BackupStr.syncToCalendarSummary(), section = exportSection,
+    // 同步到日历 / 手环 / 手表三条通道由宿主的平台能力决定，只有 Android 宿主全给
+    if (isAndroidPlatform) {
+        add(
+            entry(
+                importExport, BackupStr.syncToCalendar(), AppRoute.ImportExport,
+                summary = BackupStr.syncToCalendarSummary(), section = exportSection,
+            )
         )
-    )
-    add(
-        entry(
-            importExport, BackupStr.exportToWearable(), AppRoute.ImportExport,
-            summary = BackupStr.exportToWearableSummary(), section = exportSection,
+        add(
+            entry(
+                importExport, BackupStr.exportToWearable(), AppRoute.ImportExport,
+                summary = BackupStr.exportToWearableSummary(), section = exportSection,
+            )
         )
-    )
-    add(
-        entry(
-            importExport, BackupStr.exportToWatch(), AppRoute.ImportExport,
-            summary = BackupStr.exportToWatchSummary(), section = exportSection,
+        add(
+            entry(
+                importExport, BackupStr.exportToWatch(), AppRoute.ImportExport,
+                summary = BackupStr.exportToWatchSummary(), section = exportSection,
+            )
         )
-    )
+    }
 
     // ── 备份与同步 ──
     val backup = SettingsSearchGroup.Backup
@@ -484,6 +542,19 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     add(
         entry(
             backup, BackupStr.targetSection(), AppRoute.ScheduleBackup,
+            section = backupSection,
+        )
+    )
+    // 这两行常显（不适用时只是变灰），不是折叠块，按「本页有什么」收进来
+    add(
+        entry(
+            backup, BackupStr.backupModeLabel(), AppRoute.ScheduleBackup,
+            section = backupSection,
+        )
+    )
+    add(
+        entry(
+            backup, BackupStr.selectSchedule(), AppRoute.ScheduleBackup,
             section = backupSection,
         )
     )
@@ -507,39 +578,45 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     )
 
     // ── 更新 ──
-    val update = SettingsSearchGroup.Update
-    add(entry(update, SettingsStr.updateSettings(), AppRoute.UpdateSettings))
-    add(entry(update, AboutStr.checkForUpdates(), AppRoute.UpdateSettings))
-    add(entry(update, AboutStr.updateViaStore(), AppRoute.UpdateSettings))
-    add(
-        entry(
-            update, ChromeStr.updatePreferencesTitle(), AppRoute.UpdatePreferences,
+    // iOS / 鸿蒙宿主不渲染更新入口（走 App Store / 应用商店自更新），整组不进索引
+    if (scope.showUpdate) {
+        val update = SettingsSearchGroup.Update
+        add(entry(update, SettingsStr.updateSettings(), AppRoute.UpdateSettings))
+        add(entry(update, AboutStr.checkForUpdates(), AppRoute.UpdateSettings))
+        // 「应用商店更新」只在已上架的机型显示：没上架的商店详情页是空的，跳过去等于白跳
+        if (scope.appStoreListed) {
+            add(entry(update, AboutStr.updateViaStore(), AppRoute.UpdateSettings))
+        }
+        add(
+            entry(
+                update, ChromeStr.updatePreferencesTitle(), AppRoute.UpdatePreferences,
+            )
         )
-    )
-    add(
-        entry(
-            update, AboutStr.updateChannel(), AppRoute.UpdatePreferences,
-            section = ChromeStr.updatePreferencesTitle(),
+        add(
+            entry(
+                update, AboutStr.updateChannel(), AppRoute.UpdatePreferences,
+                section = ChromeStr.updatePreferencesTitle(),
+            )
         )
-    )
-    add(
-        entry(
-            update, AboutStr.downloadSource(), AppRoute.UpdatePreferences,
-            summary = AboutStr.downloadSourceSummary(), section = ChromeStr.updatePreferencesTitle(),
+        add(
+            entry(
+                update, AboutStr.downloadSource(), AppRoute.UpdatePreferences,
+                summary = AboutStr.downloadSourceSummary(), section = ChromeStr.updatePreferencesTitle(),
+            )
         )
-    )
-    add(
-        entry(
-            update, AboutStr.autoCheckUpdates(), AppRoute.UpdatePreferences,
-            summary = AboutStr.autoCheckUpdatesSummary(), section = ChromeStr.updatePreferencesTitle(),
+        add(
+            entry(
+                update, AboutStr.autoCheckUpdates(), AppRoute.UpdatePreferences,
+                summary = AboutStr.autoCheckUpdatesSummary(), section = ChromeStr.updatePreferencesTitle(),
+            )
         )
-    )
-    add(
-        entry(
-            update, AboutStr.updateReminder(), AppRoute.UpdatePreferences,
-            summary = AboutStr.updateReminderSummary(), section = ChromeStr.updatePreferencesTitle(),
+        add(
+            entry(
+                update, AboutStr.updateReminder(), AppRoute.UpdatePreferences,
+                summary = AboutStr.updateReminderSummary(), section = ChromeStr.updatePreferencesTitle(),
+            )
         )
-    )
+    }
 
     // ── 关于应用 ──
     val about = SettingsSearchGroup.About
@@ -577,7 +654,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     )
     add(
         entry(
-            feedback, AboutStr.feedbackOnGitHub(), AppRoute.Feedback,
+            feedback, AboutStr.feedbackOnGitHub(), AppRoute.Communication,
             section = AboutStr.feedbackSuggestions(),
         )
     )
@@ -591,11 +668,39 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = buildList {
 }
 
 /**
+ * 按本机可见性组装索引：宿主入口开关、商店上架与否、超级岛能力，再叠上 AI 服务商的当前档位。
+ *
+ * 只在搜索展开时随查询重建（原来就是这么算的），几次偏好读取的代价可以忽略；
+ * 好处是用户刚在 AI 页切过服务商，回到设置里搜 `Base URL` 立刻就是对的。
+ */
+internal fun settingsSearchIndexFor(
+    showUpdate: Boolean,
+    showWidget: Boolean,
+    appStoreListed: Boolean,
+    islandSupported: Boolean,
+): List<SettingsSearchEntry> {
+    val byok = AiByokStore.load()
+    return settingsSearchIndex(
+        SettingsSearchScope(
+            showUpdate = showUpdate,
+            showWidget = showWidget,
+            appStoreListed = appStoreListed,
+            islandSupported = islandSupported,
+            byokEnabled = !AiProviders.isFree(byok.provider),
+            byokCustom = AiProviders.isCustom(byok.provider),
+        )
+    )
+}
+
+/**
  * 按关键词过滤并分组：标题命中排在 summary 命中之前，分组保持设置首页顺序。
+ *
+ * [index] 必须由调用方按本机可见性算好（见 [settingsSearchIndexFor]）：默认空索引会把
+ * 「这台机器上没有的设置」重新放回结果里，正是这个功能最初被反馈的问题。
  */
 internal fun searchSettings(
     query: String,
-    index: List<SettingsSearchEntry> = settingsSearchIndex(),
+    index: List<SettingsSearchEntry>,
 ): List<Pair<SettingsSearchGroup, List<SettingsSearchEntry>>> {
     val q = query.trim()
     if (q.isEmpty()) return emptyList()

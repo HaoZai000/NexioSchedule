@@ -358,6 +358,8 @@ fun TabletSettingsScreen(
     fetchHolidayEntries: (suspend (year: Int) -> List<HolidayEntry>)? = null,
     showUpdateSettings: Boolean = true,
     showWidgetEntry: Boolean = true,
+    /** 本机应用商店是否已上架（透传给左栏搜索索引，口径同更新页）。 */
+    canOpenAppStore: () -> Boolean = { false },
 ) {
     // 右栏局部栈：二级页是根，三级页 push 进来替换右栏
     val globalRouter = LocalAppRouter.current
@@ -461,6 +463,7 @@ fun TabletSettingsScreen(
                             settingsScrollBehavior = null,
                             showUpdateSettings = showUpdateSettings,
                             showWidgetEntry = showWidgetEntry,
+                            canOpenAppStore = canOpenAppStore,
                             onOpenRoute = { route -> openFromLeft(route) },
                             // 栈底就是左栏选中的那一项，进三级页后仍然保持按下态
                             selectedRoute = paneRouter.routes.firstOrNull(),
