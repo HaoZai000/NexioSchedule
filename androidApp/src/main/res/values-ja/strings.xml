@@ -6,6 +6,7 @@
     <string name="widget_today_course">今日の授業</string>
     <string name="widget_course_reminder_pad">授業のリマインダー（Pad）</string>
     <string name="widget_today_course_pad">今日の授業（Pad）</string>
+    <string name="widget_course_reminder_small">授業のリマインダー</string>
     <string name="widget_no_classes_today">本日は授業なし</string>
     <string name="mcp_notification_channel">MCP サービス</string>
     <string name="mcp_notification_title">MCP サービスが稼働中</string>

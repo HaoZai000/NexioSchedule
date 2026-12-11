@@ -219,6 +219,18 @@
         </receiver>
 
         <receiver
+            android:name=".widget.CourseReminderSmallWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_course_reminder_small">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_course_reminder_small" />
+        </receiver>
+
+        <receiver
             android:name=".widget.TodayTomorrowCourseWidgetProvider"
             android:exported="true"
             android:label="@string/widget_today_tomorrow">
