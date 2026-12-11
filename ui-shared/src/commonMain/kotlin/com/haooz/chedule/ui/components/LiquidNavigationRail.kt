@@ -82,6 +82,9 @@ fun LiquidNavigationRail(
         onSidebarExpandedChange?.invoke(TabletNavSideState.expanded)
     }
 
+    // 展开 / 折叠、顶部胶囊都记在偏好里，重启不回默认
+    rememberTabletNavStatePersistence()
+
     TabletNavigation(
         items = items,
         selectedIndex = selectedTab,
