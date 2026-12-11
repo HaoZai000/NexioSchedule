@@ -23,14 +23,17 @@ object OnboardingStr {
     val english = L("English", "English")
 
     // ---- 协议与声明 ----
-    val termsTitle = L("协议与声明", "Terms & Statements", "協議與宣告", "協議與聲明", "規約と声明")
+    val termsTitle = L("协议与声明", "Terms & Statements", "協議與聲明", "協議與聲明", "規約と声明")
     val termsDesc = L(
         "您需要同意《Nexio课程表隐私政策》才可继续使用本应用，" +
             "我们将严格遵守相关法律法规和该政策以保护您的个人信息。",
         "You need to agree to the Nexio Schedule Privacy Policy before continuing. " +
             "We strictly follow applicable laws and this policy to protect your personal information.",
+            zhTw = "您需要同意《Nexio課程表隱私權政策》才可繼續使用本應用，我們將嚴格遵守相關法律法規和該政策以保護您的個人資訊。",
+            zhHk = "您需要同意《Nexio課程表私隱政策》才可繼續使用本應用，我們將嚴格遵守相關法律法規和該政策以保護您的個人資料。",
+            ja = "続行するには『Nexio 時間割プライバシーポリシー』に同意する必要があります。当方は関連法令と本ポリシーを厳守し、お客様の個人情報を保護します。"
     )
-    val agreeTerms = L("我已阅读并同意《Nexio课程表隐私政策》", "I have read and agree to the Nexio Schedule Privacy Policy", "我已閱讀並同意《Nexio課程表隱私權政策》", "我已閱讀並同意《Nexio課程表私隱政策》", "「Nexio 時間割プライバシーポリシー」を読み、同意しました")
+    val agreeTerms = L("我已阅读并同意《Nexio课程表隐私政策》", "I have read and agree to the Nexio Schedule Privacy Policy", "我已閱讀並同意《Nexio課程表隱私權政策》", "我已閱讀並同意《Nexio課程表私隱政策》", "『Nexio 時間割プライバシーポリシー』を読み、同意しました")
 
     // ---- 位置服务 ----
     val locationTitle = L("位置服务", "Location services", "位置服務", "位置服務", "位置情報サービス")
@@ -39,7 +42,7 @@ object OnboardingStr {
         "位置信息，仅用于在今日页与课程表页显示当前城市的天气和天气预警。\n点击继续以授予权限",
         "Location is used only to show the weather and weather alerts for your city on the Today page and the timetable top bar.\nTap Continue to grant permission",
         "位置資訊，僅用於在今日頁與課程表頁顯示目前城市的天氣和天氣警報。\n點擊繼續以授予權限",
-        "位置資訊，僅用於在今日頁與課程表頁顯示目前城市的天氣和天氣警告。\n點擊繼續以授予權限",
+        "位置資訊，僅用於在今日頁與課程表頁顯示目前城市的天氣和天氣警報。\n點擊繼續以授予權限",
         "位置情報は、今日ページと時間割ページに現在の都市の天気と気象警報を表示するためだけに使用します。\n続行をタップして権限を許可してください",
     )
 

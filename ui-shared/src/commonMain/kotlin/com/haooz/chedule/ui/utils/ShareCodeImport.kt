@@ -117,13 +117,13 @@ object ShareCodeImport {
             }
             if (text.isBlank()) throw IllegalStateException(L("未获取到课程数据", "No course data received", "未獲取到課程資料", "未獲取到課程數據", "授業データを取得できませんでした")())
             val envelope = runCatching { parseJsonObject(text) }.getOrNull()
-                ?: throw IllegalStateException(L("星链课表响应格式无效", "Invalid StarLink response format", "星鏈課表響應格式無效", "星鏈課表響應格式無效", "星链時間割のレスポンス形式が無効です")())
+                ?: throw IllegalStateException(L("星链课表响应格式无效", "Invalid StarLink response format", "星鏈課表響應格式無效", "星鏈課表響應格式無效", "StarLink 時間割のレスポンス形式が無効です")())
             val data = envelope.optJsonObject("data")
                 ?: throw IllegalStateException(L("未获取到课程数据", "No course data received", "未獲取到課程資料", "未獲取到課程數據", "授業データを取得できませんでした")())
             val rawCourses = data.optJsonArray("courses").orEmpty().mapCourses()
                 .map { c ->
                     ThirdPartyCourse(
-                        name = c.name.takeIf { it.isNotBlank() } ?: L("未命名课程", "Unnamed course", "未命名課程", "未命名課程", "名前のない授業")(),
+                        name = c.name.takeIf { it.isNotBlank() } ?: L("未命名课程", "Unnamed course", "未命名課程", "未命名課程", "名称未設定の授業")(),
                         teacher = c.teacher.takeIf { it.isNotBlank() && it != "无" } ?: L("未知教师", "Unknown teacher", "未知教師", "未知教師", "担当教員不明")(),
                         position = c.location
                             .removePrefix("@")
@@ -172,11 +172,11 @@ object ShareCodeImport {
     private suspend fun importWakeUp(code: String): ThirdPartySharePayload {
         val scriptFile = ScriptRepository(ScriptRepository.getRepoUrl())
             .ensureScript(ExtractedShareTools.GLOBAL_TOOLS_RESOURCE, ExtractedShareTools.WAKEUP_JS)
-            ?: throw IllegalStateException(L("WakeUp 适配脚本下载失败，请检查网络后重试", "Failed to download the WakeUp adapter script. Check your network and try again.", "WakeUp 適配指令碼下載失敗，請檢查網路後重試", "WakeUp 適配腳本下載失敗，請檢查網絡後重試", "WakeUp 対応スクリプトのダウンロードに失敗しました。ネットワークを確認して再試行してください")())
+            ?: throw IllegalStateException(L("WakeUp 适配脚本下载失败，请检查网络后重试", "Failed to download the WakeUp adapter script. Check your network and try again.", "WakeUp 適配腳本下載失敗，請檢查網路後重試", "WakeUp 適配腳本下載失敗，請檢查網絡後重試", "WakeUp 対応スクリプトのダウンロードに失敗しました。ネットワークを確認して再試行してください")())
         val script = scriptFile.readText()
-        if (script.isBlank()) throw IllegalStateException(L("WakeUp 适配脚本为空", "The WakeUp adapter script is empty.", "WakeUp 適配指令碼為空", "WakeUp 適配腳本為空", "WakeUp 対応スクリプトが空です")())
+        if (script.isBlank()) throw IllegalStateException(L("WakeUp 适配脚本为空", "The WakeUp adapter script is empty.", "WakeUp 適配腳本為空", "WakeUp 適配腳本為空", "WakeUp 対応スクリプトが空です")())
         val runner = wakeUpRunner
-            ?: throw IllegalStateException(L("当前平台不支持 WakeUp 导入", "WakeUp import is not supported on this platform", "當前平臺不支援 WakeUp 匯入", "當前平台不支持 WakeUp 導入", "このプラットフォームでは WakeUp 読み込みに対応していません")())
+            ?: throw IllegalStateException(L("当前平台不支持 WakeUp 导入", "WakeUp import is not supported on this platform", "當前平台不支援 WakeUp 匯入", "當前平台不支持 WakeUp 導入", "このプラットフォームでは WakeUp インポートに対応していません")())
         return runner(code, script)
     }
 

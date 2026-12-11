@@ -39,7 +39,7 @@ object TeachingWeekReorganization {
         rules: List<TeachingWeekReorganizationRule>,
         totalWeeks: Int,
     ): String? {
-        if (totalWeeks <= 0) return displayText("当前课表总周数无效", "Invalid total weeks for the current schedule", "目前課程表總週數無效", "現時課程表總週數無效", "現在の時間割の総週数が無効です")
+        if (totalWeeks <= 0) return displayText("当前课表总周数无效", "Invalid total weeks for the current schedule", "目前課表總週數無效", "現時課表總週數無效", "現在の時間割の総週数が無効です")
         var compressedWeeks = 0L
         var previousSpanEnd = Long.MIN_VALUE
         val ordered = rules.sortedBy { it.firstOriginalWeek }
@@ -48,18 +48,18 @@ object TeachingWeekReorganization {
                 rule.firstEndWeekday !in 1..6 || rule.firstStartWeekday != 1 ||
                 rule.secondEndWeekday != 7 || rule.secondStartWeekday !in 2..7
             ) {
-                return displayText("第一段须从星期一开始，第二段须延续到星期日", "The first segment must start on Monday and the second must end on Sunday", "第一段須從星期一開始，第二段須延續到星期日", "第一段須從星期一開始，第二段須延續到星期日", "最初の期間は月曜日から始め、2 番目の期間は日曜日まで継続してください")
+                return displayText("第一段须从星期一开始，第二段须延续到星期日", "The first segment must start on Monday and the second must end on Sunday", "第一段須從星期一開始，第二段須延續到星期日", "第一段須從星期一開始，第二段須延續到星期日", "前半は月曜から始まり、後半は日曜まで続く必要があります")
             }
             if (rule.secondOriginalWeek <= rule.firstOriginalWeek) {
-                return displayText("第二段原始周必须晚于第一段", "The second segment's original week must be later than the first", "第二段原始週必須晚於第一段", "第二段原始週必須晚於第一段", "2 番目の区間の元の週は 1 番目より後である必要があります")
+                return displayText("第二段原始周必须晚于第一段", "The second segment's original week must be later than the first", "第二段原始週必須晚於第一段", "第二段原始週必須晚於第一段", "後半の元の週は前半より後である必要があります")
             }
             if (rule.secondStartWeekday != rule.firstEndWeekday + 1) {
-                return displayText("两段星期必须连续组成完整教学周", "The two segments must join into one continuous teaching week", "兩段星期必須連續組成完整教學週", "兩段星期必須連續組成完整教學週", "2つの期間は連続して完全な教授週を構成する必要があります")
+                return displayText("两段星期必须连续组成完整教学周", "The two segments must join into one continuous teaching week", "兩段星期必須連續組成完整教學週", "兩段星期必須連續組成完整教學週", "前後の2つの期間は連続して完全な授業週を構成する必要があります")
             }
 
             val targetWeek = rule.firstOriginalWeek.toLong() - compressedWeeks
             if (targetWeek !in 1L..totalWeeks.toLong()) {
-                return displayText("重组后的教学周超出当前课表总周数", "The reorganized teaching week exceeds the schedule's total weeks", "重組後的教學週超出目前課程表總週數", "重組後的教學週超出現時課程表總週數", "再編成後の授業週が現在の時間割の総週数を超えています")
+                return displayText("重组后的教学周超出当前课表总周数", "The reorganized teaching week exceeds the schedule's total weeks", "重組後的教學週超出目前課表總週數", "重組後的教學週超出現時課表總週數", "再編成後の授業週が現在の時間割の総週数を超えています")
             }
 
             val spanStart = (rule.firstOriginalWeek.toLong() - 1L) * 7L
@@ -79,12 +79,12 @@ object TeachingWeekReorganization {
         changedRule: TeachingWeekReorganizationRule,
         totalWeeks: Int,
     ): String? {
-        if (totalWeeks <= 0) return displayText("当前课表总周数无效", "Invalid total weeks for the current schedule", "目前課程表總週數無效", "現時課程表總週數無效", "現在の時間割の総週数が無効です")
+        if (totalWeeks <= 0) return displayText("当前课表总周数无效", "Invalid total weeks for the current schedule", "目前課表總週數無效", "現時課表總週數無效", "現在の時間割の総週数が無効です")
         validationError(updatedRules, Int.MAX_VALUE)?.let { return it }
         val changedTeachingWeek = teachingWeekForRule(changedRule, updatedRules)
-            ?: return displayText("找不到当前编辑的教学周规则", "Cannot find the teaching-week rule being edited", "找不到目前編輯的教學週規則", "找不到目前編輯的教學週規則", "現在編集している教授週の規則が見つかりません")
+            ?: return displayText("找不到当前编辑的教学周规则", "Cannot find the teaching-week rule being edited", "找不到目前編輯的教學週規則", "找不到目前編輯的教學週規則", "現在編集している授業週のルールが見つかりません")
         if (changedTeachingWeek !in 1L..totalWeeks.toLong()) {
-            return displayText("当前编辑的重组教学周超出课表总周数", "The edited reorganized teaching week exceeds the schedule's total weeks", "目前編輯的重組教學週超出課表總週數", "目前編輯的重組教學週超出課表總週數", "現在編集している再編成教授週が、時間割の総週数を超えています")
+            return displayText("当前编辑的重组教学周超出课表总周数", "The edited reorganized teaching week exceeds the schedule's total weeks", "目前編輯的重組教學週超出課表總週數", "目前編輯的重組教學週超出課表總週數", "現在編集している再編成後の授業週が、時間割の総週数を超えています")
         }
         val newlyOutOfRange = updatedRules.firstOrNull { rule ->
             val teachingWeek = teachingWeekForRule(rule, updatedRules) ?: return@firstOrNull true

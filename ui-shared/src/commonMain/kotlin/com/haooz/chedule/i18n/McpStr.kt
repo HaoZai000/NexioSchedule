@@ -9,9 +9,9 @@ object McpStr {
 
     val localSection = L("本地 MCP", "Local MCP", "本機 MCP", "本機 MCP", "ローカル MCP")
 
-    val enable = L("开启 MCP 服务", "Enable MCP service", "開啟 MCP 服務", "開啓 MCP 服務", "MCP サービスを有効にする")
+    val enable = L("开启 MCP 服务", "Enable MCP service", "開啟 MCP 服務", "開啟 MCP 服務", "MCP サービスを有効にする")
     val enableOn = L("运行中，可在 AI 助手中添加", "Running — ready to add in your AI assistant", "執行中，可在 AI 助手中新增", "運行中，可在 AI 助手中添加", "動作中。AI アシスタントから追加できます")
-    val enableOff = L("关闭时不会启动服务与常驻通知", "When off, neither the service nor its persistent notification runs", "關閉時不會啟動服務與常駐通知", "關閉時不會啓動服務與常駐通知", "オフの場合、サービスと常駐通知は起動しません")
+    val enableOff = L("关闭时不会启动服务与常驻通知", "When off, neither the service nor its persistent notification runs", "關閉時不會啟動服務與常駐通知", "關閉時不會啟動服務與常駐通知", "オフの場合、サービスと常駐通知は起動しません")
     val unsupported = L("当前平台暂不支持本地 MCP 服务，仅 Android 可用", "Local MCP service is currently Android-only", "目前平台暫不支援本機 MCP 服務，僅 Android 可用", "現時平台暫不支援本機 MCP 服務，僅 Android 可用", "現在のプラットフォームではローカル MCP サービスはまだサポートされていません。Android のみ利用可能です。")
 
     val serverAddress = L("服务器地址", "Server URL", "伺服器地址", "伺服器地址", "サーバーアドレス")
@@ -23,7 +23,7 @@ object McpStr {
 
     // ---- 云端 MCP ----
     val cloudSection = L("云端 MCP", "Cloud MCP", "雲端 MCP", "雲端 MCP", "クラウド MCP")
-    val cloudEnable = L("启用云端连接", "Enable cloud connection", "啟用雲端連線", "啓用雲端連線", "クラウド接続を有効にする")
+    val cloudEnable = L("启用云端连接", "Enable cloud connection", "啟用雲端連線", "啟用雲端連接", "クラウド接続を有効にする")
     val cloudEnableHint = L(
         "允许本机访问已配置的服务器",
         "Allows this device to access your configured server",
@@ -37,7 +37,7 @@ object McpStr {
     val testIdle = L("尚未测试", "Not tested yet", "尚未測試", "尚未測試", "未テスト")
     val testing = L("测试中…", "Testing…", "測試中…", "測試中…", "テスト中…")
     val working = L("处理中…", "Working…", "處理中…", "處理中…", "処理中…")
-    val cloudReady = L("连接正常 · 云端版本 %d · %s", "Connected · cloud revision %d · %s", "連線正常 · 雲端版本 %d · %s", "連線正常 · 雲端版本 %d · %s", "接続正常 · クラウド版 %d · %s")
+    val cloudReady = L("连接正常 · 云端版本 %d · %s", "Connected · cloud revision %d · %s", "連線正常 · 雲端版本 %d · %s", "連接正常 · 雲端版本 %d · %s", "接続正常 · クラウド版 %d · %s")
     val hasSchedule = L("已有课表", "Schedule available", "已有課表", "已有課表", "時間割あり")
     val emptySchedule = L("云端为空", "Cloud is empty", "雲端為空", "雲端為空", "クラウドは空です")
     val upload = L("上传当前课表", "Upload current schedule", "上傳目前課表", "上傳目前課表", "現在の時間割をアップロード")
@@ -70,13 +70,13 @@ object McpStr {
         "操作失败，请检查连接、Token 或云端版本后重试",
         "Operation failed. Check the connection, token or cloud revision",
         "操作失敗，請檢查連線、Token 或雲端版本後重試",
-        "操作失敗，請檢查連線、Token 或雲端版本後重試",
+        "操作失敗，請檢查連接、Token 或雲端版本後重試",
         "操作に失敗しました。接続・トークン・クラウド版を確認して再試行してください",
     )
 
     val howToSection = L("在超级小爱中接入", "Add to Super Xiao AI", "在超級小愛中接入", "在超級小愛中接入", "スーパー小愛に連携")
     val steps = listOf(
-        L("打开设置 → 小米澎湃 AI → 超级小爱 → MCP 服务 → 开启MCP 服务", "Open Settings → HyperOS AI → Xiao AI → MCP services → Open MCP services", "開啟設定 → 小米澎湃 AI → 超級小愛 → MCP 服務 → 開啟MCP 服務", "打開設定 → 小米澎湃 AI → 超級小愛 → MCP 服務 → 開啓MCP 服務", "設定 → Xiaomi HyperOS AI → スーパー小愛 → MCP サービス → MCP サービスをオンにする"),
+        L("打开设置 → 小米澎湃 AI → 超级小爱 → MCP 服务 → 开启MCP 服务", "Open Settings → HyperOS AI → Xiao AI → MCP services → Open MCP services", "開啟設定 → 小米澎湃 AI → 超級小愛 → MCP 服務 → 開啟MCP 服務", "打開設定 → 小米澎湃 AI → 超級小愛 → MCP 服務 → 開啟MCP 服務", "設定 → Xiaomi HyperOS AI → スーパー小愛 → MCP サービス → MCP サービスをオンにする"),
         L("点右上角「+」，名称随意填写", "Tap + in the top-right corner and name it anything", "點右上角「+」，名稱隨意填寫", "點右上角「+」，名稱隨意填寫", "右上の「+」をタップし、名前は自由に入力してください"),
         L("服务器地址填写上方地址；如果设置了 Token 就填同一个值", "Paste the URL above; enter the same token if you set one", "伺服器地址填寫上方地址；如果設定了 Token 就填同一個值", "伺服器地址填寫上方地址；如果設定了 Token 就填同一個值", "サーバーアドレスには上の URL を入力。Token を設定した場合は同じ値を入力してください"),
         L("保存后对「专家」小爱提问需求即可", "After saving, simply ask Xiao Ai in Expert Mode for your request", "儲存後對「專家」小愛提問需求即可", "保存後對「專家」小愛提問需求即可", "保存後、「エキスパート」モードの小愛にやりたいことを聞くだけです"),

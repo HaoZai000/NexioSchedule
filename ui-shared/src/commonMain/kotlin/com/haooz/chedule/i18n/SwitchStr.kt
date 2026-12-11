@@ -3,7 +3,7 @@ package com.haooz.chedule.i18n
 /** 切换课表 / 课程管理 / 排班模式相关页面文案 */
 object SwitchStr {
     // 中文侧与 core CourseRepository.DEFAULT_FOLDER_NAME 逐字一致。
-    val defaultFolderName = L("默认文件夹", "Default folder", "預設資料夾", "默認資料夾", "既定のフォルダ")
+    val defaultFolderName = L("默认文件夹", "Default folder", "預設資料夾", "預設資料夾", "デフォルトのフォルダー")
 
     // —— 切换课表（列表与标题） ——
     val editSchedule = L("编辑课表", "Edit Schedule", "編輯課表", "編輯課表", "時間割を編集")
@@ -21,8 +21,8 @@ object SwitchStr {
     val newFolder = L("新建文件夹", "New Folder", "新建資料夾", "新建資料夾", "新しいフォルダー")
     val folderNameLabel = L("文件夹名称", "Folder Name", "資料夾名稱", "資料夾名稱", "フォルダー名")
     val renameFolder = L("重命名文件夹", "Rename Folder", "重新命名資料夾", "重命名資料夾", "フォルダーの名前を変更")
-    val duplicateFolder = L("已存在同名文件夹", "A folder with this name already exists", "已存在同名資料夾", "已存在同名資料夾", "同じ名前のフォルダが既に存在します")
-    val folder = L("文件夹", "Folder", "資料夾", "資料夾", "フォルダ")
+    val duplicateFolder = L("已存在同名文件夹", "A folder with this name already exists", "已存在同名資料夾", "已存在同名資料夾", "同じ名前のフォルダーがすでに存在します")
+    val folder = L("文件夹", "Folder", "資料夾", "資料夾", "フォルダー")
     val folderEmpty = L("文件夹内暂无课表", "No schedules in this folder", "資料夾內暫無課表", "資料夾內暫無課表", "このフォルダーには時間割がありません")
     val scheduleCountN = L("%d 个课表", "%d schedules", "%d 個課表", "%d 個課表", "%d 件の時間割")
 
@@ -48,7 +48,7 @@ object SwitchStr {
 
     // —— 移动到 ——
     val moveTo = L("移动到", "Move To", "移動到", "移動到", "移動先")
-    val moveSelectedCount = L("已选中 %d 个课表", "%d schedules selected", "已選中 %d 個課表", "已選中 %d 個課表", "%d個の時間割を選択しました")
+    val moveSelectedCount = L("已选中 %d 个课表", "%d schedules selected", "已選中 %d 個課表", "已選中 %d 個課表", "%d 件の時間割を選択しました")
     val moveToRoot = L("移出文件夹，回到根目录", "Remove from folder and move to root", "移出資料夾，回到根目錄", "移出資料夾，回到根目錄", "フォルダーから出してルートに移動")
 
     // —— 课程管理 ——
@@ -59,7 +59,7 @@ object SwitchStr {
     val newCourse = L("新建课程", "New Course", "新建課程", "新建課程", "授業を新規作成")
     val courseNameLabel = L("课程名称", "Course Name", "課程名稱", "課程名稱", "授業名")
     val courseColor = L("课程颜色", "Course Color", "課程顏色", "課程顏色", "授業の色")
-    val customColor = L("自定义颜色", "Custom color", "自定義顏色", "自定義顏色", "カスタムカラー")
+    val customColor = L("自定义颜色", "Custom color", "自訂顏色", "自訂顏色", "カスタムカラー")
     val selectColor = L("选择颜色", "Select Color", "選擇顏色", "選擇顏色", "色を選択")
     val duplicateCourse = L("已存在同名课程", "A course with this name already exists", "已存在同名課程", "已存在同名課程", "同名の授業がすでに存在します")
     val deleteCourse = L("删除课程", "Delete Course", "刪除課程", "刪除課程", "授業を削除")

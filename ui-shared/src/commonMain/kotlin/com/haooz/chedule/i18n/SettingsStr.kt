@@ -10,26 +10,26 @@ object SettingsStr {
     // ---- 基本设置总览卡片 ----
     val scheduleSettings = L("课表管理", "Schedule Management", "課表管理", "課表管理", "時間割の管理")
     /** 折叠态摘要：开始上课日期 · 当前周 / 总周数 */
-    val scheduleSettingsSummary = L("%s · 第%d周 / 共%d周", "%s · Week %d / %d weeks", "%s · 第%d周 / 共%d周", "%s · 第%d周 / 共%d周", "%s · 第%d週 / 全%d週")
+    val scheduleSettingsSummary = L("%s · 第%d周 / 共%d周", "%s · Week %d / %d weeks", "%s · 第%d週 / 共%d週", "%s · 第%d週 / 共%d週", "%s · 第%d週 / 全%d週")
     /** 未开学 / 放假中：当前周换成状态文案 */
-    val scheduleSettingsIdleSummary = L("%s · %s / 共%d周", "%s · %s / %d weeks", "%s · %s / 共%d周", "%s · %s / 共%d周", "%s · %s / 全%d週")
+    val scheduleSettingsIdleSummary = L("%s · %s / 共%d周", "%s · %s / %d weeks", "%s · %s / 共%d週", "%s · %s / 共%d週", "%s · %s / 全%d週")
     val selectCompareSchedules = L("选择对比课表", "Schedules to Compare", "選擇對比課表", "選擇對比課表", "比較する時間割を選択")
     /** 导入 / 导出合并页入口。 */
     val importExport: L10n get() = ChromeStr.importExport
 
     // ---- 学期与周次 ----
     val startDate = L("开始上课日期", "Semester Start Date", "開始上課日期", "開始上課日期", "授業開始日")
-    val currentWeek = L("当前周数", "Current Week", "當前週數", "當前週數", "現在の週番号")
+    val currentWeek = L("当前周数", "Current Week", "當前週數", "當前週數", "現在の週")
     val notStarted = L("未开始", "Not started", "未開始", "未開始", "未開始")
     val onBreak = L("放假中", "On break", "放假中", "放假中", "休暇中")
     val totalWeeksTitle = L("本学期总周数", "Total Weeks", "本學期總週數", "本學期總週數", "今学期の総週数")
-    val totalWeeksValue = L("共%d周", "%d weeks in total", "共%d周", "共%d周", "全%d週")
+    val totalWeeksValue = L("共%d周", "%d weeks in total", "共%d週", "共%d週", "全%d週")
     val smartWeekend = L("智能显示周末", "Smart Weekend Display", "智慧顯示週末", "智能顯示週末", "週末をスマートに表示")
-    val smartWeekendSummary = L("开启后隐藏无课的周六日", "Hide weekends with no classes when enabled", "開啟後隱藏無課的週六日", "開啓後隱藏無課的週六日", "オンにすると、授業のない土曜・日曜を非表示にします")
+    val smartWeekendSummary = L("开启后隐藏无课的周六日", "Hide weekends with no classes when enabled", "開啟後隱藏無課的週六日", "開啟後隱藏無課的週六日", "オンにすると、授業のない土曜・日曜を非表示にします")
     val showNonCurrentWeek = L("显示非本周课程", "Show Courses from Other Weeks", "顯示非本週課程", "顯示非本週課程", "他の週の授業を表示")
     val yearN = L("%d年", "%d", "%d年", "%d年", "%d年")
     val monthN = L("%d月", "%d", "%d月", "%d月", "%d月")
-    val selectCurrentWeek = L("选择当前周次", "Select Current Week", "選擇當前周次", "選擇當前周次", "現在の週を選択")
+    val selectCurrentWeek = L("选择当前周次", "Select Current Week", "選擇當前週次", "選擇當前週次", "現在の週を選択")
     val selectTotalWeeks = L("选择学期总周数", "Select Total Weeks", "選擇學期總週數", "選擇學期總週數", "学期の総週数を選択")
 
     // ---- 课程时间 ----
@@ -39,11 +39,11 @@ object SettingsStr {
     // ---- 特色功能 ----
     val courseReminder = L("课程提醒", "Course Reminders", "課程提醒", "課程提醒", "授業リマインダー")
     val courseReminderSummary = L("课前提醒、次日课程提醒", "Before-class and next-day reminders", "課前提醒、次日課程提醒", "課前提醒、次日課程提醒", "授業前リマインダーと翌日の授業リマインダー")
-    val holidayAndWorkswap = L("节假日与调休", "Holidays & Adjusted Workdays", "節假日與調休", "節假日與調休", "祝日と振替休日")
-    val homeScreenWidget = L("桌面小部件", "Widgets", "桌面小部件", "桌面小部件", "ホーム画面ウィジェット")
+    val holidayAndWorkswap = L("节假日与调休", "Holidays & Adjusted Workdays", "節假日與調休", "節假日與調休", "休日と振替出勤日")
+    val homeScreenWidget = L("桌面小部件", "Widgets", "桌面小工具", "桌面小工具", "ホーム画面ウィジェット")
     val aiFeatures = L("AI 功能", "AI Features", "AI 功能", "AI 功能", "AI 機能")
     val shiftMode = L("排班模式", "Shift Mode", "排班模式", "排班模式", "シフトモード")
-    val shiftModeSummary = L("同时对比多个课表的排班情况", "Compare shifts across multiple schedules at once", "同時對比多個課表的排班情況", "同時對比多個課表的排班情況", "複数の時間割の編成を一度に比較できます")
+    val shiftModeSummary = L("同时对比多个课表的排班情况", "Compare shifts across multiple schedules at once", "同時對比多個課表的排班情況", "同時對比多個課表的排班情況", "複数の時間割のシフトを一度に比較できます")
     val enterShiftMode = L("进入排班模式", "Enter Shift Mode", "進入排班模式", "進入排班模式", "シフトモードに入る")
     val enterShiftModeSummary = L("将切换到排班课表模式，可同时对比多个课表的排班情况。确定进入？", "Switch to shift schedule mode to compare shifts across multiple schedules at once. Continue?", "將切換到排班課表模式，可同時比對多個課表的排班情況。確定進入嗎？", "將切換到排班課表模式，可同時對比多個課表的排班情況。確定進入？", "シフト時間割モードに切り替えます。複数の時間割のシフトを同時に比較できます。続けますか？")
     val exitShiftMode = L("退出排班模式", "Exit Shift Mode", "退出排班模式", "退出排班模式", "シフトモードを終了")
@@ -52,9 +52,9 @@ object SettingsStr {
     val scheduleBackup = L("备份与同步", "Backup & Sync", "備份與同步", "備份與同步", "バックアップと同期")
 
     // ---- 开启新学期 ----
-    val newSemester = L("开启新学期", "Start New Semester", "開啟新學期", "開啓新學期", "新学期を開始")
+    val newSemester = L("开启新学期", "Start New Semester", "開啟新學期", "開啟新學期", "新学期を開始")
     val newSemesterSummary = L("复用当前课表设置，创建空课程的新课表", "Create an empty schedule reusing current settings", "複用當前課表設定，建立空課程的新課表", "複用當前課表設定，創建空課程的新課表", "現在の時間割設定を再利用して、授業が空の新しい時間割を作成します")
-    val newSemesterDialogSummary = L("将复用当前课表的所有设置数据，创建一个清空课程的新课表", "Reuses all settings from the current schedule to create a new one with no courses", "將沿用目前課程表的所有設定資料，建立一個清空課程的新課程表", "將沿用現時課程表的所有設定資料，建立一個清空課程的新課程表", "現在の時間割の設定をすべて引き継ぎ、授業を空にした新しい時間割を作成します")
+    val newSemesterDialogSummary = L("将复用当前课表的所有设置数据，创建一个清空课程的新课表", "Reuses all settings from the current schedule to create a new one with no courses", "將沿用目前課表的所有設定資料，建立一個清空課程的新課表", "將沿用現時課表的所有設定資料，建立一個清空課程的新課表", "現在の時間割の設定をすべて引き継ぎ、授業を空にした新しい時間割を作成します")
     val newScheduleNameLabel = L("新课表名称", "New Schedule Name", "新課表名稱", "新課表名稱", "新しい時間割の名前")
     val create = L("创建", "Create", "建立", "創建", "作成")
     val emptyNameToast = L("请输入课表名称", "Please enter a schedule name", "請輸入課表名稱", "請輸入課表名稱", "時間割名を入力してください")

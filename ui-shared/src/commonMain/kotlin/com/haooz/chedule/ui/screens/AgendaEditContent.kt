@@ -328,7 +328,7 @@ internal fun agendaRepeatDaysText(days: List<Int>): String {
 }
 
 internal fun agendaWeekdayLabel(dayOfWeek: Int): String =
-    AgendaStr.weekdayPrefix() + CourseEditStr.dayLabels[(dayOfWeek - 1).coerceIn(0, 6)]()
+    CourseEditStr.weekDayN(CourseEditStr.dayLabels[(dayOfWeek - 1).coerceIn(0, 6)]())
 
 internal fun agendaRepeatOrdinalText(ordinal: Int): String = when (ordinal) {
     AgendaRepeat.ORDINAL_LAST -> AgendaStr.repeatOrdinalLast()

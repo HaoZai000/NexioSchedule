@@ -8,7 +8,7 @@ object PreferenceStr {
     val currentLocationNone = L("当前定位：未获取", "Current location: not acquired", "當前定位：未獲取", "當前定位：未獲取", "現在の位置情報：未取得")
     val lastLocationS = L("上次定位：%s", "Last location: %s", "上次定位：%s", "上次定位：%s", "前回の位置情報：%s")
     val weatherNeedsLocation =
-        L("未获取定位，开启定位权限后显示天气", "Location unavailable. Enable location permission to show weather", "未獲取定位，開啟定位許可權後顯示天氣", "未獲取定位，開啓定位權限後顯示天氣", "位置情報を取得できません。位置情報権限を有効にすると天気が表示されます")
+        L("未获取定位，开启定位权限后显示天气", "Location unavailable. Enable location permission to show weather", "未獲取定位，開啟定位權限後顯示天氣", "未獲取定位，開啟定位權限後顯示天氣", "位置情報を取得できません。位置情報権限を有効にすると天気が表示されます")
 
     // 外观
     val lightMode = L("浅色模式", "Light Mode", "淺色模式", "淺色模式", "ライトモード")
@@ -24,9 +24,9 @@ object PreferenceStr {
     val glassTexture = L("玻璃质感", "Glass", "玻璃質感", "玻璃質感", "ガラス")
     // 顶栏渐进模糊的两种实现：默认样式走 AGSL 逐像素渐变，COUI 样式走两遍可变半径高斯
     val progressiveBlurStyle = L("渐进模糊样式", "Progressive Blur Style", "漸進模糊樣式", "漸進模糊樣式", "段階的ぼかしスタイル")
-    val progressiveBlurStyleDefault = L("默认样式", "Default", "預設樣式", "默認樣式", "既定のスタイル")
+    val progressiveBlurStyleDefault = L("默认样式", "Default", "預設樣式", "預設樣式", "デフォルトのスタイル")
     val progressiveBlurStyleCoui = L("COUI 样式", "COUI Style", "COUI 樣式", "COUI 樣式", "COUI スタイル")
-    val progressiveBlurStyleDisabled = L("无材质档下不可用", "Unavailable with No Material", "無材質檔下不可用", "無材質檔下不可用", "マテリアル効果がオフの場合は使用できません")
+    val progressiveBlurStyleDisabled = L("无材质档下不可用", "Unavailable with No Material", "無材質模式下不可用", "無材質模式下不可用", "マテリアル効果がオフの場合は使用できません")
     val superIslandGlow = L("小米超级岛光效", "Xiaomi Super Island Glow", "小米超級島光效", "小米超級島光效", "Xiaomi スーパーアイランドの光効果")
     val superIslandGlowSummary =
         L("在小米超级岛展开态显示流动光效", "Show a flowing glow when Xiaomi Super Island is expanded", "在小米超級島展開態顯示流動光效", "在小米超級島展開態顯示流動光效", "Xiaomi スーパーアイランド展開時に流れる光効果を表示")
@@ -34,14 +34,14 @@ object PreferenceStr {
     // 应用设置
     val appSettings = L("应用设置", "App Settings", "應用設定", "應用設定", "アプリ設定")
     val schedule = L("课程表", "Schedule", "課程表", "課程表", "時間割")
-    val mainUiStyle = L("主界面风格", "Main UI Style", "主介面風格", "主界面風格", "メイン画面スタイル")
+    val mainUiStyle = L("主界面风格", "Main UI Style", "主介面風格", "主介面風格", "メイン画面スタイル")
     val mainUiStyleSummary =
         L("沉浸模式隐藏底部导航", "Immersive hides the bottom bar", "沉浸模式隱藏底部導覽，設定入口移到右上角選單", "沉浸模式隱藏底部導航", "イマーシブは下部ナビを隠し")
-    val mainUiStyleDefault = L("默认模式", "Default", "預設模式", "默認模式", "デフォルト")
+    val mainUiStyleDefault = L("默认模式", "Default", "預設模式", "預設模式", "デフォルト")
     val mainUiStyleImmersive = L("沉浸模式", "Immersive", "沉浸模式", "沉浸模式", "イマーシブ")
-    val defaultHomepage = L("默认首页", "Default Homepage", "預設首頁", "默認首頁", "デフォルトのホームページ")
+    val defaultHomepage = L("默认首页", "Default Homepage", "預設首頁", "預設首頁", "デフォルトのホームページ")
     val defaultHomepageSummary =
-        L("首次启动时默认显示的页面", "The page shown by default on first launch", "首次啟動時預設顯示的頁面", "首次啓動時默認顯示的頁面", "初回起動時に既定で表示されるページ")
+        L("首次启动时默认显示的页面", "The page shown by default on first launch", "首次啟動時預設顯示的頁面", "首次啟動時預設顯示的頁面", "初回起動時にデフォルトで表示されるページ")
     val predictiveBack = L("预测性返回动画", "Predictive Back Animation", "預測性返回動畫", "預測性返回動畫", "予測型戻るアニメーション")
     val predictiveBackSummary =
         L("返回进度实时跟随手指的动画", "The animation that follows your finger during the back gesture", "返回進度即時跟隨手指的動畫", "返回進度實時跟隨手指的動畫", "戻る進捗が指にリアルタイムで追従するアニメーション")
@@ -57,12 +57,12 @@ object PreferenceStr {
 
     // 数据源
     val dataSources = L("数据源", "Data Sources", "資料來源", "數據源", "データソース")
-    val eduRepoSource = L("教务数据仓库源", "Academic Data Repo Source", "教務資料倉儲源", "教務數據倉庫源", "教務データリポジトリのソース")
+    val eduRepoSource = L("教务数据仓库源", "Academic Data Repo Source", "教務資料倉庫源", "教務數據倉庫源", "学務データリポジトリのソース")
     val eduRepoSourceSummary =
         L("更新教务系统数据源的仓库", "Repository for updating the academic system data source", "更新教務系統資料來源的倉庫", "更新教務系統數據源的倉庫", "学務システムのデータソースを更新するリポジトリ")
     val weatherDataSource = L("天气数据源", "Weather Data Source", "天氣資料來源", "天氣數據源", "天気データソース")
     val stateCouncil = L("国务院", "State Council", "國務院", "國務院", "国務院")
-    val holidayDataSource = L("节假日数据源", "Holiday Data Source", "節假日資料來源", "節假日數據源", "祝日データソース")
+    val holidayDataSource = L("节假日数据源", "Holiday Data Source", "節假日資料來源", "節假日數據源", "休日データソース")
     val holidayDataSourceSummary =
-        L("假期与调休安排的获取来源", "Source for holiday and adjusted workday arrangements", "假期與調休安排的獲取來源", "假期與調休安排的獲取來源", "祝日・振替休日の情報取得元")
+        L("假期与调休安排的获取来源", "Source for holiday and adjusted workday arrangements", "假期與調休安排的獲取來源", "假期與調休安排的獲取來源", "休日・振替出勤日の情報取得元")
 }

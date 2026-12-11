@@ -171,8 +171,8 @@ enum class ThemeMode(val prefsValue: String) {
 
     val label: String
         get() = when (this) {
-            FOLLOW_WALLPAPER -> displayText("跟随壁纸", "Follow Wallpaper", "跟隨桌布", "跟隨桌布", "壁紙に追随")
-            FOLLOW_APP -> displayText("跟随应用", "Follow App", "跟隨應用程式", "跟隨應用程式", "アプリに追随")
+            FOLLOW_WALLPAPER -> displayText("跟随壁纸", "Follow Wallpaper", "跟隨桌布", "跟隨桌布", "壁紙に合わせる")
+            FOLLOW_APP -> displayText("跟随应用", "Follow App", "跟隨應用程式", "跟隨應用程式", "アプリに合わせる")
             LIGHT -> displayText("浅色模式", "Light Mode", "淺色模式", "淺色模式", "ライトモード")
             DARK -> displayText("深色模式", "Dark Mode", "深色模式", "深色模式", "ダークモード")
         }

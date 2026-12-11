@@ -54,7 +54,7 @@ object AgendaStr {
         "Delete \"%s\"? This cannot be undone.",
         "刪除「%s」？此操作無法復原。",
         "刪除「%s」？此操作無法復原。",
-        "「%s」を削除しますか？この操作は取り消せません。"
+        "「%s」を削除してもよろしいですか？この操作は取り消せません。"
     )
 
     // ── 日期显示：中文「12月4日」，英文由 [dateWithWeek] 自行拼「Dec 4」 ──
@@ -109,10 +109,10 @@ object AgendaStr {
     /** 并列日期/号数的分隔符：中文顿号、英文逗号、日文中点。 */
     val repeatListSeparator = L("、", ", ", "、", "、", "・")
 
-    val repeatOrdinalFirst = L("第一个", "1st", "第一個", "第一個", "1")
-    val repeatOrdinalSecond = L("第二个", "2nd", "第二個", "第二個", "2")
-    val repeatOrdinalThird = L("第三个", "3rd", "第三個", "第三個", "3")
-    val repeatOrdinalLast = L("最后一个", "last", "最後一個", "最後一個", "最後")
+    val repeatOrdinalFirst = L("第一个", "1st", "第一個", "第一個", "第1")
+    val repeatOrdinalSecond = L("第二个", "2nd", "第二個", "第二個", "第2")
+    val repeatOrdinalThird = L("第三个", "3rd", "第三個", "第三個", "第3")
+    val repeatOrdinalLast = L("最后一个", "last", "最後一個", "最後一個", "最終")
 
     /** 摘要模板：各语言的参数顺序统一为「间隔 → 第几个 → 星期/号数 → 日」，一次调用即可。 */
     val repeatEveryNDays = L("每 %d 天", "Every %d days", "每 %d 天", "每 %d 天", "%d 日ごと")

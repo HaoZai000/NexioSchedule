@@ -456,8 +456,8 @@ internal class EduAgentSession {
                     (timeSlots == "unknown" && (!askedTimeSlots || userTurns == 0))
                 if (blocked) {
                     timeSlotGateBlocked = true
-                    val index = beginStep(L("执行适配脚本（先确认作息）", "Running adapter script (confirm schedule first)", "執行適配腳本（先確認作息）", "執行適配腳本（先確認作息）", "アダプタースクリプトを実行中（まず時間割を確認）")())
-                    endStep(index, L("还没确认作息，先问用户", "Schedule not confirmed yet; ask the user first", "還沒確認作息，先問使用者", "還沒確認作息，先問用戶", "まだ時間割が確認されていません。先にユーザーに確認してください。")(), failed = true)
+                    val index = beginStep(L("执行适配脚本（先确认作息）", "Running adapter script (confirm schedule first)", "執行適配腳本（先確認作息）", "執行適配腳本（先確認作息）", "アダプタースクリプトを実行中（まず時間設定を確認）")())
+                    endStep(index, L("还没确认作息，先问用户", "Schedule not confirmed yet; ask the user first", "還沒確認作息，先問使用者", "還沒確認作息，先問用戶", "まだ時間設定が確認されていません。先にユーザーに確認してください。")(), failed = true)
                     return "脚本没有执行：先确认作息。timeSlots 必填（api/user/custom/unknown）；" +
                         "要用 unknown，必须先在对话里问过用户作息并拿到回答。" to null
                 }
@@ -476,13 +476,13 @@ internal class EduAgentSession {
                 )
                 val detail = when {
                     run.usableCount > 0 -> buildString {
-                        append(L("拿到 %s 门课", "Got %s courses", "取得 %s 門課", "取得 %s 門課", "%s 件の授業を取得しました")(run.usableCount))
+                        append(L("拿到 %s 门课", "Got %s courses", "取得 %s 門課", "取得 %s 門課", "%s 科目を取得しました")(run.usableCount))
                         if (run.courseCount > run.usableCount) {
                             append(L("（%s 条缺字段已跳过）", " (%s entries with missing fields skipped)", "（%s 條缺欄位已略過）", "（%s 條缺欄位已略過）", "（フィールド不足の %s 件をスキップしました）")(run.courseCount - run.usableCount))
                         }
                     }
                     !run.error.isNullOrBlank() -> run.error.orEmpty()
-                    run.courseCount > 0 -> L("解析到 %s 条，但没有一门有效", "Parsed %s entries but none is valid", "解析到 %s 筆，但沒有一筆有效", "解析到 %s 條，但沒有一條有效", "%s件を解析しましたが、有効なものがありません")(run.courseCount)
+                    run.courseCount > 0 -> L("解析到 %s 条，但没有一门有效", "Parsed %s entries but none is valid", "解析到 %s 筆，但沒有一筆有效", "解析到 %s 條，但沒有一條有效", "%s 件を解析しましたが、有効なものがありません")(run.courseCount)
                     run.toasts.isNotEmpty() -> run.toasts.last()
                     run.calls.isEmpty() -> L("脚本没有调用桥（提前结束）", "The script did not call the bridge (stopped early)", "腳本沒有呼叫橋接（提前結束）", "腳本沒有呼叫橋接（提前結束）", "スクリプトがブリッジを呼び出していません（早期終了）")()
                     else -> L("没有拿到课程", "No courses found", "沒有取得課程", "沒有取得課程", "授業が見つかりませんでした")()

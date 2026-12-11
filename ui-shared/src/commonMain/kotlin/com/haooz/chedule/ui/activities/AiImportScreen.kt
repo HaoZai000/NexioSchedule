@@ -553,11 +553,13 @@ data class SectionConfig(
     val eveningTimes: Map<Int, String>
 )
 
-/** 节次配置行前缀，用于从文本中识别并跳过（英文前缀供英文版提示词的 AI 返回格式使用） */
+/** 节次配置行前缀，用于从文本中识别并跳过（覆盖简中/繁中/英文/日文提示词的 AI 返回格式） */
 private val SECTION_CONFIG_PREFIXES = listOf(
     "上午节数", "下午节数", "晚上节数", "上午时间", "下午时间", "晚上时间",
+    "上午節數", "下午節數", "晚上節數", "上午時間", "下午時間", "晚上時間",
     "Morning sections", "Afternoon sections", "Evening sections",
-    "Morning times", "Afternoon times", "Evening times"
+    "Morning times", "Afternoon times", "Evening times",
+    "午前の時限数", "午後の時限数", "夜の時限数", "午前時刻", "午後時刻", "夜時刻"
 )
 
 /** 判断某行是否为节次配置行 */
@@ -568,7 +570,8 @@ private fun isSectionConfigLine(line: String): Boolean {
 
 /**
  * 从AI返回的文本中解析节次配置。
- * 支持 "上午节数=4"、"上午时间=1:08:00-08:45,2:08:55-09:40" 等格式；未识别到任何配置行时返回 null
+ * 支持简中/繁中/英文/日文关键字，如 "上午节数=4"、"上午節數=4"、"Morning sections=4"、"午前の時限数=4"，
+ * 以及 "上午时间=1:08:00-08:45,2:08:55-09:40" 等格式；未识别到任何配置行时返回 null
  */
 internal fun parseSectionConfig(text: String): SectionConfig? {
     var morningCount: Int? = null
@@ -586,12 +589,12 @@ internal fun parseSectionConfig(text: String): SectionConfig? {
         val key = trimmed.substring(0, eqIdx).trim()
         val value = trimmed.substring(eqIdx + 1).trim()
         when (key) {
-            "上午节数", "Morning sections" -> morningCount = value.toIntOrNull()
-            "下午节数", "Afternoon sections" -> afternoonCount = value.toIntOrNull()
-            "晚上节数", "Evening sections" -> eveningCount = value.toIntOrNull()
-            "上午时间", "Morning times" -> morningTimes = parseTimeMap(value)
-            "下午时间", "Afternoon times" -> afternoonTimes = parseTimeMap(value)
-            "晚上时间", "Evening times" -> eveningTimes = parseTimeMap(value)
+            "上午节数", "上午節數", "Morning sections", "午前の時限数" -> morningCount = value.toIntOrNull()
+            "下午节数", "下午節數", "Afternoon sections", "午後の時限数" -> afternoonCount = value.toIntOrNull()
+            "晚上节数", "晚上節數", "Evening sections", "夜の時限数" -> eveningCount = value.toIntOrNull()
+            "上午时间", "上午時間", "Morning times", "午前時刻" -> morningTimes = parseTimeMap(value)
+            "下午时间", "下午時間", "Afternoon times", "午後時刻" -> afternoonTimes = parseTimeMap(value)
+            "晚上时间", "晚上時間", "Evening times", "夜時刻" -> eveningTimes = parseTimeMap(value)
         }
     }
 

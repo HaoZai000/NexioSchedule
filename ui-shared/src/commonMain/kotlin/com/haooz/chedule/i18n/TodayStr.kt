@@ -16,7 +16,7 @@ object TodayStr {
     val conflictHeader = Lp("时间冲突 · %d 门", "Time conflict · %d course", "Time conflict · %d courses", "時間衝突 · %d 門", "時間衝突 · %d 門", "時間の重複 · %d 科目")
 
     // ── 节次时间缺省时的兜底显示 ──
-    val sectionRange = L("第%d-%d节", "Periods %d-%d", "第%d-%d節", "第%d-%d節", "第%d-%d時限")
+    val sectionRange = L("第%d-%d节", "Periods %d–%d", "第%d-%d節", "第%d-%d節", "第%d〜%d時限")
 
     // ── 跳转日期弹窗 ──
     val jumpToDate = L("跳转日期", "Jump to Date", "跳轉日期", "跳轉日期", "日付に移動")
@@ -57,7 +57,7 @@ object TodayStr {
     // ── 格言 · 底池：今天没课 ──
     val quotesNoClass: List<L10n> = listOf(
         L("今天没课，生产力也没上班", "No classes today — and your productivity is probably off duty too", "今天沒課，生產力也沒上班", "今天沒課，生產力也沒上班", "今日は授業なし、生産性もたぶん出勤していない"),
-        L("自由日？通常是废掉日的委婉说法", "A free day? Usually a polite word for a wasted one", "自由日？通常是廢掉日的委婉說法", "自由日？通常是廢掉日的委婉説法", "自由な日？たいていは無駄にした日の言い換えです"),
+        L("自由日？通常是废掉日的委婉说法", "A free day? Usually a polite word for a wasted one", "自由日？通常是廢掉日的委婉說法", "自由日？通常是廢掉日的委婉說法", "自由な日？たいていは無駄にした日の言い換えです"),
         L("别躺出褥子，明天课表会找你算账", "Don't sink too deep into the mattress — tomorrow's schedule will come collect", "別躺出褥子，明天課表會找你算賬", "別躺出褥子，明天課表會找你算賬", "布団に埋もれないで。明日の時間割がツケを取りに来ます"),
         L("没课的你：计划满满，进度零零", "Class-free you: big plans, zero progress", "沒課的你：計劃滿滿，進度零零", "沒課的你：計劃滿滿，進度零零", "授業のないあなた：予定は満杯、進捗はゼロ"),
         L("没老师催你，别把自己催崩了", "No teachers pushing you today — don't push yourself to the breaking point either", "沒老師催你，別把自己催崩了", "沒老師催你，別把自己催崩了", "今日は担当教員に急かされない。自分自身も追い詰めないで"),
@@ -83,7 +83,7 @@ object TodayStr {
         L("现在研究教室位置，那天你照样迷路", "Map out the classroom all you want — you'll still get lost", "現在研究教室位置，那天你照樣迷路", "現在研究教室位置，那天你照樣迷路", "今から教室の場所を調べまくっても、その日はやっぱり迷うよ"),
         L("多看两眼，课也不会少一节", "Stare all you want — the class count won't drop by one", "多看兩眼，課也不會少一節", "多看兩眼，課也不會少一節", "何度見ても、授業が1時限減るわけではない"),
         L("先把今天过完，比研究那天有用", "Finishing today beats studying that day", "先把今天過完，比研究那天有用", "先把今天過完，比研究那天有用", "まず今日を終わらせるほうが、あの日を研究するより役に立つ"),
-        L("课表翻得越勤，心里越慌，很科学", "The more you flip ahead, the more you panic. Very scientific", "課表翻得越勤，心裡越慌，很科學", "課表翻得越勤，心裏越慌，很科學", "時間割を何度もめくるほど心配が増す。これは科学的だよ")
+        L("课表翻得越勤，心里越慌，很科学", "The more you flip ahead, the more you panic. Very scientific", "課表翻得越勤，心裡越慌，很科學", "課表翻得越勤，心裡越慌，很科學", "時間割を何度もめくるほど心配が増す。これは科学的だよ")
     )
 
     // ── 格言 · 底池：翻到从前的日子（过去） ──
@@ -103,8 +103,8 @@ object TodayStr {
     // ── 格言 · 底池：课表残缺 ──
     val quotesScheduleBroken: List<L10n> = listOf(
         L("课有，时间没有：薛定谔的课表", "Classes exist, times don't — a Schrödinger schedule", "課有，時間沒有：薛定諤的課表", "課有，時間沒有：薛定諤的課表", "授業はある、時刻はない——まさにシュレディンガーの時間割"),
-        L("时间没填全，格言都不知怎么嘲你", "Periods or times are missing — even this quote doesn't know how to roast you", "時間沒填全，格言都不知怎麼嘲你", "時間沒填全，格言都不知怎麼嘲你", "時限や時刻が未入力だと、ことわざもどう嘲ればいいか分からない"),
-        L("去课表补一下，不然倒计时对不上", "Fill in the schedule, or neither the countdown nor the jokes will line up", "去課表補一下，不然倒計時對不上", "去課表補一下，不然倒計時對不上", "時間割を埋めておいて。じゃないとカウントダウンも冗談も噛み合わないよ"),
+        L("时间没填全，格言都不知怎么嘲你", "Periods or times are missing — even this quote doesn't know how to roast you", "時間沒填全，格言都不知怎麼嘲你", "時間沒填全，格言都不知怎麼嘲你", "時限や時刻が未入力だと、格言もどう嘲ればいいか分からない"),
+        L("去课表补一下，不然倒计时对不上", "Fill in the schedule, or neither the countdown nor the jokes will line up", "去課表補一下，不然倒數計時對不上", "去課表補一下，不然倒數計時對不上", "時間割を埋めておいて。じゃないとカウントダウンも冗談も噛み合わないよ"),
         L("时间残缺得像期末范围，先补数据", "Your times are as incomplete as a final-exam scope — fix the data first", "時間殘缺得像期末範圍，先補數據", "時間殘缺得像期末範圍，先補數據", "時刻データが期末試験の範囲みたいに欠けてます。まず補って"),
         L("课表在，起点终点不在，当代悬疑片", "The schedule is there, start and end times aren't — a modern mystery", "課表在，起點終點不在，當代懸疑片", "課表在，起點終點不在，當代懸疑片", "時間割はある、開始と終了の時刻はない。現代のミステリー映画だ"),
         L("别指望我编故事，先把上课时间写上", "Don't expect me to improvise — enter the class times first", "別指望我編故事，先把上課時間寫上", "別指望我編故事，先把上課時間寫上", "適当な話を期待しないで、まず授業時間を入力して")
@@ -115,7 +115,7 @@ object TodayStr {
         L("离上课还有点时间，够你再赖一次", "Still some time before class — enough for one more snooze", "離上課還有點時間，夠你再賴一次", "離上課還有點時間，夠你再賴一次", "授業までまだ少し時間がある、あと一度スヌーズできる"),
         L("别吃了，再吃就得用跑的了", "Stop eating, or the only way you'll make it is running", "別吃了，再吃就得用跑的了", "別吃了，再吃就得用跑的了", "もう食べるな、これ以上食べたら走るしかなくなる"),
         L("第一节课，是你和被窝的告别演出", "Today's first class is the farewell show between you and your blanket", "第一節課，是你和被窩的告別演出", "第一節課，是你和被窩的告別演出", "今日の1限目は、あなたと布団の別れのステージ"),
-        L("再看一眼床，它舍不得，课表舍得", "Take one last look at the bed — it can't let you go, but the schedule can", "再看一眼牀，它捨不得，課表捨得", "再看一眼牀，它捨不得，課表捨得", "出かける前にベッドをもう一度見て。ベッドは名残惜しいけど、時間割は平気"),
+        L("再看一眼床，它舍不得，课表舍得", "Take one last look at the bed — it can't let you go, but the schedule can", "再看一眼床，它捨不得，課表捨得", "再看一眼床，它捨不得，課表捨得", "出かける前にベッドをもう一度見て。ベッドは名残惜しいけど、時間割は平気"),
         L("还有时间？不，是还有借口", "Time left? No — excuses left", "還有時間？不，是還有藉口", "還有時間？不，是還有藉口", "まだ時間がある？違う、言い訳が残ってるだけだ"),
         L("早晨流程：醒→赖→慌→跑，稳定", "Your morning routine: wake → snooze → panic → sprint — consistently delivered", "早晨流程：醒→賴→慌→跑，穩定", "早晨流程：醒→賴→慌→跑，穩定", "朝のルーチン：起きる→二度寝→焦る→ダッシュ、毎回安定してます"),
         L("别收拾了，教室的灯不会给你打光", "Stop tidying yourself up — classroom lighting flatters no one", "別收拾了，教室的燈不會給你打光", "別收拾了，教室的燈不會給你打光", "身支度はやめて。教室のライトは誰もきれいに見せてくれないよ"),
@@ -131,14 +131,14 @@ object TodayStr {
     // ── 格言 · 底池：刚上课 ──
     val quotesInClassJust: List<L10n> = listOf(
         L("刚点完名，你的魂就开始请假了", "Roll call just ended and your mind is already calling in sick", "剛點完名，你的魂就開始請假了", "剛點完名，你的魂就開始請假了", "点呼が終わった瞬間、あなたの魂は早退届を出しました"),
-        L("课才开始，你已经在心里下课三次", "Class just started and you've mentally dismissed it three times", "課才開始，你已經在心裡下課三次", "課才開始，你已經在心裏下課三次", "授業が始まったばかりなのに、心の中ではもう3回終わってるよ"),
-        L("别急着关书，还有很久够你表演专注", "No rush to close the book — there's plenty of time left to perform focus", "別急著關書，還有很久夠你表演專注", "別急着關書，還有很久夠你表演專注", "本を閉じるのは急がなくていい、集中してるフリをする時間はまだたっぷりある"),
+        L("课才开始，你已经在心里下课三次", "Class just started and you've mentally dismissed it three times", "課才開始，你已經在心裡下課三次", "課才開始，你已經在心裡下課三次", "授業が始まったばかりなのに、心の中ではもう3回終わってるよ"),
+        L("别急着关书，还有很久够你表演专注", "No rush to close the book — there's plenty of time left to perform focus", "別急著關書，還有很久夠你表演專注", "別急著關書，還有很久夠你表演專注", "本を閉じるのは急がなくていい、集中してるフリをする時間はまだたっぷりある"),
         L("老师没讲重点，你已演完走神全套", "The teacher hasn't reached the key point and you've already performed the full spacing-out routine", "老師沒講重點，你已演完走神全套", "老師沒講重點，你已演完走神全套", "先生はまだ核心に触れていないのに、あなたはもうぼーっと一通り演じきったよ"),
         L("坐姿挺标准，就是眼神在窗外办签证", "Posture is perfect — your eyes are just applying for a visa out the window", "坐姿挺標準，就是眼神在窗外辦簽證", "坐姿挺標準，就是眼神在窗外辦簽證", "姿勢は立派。ただし目は窓の外でビザの申請中だね"),
         L("别装了，你打开书只是为了挡脸", "Drop the act — you opened the book to hide your face", "別裝了，你開啟書只是為了擋臉", "別裝了，你打開書只是為了擋臉", "芝居はやめよう。本を開いたのは顔を隠すためだけだよ"),
-        L("连着上？恭喜，你可以完整睡一觉了", "Double period? Congratulations — time for one uninterrupted nap", "連著上？恭喜，你可以完整睡一覺了", "連着上？恭喜，你可以完整睡一覺了", "連続授業？おめでとう、まとめて一眠いできる"),
+        L("连着上？恭喜，你可以完整睡一觉了", "Double period? Congratulations — time for one uninterrupted nap", "連著上？恭喜，你可以完整睡一覺了", "連著上？恭喜，你可以完整睡一覺了", "連続授業？おめでとう、まとめて一眠りできる"),
         L("刚上课就盼下课，盼头比成绩稳", "Longing for the bell the minute class starts — your hopes are steadier than your grades", "剛上課就盼下課，盼頭比成績穩", "剛上課就盼下課，盼頭比成績穩", "授業が始まった瞬間にもう終了を待ち望む——その期待は成績よりよっぽど安定してるね"),
-        L("这节要是选修，你连装都懒得装", "If this were an elective, you wouldn't even bother pretending", "這節要是選修，你連裝都懶得裝", "這節要是選修，你連裝都懶得裝", "この授業が選択科目だったら、あなたは履修するフリすらしないだろうね"),
+        L("这节要是选修，你连装都懒得装", "If this were an elective, you wouldn't even bother pretending", "這節要是選修，你連裝都懶得裝", "這節要是選修，你連裝都懶得裝", "この授業が選択科目だったら、あなたは聞いてるフリすらしないだろうね"),
         L("上课五分钟，摸鱼两小时：预算已定", "Five minutes of class, two hours of slacking — the budget is already allocated", "上課五分鐘，摸魚兩小時：預算已定", "上課五分鐘，摸魚兩小時：預算已定", "授業5分、サボり2時間——予算はもう配分済み"),
         L("第一节就耗光电，后面靠什么撑？", "Battery dead in the first period — what carries the rest? Willpower? Hilarious", "第一節就耗光電，後面靠什麼撐？", "第一節就耗光電，後面靠什麼撐？", "1時限目で電池が尽きた、あとは何で持つの？根性？笑わせんな"),
         L("老师讲的是大纲，你听的是氛围", "The teacher is teaching the syllabus; you're absorbing the vibe", "老師講的是大綱，你聽的是氛圍", "老師講的是大綱，你聽的是氛圍", "先生はシラバスを話し、あなたは雰囲気を聞いている"),
@@ -149,19 +149,19 @@ object TodayStr {
     // ── 格言 · 底池：课上中段 ──
     val quotesInClassMid: List<L10n> = listOf(
         L("过半了，你的耐心没有", "Halfway there — your patience isn't", "過半了，你的耐心沒有", "過半了，你的耐心沒有", "もう半分過ぎたよ。あなたの我慢は過ぎてないけどね"),
-        L("老师进度在走，你的倒计时在蹦迪", "The teacher's progress bar is crawling; your countdown is clubbing", "老師進度在走，你的倒計時在蹦迪", "老師進度在走，你的倒計時在蹦迪", "先生の進捗バーはのろのろ、あなたのカウントダウンはクラブで踊っている"),
+        L("老师进度在走，你的倒计时在蹦迪", "The teacher's progress bar is crawling; your countdown is clubbing", "老師進度在走，你的倒數計時在蹦迪", "老師進度在走，你的倒數計時在蹦迪", "先生の進捗バーはのろのろ、あなたのカウントダウンはクラブで踊っている"),
         L("别掐大腿了，掐完还是困", "Stop pinching your leg — you'll still be sleepy after", "別掐大腿了，掐完還是困", "別掐大腿了，掐完還是困", "太ももをつねるのはやめよう、つねっても眠いまま"),
-        L("中段的你：眼睛睁着，脑子已签退", "Mid-class you: eyes open, brain already clocked out", "中段的你：眼睛睜著，腦子已簽退", "中段的你：眼睛睜着，腦子已簽退", "授業中盤のあなた：目はあいてる、頭はもう退勤済み"),
+        L("中段的你：眼睛睁着，脑子已签退", "Mid-class you: eyes open, brain already clocked out", "中段的你：眼睛睜著，腦子已簽退", "中段的你：眼睛睜著，腦子已簽退", "授業中盤のあなた：目はあいてる、頭はもう退勤済み"),
         L("笔记记一半就画火柴人，实锤艺术家", "Halfway through your notes you started drawing stick figures — certified artist", "筆記記一半就畫火柴人，實錘藝術家", "筆記記一半就畫火柴人，實錘藝術家", "ノートの途中で棒人間を描き始めた、芸術家確定"),
         L("撑住，后面反正也听不懂（不是）", "Hang in there — you wouldn't follow the rest anyway (jk)", "撐住，後面反正也聽不懂（不是）", "撐住，後面反正也聽不懂（不是）", "頑張って。後の内容はどうせ聞き取れないけど（冗談です）"),
         L("你的专注力像流量包，早超额了", "Your focus is like a data plan — over the cap long ago", "你的專注力像流量包，早超額了", "你的專注力像流量包，早超額了", "君の集中力はデータ容量みたいに、とっくに超過してる"),
         L("别借同学笔记，借的是别人的努力", "Don't borrow a classmate's notes — that's their effort you're borrowing", "別借同學筆記，借的是別人的努力", "別借同學筆記，借的是別人的努力", "クラスメイトにノートを借りないで、借りてるのはその人の努力だよ"),
         L("这会儿还能听进去的，建议保送", "Anyone still following at this point deserves automatic admission", "這會兒還能聽進去的，建議保送", "這會兒還能聽進去的，建議保送", "この時間まだ聞いてる人は、推薦もの"),
-        L("半节课过去，人设从认真变还活着", "Half a class in, your persona has shifted from 'diligent' to 'still alive'", "半節課過去，人設從認真變還活著", "半節課過去，人設從認真變還活著", "授業も半分、あなたの人設は「真面目」から「まだ生きてる」に書き換わりました"),
+        L("半节课过去，人设从认真变还活着", "Half a class in, your persona has shifted from 'diligent' to 'still alive'", "半節課過去，人設從認真變還活著", "半節課過去，人設從認真變還活著", "授業も半分、あなたのキャラは「真面目」から「まだ生きてる」に書き換わりました"),
         L("知识左耳进右耳出，路过不打卡", "Knowledge goes in one ear and out the other — it doesn't even stop to check in", "知識左耳進右耳出，路過不打卡", "知識左耳進右耳出，路過不打卡", "知識は左耳から入って右耳へ出ていく。通りかかってもチェックインしない"),
-        L("别刷学习软件，你在教室不是图书馆", "Quit opening study apps — you're in a classroom, not performing at the library", "別刷學習軟件，你在教室不是圖書館", "別刷學習軟件，你在教室不是圖書館", "勉強アプリを開くのをやめろ。図書館で演技してるんじゃなくて、教室にいるんだから"),
+        L("别刷学习软件，你在教室不是图书馆", "Quit opening study apps — you're in a classroom, not performing at the library", "別刷學習軟體，你在教室不是圖書館", "別刷學習軟件，你在教室不是圖書館", "勉強アプリを開くのをやめろ。図書館で演技してるんじゃなくて、教室にいるんだから"),
         L("现在犯的困，都是昨晚欠的债", "The sleepiness you feel now is debt from last night", "現在犯的困，都是昨晚欠的債", "現在犯的困，都是昨晚欠的債", "今の眠気は、昨夜の借金だよ"),
-        L("提问概率在升，你的低头角度也是", "The odds of the teacher cold-calling are rising — so is your head-tilt angle", "提問概率在升，你的低頭角度也是", "提問概率在升，你的低頭角度也是", "先生が指名する確率が上がってる。あなたがうつむく角度もね")
+        L("提问概率在升，你的低头角度也是", "The odds of the teacher cold-calling are rising — so is your head-tilt angle", "提問機率在升，你的低頭角度也是", "提問概率在升，你的低頭角度也是", "先生が指名する確率が上がってる。あなたがうつむく角度もね")
     )
 
     // ── 格言 · 底池：临近下课 ──
@@ -177,14 +177,14 @@ object TodayStr {
         L("别提前收东西，老师就爱抓这个", "Don't pack up early — that's exactly what teachers love to catch", "別提前收東西，老師就愛抓這個", "別提前收東西，老師就愛抓這個", "早めに片付けないで、先生はまさにそこを狙ってる"),
         L("再撑一下，食堂不会跑，但队伍会", "Hold on a little longer — the canteen isn't going anywhere, but the queue is growing", "再撐一下，食堂不會跑，但隊伍會", "再撐一下，食堂不會跑，但隊伍會", "もう少し頑張って。食堂は逃げないけど、列は伸びる"),
         L("「认真」只是装给老师看的余光", "Your 'focus' at this point is side-eye staged for the teacher", "「認真」只是裝給老師看的餘光", "「認真」只是裝給老師看的餘光", "この時間の「本気」は、先生に見せるためのチラ見だね"),
-        L("手机在包里震，你的心比它还抖", "The phone is buzzing in your bag, and your heart is shaking harder", "手機在包裡震，你的心比它還抖", "手機在包裏震，你的心比它還抖", "スマホがカバンの中で震え、あなたの心はもっと震えている"),
+        L("手机在包里震，你的心比它还抖", "The phone is buzzing in your bag, and your heart is shaking harder", "手機在包裡震，你的心比它還抖", "手機在包裡震，你的心比它還抖", "スマホがカバンの中で震え、あなたの心はもっと震えている"),
         L("最后几分钟是考点，你在收拾书包", "The last few minutes often hold the exam points — and you're busy packing your bag", "最後幾分鐘是考點，你在收拾書包", "最後幾分鐘是考點，你在收拾書包", "最後の数分のポイントはだいたい試験に出る——君はちょうど鞄を片付けている"),
         L("拖堂是老师的特权，崩溃是你的义务", "Running over is the teacher's privilege; falling apart is your duty", "拖堂是老師的特權，崩潰是你的義務", "拖堂是老師的特權，崩潰是你的義務", "授業を延長するのは先生の特権、潰れるのはあなたの義務")
     )
 
     // ── 格言 · 底池：短课间 ──
     val quotesShortBreak: List<L10n> = listOf(
-        L("才几分钟就掏手机？格局小了", "A few short minutes and you're reaching for your phone? Think bigger", "才幾分鐘就掏手機？格局小了", "才幾分鐘就掏手機？格局小了", "たった数分でスマホを取り出す？視点が小さいよ"),
+        L("才几分钟就掏手机？格局小了", "A few short minutes and you're reaching for your phone? Think bigger", "才幾分鐘就掏手機？格局小了", "才幾分鐘就掏手機？格局小了", "たった数分でスマホを取り出す？視野が狭いよ"),
         L("接水排队都比你准备下节课久", "The queue at the water dispenser outlasts your prep for next class", "接水排隊都比你準備下節課久", "接水排隊都比你準備下節課久", "給湯器の列の方が、次の授業の準備より長く続くね"),
         L("别去走廊演风云人物了，下节课更困", "Skip the hallway fame tour — next class will be even sleepier", "別去走廊演風雲人物了，下節課更困", "別去走廊演風雲人物了，下節課更困", "廊下で活躍するのはやめよう。次の授業はもっと眠い"),
         L("课间用来补觉，不是假装社交", "Breaks are for napping, not performative socializing", "課間用來補覺，不是假裝社交", "課間用來補覺，不是假裝社交", "休憩は仮眠のためのもの、社交ごっこのためじゃない"),
@@ -213,8 +213,8 @@ object TodayStr {
         L("别把空档过成加班，累的是自己", "Don't turn a gap into overtime — you're the one who ends up exhausted", "別把空檔過成加班，累的是自己", "別把空檔過成加班，累的是自己", "空き時間を残業にしないで、最後に疲れるのは自分"),
         L("现在有多闲，下节课开场就有多狼狈", "The lazier you are now, the rougher next class will start", "現在有多閒，下節課開場就有多狼狽", "現在有多閒，下節課開場就有多狼狽", "今だらけた分、次の授業の開始がみっともなくなる"),
         L("睡有代价，玩有报应，你自己选", "Naps have a price, games have consequences — your pick", "睡有代價，玩有報應，你自己選", "睡有代價，玩有報應，你自己選", "寝るには代償があり、遊ぶには報いがある。選ぶのはあなた"),
-        L("空档是用来回血的，不是用来掉段的", "Gaps are for recovering HP, not for losing rank", "空檔是用來回血的，不是用來掉段的", "空檔是用來回血的，不是用來掉段的", "空き時間は HP を回復するためもの。ランクを落とすためじゃない"),
-        L("说好只躺十分钟，醒来天都变了", "You said just ten minutes of lying down — you woke up to different skies", "說好只躺十分鐘，醒來天都變了", "説好只躺十分鐘，醒來天都變了", "10分だけ横になるって言ったのに、起きたら空が変わってた"),
+        L("空档是用来回血的，不是用来掉段的", "Gaps are for recovering HP, not for losing rank", "空檔是用來回血的，不是用來掉段的", "空檔是用來回血的，不是用來掉段的", "空き時間は HP を回復するためのもの。ランクを落とすためじゃない"),
+        L("说好只躺十分钟，醒来天都变了", "You said just ten minutes of lying down — you woke up to different skies", "說好只躺十分鐘，醒來天都變了", "說好只躺十分鐘，醒來天都變了", "10分だけ横になるって言ったのに、起きたら空が変わってた"),
         L("别开新剧了，开了一集就是一下午", "Don't start a new show — one episode becomes a whole afternoon", "別開新劇了，開了一集就是一下午", "別開新劇了，開了一集就是一下午", "新しいドラマを始めないで。1話見たら午後が丸ごと消えるよ")
     )
 
@@ -227,10 +227,10 @@ object TodayStr {
         L("书包可以放下了，良心放不下", "The backpack can go down; your conscience can't", "書包可以放下了，良心放不下", "書包可以放下了，良心放不下", "カバンは下ろせても、良心は下ろせない"),
         L("放学不是自由，是换个地方继续焦虑", "Dismissal isn't freedom — it's anxiety with a change of venue", "放學不是自由，是換個地方繼續焦慮", "放學不是自由，是換個地方繼續焦慮", "下校は自由じゃない。場所を変えて不安を続けるだけ"),
         L("今天的知识点，一个都没办理入住", "Not a single knowledge point from today checked in", "今天的知識點，一個都沒辦理入住", "今天的知識點，一個都沒辦理入住", "今日の知識ポイントは、ひとつもチェックインしていません"),
-        L("别装充实了，你今天干了啥自己清楚", "Drop the productive act — you know exactly what you did today", "別裝充實了，你今天干了啥自己清楚", "別裝充實了，你今天干了啥自己清楚", "充実してるフリはやめて。今日何したか自分でわかってるでしょ"),
+        L("别装充实了，你今天干了啥自己清楚", "Drop the productive act — you know exactly what you did today", "別裝充實了，你今天幹了啥自己清楚", "別裝充實了，你今天幹了啥自己清楚", "充実してるフリはやめて。今日何したか自分でわかってるでしょ"),
         L("老师下班了，你的愧疚开始上班", "The teacher clocked out; your guilt just clocked in", "老師下班了，你的愧疚開始上班", "老師下班了，你的愧疚開始上班", "先生は退勤し、君の罪悪感が出勤した"),
-        L("自由了？作业群消息响了没", "Free at last? Has the homework group chat pinged yet?", "自由了？作業群訊息響了沒", "自由了？作業羣消息響了沒", "自由になった？宿題グループの通知はもう鳴った？"),
-        L("走出校门的风，都比教室里的清醒", "Even the breeze outside the gate is sharper than you were in class", "走出校門的風，都比教室裡的清醒", "走出校門的風，都比教室裏的清醒", "校門の外の風の方が、教室にいたときのあなたよりずっとシャキッとしてる"),
+        L("自由了？作业群消息响了没", "Free at last? Has the homework group chat pinged yet?", "自由了？作業群訊息響了沒", "自由了？作業群消息響了沒", "自由になった？宿題グループの通知はもう鳴った？"),
+        L("走出校门的风，都比教室里的清醒", "Even the breeze outside the gate is sharper than you were in class", "走出校門的風，都比教室裡的清醒", "走出校門的風，都比教室裡的清醒", "校門の外の風の方が、教室にいたときのあなたよりずっとシャキッとしてる"),
         L("今天的重点：你一个都没抓到", "Today's key points: you caught none of them", "今天的重點：你一個都沒抓到", "今天的重點：你一個都沒抓到", "今日のポイント：ひとつも掴めてない"),
         L("人是放了，魂还在最后一排没领走", "You've been released, but your soul is still unclaimed in the back row", "人是放了，魂還在最後一排沒領走", "人是放了，魂還在最後一排沒領走", "体は解放されたのに、魂は最後列に置き去りのまま"),
         L("今日复盘：出席100%，吸收未知", "Today in review: 100% attendance, absorption rate unknown", "今日復盤：出席100%，吸收未知", "今日復盤：出席100%，吸收未知", "今日を振り返る：出席率100%、吸収率は不明")
@@ -241,7 +241,7 @@ object TodayStr {
         L("早八的教室，灵魂还在宿舍办入住", "In the 8 a.m. classroom, your soul is still checking in at the dorm", "早八的教室，靈魂還在宿舍辦入住", "早八的教室，靈魂還在宿舍辦入住", "朝8時の教室で、魂はまだ寮のチェックイン手続き中"),
         L("这个点的笔记，写的是睡姿速写", "The notes at this hour are quick sketches of your sleeping posture", "這個點的筆記，寫的是睡姿速寫", "這個點的筆記，寫的是睡姿速寫", "この時間のメモには、寝姿のスケッチが書いてある"),
         L("别问老师为何看你，眼睛还没开机", "Don't ask why the teacher looked at you — your eyes haven't booted up", "別問老師為何看你，眼睛還沒開機", "別問老師為何看你，眼睛還沒開機", "先生がなぜ見ているか聞かないで。あなたの目はまだ起動していない"),
-        L("天刚亮就上课，你的床想报警", "Class at first light — your bed wants to report a crime", "天剛亮就上課，你的床想報警", "天剛亮就上課，你的牀想報警", "夜明けに授業とは、ベッドが通報したくなる"),
+        L("天刚亮就上课，你的床想报警", "Class at first light — your bed wants to report a crime", "天剛亮就上課，你的床想報警", "天剛亮就上課，你的床想報警", "夜明けに授業とは、ベッドが通報したくなる"),
         L("坐不醒的早八，建议改叫「晨间刑」", "An 8 a.m. that not even the front row wakes up for — rename it 'morning detention'", "坐不醒的早八，建議改叫「晨間刑」", "坐不醒的早八，建議改叫「晨間刑」", "朝 8 時の授業は最前列に座っても起きない。「朝の刑」と呼ぶべきだ"),
         L("你人到了，生物钟还在昨天", "You arrived, but your body clock is still on yesterday", "你人到了，生物鐘還在昨天", "你人到了，生物鐘還在昨天", "体は着いてるけど、体内時計はまだ昨日のままだよ"),
         L("老师声音越稳，你眼皮越重", "The steadier the teacher's voice, the heavier your eyelids", "老師聲音越穩，你眼皮越重", "老師聲音越穩，你眼皮越重", "先生の声が落ち着いているほど、あなたのまぶたは重くなる"),
@@ -251,7 +251,7 @@ object TodayStr {
         L("上午的清醒是限量款，你已经用完了", "Morning alertness is a limited edition — you've used yours up", "上午的清醒是限量款，你已經用完了", "上午的清醒是限量款，你已經用完了", "午前の爽やかさは数量限定、あなたはもう使い切ったようです"),
         L("阳光正好，适合发呆，不适合听课", "The sunlight is perfect for daydreaming, terrible for lectures", "陽光正好，適合發呆，不適合聽課", "陽光正好，適合發呆，不適合聽課", "日差しがちょうどいい、ぼんやりするには最適、授業を聞くには不向き"),
         L("别看窗外了，窗外没有绩点", "Stop looking out the window — there's no GPA out there", "別看窗外了，窗外沒有績點", "別看窗外了，窗外沒有績點", "窓の外を見るのはやめよう。外には単位も GPA もない"),
-        L("上午效率曲线：开局即巅峰，后跳水", "Your morning productivity curve: peak right at the start, then a cliff dive", "上午效率曲線：開局即巔峰，後跳水", "上午效率曲線：開局即巔峯，後跳水", "午前の効率曲線：スタート直後がピーク、あとは急降下"),
+        L("上午效率曲线：开局即巅峰，后跳水", "Your morning productivity curve: peak right at the start, then a cliff dive", "上午效率曲線：開局即巔峰，後跳水", "上午效率曲線：開局即巔峰，後跳水", "午前の効率曲線：スタート直後がピーク、あとは急降下"),
         L("别人记重点，你记「老师穿什么」", "They're noting key points; you're noting what the teacher is wearing", "別人記重點，你記「老師穿什麼」", "別人記重點，你記「老師穿什麼」", "ほかの人は重要ポイントをメモし、あなたは「今日の先生の服装」をメモしている"),
         L("连堂的上午，是意志力的连续剧", "A morning of back-to-back classes is a willpower soap opera", "連堂的上午，是意志力的連續劇", "連堂的上午，是意志力的連續劇", "連続授業の午前は、根性の連続ドラマだね"),
         L("别点头了，老师以为你懂了更来劲", "Stop nodding — the teacher gets more energetic thinking you understand", "別點頭了，老師以為你懂了更來勁", "別點頭了，老師以為你懂了更來勁", "うなずくのはやめよう、先生が理解したと思うとさらに乗り気になる"),
@@ -259,17 +259,17 @@ object TodayStr {
     )
     val extrasClassNoon: List<L10n> = listOf(
         L("中午的课，是胃在讲课", "A noon class is really your stomach lecturing", "中午的課，是胃在講課", "中午的課，是胃在講課", "昼の授業は、胃が講義しているようなもの"),
-        L("别想食堂了，想了也得坐着", "Stop thinking about the canteen — you're seated either way", "別想食堂了，想了也得坐著", "別想食堂了，想了也得坐着", "食堂のことを考えるのはやめよう。考えても座ったままだ"),
+        L("别想食堂了，想了也得坐着", "Stop thinking about the canteen — you're seated either way", "別想食堂了，想了也得坐著", "別想食堂了，想了也得坐著", "食堂のことを考えるのはやめよう。考えても座ったままだ"),
         L("这节上完就饭点，你的魂已去排队", "This class ends right at mealtime — your soul is already in the queue", "這節上完就飯點，你的魂已去排隊", "這節上完就飯點，你的魂已去排隊", "この授業が終われば昼食時間、あなたの魂はもう列に並んでいる"),
         L("饭点上课，是对干饭魂的公开处刑", "Class at mealtime is public execution for a hungry soul", "飯點上課，是對乾飯魂的公開處刑", "飯點上課，是對乾飯魂的公開處刑", "食事の時間に授業があるのは、腹の減った魂への公開処刑だ"),
-        L("老师讲公式，你脑子里全是菜名", "The teacher is explaining formulas; your head is full of menu items", "老師講公式，你腦子裡全是菜名", "老師講公式，你腦子裏全是菜名", "先生は公式を説明している、君の頭の中は料理名だらけ"),
+        L("老师讲公式，你脑子里全是菜名", "The teacher is explaining formulas; your head is full of menu items", "老師講公式，你腦子裡全是菜名", "老師講公式，你腦子裡全是菜名", "先生は公式を説明している、君の頭の中は料理名だらけ"),
         L("中午的知识进不去，下午的困拦不住", "At noon knowledge can't get in, and afternoon sleepiness can't be stopped", "中午的知識進不去，下午的困攔不住", "中午的知識進不去，下午的困攔不住", "昼は知識が入らず、午後の眠気は止められない"),
         L("别人等下课铃，你等开饭铃", "They're waiting for the class bell; you're waiting for the dinner bell", "別人等下課鈴，你等開飯鈴", "別人等下課鈴，你等開飯鈴", "みんなは終業のベルを待ち、君は食事のベルを待っている"),
         L("现在还能听进去的，建议保送食堂", "Anyone still following at this point deserves a fast track straight to the canteen", "現在還能聽進去的，建議保送食堂", "現在還能聽進去的，建議保送食堂", "この時間まだ聞いてる人は、食堂に直行推薦したい")
     )
     val extrasClassAfternoon: List<L10n> = listOf(
         L("下午的困是生理规律，不是态度", "Afternoon drowsiness is biology, not attitude", "下午的困是生理規律，不是態度", "下午的困是生理規律，不是態度", "午後の眠気は生理現象、態度の問題じゃない"),
-        L("太阳晒着，老师讲着，你飘着", "The sun is shining, the teacher is talking, and you're floating", "太陽曬著，老師講著，你飄著", "太陽曬着，老師講着，你飄着", "太陽は照り、先生は話し、あなたは上の空"),
+        L("太阳晒着，老师讲着，你飘着", "The sun is shining, the teacher is talking, and you're floating", "太陽曬著，老師講著，你飄著", "太陽曬著，老師講著，你飄著", "太陽は照り、先生は話し、あなたは上の空"),
         L("别硬撑了，你的点头频率已经暴露了", "Stop forcing it — your nodding frequency has given you away", "別硬撐了，你的點頭頻率已經暴露了", "別硬撐了，你的點頭頻率已經暴露了", "無理して頑張らないで。うなずき頻度でもうバレてるよ"),
         L("空调在吹，你在睡，分工明确", "The AC blows, you doze — a clean division of labor", "空調在吹，你在睡，分工明確", "空調在吹，你在睡，分工明確", "エアコンが吹いて、あなたは寝てる。役割分担は明確"),
         L("下午第一节，全班进入省电模式", "First period of the afternoon: the whole class switches to power-saving mode", "下午第一節，全班進入省電模式", "下午第一節，全班進入省電模式", "午後の最初の授業で、クラス全員まとめて省電力モードに突入"),
@@ -278,8 +278,8 @@ object TodayStr {
         L("老师擦黑板的声音，是你的白噪音", "The sound of the teacher wiping the board is your white noise", "老師擦黑板的聲音，是你的白噪音", "老師擦黑板的聲音，是你的白噪音", "先生が黒板を拭く音が、あなたのホワイトノイズ")
     )
     val extrasClassEvening: List<L10n> = listOf(
-        L("晚课的教室，一半人在线下挂机", "In the evening classroom, half the room is AFK in person", "晚課的教室，一半人線上下掛機", "晚課的教室，一半人在線下掛機", "夜の授業の教室では、半分の人がその場で AFK している"),
-        L("别睡了，晚课睡了晚上就真睡不着了", "Don't doze — napping through the evening class ruins the actual night", "別睡了，晚課睡了晚上就真睡不著了", "別睡了，晚課睡了晚上就真睡不着了", "眠らないで。夜の授業で寝ると、夜本当に眠れなくなる"),
+        L("晚课的教室，一半人在线下挂机", "In the evening classroom, half the room is AFK in person", "晚課的教室，一半人在線下掛機", "晚課的教室，一半人在線下掛機", "夜の授業の教室では、半分の人がその場で AFK している"),
+        L("别睡了，晚课睡了晚上就真睡不着了", "Don't doze — napping through the evening class ruins the actual night", "別睡了，晚課睡了晚上就真睡不著了", "別睡了，晚課睡了晚上就真睡不著了", "眠らないで。夜の授業で寝ると、夜本当に眠れなくなる"),
         L("现在还在听的，不是热爱，是怕点名", "Anyone still listening now isn't passionate — they fear roll call", "現在還在聽的，不是熱愛，是怕點名", "現在還在聽的，不是熱愛，是怕點名", "この時間まで聞いているのは、情熱ではなく点呼が怖いから"),
         L("晚课的意义：证明你今天还没完全摆", "The evening class exists to prove you haven't fully given up today", "晚課的意義：證明你今天還沒完全擺", "晚課的意義：證明你今天還沒完全擺", "夜の授業の意味：今日まだ完全には諦めてない証拠"),
         L("窗外在天黑，你在神游，进度一致", "It's getting dark outside and you're wandering off — perfectly in sync", "窗外在天黑，你在神遊，進度一致", "窗外在天黑，你在神遊，進度一致", "外は暗くなり、あなたはぼーっと。進行具合はぴったり一致"),
@@ -288,12 +288,12 @@ object TodayStr {
         L("别人晚自习开卷，你晚自习开机", "Evening study: they open books, you press the power button", "別人晚自習開卷，你晚自習開機", "別人晚自習開卷，你晚自習開機", "みんなが夜自習で本を開くとき、あなたは電源を入れる")
     )
     val extrasClassNight: List<L10n> = listOf(
-        L("晚课收尾，宿舍的床已经在想你", "As the last class wraps up, your dorm bed is already missing you", "晚課收尾，宿舍的床已經在想你", "晚課收尾，宿舍的牀已經在想你", "夜の授業が終わりかけ、寮のベッドはもうあなたを待ってる"),
+        L("晚课收尾，宿舍的床已经在想你", "As the last class wraps up, your dorm bed is already missing you", "晚課收尾，宿舍的床已經在想你", "晚課收尾，宿舍的床已經在想你", "夜の授業が終わりかけ、寮のベッドはもうあなたを待ってる"),
         L("别急，最后一节的铃比下课铃神圣", "Patience — the final period's bell rings more sacred than any class bell", "別急，最後一節的鈴比下課鈴神聖", "別急，最後一節的鈴比下課鈴神聖", "焦らないで。最終時限の終了ベルは、いつもの退室ベルより神聖だよ"),
         L("撑完这节，今晚可名正言顺摆烂", "Survive this period and tonight's slacking is fully justified", "撐完這節，今晚可名正言順擺爛", "撐完這節，今晚可名正言順擺爛", "この時限を乗り切れば、今夜は堂々とだらけられます"),
         L("夜色正好，可惜你在教室，不在操场", "The night is lovely — shame you're in a classroom, not out on the field", "夜色正好，可惜你在教室，不在操場", "夜色正好，可惜你在教室，不在操場", "いい夜なのに、あなたは運動場じゃなく教室にいるのが残念"),
         L("现在的知识，多半和困意一起过期", "Knowledge absorbed at this hour mostly expires with the sleepiness", "現在的知識，多半和困意一起過期", "現在的知識，多半和困意一起過期", "この時間の知識は、たいてい眠気と一緒に賞味期限が切れる"),
-        L("最后一节的专注，全用来倒计时了", "Whatever focus the last period gets is spent on counting down", "最後一節的專注，全用來倒計時了", "最後一節的專注，全用來倒計時了", "最後の授業の集中力は、全部カウントダウンに使い切る"),
+        L("最后一节的专注，全用来倒计时了", "Whatever focus the last period gets is spent on counting down", "最後一節的專注，全用來倒數計時了", "最後一節的專注，全用來倒數計時了", "最後の授業の集中力は、全部カウントダウンに使い切る"),
         L("老师还在讲，你的魂已办理入住宿舍", "The teacher is still talking, but your soul has already checked into the dorm", "老師還在講，你的魂已辦理入住宿舍", "老師還在講，你的魂已辦理入住宿舍", "先生はまだ話してる、あなたの魂はもう寮にチェックインしてる"),
         L("别提前收包，最后五分钟才是修罗场", "Don't pack up early — the last five minutes are the real battlefield", "別提前收包，最後五分鐘才是修羅場", "別提前收包，最後五分鐘才是修羅場", "早く鞄を閉じないで。最後の5分が本当の修羅場だよ")
     )
@@ -336,7 +336,7 @@ object TodayStr {
         L("晒两分钟太阳，胜过续杯咖啡？", "Two minutes of sun beats another coffee (probably)", "曬兩分鐘太陽，勝過續杯咖啡？", "曬兩分鐘太陽，勝過續杯咖啡？", "日なたで2分過ごすほうが、もう一杯のコーヒーより効く（たぶん）"),
         L("下午课间的哈欠会传染，你是源头", "Afternoon-break yawns are contagious — and you're patient zero", "下午課間的哈欠會傳染，你是源頭", "下午課間的哈欠會傳染，你是源頭", "午後の休み時間のあくびはうつる、あなたが感染源"),
         L("别买冰饮了，胃和钱包一起凉", "Skip the iced drink — stomach and wallet cool down together", "別買冰飲了，胃和錢包一起涼", "別買冰飲了，胃和錢包一起涼", "アイスドリンクはやめよう、胃と財布が一緒に冷える"),
-        L("站起来伸个懒腰，假装自己还活着", "Stand up and stretch — pretend you're still alive", "站起來伸個懶腰，假裝自己還活著", "站起來伸個懶腰，假裝自己還活着", "立ち上がって伸びをしよう。まだ生きているふりをして"),
+        L("站起来伸个懒腰，假装自己还活着", "Stand up and stretch — pretend you're still alive", "站起來伸個懶腰，假裝自己還活著", "站起來伸個懶腰，假裝自己還活著", "立ち上がって伸びをしよう。まだ生きているふりをして"),
         L("走廊的吵闹，是下午唯一的提神饮料", "The hallway commotion is the afternoon's only energy drink", "走廊的吵鬧，是下午唯一的提神飲料", "走廊的吵鬧，是下午唯一的提神飲料", "廊下の騒がしさは、午後唯一の覚醒ドリンク")
     )
     val extrasBreakEvening: List<L10n> = listOf(
@@ -356,7 +356,7 @@ object TodayStr {
         L("夜课间安静，适合反省完接着玩", "The late-break quiet is perfect for self-reflection — then back to playing", "夜課間安靜，適合反省完接著玩", "夜課間安靜，適合反省完接著玩", "夜の休み時間の静けさは反省にぴったり——反省したらまた遊ぼう"),
         L("别去便利店了，去了钱包比人先空", "Skip the convenience store — the wallet empties before you do", "別去便利店了，去了錢包比人先空", "別去便利店了，去了錢包比人先空", "コンビニに行くのはやめよう。行けば財布が先に空になる"),
         L("最后一点课间的体面，是回教室坐直", "The last shred of break-time dignity is sitting upright back in class", "最後一點課間的體面，是回教室坐直", "最後一點課間的體面，是回教室坐直", "休み時間の最後の誇りは、教室に戻って背筋を伸ばすことだね"),
-        L("晚课间刷的视频，下节课脑内重播", "The videos you scrolled will replay in your head all through next class", "晚課間刷的視頻，下節課腦內重播", "晚課間刷的視頻，下節課腦內重播", "夜の休み時間に見た飯煽り動画が、次の授業であなたの頭の中でリピート再生される")
+        L("晚课间刷的视频，下节课脑内重播", "The videos you scrolled will replay in your head all through next class", "晚課間刷的視頻，下節課腦內重播", "晚課間刷的視頻，下節課腦內重播", "夜の休み時間に見た動画が、次の授業であなたの頭の中でリピート再生される")
     )
 
     // ── 格言 · 加菜：没课/课前/放学 × 时段 ──
@@ -364,7 +364,7 @@ object TodayStr {
         L("这么早没课，你确定不是忘看课表", "No class this early — are you sure you didn't misread the schedule?", "這麼早沒課，你確定不是忘看課表", "這麼早沒課，你確定不是忘看課表", "こんな早くに授業がないなんて、時間割の見忘れじゃない？"),
         L("早起没事干，是奢侈，也是浪费", "Being up early with nothing to do is a luxury and a waste", "早起沒事幹，是奢侈，也是浪費", "早起沒事幹，是奢侈，也是浪費", "早起きしてすることがないのは、贅沢であり、無駄でもある"),
         L("别睡回笼了，睡完中午更废", "Don't go back to sleep — you'll be wrecked until noon", "別睡回籠了，睡完中午更廢", "別睡回籠了，睡完中午更廢", "二度寝すんな、寝たら昼までボロボロになる"),
-        L("五点醒着不学不睡，卡在加载界面", "Awake at five, neither studying nor sleeping — stuck on life's loading screen", "五點醒著不學不睡，卡在加載界面", "五點醒著不學不睡，卡在加載界面", "5時に起きて勉強も睡眠もせず、人生のロード画面で止まっている"),
+        L("五点醒着不学不睡，卡在加载界面", "Awake at five, neither studying nor sleeping — stuck on life's loading screen", "五點醒著不學不睡，卡在加載界面", "五點醒著不學不睡，卡在載入介面", "5時に起きて勉強も睡眠もせず、人生のロード画面で止まっている"),
         L("清晨没课，食堂都比你有安排", "No class this morning — even the canteen has more plans than you", "清晨沒課，食堂都比你有安排", "清晨沒課，食堂都比你有安排", "朝早く授業がない日は、食堂だってあなたより予定が詰まってる"),
         L("现在的自由，是昨晚熬夜的分期付款", "Freedom at this hour is an installment plan paying off last night's late run", "現在的自由，是昨晚熬夜的分期付款", "現在的自由，是昨晚熬夜的分期付款", "この時間の自由は、昨夜の徹夜の分割払いだよ"),
         L("别感动自己起得早，早起也没干正事", "Don't congratulate yourself for being up early — nothing real got done", "別感動自己起得早，早起也沒幹正事", "別感動自己起得早，早起也沒幹正事", "早起きした自分に感動しないで、早く起きても何もしてないんだから"),
@@ -376,7 +376,7 @@ object TodayStr {
         L("自由的上午，从「先躺十分钟」开始", "A free morning usually starts with 'just ten more minutes of lying down'", "自由的上午，從「先躺十分鐘」開始", "自由的上午，從「先躺十分鐘」開始", "自由な午前は、たいてい「あと10分だけ横になる」から始まる"),
         L("早饭可以慢慢吃，但别吃到中午", "Take your time with breakfast — just don't stretch it to noon", "早飯可以慢慢吃，但別吃到中午", "早飯可以慢慢吃，但別吃到中午", "朝ごはんはゆっくり食べていい、でも昼まで食べないで"),
         L("没课的上午，手机电量掉得比绩点快", "On a class-free morning, battery drains faster than your GPA", "沒課的上午，手機電量掉得比績點快", "沒課的上午，手機電量掉得比績點快", "授業のない午前、スマホの電池は GPA より速く減る"),
-        L("说好预习，结果在给收藏夹分类", "You promised to preview lessons — instead you're organizing your bookmarks", "說好預習，結果在給收藏夾分類", "説好預習，結果在給收藏夾分類", "予習すると言いながら、ブックマークの整理をしている"),
+        L("说好预习，结果在给收藏夹分类", "You promised to preview lessons — instead you're organizing your bookmarks", "說好預習，結果在給收藏夾分類", "說好預習，結果在給收藏夾分類", "予習すると言いながら、ブックマークの整理をしている"),
         L("别人在教室渡劫，你在宿舍修仙", "They're surviving class; you're cultivating immortality in the dorm", "別人在教室渡劫，你在宿舍修仙", "別人在教室渡劫，你在宿舍修仙", "みんなが教室で試練を受けてる間、あなたは寮で修行中"),
         L("上午的安静很贵，你用来刷完了", "Morning quiet is precious — and you scrolled it all away", "上午的安靜很貴，你用來刷完了", "上午的安靜很貴，你用來刷完了", "午前の静けさは貴重なのに、スクロールして終わらせた")
     )
@@ -393,7 +393,7 @@ object TodayStr {
     val extrasFreeAfternoon: List<L10n> = listOf(
         L("下午没课，阳光这么好，适合焦虑", "No afternoon class and such lovely weather — perfect for anxiety", "下午沒課，陽光這麼好，適合焦慮", "下午沒課，陽光這麼好，適合焦慮", "午後は授業なし、こんなにいい天気だと逆に不安になる"),
         L("别把空闲过成加班愧疚，也别纯刷", "Don't spend the free time on work guilt — or on pure scrolling either", "別把空閒過成加班愧疚，也別純刷", "別把空閒過成加班愧疚，也別純刷", "暇な時間を残業の罪悪感で潰すのでも、ひたすらスクロールで潰すのでもない"),
-        L("这个点还躺着的，晚上会还的", "Still horizontal at this hour? The evening will collect", "這個點還躺著的，晚上會還的", "這個點還躺着的，晚上會還的", "この時間まだ横になってる人は、夜にツケが回ってくるよ"),
+        L("这个点还躺着的，晚上会还的", "Still horizontal at this hour? The evening will collect", "這個點還躺著的，晚上會還的", "這個點還躺著的，晚上會還的", "この時間まだ横になってる人は、夜にツケが回ってくるよ"),
         L("说好下午学习，结果在想晚上吃什么", "You said you'd study this afternoon — instead you're planning dinner", "說好下午學習，結果在想晚上吃什麼", "說好下午學習，結果在想晚上吃什麼", "午後は勉強するって言ったのに、午後は夕食のことを考えてる"),
         L("没课的下午，只给手机充电", "A class-free afternoon recharges your phone, not you", "沒課的下午，只給手機充電", "沒課的下午，只給手機充電", "授業のない午後は、自分ではなくスマホを充電する時間"),
         L("别人实验报告，你实验发呆", "They're writing lab reports; you're experimenting with spacing out", "別人實驗報告，你實驗發呆", "別人實驗報告，你實驗發呆", "みんなは実験レポートを書いている、君は実験的にぼーっとしている"),
@@ -404,7 +404,7 @@ object TodayStr {
         L("晚上没课，自由的味道是手机发烫", "No evening class — freedom smells like an overheating phone", "晚上沒課，自由的味道是手機發燙", "晚上沒課，自由的味道是手機發燙", "夜は授業なし。自由の味はスマホの発熱"),
         L("别报复性熬夜了，明天没有课也会困", "Skip the revenge late night — you'll be tired tomorrow even without class", "別報復性熬夜了，明天沒有課也會困", "別報復性熬夜了，明天沒有課也會困", "報復的な夜更かしはやめて。明日は授業がなくても眠いよ"),
         L("空出来的晚上，最后都交给了短视频", "The open evening ends up handed over to short videos", "空出來的晚上，最後都交給了短影片", "空出來的晚上，最後都交給了短視頻", "空いた夜は、結局ショート動画に明け渡すことになる"),
-        L("晚上计划很大，手却打开了娱乐软件", "The evening plan is ambitious; the hand honestly opened an entertainment app", "晚上計劃很大，手卻打開了娛樂軟件", "晚上計劃很大，手卻打開了娛樂軟體", "夜の予定は立派なのに、手は正直にエンタメアプリを開いちゃう"),
+        L("晚上计划很大，手却打开了娱乐软件", "The evening plan is ambitious; the hand honestly opened an entertainment app", "晚上計劃很大，手卻打開了娛樂軟體", "晚上計劃很大，手卻打開了娛樂軟件", "夜の予定は立派なのに、手は正直にエンタメアプリを開いちゃう"),
         L("没课的夜，「明天一定」更容易出口", "On class-free nights, 'tomorrow for sure' slips out more easily", "沒課的夜，「明天一定」更容易出口", "沒課的夜，「明天一定」更容易出口", "授業のない夜は、「明日こそは」と言いやすい"),
         L("别人晚自习，你自习游戏（也算？）", "They're in evening study hall; you're studying your game (self-study, technically?)", "別人晚自習，你自習遊戲（也算？）", "別人晚自習，你自習遊戲（也算？）", "みんなは夜の自学、あなたはゲームの自学（これも自学？）"),
         L("晚饭后的躺平，会一路躺到愧疚", "The post-dinner sprawl tends to last until the guilt kicks in", "晚飯後的躺平，會一路躺到愧疚", "晚飯後的躺平，會一路躺到愧疚", "夕食後のごろごろは、罪悪感がやってくるまで続くもの"),

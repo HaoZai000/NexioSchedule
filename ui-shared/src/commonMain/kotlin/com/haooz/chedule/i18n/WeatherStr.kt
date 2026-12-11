@@ -54,11 +54,11 @@ object WeatherStr {
     val today = L("今天", "Today", "今天", "今天", "今日")
     val tomorrow = L("明天", "Tomorrow", "明天", "明天", "明日")
     val dayAfterTomorrow = L("后天", "In 2 days", "後天", "後天", "明後日")
-    val weekdaySunday = L("周日", "Sun", "週日", "週日", "日曜日")
-    val weekdayMonday = L("周一", "Mon", "週一", "週一", "月曜日")
-    val weekdayTuesday = L("周二", "Tue", "週二", "週二", "火曜日")
-    val weekdayWednesday = L("周三", "Wed", "週三", "週三", "水")
-    val weekdayThursday = L("周四", "Thu", "週四", "週四", "木曜日")
+    val weekdaySunday = L("周日", "Sun", "週日", "週日", "日曜")
+    val weekdayMonday = L("周一", "Mon", "週一", "週一", "月曜")
+    val weekdayTuesday = L("周二", "Tue", "週二", "週二", "火曜")
+    val weekdayWednesday = L("周三", "Wed", "週三", "週三", "水曜")
+    val weekdayThursday = L("周四", "Thu", "週四", "週四", "木曜")
     val weekdayFriday = L("周五", "Fri", "週五", "週五", "金曜")
     val weekdaySaturday = L("周六", "Sat", "週六", "週六", "土曜")
 
@@ -73,14 +73,14 @@ object WeatherStr {
     }
 
     // ── 指标名 ──
-    val humidity = L("湿度", "Humidity", "溼度", "濕度", "湿度")
+    val humidity = L("湿度", "Humidity", "濕度", "濕度", "湿度")
     val pressure = L("气压", "Pressure", "氣壓", "氣壓", "気圧")
     val visibility = L("能见度", "Visibility", "能見度", "能見度", "視程")
     val uvIndex = L("紫外线", "UV index", "紫外線", "紫外線", "紫外線")
     val wind = L("风", "Wind", "風", "風", "風")
     val dewPoint = L("露点", "Dew point", "露點", "露點", "露点")
     val sunrise = L("日出", "Sunrise", "日出", "日出", "日の出")
-    val sunriseSunset = L("日出 / 日落", "Sunrise / sunset", "日出 / 日落", "日出 / 日落", "日の出 / 日没")
+    val sunriseSunset = L("日出 / 日落", "Sunrise / sunset", "日出 / 日落", "日出 / 日落", "日の出 / 日の入り")
     val sunset = L("日落", "Sunset", "日落", "日落", "日の入り")
     val rainChance = L("降水概率", "Chance of rain", "降水機率", "降水概率", "降水確率")
     val unitKm = L("km", "km", "km", "km", "km")
@@ -97,7 +97,7 @@ object WeatherStr {
         uv <= 5 -> L("中等，建议防晒", "Moderate, use sunscreen", "中等，建議防曬", "中等，建議防曬", "中程度、日焼け止めをおすすめします")()
         uv <= 7 -> L("较强，注意防晒", "High, protect your skin", "較強，注意防曬", "較強，注意防曬", "やや強い、日焼け対策を")()
         uv <= 10 -> L("很强，尽量避开正午", "Very high, avoid midday", "很強，儘量避開正午", "很強，儘量避開正午", "非常に強い。正午は避けてください")()
-        else -> L("极强，避免长时间户外", "Extreme, stay indoors", "極強，避免長時間戶外", "極強，避免長時間户外", "極めて強い。長時間の屋外活動は避けてください")()
+        else -> L("极强，避免长时间户外", "Extreme, stay indoors", "極強，避免長時間戶外", "極強，避免長時間戶外", "極めて強い。長時間の屋外活動は避けてください")()
     }
 
     fun humidityCaption(humidity: Int?): String = when {
@@ -105,7 +105,7 @@ object WeatherStr {
         humidity < 30 -> L("干燥，注意补水", "Dry, drink water", "乾燥，注意補水", "乾燥，注意補水", "乾燥気味、水分補給を")()
         humidity <= 60 -> L("舒适，体感宜人", "Comfortable", "舒適，體感宜人", "舒適，體感宜人", "快適、過ごしやすい")()
         humidity <= 80 -> L("偏潮，略显闷", "Humid and muggy", "偏潮，略顯悶", "偏潮，略顯悶", "やや湿気が多く、少し蒸し暑い")()
-        else -> L("潮湿，注意通风", "Very humid, ventilate", "潮溼，注意通風", "潮濕，注意通風", "湿気が多い、換気に気をつけて")()
+        else -> L("潮湿，注意通风", "Very humid, ventilate", "潮濕，注意通風", "潮濕，注意通風", "湿気が多い、換気に気をつけて")()
     }
 
     /** 露点一句话：露点 16℃ 起开始发闷、24℃ 起汗不容易干。 */
@@ -144,9 +144,9 @@ object WeatherStr {
         else -> L("%d小时%d分钟后", "in %dh %dm", "%d小時%d分鐘後", "%d小時%d分鐘後", "%d時間%d分後")(hours, minutes)
     }
 
-    val sunHasSet = L("已日落", "After sunset", "已日落", "已日落", "日没後")
+    val sunHasSet = L("已日落", "After sunset", "已日落", "已日落", "日の入り後")
     val pressureLow = L("低", "Low", "低", "低", "低")
-    val pressureHigh = L("高", "High", "高", "高", "高い")
+    val pressureHigh = L("高", "High", "高", "高", "高")
 
     // ── 趋势面板 ──
     val trendHourlyTitle = L("未来 24 小时", "Next 24 hours", "未來 24 小時", "未來 24 小時", "今後24時間")
@@ -162,7 +162,7 @@ object WeatherStr {
     fun sunSpan(rise: String, set: String): String = L("%s → %s", "%s → %s", "%s → %s", "%s → %s", "%s → %s")(rise, set)
 
     // ── 空气质量 ──
-    val primaryPollutantFormat = L("首要污染物 %s", "Main pollutant %s", "首要汙染物 %s", "首要污染物 %s", "主要汚染物質 %s")
+    val primaryPollutantFormat = L("首要污染物 %s", "Main pollutant %s", "首要污染物 %s", "首要污染物 %s", "主要汚染物質 %s")
 
     fun primaryPollutantValue(name: String): String = primaryPollutantFormat(name)
     val aqiMissing = L("数据源没有给 AQI，只列浓度", "No AQI from sources; concentrations only", "資料來源沒有給 AQI，只列濃度", "數據源沒有給 AQI，只列濃度", "データソースに AQI がなく、濃度のみ示されています")
@@ -173,7 +173,7 @@ object WeatherStr {
     fun monthDay(month: Int, day: Int): String = L("%d月%d日", "%d/%d", "%d月%d日", "%d月%d日", "%d月%d日")(month, day)
 
     // ── 其它 ──
-    val multiSourceNote = L("多家源加权融合，温度取中位数", "Weighted blend; temperature is a weighted median", "多家源加權融合，溫度取中位數", "多家源加權融合，温度取中位數", "複数の情報源を重み付けで統合し、気温は中央値を採用")
+    val multiSourceNote = L("多家源加权融合，温度取中位数", "Weighted blend; temperature is a weighted median", "多家源加權融合，溫度取中位數", "多家源加權融合，溫度取中位數", "複数の情報源を重み付けで統合し、気温は中央値を採用")
     val singleSourceNote = L("单一数据源，未融合", "Single source, not blended", "單一資料來源，未融合", "單一數據源，未融合", "単一の情報源、未統合")
 
     // ── 设置页：数据源选项 ──
