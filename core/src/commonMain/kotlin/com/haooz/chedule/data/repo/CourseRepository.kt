@@ -685,13 +685,118 @@ class CourseRepository private constructor() : PeriodTimeSource {
         targetDayOfWeek: Int,
         targetStartSection: Int,
         targetEndSection: Int,
-        targetWeek: Int = week
+        targetWeek: Int = week,
     ): List<Course> {
         val courses = getAllCourses()
         val result = moveWeekInPlace(
             courses, sourceCourseId, week, targetDayOfWeek, targetStartSection, targetEndSection,
-            targetWeek
+            targetWeek, null, null
         ) ?: return courses
+        saveCourses(result, notify = false)
+        return result
+    }
+
+    /**
+     * 调课-移动（自定义时间课）：只换这一周的星期与起止时刻，时长由调用方保证不变。
+     *
+     * 与 [moveCourseForWeek] 分开是因为自定义时间课没有「节次格」可落：移动后节次字段保持原样，
+     * 卡片的定位口径是墙钟。多周课同样按周拆分，跨周换位沿用目标周。
+     */
+    fun moveCustomTimeCourseForWeek(
+        sourceCourseId: String,
+        week: Int,
+        targetDayOfWeek: Int,
+        targetStartTime: String,
+        targetEndTime: String,
+        targetWeek: Int = week,
+    ): List<Course> {
+        val courses = getAllCourses()
+        val sourceIdx = courses.indexOfFirst { it.id == sourceCourseId }
+        if (sourceIdx == -1) return courses
+        val source = courses[sourceIdx]
+        val weeks = resolveSelectedWeeks(source)
+        if (week !in weeks) return courses
+        val samePlace = source.dayOfWeek == targetDayOfWeek &&
+            targetWeek == week &&
+            source.customStartTime == targetStartTime &&
+            source.customEndTime == targetEndTime
+        if (samePlace) return courses
+
+        val result = courses.toMutableList()
+        val now = Clock.System.now().toEpochMilliseconds()
+
+        // 目标位已有同源课（同内容 + 同墙钟起止 + 那一周原本没课）→ 并周次，不新起同名记录。
+        val mergeTargetIdx = result.indexOfFirst { existing ->
+            existing.id != source.id &&
+                existing.dayOfWeek == targetDayOfWeek &&
+                existing.customStartTime == targetStartTime &&
+                existing.customEndTime == targetEndTime &&
+                existing.name == source.name &&
+                existing.classroom == source.classroom &&
+                existing.teacher == source.teacher &&
+                targetWeek !in resolveSelectedWeeks(existing)
+        }
+        if (mergeTargetIdx != -1) {
+            val mergeTarget = result[mergeTargetIdx]
+            val mergedWeeks = (resolveSelectedWeeks(mergeTarget) + targetWeek).distinct().sorted()
+            result[mergeTargetIdx] = mergeTarget.copy(
+                selectedWeeks = mergedWeeks,
+                startWeek = mergedWeeks.min(),
+                endWeek = mergedWeeks.max(),
+                weekType = Course.WEEK_TYPE_ALL,
+                lastModified = now,
+            )
+            val restWeeks = weeks.filter { it != week }
+            if (restWeeks.isEmpty()) {
+                result.removeAt(sourceIdx)
+            } else {
+                result[sourceIdx] = source.copy(
+                    selectedWeeks = restWeeks,
+                    startWeek = restWeeks.min(),
+                    endWeek = restWeeks.max(),
+                    weekType = Course.WEEK_TYPE_ALL,
+                    lastModified = now,
+                )
+            }
+            saveCourses(result, notify = false)
+            return result
+        }
+
+        // 只在目标周有课：原地改，周次跟着换；其余情况把该周摘出来另起一条，其余周原样保留
+        if (weeks.size == 1 && weeks.first() == week) {
+            result[sourceIdx] = source.copy(
+                dayOfWeek = targetDayOfWeek,
+                customStartTime = targetStartTime,
+                customEndTime = targetEndTime,
+                selectedWeeks = if (targetWeek != week) listOf(targetWeek) else source.selectedWeeks,
+                startWeek = if (targetWeek != week) targetWeek else source.startWeek,
+                endWeek = if (targetWeek != week) targetWeek else source.endWeek,
+                weekType = if (targetWeek != week) Course.WEEK_TYPE_ALL else source.weekType,
+                lastModified = now,
+            )
+        } else {
+            val restWeeks = weeks.filter { it != week }
+            result[sourceIdx] = source.copy(
+                selectedWeeks = restWeeks,
+                startWeek = restWeeks.min(),
+                endWeek = restWeeks.max(),
+                weekType = Course.WEEK_TYPE_ALL,
+                lastModified = now,
+            )
+            result.add(
+                source.copy(
+                    id = randomUuidV4(),
+                    dayOfWeek = targetDayOfWeek,
+                    customStartTime = targetStartTime,
+                    customEndTime = targetEndTime,
+                    selectedWeeks = listOf(targetWeek),
+                    startWeek = targetWeek,
+                    endWeek = targetWeek,
+                    weekType = Course.WEEK_TYPE_ALL,
+                    lastModified = now,
+                )
+            )
+        }
         saveCourses(result, notify = false)
         return result
     }
@@ -754,7 +859,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
         targetDayOfWeek: Int,
         targetStartSection: Int,
         targetEndSection: Int,
-        targetWeek: Int = week
+        targetWeek: Int = week,
+        targetStartTime: String? = null,
+        targetEndTime: String? = null,
     ): MutableList<Course>? {
         val result = courses.toMutableList()
         val sourceIdx = result.indexOfFirst { it.id == sourceCourseId }
@@ -790,7 +897,9 @@ class CourseRepository private constructor() : PeriodTimeSource {
         val targetTemp = source.copy(
             dayOfWeek = targetDayOfWeek,
             startSection = targetStartSection,
-            endSection = targetEndSection
+            endSection = targetEndSection,
+            customStartTime = targetStartTime ?: source.customStartTime,
+            customEndTime = targetEndTime ?: source.customEndTime,
         )
 
         // 合并同源课的前提是目标课该周原本无课；否则合并后周次不变而源课被删除，须改走拆分。
@@ -833,6 +942,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
                 dayOfWeek = targetDayOfWeek,
                 startSection = targetStartSection,
                 endSection = targetEndSection,
+                customStartTime = targetStartTime ?: source.customStartTime,
+                customEndTime = targetEndTime ?: source.customEndTime,
                 selectedWeeks = if (targetWeek != week) listOf(targetWeek) else source.selectedWeeks,
                 startWeek = if (targetWeek != week) targetWeek else source.startWeek,
                 endWeek = if (targetWeek != week) targetWeek else source.endWeek,
@@ -854,6 +965,8 @@ class CourseRepository private constructor() : PeriodTimeSource {
                 dayOfWeek = targetDayOfWeek,
                 startSection = targetStartSection,
                 endSection = targetEndSection,
+                customStartTime = targetStartTime ?: source.customStartTime,
+                customEndTime = targetEndTime ?: source.customEndTime,
                 selectedWeeks = listOf(targetWeek),
                 startWeek = targetWeek,
                 endWeek = targetWeek,

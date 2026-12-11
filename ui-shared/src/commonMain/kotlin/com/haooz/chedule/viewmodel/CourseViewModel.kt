@@ -417,11 +417,31 @@ class CourseViewModel : ViewModel() {
         targetStartSection: Int,
         targetEndSection: Int,
         /** 目标位周次；调休列的目标周（followWeek）与源周不同时为跨周移动，默认同周 */
-        targetWeek: Int = week
+        targetWeek: Int = week,
     ) {
         mutateCourses {
             repository.moveCourseForWeek(
-                sourceCourseId, week, targetDayOfWeek, targetStartSection, targetEndSection, targetWeek
+                sourceCourseId, week, targetDayOfWeek, targetStartSection, targetEndSection,
+                targetWeek,
+            )
+        }
+    }
+
+    /**
+     * 时间轴里拖动自定义时间课：只换该周的星期与起止时刻（"HH:mm"），时长由调用方按拖动前算好。
+     * [targetWeek] 与 [week] 不同表示跨周（拖到调休列或翻周后松手）。
+     */
+    fun moveCustomTimeCourseForWeek(
+        sourceCourseId: String,
+        week: Int,
+        targetDayOfWeek: Int,
+        targetStartTime: String,
+        targetEndTime: String,
+        targetWeek: Int = week,
+    ) {
+        mutateCourses {
+            repository.moveCustomTimeCourseForWeek(
+                sourceCourseId, week, targetDayOfWeek, targetStartTime, targetEndTime, targetWeek
             )
         }
     }
