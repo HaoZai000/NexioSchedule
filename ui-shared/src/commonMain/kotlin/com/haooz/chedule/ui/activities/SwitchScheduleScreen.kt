@@ -182,6 +182,8 @@ import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.semantics.onClick as onSemanticsClick
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
+import com.haooz.nexioui.motion.resumeTween
+import com.haooz.nexioui.motion.resumeTweenBack
 
 /** 切换课表页底部胶囊的柔光 shader 缓存键：尺寸与其他玻璃件不同，不能共用 uniform。 */
 private const val LIVE_SWITCH_BAR_GLASS_KEY = "NexioSoftGlassLiveSwitchBar"
@@ -609,7 +611,10 @@ fun SwitchScheduleScreen(
         onDismissed = { closePreview() },
         onCancelled = {
             scope.launch {
-                previewProgress.animateTo(1f, tween(220, easing = NAV_ENTER_EASING))
+                previewProgress.animateTo(
+                    1f,
+                    resumeTween(previewProgress.value, NAV_ENTER_DURATION, NAV_ENTER_EASING),
+                )
             }
         },
     )
@@ -634,12 +639,12 @@ fun SwitchScheduleScreen(
             withFrameNanos { }
             previewProgress.animateTo(
                 1f,
-                tween(NAV_ENTER_DURATION, easing = NAV_ENTER_EASING),
+                resumeTween(previewProgress.value, NAV_ENTER_DURATION, NAV_ENTER_EASING),
             )
         } else {
             previewProgress.animateTo(
                 0f,
-                tween(NAV_EXIT_DURATION, easing = NAV_EXIT_EASING),
+                resumeTweenBack(previewProgress.value, NAV_EXIT_DURATION, NAV_EXIT_EASING),
             )
             previewTarget = null
         }

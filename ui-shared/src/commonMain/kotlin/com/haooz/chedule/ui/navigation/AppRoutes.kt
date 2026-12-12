@@ -214,6 +214,8 @@ import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.resumeTween
+import com.haooz.nexioui.motion.resumeTweenBack
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
@@ -237,6 +239,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+// 背景缩放 1 → SHRINK 的归一化进度：续接时用它算「已经走了多少」。
+private fun backdropOpenProgress(value: Float): Float =
+    ((1f - value) / (1f - MORPH_BACKGROUND_SHRINK)).coerceIn(0f, 1f)
+
+private fun backdropCloseProgress(value: Float): Float =
+    ((value - MORPH_BACKGROUND_SHRINK) / (1f - MORPH_BACKGROUND_SHRINK)).coerceIn(0f, 1f)
 
 /**
  * 路由宿主的跨平台部分：路由跳转、状态接线与 Updater 订阅，平台能力全部参数注入。
@@ -875,13 +883,13 @@ fun UpdateSettingsRoute(
                 launch {
                     changelogFlip.animateTo(
                         1f,
-                        tween(600, easing = OobeQuartOutEasing),
+                        resumeTween(changelogFlip.value, 600, OobeQuartOutEasing),
                     )
                 }
                 launch {
                     val result = changelogGrow.animateTo(
                         1f,
-                        tween(720, easing = OobeQuartOutEasing),
+                        resumeTween(changelogGrow.value, 720, OobeQuartOutEasing),
                     )
                     if (result.endReason == AnimationEndReason.Finished) changelogSettled = true
                 }
@@ -889,13 +897,17 @@ fun UpdateSettingsRoute(
                 launch {
                     changelogBackdropScale.animateTo(
                         MORPH_BACKGROUND_SHRINK,
-                        tween(600, easing = OobeQuartOutEasing),
+                        resumeTween(
+                            backdropOpenProgress(changelogBackdropScale.value),
+                            600,
+                            OobeQuartOutEasing,
+                        ),
                     )
                 }
                 launch {
                     changelogBackdropBlur.animateTo(
                         12f,
-                        tween(600, easing = OobeQuartOutEasing),
+                        resumeTween(changelogBackdropBlur.value / 12f, 600, OobeQuartOutEasing),
                     )
                 }
             }
@@ -906,25 +918,29 @@ fun UpdateSettingsRoute(
                 launch {
                     changelogFlip.animateTo(
                         0f,
-                        tween(460, easing = OobeCubicOutEasing),
+                        resumeTweenBack(changelogFlip.value, 460, OobeCubicOutEasing),
                     )
                 }
                 launch {
                     changelogGrow.animateTo(
                         0f,
-                        tween(540, easing = OobeCubicOutEasing),
+                        resumeTweenBack(changelogGrow.value, 540, OobeCubicOutEasing),
                     )
                 }
                 launch {
                     changelogBackdropScale.animateTo(
                         1f,
-                        tween(460, easing = OobeCubicOutEasing),
+                        resumeTween(
+                            backdropCloseProgress(changelogBackdropScale.value),
+                            460,
+                            OobeCubicOutEasing,
+                        ),
                     )
                 }
                 launch {
                     changelogBackdropBlur.animateTo(
                         0f,
-                        tween(460, easing = OobeCubicOutEasing),
+                        resumeTween(1f - changelogBackdropBlur.value / 12f, 460, OobeCubicOutEasing),
                     )
                 }
             }
@@ -966,19 +982,34 @@ fun UpdateSettingsRoute(
             // 手势中途取消：续播回全开状态
             routeScope.launch {
                 coroutineScope {
-                    launch { changelogFlip.animateTo(1f, tween(460, easing = OobeCubicOutEasing)) }
+                    // 取消：接着进场那条曲线跑完剩下的行程，不再借用收起的时长。
                     launch {
-                        val result = changelogGrow.animateTo(1f, tween(540, easing = OobeCubicOutEasing))
+                        changelogFlip.animateTo(
+                            1f, resumeTween(changelogFlip.value, 600, OobeQuartOutEasing)
+                        )
+                    }
+                    launch {
+                        val result = changelogGrow.animateTo(
+                            1f, resumeTween(changelogGrow.value, 720, OobeQuartOutEasing)
+                        )
                         if (result.endReason == AnimationEndReason.Finished) changelogSettled = true
                     }
                     launch {
                         changelogBackdropScale.animateTo(
-                            MORPH_BACKGROUND_SHRINK, tween(460, easing = OobeCubicOutEasing)
+                            MORPH_BACKGROUND_SHRINK,
+                            resumeTween(
+                                backdropOpenProgress(changelogBackdropScale.value),
+                                600,
+                                OobeQuartOutEasing,
+                            ),
                         )
                     }
                     launch {
                         changelogBackdropBlur.animateTo(
-                            12f, tween(460, easing = OobeCubicOutEasing)
+                            12f,
+                            resumeTween(
+                                changelogBackdropBlur.value / 12f, 600, OobeQuartOutEasing
+                            ),
                         )
                     }
                 }
