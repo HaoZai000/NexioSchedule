@@ -1011,23 +1011,17 @@ internal fun courseSlotKey(course: Course, sectionTimes: Map<Int, String>): Stri
 
 private data class CustomTimeLayout(val topDp: Float, val heightDp: Float)
 
-/** 自定义时间课按时间比例插值定位；跨午/晚休用统一分钟→Y，超范围钳到列顶/底。 */
-private fun computeCustomTimeLayout(
-    customStart: String?,
-    customEnd: String?,
-    morningSections: Int,
-    afternoonSections: Int,
-    eveningSections: Int,
-    cardHeightPerSection: Float,
+/** 自定义时间课在列内的纵向区间（dp）：`topDp to heightDp` */
+internal fun customTimeVerticalSpanDp(
+    startMinute: Int,
+    endMinute: Int,
+    totalSections: Int,
     sectionTimes: Map<Int, String>,
-    grid: SpecialGridLayout,
-): CustomTimeLayout? {
-    val start = parseClockMinutes(customStart)
-    val end = parseClockMinutes(customEnd)
-    if (start < 0 || end < 0 || end == start) return null
-
-    val totalSections = morningSections + afternoonSections + eveningSections
-    val columnBottom = grid.totalHeight
+    sectionTopDp: Map<Int, Float>,
+    cardHeightPerSection: Float,
+    columnBottomDp: Float,
+): Pair<Float, Float>? {
+    if (startMinute < 0 || endMinute < 0 || startMinute == endMinute) return null
     data class SectionInfo(val start: Int, val end: Int, val index: Int)
 
     val sections = buildList {
@@ -1046,27 +1040,56 @@ private fun computeCustomTimeLayout(
     fun timeToY(minutes: Int): Float {
         for (info in sections) {
             if (minutes <= info.end) {
-                val sectionTop = grid.sectionTop[info.index] ?: 0f
                 val fraction = if (info.end > info.start) {
                     ((minutes - info.start).toFloat() / (info.end - info.start)).coerceIn(0f, 1f)
                 } else {
                     0f
                 }
-                return sectionTop + cardHeightPerSection * fraction
+                return (sectionTopDp[info.index] ?: 0f) + cardHeightPerSection * fraction
             }
         }
-        return columnBottom
+        return columnBottomDp
     }
 
     fun timeToYClamped(minutes: Int): Float {
         if (minutes <= sections.first().start) return 0f
-        return timeToY(minutes).coerceIn(0f, columnBottom)
+        return timeToY(minutes).coerceIn(0f, columnBottomDp)
     }
 
-    // 跨午夜的课在当天没有「次日」格：从开始一直画到当天最后一节
-    val top = timeToYClamped(start)
-    val bottom = if (end < start) columnBottom else timeToYClamped(end)
-    return CustomTimeLayout(top, (bottom - top).coerceAtLeast(0f))
+    val top = timeToYClamped(startMinute)
+    // 跨午夜（结束早于开始，或落点越过 24 点）：当天没有「次日」格，画到列底
+    val bottom = if (endMinute < startMinute || endMinute >= 24 * 60) {
+        columnBottomDp
+    } else {
+        timeToYClamped(endMinute)
+    }
+    return top to (bottom - top).coerceAtLeast(0f)
+}
+
+/** 自定义时间课按时间比例插值定位；跨午/晚休用统一分钟→Y，超范围钳到列顶/底。 */
+private fun computeCustomTimeLayout(
+    customStart: String?,
+    customEnd: String?,
+    morningSections: Int,
+    afternoonSections: Int,
+    eveningSections: Int,
+    cardHeightPerSection: Float,
+    sectionTimes: Map<Int, String>,
+    grid: SpecialGridLayout,
+): CustomTimeLayout? {
+    val start = parseClockMinutes(customStart)
+    val end = parseClockMinutes(customEnd)
+    if (start < 0 || end < 0) return null
+    val span = customTimeVerticalSpanDp(
+        startMinute = start,
+        endMinute = end,
+        totalSections = morningSections + afternoonSections + eveningSections,
+        sectionTimes = sectionTimes,
+        sectionTopDp = grid.sectionTop,
+        cardHeightPerSection = cardHeightPerSection,
+        columnBottomDp = grid.totalHeight,
+    ) ?: return null
+    return CustomTimeLayout(span.first, span.second)
 }
 
 /** 当前时刻是否落在 [startTime]~[endTime] 内；自带 30 秒节拍，只让横带重组。 */

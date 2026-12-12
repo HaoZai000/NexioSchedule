@@ -1,9 +1,7 @@
 package com.haooz.chedule.ui.activities.main
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,9 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,10 +33,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,14 +53,10 @@ import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.SwitchCardSnapshotStore
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.data.appearance.AppearanceConfig
-import com.haooz.chedule.data.model.Course
-import com.haooz.chedule.data.model.TeachingWeekReorganization
-import kotlin.time.Clock
-import kotlinx.datetime.LocalDate
 import com.haooz.chedule.data.appearance.AppearanceStore
 import com.haooz.chedule.data.appearance.scheduleSurfaceAlpha
-import com.haooz.chedule.ui.utils.AppMaterialSettings
-import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
@@ -70,44 +64,27 @@ import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.activities.SwitchScheduleScreen
 import com.haooz.chedule.ui.activities.classschedule.CourseCard
+import com.haooz.chedule.ui.activities.classschedule.DropTargetMaskSurface
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.classschedule.minuteText
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
-import com.haooz.chedule.ui.activities.classschedule.CourseCardInnerInset
 import com.haooz.chedule.ui.basic.ShortcutMenu
 import com.haooz.chedule.ui.basic.ShortcutMenuItem
 import com.haooz.chedule.ui.basic.ShortcutMenuShadowPadding
-import com.haooz.chedule.ui.screens.CourseExpandOverlay
-import com.haooz.chedule.ui.screens.ExpandOverlayBlurDp
 import com.haooz.chedule.ui.components.CrossWeekDropHint
 import com.haooz.chedule.ui.components.EdgeAutoPageIndicator
-import androidx.compose.material3.Text as M3Text
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
+import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.withNoteSaved
-import com.haooz.nexioui.interaction.InteractiveHighlight
-import com.haooz.softglass.GlassEnvironment
-import com.haooz.nexioui.motion.CustomizePageEasing
-import com.haooz.nexioui.motion.OobeCubicOutEasing
-import com.haooz.nexioui.motion.OobeQuartOutEasing
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
-import com.haooz.nexioui.motion.morphClip
-import com.haooz.nexioui.motion.OobeSinOutEasing
-import com.haooz.nexioui.motion.OobeHomeSpringEasing
-import com.haooz.nexioui.motion.rememberMorphTransition
-import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
-import com.haooz.softglass.glass.SoftGlassStyle
-import com.haooz.softglass.shape.ContinuousCapsule
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import com.haooz.chedule.ui.screens.AddCourseDialog
-import com.haooz.chedule.ui.screens.CombinationThumbnail
-import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.navigation.SettingsRoute
+import com.haooz.chedule.ui.screens.AddCourseDialog
+import com.haooz.chedule.ui.screens.CombinationThumbnail
+import com.haooz.chedule.ui.screens.CourseExpandOverlay
+import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
+import com.haooz.chedule.ui.screens.ExpandOverlayBlurDp
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
+import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.HostedOverlay
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
@@ -118,27 +95,55 @@ import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.TransitionLayerImage
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
-import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
-import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
 import com.haooz.chedule.ui.utils.buildShareScheduleMap
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
+import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.loadScheduleThemeMode
+import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.saveScheduleThemeMode
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Copy
 import com.haooz.nexioui.icon.extended.Delete
 import com.haooz.nexioui.icon.extended.Edit
 import com.haooz.nexioui.icon.extended.Paste
-
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.material.NexioGlassStyle
+import com.haooz.nexioui.motion.CustomizePageEasing
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
+import com.haooz.nexioui.motion.OobeCubicOutEasing
+import com.haooz.nexioui.motion.OobeHomeSpringEasing
+import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.OobeSinOutEasing
+import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.softglass.platform.isRenderEffectSupported
+import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.nexioui.window.toShape
+import com.haooz.softglass.GlassEnvironment
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.GlassEffectScope
+import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
+import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.effects.blur
+import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.glass.BrightTone
+import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
+import com.haooz.softglass.glass.SoftGlassStyle
+import com.haooz.softglass.glass.ThemeFill
+import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.platform.isRenderEffectSupported
+import com.haooz.softglass.shape.ContinuousCapsule
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import androidx.compose.material3.Text as M3Text
 
 /** 时间胶囊与浮层卡片的上间距。 */
 private val DragTimeCapsuleGap = 4.dp
@@ -149,101 +154,78 @@ private fun DragStartMinuteCapsule(
     text: String,
     isDark: Boolean,
     modifier: Modifier = Modifier,
+    backdrop: GlassBackdrop? = null,
 ) {
+    val shape: Shape = ContinuousCapsule()
+    val shapeBlock: () -> Shape = remember { { shape } }
+    val glassOn = backdrop != null && AppMaterialSettings.glassEffectsEnabled()
     val container = if (isDark) {
-        Color.Black.copy(alpha = 0.78f)
+        NexioTheme.colorScheme.surfaceContainer.copy(
+            alpha = AppMaterialSettings.glassSurfaceAlpha(0.84f, isLight = false)
+        )
     } else {
-        Color.White.copy(alpha = 0.94f)
+        Color(0xFFFAFAFA).copy(alpha = AppMaterialSettings.glassSurfaceAlpha(0.76f, isLight = true))
     }
     val content = if (isDark) Color.White else Color.Black.copy(alpha = 0.86f)
+    val glassStyle = AppMaterialSettings.chromeGlassStyle(
+        base = NexioGlassStyle,
+        isDark = isDark,
+        fill = ThemeFill,
+        tone = BrightTone,
+    )
+    val glassBlur = AppMaterialSettings.glassBlurDp()
+    val glassRedraw = LocalGlassRedrawSignal.current
+    val effects: GlassEffectScope.() -> Unit = remember(glassBlur, glassOn, glassStyle) {
+        {
+            if (glassOn) {
+                blur(glassBlur.dp.toPx())
+                runtimeShaderEffect(
+                    key = "LiveDragMinuteCapsuleGlass",
+                    shaderString = SOFT_GLASS_LIVE_SHADER,
+                    uniformShaderName = "content",
+                ) {
+                    applySoftGlass(
+                        style = glassStyle,
+                        width = size.width,
+                        height = size.height,
+                    )
+                }
+            }
+        }
+    }
+    val surface: DrawScope.() -> Unit = remember(container, glassRedraw) {
+        {
+            glassRedraw()
+            drawRect(container)
+        }
+    }
+    val glassModifier = if (glassOn) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = shapeBlock,
+            effects = effects,
+            shadow = null,
+            onDrawSurface = surface,
+        )
+    } else {
+        Modifier
+    }
     Box(
         modifier = modifier
             .clip(ContinuousCapsule())
-            .background(container)
-            .padding(horizontal = 10.dp, vertical = 3.dp),
+            .then(glassModifier)
+            .then(if (glassOn) Modifier else Modifier.background(container, shape))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // 纯 M3 文字：分钟每 5 分钟跳一格，套全局「文字变化模糊过渡」会一直闪
         M3Text(
             text = text,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             color = content,
             maxLines = 1,
         )
     }
-}
-
-/**
- * 分钟级落点遮罩：格子视图由网格自己画，时间轴与周视图自定义时间课按分钟自画（宽度左右各留 2dp 缝）。
- * 单实例常驻：改档走 spring 补间，只有首次出现淡入；rect 为 null 表示当前无落点（淡出后留在原位）。
- */
-@Composable
-private fun MinuteDropMask(
-    rect: Rect?,
-    isDark: Boolean,
-    cornerRadiusDp: Float,
-) {
-    val density = LocalDensity.current
-    val inset = with(density) { CourseCardInnerInset.toPx() }
-    val left = remember { Animatable(0f) }
-    val top = remember { Animatable(0f) }
-    val width = remember { Animatable(0f) }
-    val height = remember { Animatable(0f) }
-    val appear = remember { Animatable(0f) }
-    // 已出现过：下一次走补间，否则淡入
-    var placed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(rect) {
-        val target = rect
-        if (target != null) {
-            val targetLeft = target.left + inset
-            val targetTop = target.top + inset
-            val targetWidth = (target.width - inset * 2).coerceAtLeast(0f)
-            val targetHeight = (target.height - inset * 2).coerceAtLeast(0f)
-            if (!placed) {
-                left.snapTo(targetLeft)
-                top.snapTo(targetTop)
-                width.snapTo(targetWidth)
-                height.snapTo(targetHeight)
-                placed = true
-                appear.animateTo(1f, tween(durationMillis = 180))
-            } else {
-                // 与网格遮罩同一条 spring
-                val spec = spring<Float>(dampingRatio = 0.95f, stiffness = 800f)
-                coroutineScope {
-                    launch { left.animateTo(targetLeft, spec) }
-                    launch { top.animateTo(targetTop, spec) }
-                    launch { width.animateTo(targetWidth, spec) }
-                    launch { height.animateTo(targetHeight, spec) }
-                }
-                if (appear.value < 1f) appear.animateTo(1f, tween(durationMillis = 180))
-            }
-        } else if (placed) {
-            appear.animateTo(0f, tween(durationMillis = 160))
-            // 复位：下次从新位置淡入，不从旧位置滑回
-            placed = false
-        }
-    }
-
-    if (!placed && rect == null) return
-
-    val color = (if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.primary else Color(0xFF9E9E9E))
-        .copy(alpha = if (isDark) 0.13f else 0.15f)
-    val shape = remember(cornerRadiusDp) { ContinuousRoundedRectangle(cornerRadiusDp.dp) }
-    Box(
-        modifier = Modifier
-            .offset {
-                IntOffset(left.value.roundToInt(), top.value.roundToInt())
-            }
-            .size(
-                width = with(density) { width.value.coerceAtLeast(0f).toDp() },
-                height = with(density) { height.value.coerceAtLeast(0f).toDp() },
-            )
-            .graphicsLayer { alpha = appear.value }
-            .clip(shape)
-            .background(color)
-    )
 }
 
 /**
@@ -258,6 +240,8 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
     isEntryAnimating: Boolean,
     /** 与网格卡片同一份柔光样式（采样源不同，参数必须严格一致） */
     scheduleGlassStyle: SoftGlassStyle,
+    /** 与网格卡片、落点遮罩共用的同一份柔光玻璃采样层：材质只认这一份 */
+    softGlassSurface: SoftGlassSurface? = null,
 ) {
     with(state) {
         val density = densityProvider
@@ -383,14 +367,17 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         )
                     }
                     // 分钟级落点遮罩（格子落点走网格自己的遮罩）
-                    MinuteDropMask(
-                        rect = if (isFloatingCardDragging && !isPasteFlight) {
-                            minuteDropMaskRect()
+                    DropTargetMaskSurface(
+                        target = if (isFloatingCardDragging && !isPasteFlight) {
+                            minuteDropMaskBox()
                         } else {
                             null
                         },
+                        origin = minuteDropOriginBox(),
+                        softGlassSurface = softGlassSurface,
+                        cardCornerRadius = displayAppearance.cardCornerRadius,
                         isDark = overlayEffectiveDark,
-                        cornerRadiusDp = displayAppearance.cardCornerRadius,
+                        hasWallpaper = wallpaperBitmap != null,
                     )
                     if (floatingCardVisible) {
                         val course = draggedCardCourse
@@ -469,6 +456,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                     DragStartMinuteCapsule(
                                         text = minuteText(dragMinute),
                                         isDark = overlayEffectiveDark,
+                                        backdrop = overlayGlassBackdrop,
                                         modifier = Modifier
                                             .align(Alignment.TopCenter)
                                             // 按自身高度上移：胶囊高度随字号变，不写死间距

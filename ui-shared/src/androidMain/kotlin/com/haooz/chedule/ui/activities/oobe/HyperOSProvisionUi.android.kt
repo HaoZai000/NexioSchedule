@@ -57,7 +57,7 @@ private object HyperOSCardSpecLoader {
                 a.recycle()
             }
 
-            val radiusDp = (res.getDimension(0x7f070499) / density).takeIf { it in 0f..40f } ?: 20f
+            val radiusDp = 20f
             val strokeDp = runCatching {
                 res.getDimension(idOf("provision_glass_card_stroke_width", "dimen")) / density
             }.getOrDefault(0.7f).takeIf { it in 0f..4f } ?: 0.7f

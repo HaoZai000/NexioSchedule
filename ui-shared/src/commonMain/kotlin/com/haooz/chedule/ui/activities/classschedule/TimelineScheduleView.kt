@@ -443,6 +443,9 @@ class TimelineDragProbe {
 
     /** 卡面相对布局框的内缩（px），同样由时间轴页写入：浮层按卡面尺寸画，换算落点要扣掉它。 */
     var cardInsetPx: Float = 0f
+
+    /** 卡片最小高度（px）：极短的课卡片也会撑到这么高，落点遮罩必须跟着撑，否则两者不齐。 */
+    var minCardHeightPx: Float = 0f
     var windowStart: Int = TimelineDayStartMinute
     var windowEnd: Int = TimelineDayEndMinute
 
@@ -509,11 +512,14 @@ class TimelineDragProbe {
         if (!lane.coords.isAttached || minuteHeightPx <= 0f) return null
         val origin = lane.coords.positionInRoot()
         val top = origin.y + (target.startMinute - windowStart) * minuteHeightPx
+        // 高度与卡片同一口径：按时长铺开，极短的课撑到最小卡高
+        val height = (durationMinutes.coerceAtLeast(0) * minuteHeightPx)
+            .coerceAtLeast(minCardHeightPx)
         return Rect(
             left = origin.x,
             top = top,
             right = origin.x + lane.coords.size.width,
-            bottom = top + durationMinutes.coerceAtLeast(0) * minuteHeightPx,
+            bottom = top + height,
         )
     }
 
@@ -627,6 +633,7 @@ internal fun TimelineWeekGrid(
         dragProbe?.let { probe ->
             probe.minuteHeightPx = minuteHeightPx
             probe.cardInsetPx = with(density) { CourseCardInnerInset.toPx() }
+            probe.minCardHeightPx = with(density) { MIN_CARD_HEIGHT_DP.dp.toPx() }
             probe.windowStart = layout.windowStart
             probe.windowEnd = layout.windowEnd
         }

@@ -51,6 +51,8 @@ import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.classschedule.TimelineDragProbe
 import com.haooz.chedule.ui.activities.classschedule.CourseCardInnerInset
+import com.haooz.chedule.ui.activities.classschedule.DropMaskBox
+import com.haooz.chedule.ui.activities.classschedule.customTimeVerticalSpanDp
 import com.haooz.chedule.ui.activities.classschedule.MinuteDragTarget
 import com.haooz.chedule.ui.activities.classschedule.minuteAtSectionFraction
 import com.haooz.chedule.ui.activities.classschedule.minuteText
@@ -1568,33 +1570,67 @@ class CourseScheduleAppState {
     }
 
     /**
-     * 分钟级落点的遮罩矩形（root px）。
+     * 分钟级落点的遮罩框（root px，卡面尺寸）。
      *
-     * 时间轴整列、周视图里的自定义时间课都没有「格子」可高亮，落点只能自己画一块：
-     * 顶边按落点分钟的位置算，高度按时长算，宽度取整列（调用方自己留 2dp 缝）。
+     * 时间轴整列、周视图里的自定义时间课都没有「格子」可高亮，落点只能自己画一块。
+     * 纵向几何直接复用 [customTimeVerticalSpanDp] —— 和卡片同一份算法，
+     * 卡片多高遮罩就多高；宽度取整列，扣掉卡片的 2dp 内缩。
      */
-    fun minuteDropMaskRect(): Rect? {
+    fun minuteDropMaskBox(): DropMaskBox? {
         val target = minuteDragTarget ?: return null
         val course = draggedCardCourse ?: return null
         val duration = course.customDurationMinutes() ?: course.visualDurationMinutes()
         if (duration <= 0) return null
+        val density = densityProvider
+        val inset = with(density) { CourseCardInnerInset.toPx() }
         if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
-            return timelineDragProbe.rectOf(weekPageState.currentPage, target, duration)
+            val rect = timelineDragProbe.rectOf(weekPageState.currentPage, target, duration)
+                ?: return null
+            return rect.deflate(inset).toDropMaskBox()
         }
         val geom = gridGeometry ?: return null
         val bounds = geom.dayBounds[target.columnDay] ?: return null
-        if (bounds.size < 3 || geom.sectionHeightPx <= 0f) return null
-        // 高度与卡片同一口径：起止各按节内比例落到网格上再相减，遮罩才和松手后的卡严丝合缝
-        val top = bounds[2] + gridYForMinute(geom, target.startMinute)
-        val endMinute = target.startMinute + duration
-        val bottom = if (endMinute >= 24 * 60) {
-            val lastSection = configuredSectionTimes.keys.maxOrNull() ?: return null
-            bounds[2] + sectionTopPx(geom, lastSection, dividerPxFor(geom)) + geom.sectionHeightPx
-        } else {
-            bounds[2] + gridYForMinute(geom, endMinute)
-        }
-        return Rect(bounds[0], top, bounds[1], bottom.coerceAtLeast(top))
+        if (bounds.size < 3) return null
+        if (geom.contentBottomDp <= 0f) return null
+        val totalSections = configuredSectionTimes.keys.maxOrNull() ?: return null
+        val span = customTimeVerticalSpanDp(
+            startMinute = target.startMinute,
+            endMinute = target.startMinute + duration,
+            totalSections = totalSections,
+            sectionTimes = configuredSectionTimes,
+            sectionTopDp = geom.sectionTopDp,
+            cardHeightPerSection = with(density) { geom.sectionHeightPx.toDp().value },
+            columnBottomDp = geom.contentBottomDp,
+        ) ?: return null
+        val top = bounds[2] + with(density) { span.first.dp.toPx() } + inset
+        val height = (with(density) { span.second.dp.toPx() } - inset * 2f).coerceAtLeast(0f)
+        return DropMaskBox(
+            left = bounds[0] + inset,
+            top = top,
+            width = (bounds[1] - bounds[0] - inset * 2f).coerceAtLeast(0f),
+            height = height,
+        )
     }
+
+    /**
+     * 分钟落点遮罩的起手框（root px）：长按瞬间原卡的位置。
+     * 遮罩首次出现时从这里滑到落点，和节次遮罩「从源格滑入」同一套动作。
+     */
+    fun minuteDropOriginBox(): DropMaskBox? {
+        if (!floatingCardVisible) return null
+        val size = draggedCardSize
+        if (size.x <= 0f || size.y <= 0f) return null
+        val center = draggedCardPosition
+        return DropMaskBox(
+            left = center.x - size.x / 2f,
+            top = center.y - size.y / 2f,
+            width = size.x,
+            height = size.y,
+        )
+    }
+
+    private fun Rect.toDropMaskBox(): DropMaskBox =
+        DropMaskBox(left = left, top = top, width = width, height = height)
 
     /** 卡片在时间轴上占多少分钟：自定义时间按时长，节次课按节次表；都取不到就按一节课。 */
     private fun Course.visualDurationMinutes(): Int {

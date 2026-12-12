@@ -910,6 +910,7 @@ fun CourseScheduleApp(
                         displayAppearance = displayAppearance,
                         isEntryAnimating = showSwitchSchedule && switchAnimForward && switchAnimRunning,
                         scheduleGlassStyle = scheduleGlassStyle,
+                        softGlassSurface = scheduleGlassSurface,
                     )
                 }
             }
