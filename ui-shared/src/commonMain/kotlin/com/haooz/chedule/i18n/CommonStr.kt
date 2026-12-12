@@ -17,6 +17,7 @@ object CommonStr {
     val done = L("完成", "Done", "完成", "完成", "完了")
     val back = L("返回", "Back", "返回", "返回", "戻る")
     val close = L("关闭", "Close", "關閉", "關閉", "閉じる")
+    val searchHint = L("试试更短的关键词", "Try a shorter search term", "試試更短的關鍵字", "試試更短的關鍵字", "短いキーワードで検索してみてください")
     val retry = L("重试", "Retry", "重試", "重試", "再試行")
     val copy = L("复制", "Copy", "複製", "複製", "コピー")
     val copied = L("已复制", "Copied", "已複製", "已複製", "コピーしました")
