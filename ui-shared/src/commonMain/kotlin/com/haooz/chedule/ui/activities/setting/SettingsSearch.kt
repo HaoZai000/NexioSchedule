@@ -50,6 +50,7 @@ import com.haooz.chedule.i18n.TimeCfgStr
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.isAndroidPlatform
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
@@ -396,8 +397,8 @@ internal fun settingsSearchIndex(
             summary = PreferenceStr.defaultHomepageSummary(), section = appSettingsSection,
         )
     )
-    // 预测性返回没有系统手势进度源、隐藏后台靠 setTaskExcludedFromRecents，都只有 Android 渲染
-    if (isAndroidPlatform) {
+    // 预测性返回要 API 34+ 才派发手势进度
+    if (PredictiveBackSettings.followSupported) {
         add(
             entry(
                 personalization, PreferenceStr.predictiveBack(), AppRoute.PreferenceSettings,
@@ -411,6 +412,7 @@ internal fun settingsSearchIndex(
             summary = PreferenceStr.hapticFeedbackSummary(), section = appSettingsSection,
         )
     )
+    // 隐藏后台靠 setTaskExcludedFromRecents，只有 Android 渲染
     if (isAndroidPlatform) {
         add(
             entry(

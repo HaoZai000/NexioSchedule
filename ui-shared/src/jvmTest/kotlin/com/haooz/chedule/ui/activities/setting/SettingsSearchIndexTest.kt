@@ -11,6 +11,7 @@ import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.PreferenceStr
 import com.haooz.chedule.i18n.ReminderStr
 import com.haooz.chedule.i18n.SettingsStr
+import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.isAndroidPlatform
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -120,9 +121,9 @@ class SettingsSearchIndexTest {
 
     @Test
     fun inertSwitchesAreAndroidOnly() {
-        val expected = isAndroidPlatform
-        assertEquals(expected, PreferenceStr.predictiveBack() in titles())
-        assertEquals(expected, PreferenceStr.hideFromRecents() in titles())
+        // 预测性返回比「仅 Android」更严：要 API 34+ 才有手势进度，测试机 sdkLevel 恒 0
+        assertEquals(PredictiveBackSettings.followSupported, PreferenceStr.predictiveBack() in titles())
+        assertEquals(isAndroidPlatform, PreferenceStr.hideFromRecents() in titles())
         // 触感反馈是各端都真生效的，别一起挡掉
         assertTrue(PreferenceStr.hapticFeedback() in titles())
     }

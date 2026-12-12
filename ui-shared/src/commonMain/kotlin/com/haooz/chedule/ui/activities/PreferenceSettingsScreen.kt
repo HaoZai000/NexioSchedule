@@ -497,7 +497,7 @@ fun PreferenceSettingsScreen(
                                     )
                                 )
                             }
-                            if (showPredictiveBackAnimation && isAndroidPlatform) {
+                            if (showPredictiveBackAnimation && PredictiveBackSettings.followSupported) {
                                 SwitchPreference(
                                     title = PreferenceStr.predictiveBack(),
                                     summary = PreferenceStr.predictiveBackSummary(),
