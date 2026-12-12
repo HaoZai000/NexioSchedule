@@ -11,6 +11,34 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
+        version = "v2.0.3-1212",
+        date = "2026-12-12",
+        changes = listOf(
+            L("日程支持重复规则，可按天／周／月／年或自定义循环，并设置结束方式", "Events now support repeat rules — daily, weekly, monthly, yearly or custom cycles, with an end condition", "日程支援重複規則，可依天／週／月／年或自訂循環，並設定結束方式", "日程支援重複規則，可按天／週／月／年或自訂循環，並設定結束方式", "予定の繰り返しルールに対応。日／週／月／年またはカスタム周期を選び、終了条件も設定できます"),
+            L("全量备份与恢复带上日程，恢复时逐条写回系统日历", "Full backup and restore now include events, writing each one back to the system calendar", "全量備份與恢復帶上日程，恢復時逐條寫回系統日曆", "全量備份與恢復帶上日程，恢復時逐條寫回系統日曆", "全量バックアップと復元に予定を含め、復元時に1件ずつシステムカレンダーへ書き戻します"),
+            L("周视图与时间轴支持拖拽调课", "Drag to reschedule in both the week grid and the timeline", "週視圖與時間軸支援拖拽調課", "週視圖與時間軸支持拖拽調課", "週表示とタイムラインでドラッグによる授業の振り替えに対応"),
+            L("自定义时间课程支持拖拽调课", "Custom-time courses can also be dragged to reschedule", "自訂時間課程支援拖拽調課", "自訂時間課程支持拖拽調課", "カスタム時刻の授業もドラッグで振り替えできます"),
+            L("新增 2×2 课程提醒小组件", "Add a 2×2 course reminder widget", "新增 2×2 課程提醒小工具", "新增 2×2 課程提醒小工具", "2×2 の授業リマインダーウィジェットを追加"),
+            L("平板顶栏新增「日/时间轴」切换", "Add a Day / Timeline switch to the tablet top bar", "平板頂欄新增「日／時間軸」切換", "平板頂欄新增「日／時間軸」切換", "タブレットの上部バーに「日／タイムライン」の切り替えを追加"),
+            L("平板导航形态冷启动后保持上次状态", "Tablet navigation keeps its last state after a cold start", "平板導覽形態冷啟動後保持上次狀態", "平板導航形態冷啟動後保持上次狀態", "タブレットのナビゲーション形態がコールド起動後も前回の状態を保ちます"),
+            L("重构预测性返回手势，更优雅", "Rework predictive back gestures for a more graceful feel", "重構預測性返回手勢，更優雅", "重構預測性返回手勢，更優雅", "予測型の戻るジェスチャーを作り直し、より滑らかな動きに"),
+            L("添加课程支持上课星期多选与滑选", "Adding a course now supports multi-select and drag-select for weekdays", "新增課程支援上課星期多選與滑選", "新增課程支持上課星期多選與滑選", "授業の追加で曜日を複数選択・スライド選択できるように"),
+            L("MCP 新增支持特殊课程增删改与查询", "MCP now supports creating, editing, deleting and querying special courses", "MCP 新增支援特殊課程增刪改與查詢", "MCP 新增支持特殊課程增刪改與查詢", "MCP が特殊授業の追加・変更・削除・照会に対応"),
+            L("重新设计更新页 UI 界面", "Redesign the update page UI", "重新設計更新頁 UI 介面", "重新設計更新頁 UI 介面", "アップデートページの UI を再設計"),
+            L("重新设计学期课表预览页", "Redesign the semester timetable preview", "重新設計學期課表預覽頁", "重新設計學期課表預覽頁", "学期時間割のプレビュー画面を再設計"),
+            L("优化学期首尾空档显示「放假中」", "Only show \"On break\" for gaps at the start or end of the semester", "最佳化學期首尾空檔顯示「放假中」", "優化學期首尾空檔顯示「放假中」", "学期の最初と最後の空き期間だけ「休み中」と表示するよう改善"),
+            L("优化课程卡文字排版与稳定性", "Improve course card text layout and stability", "最佳化課程卡文字排版與穩定性", "優化課程卡文字排版與穩定性", "授業カードの文字レイアウトと安定性を改善"),
+            L("优化应用静止时的功耗", "Reduce power draw while the app is idle", "最佳化應用程式靜止時的功耗", "優化應用程式靜止時的功耗", "アプリが静止しているときの消費電力を改善"),
+            L("优化 Morph 连贯动画效果", "Improve the Morph shared-element animation", "最佳化 Morph 連貫動畫效果", "優化 Morph 連貫動畫效果", "Morph の連続アニメーションを改善"),
+            L("修复设置搜索按本机可见性裁剪", "Fix settings search to only cover options this device actually shows", "修復設定搜尋按本機可見性裁剪", "修復設定搜尋按本機可見性裁剪", "設定検索を本機で表示される項目だけに対象を絞り込むよう修正"),
+            L("统一/修正部分文本文案", "Unify and fix various text and copy", "統一／修正部分文字文案", "統一／修正部分文字文案", "一部の文言を統一・修正"),
+            L("小组件预览图按布局重新渲染", "Re-render widget preview images from their layouts", "小工具預覽圖按版面重新繪製", "小工具預覽圖按佈局重新繪製", "ウィジェットのプレビュー画像をレイアウトから再描画"),
+            L("修复滚动边缘跳闪与材质错位", "Fix edge flicker while scrolling and misplaced materials", "修復捲動邊緣跳閃與材質錯位", "修復滾動邊緣跳閃與材質錯位", "スクロール端のちらつきとマテリアルの位置ずれを修正"),
+            L("修复时间设置页按钮重复触发触感", "Fix duplicate haptics from buttons on the time settings page", "修復時間設定頁按鈕重複觸發觸感", "修復時間設定頁按鈕重複觸發觸感", "時間設定ページでボタンの触覚フィードバックが二重に鳴る問題を修正"),
+            L("修复今日页滚动跳变与多处玻璃采样异常", "Fix scroll jumping on the Today page and several glass sampling glitches", "修復今日頁捲動跳動與多處玻璃採樣異常", "修復今日頁滾動跳變與多處玻璃採樣異常", "今日ページのスクロール飛びと、複数箇所のガラスサンプリング異常を修正"),
+        )
+    ),
+    ChangelogEntry(
         version = "v2.0.2-1209",
         date = "2026-12-09",
         changes = listOf(
