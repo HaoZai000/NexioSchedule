@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.SwitchCardSnapshotStore
 import com.haooz.chedule.data.WallpaperStore
@@ -69,6 +70,7 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.LocalNativeBottomBarHost
+import com.haooz.chedule.ui.utils.LocalNativeTopBarHost
 import com.haooz.chedule.ui.utils.ShiftModeRequest
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberAppSettingDark
@@ -380,12 +382,14 @@ fun CourseScheduleApp(
         }
 
         // ── 6. 副作用：主题、系统栏与尺寸 ──
-        LaunchedEffect(effectiveIsDark, appSettingDark, showOnboarding) {
+        val campusActive = campusPull.phase != CampusPhase.Home
+        val statusDark = if (campusActive) isDark else effectiveIsDark
+        LaunchedEffect(statusDark, appSettingDark, showOnboarding) {
             // 引导层锁浅色主题，系统栏图标也锁深色，否则白底栏上会浮出白图标。
             if (showOnboarding) {
                 onSystemBarsChanged(false, false)
             } else {
-                onSystemBarsChanged(effectiveIsDark, appSettingDark)
+                onSystemBarsChanged(statusDark, appSettingDark)
             }
         }
 
@@ -691,10 +695,10 @@ fun CourseScheduleApp(
                 host.selectedTab = selectedTab
                 host.tabCount = if (isShiftMode) 2 else 3
                 host.shiftMode = isShiftMode
-                // 引导期间收起原生栏：UIKit 的 UITabBar 与导航栏位于 Compose 之上，不收起会浮在引导页
-                host.showsNativeTabBar = nativeBottomBar && !showOnboarding && expandedCardRequest == null
+                // UIKit 的栏在 Compose 之上，不能跟着主页图层下移。
+                host.showsNativeTabBar = nativeBottomBar && !showOnboarding && !campusActive && expandedCardRequest == null
                 host.isTabletLayout = isTablet
-                host.isDark = effectiveIsDark
+                host.isDark = statusDark
                 // Swift 侧读这些值自行施加同一套开洞变换
                 host.cutoutScale = cutoutMainScale.value
                 host.cutoutCenterYRatio = cutoutCenterYRatio
@@ -706,7 +710,7 @@ fun CourseScheduleApp(
                         switchPendingReverse || (showSwitchSchedule && switchExiting)
                 host.showsNativeHeader = nativeBottomBar && !isTablet && !isWindowCutoutActive &&
                         !showCustomizePage && (!showSwitchSchedule || switchExiting) &&
-                        !showOnboarding
+                        !showOnboarding && !campusActive
                 // 外观页不清空原生顶栏：宿主按 cutoutScale 施加同一变换，右上角菜单同步移动缩小
                 host.keepsNativeHeaderDuringCutout = nativeBottomBar && !isTablet &&
                         (showCustomizePage || isWindowCutoutActive)
@@ -721,9 +725,17 @@ fun CourseScheduleApp(
 
         // 宿主底栏绘制在 Compose 之外，无法覆盖，只能整条收起
         val nativeBottomBarHost = LocalNativeBottomBarHost.current
-        val bottomBarSuppressed = showCustomizePage || showSwitchSchedule ||
+        val bottomBarSuppressed = campusActive || showCustomizePage || showSwitchSchedule ||
                 isWindowCutoutActive || expandedCardRequest != null
         SideEffect { nativeBottomBarHost?.suppressed = bottomBarSuppressed }
+        val nativeTopBarHost = LocalNativeTopBarHost.current
+        if (campusActive && nativeTopBarHost != null) {
+            DisposableEffect(nativeTopBarHost) {
+                val previous = nativeTopBarHost.suppressed
+                nativeTopBarHost.suppressed = true
+                onDispose { nativeTopBarHost.suppressed = previous }
+            }
+        }
 
         // 原生 chrome 纵向位移回调引用固定，避免每帧新建让宿主比对失败
         pushCutoutChromeOffset = remember(hostNavigation) {
@@ -891,7 +903,9 @@ fun CourseScheduleApp(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(if (campusPull.showingCampus) Modifier.clearAndSetSemantics {} else Modifier)
                         .then(enterClip)
+                        .campusHomeMotion(enterClipShape) { campusPull.fraction }
                         .graphicsLayer {
                             alpha = mainEnterAlpha
                             scaleX = mainEnterScale
@@ -917,6 +931,7 @@ fun CourseScheduleApp(
                         softGlassSurface = scheduleGlassSurface,
                     )
                 }
+                CampusPullLayer(campusPull, viewModel)
             }
 
             // 首启引导盖在最上层，隐私同意在其中完成。
@@ -935,7 +950,9 @@ fun CourseScheduleApp(
         }
 
         // 壁纸可见性要在组合期算好再交给 SideEffect：只在 SideEffect 里读不订阅，切页不会更新
-        SideEffect { GlassEnvironment.update(hasWallpaper = pageBehindHasWallpaper) }
+        // 进出二楼时主页仍有一部分露在外面，不能提前切成无壁纸材质。
+        val hasWallpaper = campusPull.phase != CampusPhase.Campus && pageBehindHasWallpaper
+        SideEffect { GlassEnvironment.update(hasWallpaper = hasWallpaper) }
     }
 }
 

@@ -1542,8 +1542,11 @@ internal fun CourseScheduleAppMainContent(
                                     LocalPageStartPadding provides pageStartModifier,
                                     LocalAppMinuteClock provides appMinuteClock,
                                 ) {
-                                    // 页面容器一律铺满，避让只发生在内容层
-                                    Box(Modifier.fillMaxSize()) {
+                                    // 只接今日和课程表的后代滚动；排班、侧栏其他页和弹层不参与。
+                                    val pageModifier = if (!isShiftMode && page in 0..1 && page == selectedTab && !otherGlassActive) {
+                                        Modifier.campusPull(state, page)
+                                    } else Modifier
+                                    Box(Modifier.fillMaxSize().then(pageModifier)) {
                                         mainPagerPageBody(page)
                                     }
                                 }
