@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.i18n.WeatherStr
 import com.haooz.chedule.ui.activities.today.weatherIconRes
+import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.nexioui.background.BgEffectBackgroundWithPreset
@@ -106,6 +107,8 @@ import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.CloudFill
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -215,11 +218,18 @@ fun WeatherScreen(
                         ) {
                             when (val data = snapshot) {
                                 null if loading -> item { StatusCard(WeatherStr.loading(), null) }
+                                null if failed -> item {
+                                    StatusCard(WeatherStr.failed(), WeatherStr.failedHint()) {
+                                        scope.launch { WeatherStore.requestRefresh() }
+                                    }
+                                }
                                 null -> item {
-                                    StatusCard(
-                                        title = if (failed) WeatherStr.failed() else WeatherStr.emptyHint(),
-                                        hint = if (failed) WeatherStr.failedHint() else WeatherStr.tapRefresh(),
-                                        onTap = { scope.launch { WeatherStore.requestRefresh() } },
+                                    LazyPageEmptyState(
+                                        icon = NexioIcons.CloudFill,
+                                        title = WeatherStr.emptyHint(),
+                                        summary = WeatherStr.tapRefresh(),
+                                        modifier = Modifier.weatherGlassSurface(remember { ContinuousRoundedRectangle(20.dp) })
+                                            .clickable { scope.launch { WeatherStore.requestRefresh() } },
                                     )
                                 }
                                 else -> {

@@ -12,12 +12,12 @@ object WeatherStr {
     val title = L("天气", "Weather", "天氣", "天氣", "天気")
     val updatedAt = L("更新于 %s", "Updated %s", "更新於 %s", "更新於 %s", "%s に更新")
     val refreshing = L("正在刷新", "Refreshing", "正在重新整理", "正在刷新", "更新中")
-    val tapRefresh = L("点一下重新拉取", "Tap to refresh", "點一下重新拉取", "點一下重新拉取", "タップして再取得")
+    val tapRefresh = L("点按刷新，或回「今日」更新定位", "Tap to refresh or open Today to update your location.", "點一下重新整理，或回「今日」更新位置", "點按重新整理，或回「今日」更新位置", "タップして更新するか、「今日」で位置情報を更新してください")
     val loading = L("正在获取天气…", "Loading weather…", "正在獲取天氣…", "正在獲取天氣…", "天気を取得中…")
     val failed = L("天气没拿到", "No weather data", "天氣沒拿到", "天氣沒拿到", "天気を取得できませんでした")
     val failedHint = L("网络或数据源抽风了，再试一次", "Network or the source hiccuped. Try again", "網路或資料來源抽風了，再試一次", "網絡或數據源抽風了，再試一次", "ネットワークかデータソースが不調です。もう一度お試しください")
     val retry = L("重试", "Retry", "重試", "重試", "再試行")
-    val emptyHint = L("还没有天气数据，回今日页下拉一次", "No weather data yet — pull to refresh on the Today page", "還沒有天氣資料，回今日頁下拉一次", "還沒有天氣數據，回今日頁下拉一次", "天気データがまだありません。今日ページで一度下に引っ張って更新してください")
+    val emptyHint = L("暂无天气数据", "No weather data yet", "暫無天氣資料", "暫無天氣數據", "天気データはまだありません")
     val noDataField = L("—", "—", "—", "—", "—")
 
     // ── 实况 ──
