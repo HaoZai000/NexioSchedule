@@ -1,5 +1,6 @@
 package com.haooz.chedule.ui.activities.classschedule
 
+import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.SpecialBlock
 
 /** 特殊时间块在整列时间轴上的位置（单位 dp）。 */
@@ -18,10 +19,20 @@ data class SpecialGridLayout(
     val sectionTop: Map<Int, Float>,
     val dividerY: List<Float>,
     val specialBands: List<SpecialGridBand>,
+    /** 顶部自动留白：早于首节的自定义时间课占的空间，网格线不画到这里。 */
+    val topInset: Float = 0f,
+    /** 底部自动留白：晚于末节的自定义时间课占的空间。 */
+    val bottomInset: Float = 0f,
 )
 
 /** 极短特殊块的最小可见高度。 */
 private const val MIN_SPECIAL_HEIGHT_DP = 32f
+
+/**
+ * 顶部 / 底部自动留白的上限（按节高倍数）。
+ * 防止一门误填成 06:00 或 23:50 的课把整张课表撑成几十屏。
+ */
+private const val MAX_AXIS_INSET_SECTIONS = 4f
 
 /** "HH:mm" → 当日分钟数；无法解析返回 -1。 */
 internal fun parseClockMinutes(time: String?): Int {
@@ -181,4 +192,110 @@ fun computeSpecialGridLayout(
         dividerY = dividers,
         specialBands = specialBands,
     )
+}
+
+/**
+ * 把整份纵向几何整体下移 [dy]。
+ *
+ * 给「早于首节的自定义时间课」让出顶部空间用。几何里所有 y（节次顶、分界带、
+ * 特殊横带）必须一起动：漏一处就错位，所以在几何层平移，而不是在每个读 y 的地方各加一次。
+ */
+/**
+ * 给整份纵向几何加顶部 / 底部余量。
+ *
+ * 顶部余量要把所有 y（节次顶、分界带、特殊横带）一起下移 —— 漏一处就错位，
+ * 所以在几何层统一处理，而不是在每个读 y 的地方各加一次。
+ * 底部余量只加总高：末节之后的课落在新增的空间里，不需要平移已有内容。
+ */
+fun SpecialGridLayout.withInsets(topDp: Float, bottomDp: Float): SpecialGridLayout {
+    if (topDp == 0f && bottomDp == 0f) return this
+    return copy(
+        totalHeight = totalHeight + topDp + bottomDp,
+        sectionTop = if (topDp == 0f) {
+            sectionTop
+        } else {
+            sectionTop.mapValues { (_, top) -> top + topDp }
+        },
+        dividerY = if (topDp == 0f) dividerY else dividerY.map { it + topDp },
+        specialBands = if (topDp == 0f) {
+            specialBands
+        } else {
+            specialBands.map { it.copy(top = it.top + topDp) }
+        },
+        topInset = topDp,
+        bottomInset = bottomDp,
+    )
+}
+
+/**
+ * 某一周的自定义时间课早于首节时，整页需要额外留出的顶部 dp。
+ *
+ * 按当周实际课程算、不按全课表算：翻到没有早课的周就不留白，网格高度跟着变。
+ * 上限两节高 —— 一门误填成 06:00 的课不该把整张课表压成一条。
+ */
+fun computeWeekTopInsetDp(
+    courses: List<Course>,
+    sectionTimes: Map<Int, String>,
+    cardHeightPerSection: Float,
+): Float {
+    val lastSection = sectionTimes.keys.maxOrNull() ?: return 0f
+    val first = (1..lastSection).mapNotNull { section ->
+        val parts = sectionTimes[section]?.split("-") ?: return@mapNotNull null
+        if (parts.size != 2) return@mapNotNull null
+        val start = parseClockMinutes(parts[0])
+        val end = parseClockMinutes(parts[1])
+        if (start < 0 || end < 0 || end <= start) return@mapNotNull null
+        Triple(start, end, section)
+    }.minByOrNull { it.first } ?: return 0f
+
+    val earliest = courses.asSequence()
+        .filter { it.hasValidCustomTime() }
+        .mapNotNull { parseClockMinutes(it.customStartTime) }
+        .filter { it in 0 until first.first }
+        .minOrNull() ?: return 0f
+
+    val density = cardHeightPerSection / (first.second - first.first)
+    return ((first.first - earliest) * density)
+        .coerceIn(0f, cardHeightPerSection * MAX_AXIS_INSET_SECTIONS)
+}
+
+/**
+ * 某一周的自定义时间课晚于末节时，整页需要额外留出的底部 dp。
+ *
+ * 和顶部对称：没有这段余量，末节之后的课会被平移回表底，位置和时间对不上。
+ * 同样按当周算，翻到没有晚课的周就不留白。
+ */
+fun computeWeekBottomInsetDp(
+    courses: List<Course>,
+    sectionTimes: Map<Int, String>,
+    cardHeightPerSection: Float,
+): Float {
+    val lastSection = sectionTimes.keys.maxOrNull() ?: return 0f
+    val last = (1..lastSection).mapNotNull { section ->
+        val parts = sectionTimes[section]?.split("-") ?: return@mapNotNull null
+        if (parts.size != 2) return@mapNotNull null
+        val start = parseClockMinutes(parts[0])
+        val end = parseClockMinutes(parts[1])
+        if (start < 0 || end < 0 || end <= start) return@mapNotNull null
+        Triple(start, end, section)
+    }.maxByOrNull { it.second } ?: return 0f
+
+    val latest = courses.asSequence()
+        .filter { it.hasValidCustomTime() }
+        .mapNotNull { course ->
+            val start = parseClockMinutes(course.customStartTime)
+            val end = parseClockMinutes(course.customEndTime)
+            when {
+                start < 0 || end < 0 -> null
+                // 跨午夜：当天没有次日刻度，算到 24:00
+                end <= start -> 24 * 60
+                else -> end
+            }
+        }
+        .filter { it > last.second }
+        .maxOrNull() ?: return 0f
+
+    val density = cardHeightPerSection / (last.second - last.first)
+    return ((latest - last.second) * density)
+        .coerceIn(0f, cardHeightPerSection * MAX_AXIS_INSET_SECTIONS)
 }
