@@ -11,8 +11,11 @@ import com.haooz.chedule.data.backup.parseBackupPayload
 import com.haooz.chedule.data.backup.restoreFullBackup
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.AgendaRepeat
+import com.haooz.chedule.data.model.ExamInfo
+import com.haooz.chedule.data.platform.AgendaCalendarBridge
 import com.haooz.chedule.data.repo.AgendaRepository
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.InMemoryKeyValueStore
 import kotlin.test.BeforeTest
@@ -78,6 +81,113 @@ class AgendaBackupTest {
         return cleaned
     }
 
+    private val examA = sample.first().copy(
+        id = "exam-a", title = "高数", date = "2026-12-18", exam = ExamInfo("A-09"),
+    )
+    private val examB = examA.copy(id = "exam-b", date = "2026-12-25", exam = ExamInfo())
+
+    @Test
+    fun `兼容旧日程和带课表的考试且重编码只保留座位`() {
+        val items = decodeAgendaItems("""[
+            {"id":"old","date":"2026-12-11","start":"23:00","end":"01:00"},
+            {"id":"bad","date":"2026-12-11","start":"09:00","end":"10:00","exam":true},
+            {"id":"late","date":"2026-12-11","start":"23:00","end":"01:00","exam":{"scheduleId":"甲表"}},
+            {"id":"blank","date":"2026-12-11","start":"09:00","end":"10:00","exam":{"scheduleId":" "}},
+            {"id":"empty","date":"2026-12-11","start":"09:00","end":"10:00","exam":{}},
+            {"id":"ok","date":"2026-12-11","start":"09:00","end":"10:00","exam":{"scheduleId":"甲表","seat":"A-09"},"repeat":{"unit":1}}
+        ]""")
+        assertEquals(listOf("old", "blank", "empty", "ok"), items.map { it.id })
+        assertEquals(listOf(null, ExamInfo(), ExamInfo(), ExamInfo("A-09")), items.map { it.exam })
+        assertEquals(23 * 60 to 24 * 60, items.first().minuteRange())
+        assertEquals(null, items.last().repeat)
+        val encoded = encodeAgendaItems(items)
+        assertTrue("scheduleId" !in encoded)
+        assertEquals(items, decodeAgendaItems(encoded))
+    }
+
+    @Test
+    fun `考试不重复且不能跨午夜或起止相同`() {
+        val agenda = AgendaRepository()
+        agenda.upsert(examA.copy(repeat = AgendaRepeat(AgendaRepeat.DAILY, 1)))
+        assertEquals(examA, agenda.getAll().single())
+        assertTrue(!agenda.getAll().single().occursOn(LocalDate.parse("2026-12-19")))
+        assertFailsWith<IllegalArgumentException> { agenda.upsert(examA.copy(endTime = "01:00")) }
+        assertFailsWith<IllegalArgumentException> { agenda.upsert(examA.copy(endTime = examA.startTime)) }
+        assertEquals(listOf(examA), decodeAgendaItems(agenda.rawJsonForBackup()))
+    }
+
+    @Test
+    fun `切换课表时考试按同一日期展示并按各自开学日计入周次`() {
+        repository.importAllPreferences(fullBackup("甲表"))
+        repository.addSchedule("乙表")
+        repository.setClassStartTime("甲表", "2026/12/07")
+        repository.setClassStartTime("乙表", "2026/11/30")
+        val agenda = AgendaRepository()
+        agenda.replaceAll(sample + examA + examB)
+        val date = LocalDate.parse(examA.date)
+        assertEquals(listOf(examA), agenda.itemsOn(date))
+        assertEquals(setOf(1, 2, 3), ScheduleWeekContent.weeksWithContent(repository))
+        repository.setCurrentScheduleId("乙表")
+        assertEquals(listOf(examA), agenda.itemsOn(date))
+        assertEquals(setOf(2, 3, 4), ScheduleWeekContent.weeksWithContent(repository))
+    }
+
+    @Test
+    fun `开新学期和课表改名删除均不改变考试及其日历事件`() {
+        repository.importAllPreferences(fullBackup("甲表"))
+        val agenda = AgendaRepository()
+        val expected = sample + examA + examB
+        agenda.replaceAll(expected)
+        val deleted = mutableListOf<String>()
+        val previous = AgendaCalendarBridge.deleteEvent
+        AgendaCalendarBridge.deleteEvent = { deleted.add(it) }
+        try {
+            repository.createNewSemesterSchedule("新学期")
+            repository.setCurrentScheduleId("新学期")
+            assertEquals(listOf(examA), agenda.itemsOn(LocalDate.parse(examA.date)))
+            repository.renameSchedule("甲表", "改名表")
+            assertEquals(expected, agenda.getAll())
+            repository.deleteSchedule("改名表")
+            assertEquals(expected, agenda.getAll())
+            assertEquals(expected, decodeAgendaItems(agenda.rawJsonForBackup()))
+            assertTrue(deleted.isEmpty())
+        } finally {
+            AgendaCalendarBridge.deleteEvent = previous
+        }
+    }
+
+    @Test
+    fun `原课表已不存在时全量恢复仍保留旧考试及日历提醒`() = runTest {
+        val legacy = fullBackup("新表").apply {
+            this[AGENDA_ITEMS_KEY] = """[{
+                "id":"exam-a","title":"高数","date":"2026-12-18","start":"15:00","end":"16:00",
+                "reminder":30,"exam":{"scheduleId":"已删表","seat":"A-09"}
+            }]"""
+        }
+        val backup = parseBackupPayload(encodeBackupJson(legacy)) as BackupPayload.Full
+        val expected = listOf(AgendaItem(
+            id = "exam-a", title = "高数", date = "2026-12-18", startTime = "15:00", endTime = "16:00",
+            reminderMinutes = 30, exam = ExamInfo("A-09"), lastModified = 0L,
+        ))
+        val agenda = AgendaRepository()
+        val written = mutableListOf<AgendaItem>()
+        val previousClear = AgendaCalendarBridge.clearAllEvents
+        val previousUpsert = AgendaCalendarBridge.upsertEvent
+        var cleared = 0
+        AgendaCalendarBridge.clearAllEvents = { cleared++; written.clear() }
+        AgendaCalendarBridge.upsertEvent = { written.add(it) }
+        try {
+            restoreFullBackup(backup.data, repository)
+            assertEquals(expected, agenda.getAll())
+            assertEquals(1, cleared)
+            assertEquals(expected, written)
+            assertTrue("scheduleId" !in agenda.rawJsonForBackup())
+        } finally {
+            AgendaCalendarBridge.clearAllEvents = previousClear
+            AgendaCalendarBridge.upsertEvent = previousUpsert
+        }
+    }
+
     @Test
     fun `日程编解码往返保留全部字段`() {
         val encoded = encodeAgendaItems(sample)
@@ -93,14 +203,15 @@ class AgendaBackupTest {
     }
 
     @Test
-    fun `全量恢复整份写回日程`() = runTest {
-        AgendaRepository().replaceAll(sample)
+    fun `全量恢复整份写回日程和考试`() = runTest {
+        val expected = sample + examA + examB
+        AgendaRepository().replaceAll(expected)
         val backup = fullBackup("备份表")
         AgendaRepository().replaceAll(emptyList())
 
         restoreFullBackup(backup, repository)
 
-        assertEquals(sample, AgendaRepository().getAll(), "恢复后日程应与备份逐条一致")
+        assertEquals(expected, AgendaRepository().getAll(), "恢复后日程应与备份逐条一致")
         assertEquals(listOf("备份表"), repository.getScheduleNames())
     }
 
@@ -115,12 +226,17 @@ class AgendaBackupTest {
     }
 
     @Test
-    fun `单课表导入不影响全局日程`() = runTest {
-        AgendaRepository().replaceAll(sample)
+    fun `单课表导入不影响全局日程和已有考试也不引入其他考试`() {
+        val agenda = AgendaRepository()
+        agenda.replaceAll(sample + examA)
+        val payload = parseBackupPayload(encodeBackupJson(mapOf(
+            "schedule_name" to "乙表",
+            "courses" to emptyList<Any>(),
+            AGENDA_ITEMS_KEY to encodeAgendaItems(listOf(examB)),
+        ))) as BackupPayload.Single
+        repository.importSingleSchedule(payload.scheduleName, payload.courses)
 
-        repository.importSingleSchedule(scheduleName = "新课表", coursesData = emptyList())
-
-        assertEquals(sample, AgendaRepository().getAll(), "单课表导入不能动日程")
+        assertEquals(sample + examA, agenda.getAll())
     }
 
     @Test

@@ -34,6 +34,8 @@ data class AgendaItem(
     /** 重复规则；null = 只在这一天。锚点就是 [date]，规则从这一天起算。 */
     val repeat: AgendaRepeat? = null,
     val lastModified: Long = Clock.System.now().toEpochMilliseconds(),
+    /** null 为普通日程；考试同样全局可见，只在锚点当天出现，不跨午夜。 */
+    val exam: ExamInfo? = null,
 ) {
     companion object {
         /** 与课程备注同口径：客户端输入框、导入解析、读盘清洗三处共用。 */
@@ -66,6 +68,7 @@ data class AgendaItem(
     fun occursOn(date: LocalDate): Boolean {
         val anchor = anchorDate() ?: return false
         if (date < anchor) return false
+        if (exam != null) return date == anchor
         val repeat = repeat ?: return date == anchor
         return repeat.occurs(anchor, date)
     }
@@ -73,12 +76,12 @@ data class AgendaItem(
     /**
      * 落在时间轴上的分钟区间（当天 00:00 起算）。解析失败或起止相同返回 null，这条不上轴。
      *
-     * 跨午夜与课程同口径：结束不晚于开始即视为次日，轴上截到当天 24:00。
+     * 普通日程跨午夜时截到当天 24:00；考试必须在同一天内结束。
      */
     fun minuteRange(): Pair<Int, Int>? {
         val start = parseHmMinutes(startTime) ?: return null
         val end = parseHmMinutes(endTime) ?: return null
-        if (start == end) return null
+        if (start == end || (exam != null && end < start)) return null
         return start to if (end <= start) 24 * 60 else end
     }
 
@@ -88,6 +91,8 @@ data class AgendaItem(
         return (range.second - range.first).coerceAtLeast(5)
     }
 }
+
+data class ExamInfo(val seat: String = "")
 
 /** 标题截断，规则同 [truncateNote]（不切半个代理对）。 */
 fun String.truncateAgendaTitle(): String {

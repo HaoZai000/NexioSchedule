@@ -2,6 +2,7 @@ package com.haooz.chedule.data.backup
 
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.AgendaRepeat
+import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateAgendaTitle
 import com.haooz.chedule.data.model.truncateNote
@@ -42,8 +43,11 @@ internal fun encodeAgendaItems(items: List<AgendaItem>): String {
             put("color", JsonPrimitive(item.color))
             // 后加字段：缺键 / null = 不提醒
             put("reminder", item.reminderMinutes?.let { JsonPrimitive(it) } ?: JsonNull)
-            // 后加字段：缺键 / null = 不重复；不重复的条目与老格式逐字一致
-            item.repeat?.let { repeat ->
+            item.exam?.let { exam ->
+                put("exam", JsonObject(mapOf("seat" to JsonPrimitive(exam.seat))))
+            }
+            // 后加字段：缺键 / null = 不重复；普通日程与老格式逐字一致
+            item.repeat?.takeIf { item.exam == null }?.let { repeat ->
                 put(
                     "repeat",
                     JsonObject(
@@ -118,7 +122,15 @@ private fun JsonObject.toAgendaItem(): AgendaItem? {
     val date = runCatching { this["date"]!!.jsonPrimitive.content }.getOrNull()
         ?: return null
     // 日期解析不过说明这条是脏数据，直接丢；保留它只会在分组时炸
-    runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
+    val anchor = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
+    // 只要有 exam 对象就是考试；忽略旧版 scheduleId，原课表已删除也照常保留。
+    val exam = when (val raw = this["exam"]) {
+        null, JsonNull -> null
+        is JsonObject -> ExamInfo(
+            seat = (raw["seat"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
+        )
+        else -> return null
+    }
     val start = runCatching { this["start"]!!.jsonPrimitive.content }.getOrNull()
         ?.takeIf { parseHmMinutes(it) != null } ?: return null
     val end = runCatching { this["end"]!!.jsonPrimitive.content }.getOrNull()
@@ -141,10 +153,11 @@ private fun JsonObject.toAgendaItem(): AgendaItem? {
         reminderMinutes = runCatching { this["reminder"]?.jsonPrimitive?.content?.toInt() }
             .getOrNull()?.takeIf { it >= 0 },
         // 老数据无 repeat 键 = 不重复；坏规则按不重复处理，规则本身不该拖垮整条日程
-        repeat = (this["repeat"] as? JsonObject)?.toAgendaRepeat(LocalDate.parse(date)),
+        repeat = if (exam == null) (this["repeat"] as? JsonObject)?.toAgendaRepeat(anchor) else null,
         lastModified = runCatching { this["modified"]!!.jsonPrimitive.content.toLong() }
             .getOrNull() ?: 0L,
-    )
+        exam = exam,
+    ).takeIf { exam == null || it.minuteRange() != null }
 }
 
 /** 重复规则容错读：字段缺失/越界由 [AgendaRepeat.normalized] 夹回，单位不认识则整条丢掉。 */
