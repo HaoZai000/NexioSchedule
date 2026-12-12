@@ -1,6 +1,5 @@
 package com.haooz.chedule.ui.activities
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
@@ -69,7 +68,6 @@ import com.haooz.chedule.ui.screens.rememberWeather
 import com.haooz.chedule.ui.theme.CourseScheduleTheme
 import com.haooz.chedule.ui.utils.AndroidUpdateController
 import com.haooz.chedule.ui.utils.ApiCompat
-import com.haooz.chedule.ui.utils.LocalLocationPermissionRequester
 import com.haooz.chedule.ui.utils.applyThemeAwareSystemBars
 import com.haooz.chedule.ui.utils.performScheduleShare
 import com.haooz.chedule.ui.utils.saveScheduleImageToGallery
@@ -235,20 +233,8 @@ class MainActivity : ComponentActivity() {
                         pendingRoute = null
                     }
                 }
-                // 引导页「使用位置信息」点继续时申请定位权限（天气依赖它）
-                val locationPermissionLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestMultiplePermissions()
-                ) { }
                 CompositionLocalProvider(
                     LocalAppRouter provides router,
-                    LocalLocationPermissionRequester provides {
-                        locationPermissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                            )
-                        )
-                    },
                     // 平板设置右栏用自己的局部 router
                     LocalTabletSettingsPaneRouteContent provides { paneRouter, route ->
                         AppRouteContent(paneRouter, route)

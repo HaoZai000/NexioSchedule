@@ -95,7 +95,6 @@ import com.haooz.chedule.ui.navigation.NAV_BG_DIM
 import com.haooz.chedule.ui.navigation.rememberNavTransitionState
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.KEY_TODAY_INFO_CARDS
-import com.haooz.chedule.ui.utils.LocalLocationPermissionRequester
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.clipDuringTransition
 import com.haooz.chedule.ui.utils.isAndroidPlatform
@@ -124,7 +123,6 @@ import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
 import com.haooz.nexioui.scaffold.Scaffold
-import com.haooz.nexioui.switch.Switch
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.icon.extended.ChevronForward
@@ -178,7 +176,7 @@ internal fun oobeHorizontalPadding(base: Dp): Dp {
 // 递增 PrivacyConsent.CURRENT_VERSION 即让全部用户重新经历一次引导，
 
 /** 单页形态，决定正文布局。 */
-private enum class OobeKind { Language, Terms, Basic, Toggle, Finish }
+private enum class OobeKind { Language, Terms, Basic, Finish }
 
 /** 引导中的一页。 */
 private class OobeStep(
@@ -187,8 +185,6 @@ private class OobeStep(
     val title: L10n,
     val desc: L10n,
     val kind: OobeKind,
-    /** 开关类页面的选项文案。 */
-    val toggle: L10n? = null,
 )
 
 private val LanguageStep = OobeStep(
@@ -212,14 +208,6 @@ private val BasicStep = OobeStep(
     OobeKind.Basic,
 )
 
-private val LocationStep = OobeStep(
-    "location",
-    OnboardingStr.locationTitle,
-    OnboardingStr.locationDesc,
-    OobeKind.Toggle,
-    OnboardingStr.locationSwitch,
-)
-
 private val FinishStep = OobeStep(
     "",
     OnboardingStr.finishTitle,
@@ -227,16 +215,8 @@ private val FinishStep = OobeStep(
     OobeKind.Finish,
 )
 
-/**
- * 设置页的页序：位置服务只在开启天气时出现。
- *
- * 两份表都是常量，避免每次重组重建列表。
- */
-private val SetupStepsWithLocation = listOf(TermsStep, BasicStep, LocationStep, FinishStep)
-private val SetupStepsWithoutLocation = listOf(TermsStep, BasicStep, FinishStep)
-
-private fun oobeSetupSteps(weatherOn: Boolean): List<OobeStep> =
-    if (weatherOn) SetupStepsWithLocation else SetupStepsWithoutLocation
+/** 设置页的页序。 */
+private val SetupSteps = listOf(TermsStep, BasicStep, FinishStep)
 
 /**
  * 设置页自身的状态，与欢迎页、语言页互不影响。
@@ -250,7 +230,6 @@ internal class OobeSetupState {
 
     var step by mutableIntStateOf(0)
     var agreed by mutableStateOf(false)
-    var locationOn by mutableStateOf(true)
 
     var weatherOn by mutableStateOf(appPrefs.getBoolean(KEY_TODAY_INFO_CARDS, true))
     var predictiveBackOn by mutableStateOf(
@@ -275,8 +254,7 @@ internal class OobeSetupState {
 
 /** 当前是否停在最后的「欢迎使用」页。 */
 internal fun OobeSetupState.isFinishStep(): Boolean {
-    val steps = oobeSetupSteps(weatherOn)
-    return steps[step.coerceIn(0, steps.lastIndex)].kind == OobeKind.Finish
+    return SetupSteps[step.coerceIn(0, SetupSteps.lastIndex)].kind == OobeKind.Finish
 }
 
 /**
@@ -320,7 +298,7 @@ internal fun OnboardingLanguageScreen(
 }
 
 /**
- * 设置页：协议与声明 → 基础设置 → 位置服务（仅开启天气时）→ 完成页；页内切换与平板主 tab 同套参数（新旧两页交叉缩放、淡变、模糊）。
+ * 设置页：协议与声明 → 基础设置 → 完成页；页内切换与平板主 tab 同套参数（新旧两页交叉缩放、淡变、模糊）。
  * @param onFinishRequest 点击「开始使用」，退场动画由宿主统一处理
  * @param onReachedFinishPage 完成页入场结束后回调，宿主据此开始加载主界面
  * @param settled 形变是否已落定；落定前底部按钮不可点
@@ -338,8 +316,8 @@ internal fun OnboardingSetupScreen(
     mainContentLoaded: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    // 关闭天气时定位页不出现、页数会变，索引在这里夹一次，避免越界
-    val steps = oobeSetupSteps(state.weatherOn)
+    // 页序固定，索引仍在这里夹一次，避免越界
+    val steps = SetupSteps
     val lastStep = steps.lastIndex
     val stepIndex = state.step.coerceIn(0, lastStep)
     val current = steps[stepIndex]
@@ -367,7 +345,6 @@ internal fun OnboardingSetupScreen(
     val shown = steps[shownStep.coerceIn(0, lastStep)]
     val finishIncoming = shown.kind == OobeKind.Finish
 
-    val requestLocationPermission = LocalLocationPermissionRequester.current
     val blurSupported = remember { isRenderEffectSupported() }
 
     // 完成页的按钮要等主界面加载完；其它页的按钮跟内容一起淡入，不必等形变落定
@@ -441,7 +418,6 @@ internal fun OnboardingSetupScreen(
         darkTheme,
         state.agreed,
         state.weatherOn,
-        state.locationOn,
         state.predictiveBackOn,
         state.defaultHomepage,
         state.mainUiStyle,
@@ -454,7 +430,6 @@ internal fun OnboardingSetupScreen(
             darkTheme,
             state.agreed,
             state.weatherOn,
-            state.locationOn,
             state.predictiveBackOn,
             state.defaultHomepage,
             state.mainUiStyle,
@@ -653,10 +628,6 @@ internal fun OnboardingSetupScreen(
                             if (current.kind == OobeKind.Terms) {
                                 PrivacyConsent.setConsented()
                             }
-                            // 位置服务页：开关开着才弹系统权限，关着不打扰
-                            if (current.kind == OobeKind.Toggle && state.locationOn) {
-                                requestLocationPermission()
-                            }
                             state.step = (stepIndex + 1).coerceAtMost(lastStep)
                         }
                     },
@@ -784,18 +755,6 @@ private fun OobeStepContent(
             content = { BasicSettingsCard(state, backdrop) },
         )
 
-        OobeKind.Toggle -> StandardPage(
-            page,
-            playLottie = playLottie,
-            content = {
-                ToggleCard(
-                    label = page.toggle ?: page.title,
-                    checked = state.locationOn,
-                    onCheckedChange = { state.locationOn = it },
-                )
-            },
-        )
-
         // 完成页字标由光场 shader 绘制，这里不画内容
         OobeKind.Finish -> Unit
 
@@ -837,7 +796,7 @@ private fun OobeFinishHero(
 }
 
 /**
- * 基础设置：天气单独一张卡（它决定后面还有没有位置服务页），其余选项一张卡。
+ * 基础设置：天气单独一张卡，其余选项一张卡。
  *
  * 卡片内顺序：应用材质效果 → 主界面风格 → 默认首页 → 预测性返回动画。
  * 所有开关立即写盘——引导里改的就是真实偏好，不是草稿。
@@ -868,19 +827,6 @@ private fun BasicSettingsCard(
                     state.weatherOn = it
                     appPrefs.edit { putBoolean(KEY_TODAY_INFO_CARDS, it) }
                 },
-            )
-        }
-        // 提示写在卡片外：下一页才要定位权限，先说明一句，免得到时候突然弹窗
-        if (state.weatherOn) {
-            Text(
-                text = OnboardingStr.weatherLocationHint(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 18dp 与卡片内标题文字左缘对齐
-                    .padding(start = 18.dp, end = 18.dp, top = 8.dp),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = SummaryColor,
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -1322,16 +1268,6 @@ private fun TermsAgreeRow(
             fontSize = 14.sp,
             lineHeight = 20.sp,
             color = TitleColor,
-        )
-    }
-}
-
-@Composable
-private fun ToggleCard(label: L10n, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        OobeRow(
-            label = label(),
-            trailing = { Switch(checked = checked, onCheckedChange = onCheckedChange) },
         )
     }
 }

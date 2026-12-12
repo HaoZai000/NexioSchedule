@@ -1590,10 +1590,13 @@ fun TodayScreen(
                             date = runCatching { LocalDate.parse(agenda.date) }.getOrNull(),
                         )
                     } else {
+                        // 详情浮层里同样给「课程 / 日程」滑块：日程默认落在这一页的日期
                         viewModel.showAddDialog(
-                            course.dayOfWeek,
-                            course.startSection,
-                            course.endSection,
+                            dayOfWeek = course.dayOfWeek,
+                            startSection = course.startSection,
+                            endSection = course.endSection,
+                            allowAgenda = true,
+                            date = selectedDate,
                         )
                     }
                 },

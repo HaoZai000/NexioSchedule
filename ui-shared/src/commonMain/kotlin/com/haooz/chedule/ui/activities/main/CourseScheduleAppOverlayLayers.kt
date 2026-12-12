@@ -1053,10 +1053,20 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                     date = runCatching { LocalDate.parse(agenda.date) }.getOrNull(),
                                 )
                             } else {
+                                // 详情浮层里同样给「课程 / 日程」滑块：日程默认落在卡所在的这一天
+                                val addDate = runCatching {
+                                    TeachingWeekReorganization.datesForTeachingWeek(
+                                        LocalDate.parse(classStartTime.replace("/", "-")),
+                                        request.viewingWeek,
+                                        teachingWeekRules,
+                                    ).getOrNull(course.dayOfWeek - 1)
+                                }.getOrNull()
                                 viewModel.showAddDialog(
-                                    course.dayOfWeek,
-                                    course.startSection,
-                                    course.endSection,
+                                    dayOfWeek = course.dayOfWeek,
+                                    startSection = course.startSection,
+                                    endSection = course.endSection,
+                                    allowAgenda = true,
+                                    date = addDate,
                                 )
                             }
                         },
