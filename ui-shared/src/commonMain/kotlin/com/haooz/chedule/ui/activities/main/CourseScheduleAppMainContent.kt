@@ -959,26 +959,6 @@ internal fun CourseScheduleAppMainContent(
                                                                     )
                                                                 }
                                                             },
-                                                            onAgendaExpand = { item, anchor, week ->
-                                                                coroutineScope.launch {
-                                                                    expandAgendaCard(
-                                                                        item, anchor, week,
-                                                                        sourceCornerRadius =
-                                                                            if (todayViewMode == TodayViewMode.TIMELINE) {
-                                                                                cardCornerRadiusDp
-                                                                            } else {
-                                                                                TodayCardCornerRadius
-                                                                            },
-                                                                        axisMode =
-                                                                            if (todayViewMode == TodayViewMode.TIMELINE) {
-                                                                                ExpandAxisMode.TIMELINE
-                                                                            } else {
-                                                                                ExpandAxisMode.SECTION
-                                                                            },
-                                                                        sourceTag = CourseCardSource.Today,
-                                                                    )
-                                                                }
-                                                            },
                                                             expandedCourseIds = hiddenSourceIds,
                                                             pageState = todayPageState,
                                                             jumpNeighbor = todayJumpNeighbor,
