@@ -16,13 +16,13 @@ object AndroidNotifStr {
 
     // ---- 课前倒计时 ----
     val classInN = L("%d分钟后上课", "Class in %d min", "%d分鐘後上課", "%d分鐘後上課", "あと%d分で授業開始")
-    val classInNAt = L("%d分钟后上课 · %s", "Class in %d min · %s", "%d分鐘後上課 · %s", "%d分鐘後上課 · %s", "%d分後に授業開始 · %s")
+    val classInNAt = L("%d分钟后上课｜%s", "Class in %d min | %s", "%d分鐘後上課｜%s", "%d分鐘後上課｜%s", "%d分後に授業開始｜%s")
     val minutesShort = L("%d分钟", "%d min", "%d分鐘", "%d分鐘", "%d分")
 
     // ---- 实况 / 课中 ----
     val endsAt = L("%s下课", "Ends at %s", "%s下課", "%s下課", "%sに授業終了")
-    val infoWithRemaining = L("%s · 还剩%d分钟", "%s · %d min left", "%s · 還剩%d分鐘", "%s · 還剩%d分鐘", "%s · 残り%d分")
-    val infoRemaining = L("距下课 · 还剩%d分钟", "Class ends in %d min", "距下課 · 還剩%d分鐘", "距下課 · 還剩%d分鐘", "授業終了まで · あと%d分")
+    val infoWithRemaining = L("%s｜还剩%d分钟", "%s | %d min left", "%s｜還剩%d分鐘", "%s｜還剩%d分鐘", "%s｜残り%d分")
+    val infoRemaining = L("距下课｜还剩%d分钟", "Class ends in %d min", "距下課｜還剩%d分鐘", "距下課｜還剩%d分鐘", "授業終了まで｜あと%d分")
     val classStartedNow = L("现在上课", "Class started", "現在上課", "現在上課", "授業開始")
     val classStarted = L("已上课", "Class started", "已上課", "已上課", "授業が始まりました")
     val inClassNow = L("正在上课", "In class", "正在上課", "正在上課", "授業中")

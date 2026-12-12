@@ -287,12 +287,12 @@ object IosCourseNotifier {
                 id = "$ID_PREFIX_PRE_CLASS.$date.$index",
                 fireEpochMillis = fireAt,
                 title = if (leadMinutes > 0) {
-                    L("%s · %d分钟后上课", "%s · Class in %d min", "%s · %d分鐘後上課", "%s · %d分鐘後上課", "%s · あと%d分で授業開始")(course.name, leadMinutes)
+                    L("%s｜%d分钟后上课", "%s | Class in %d min", "%s｜%d分鐘後上課", "%s｜%d分鐘後上課", "%s｜あと%d分で授業開始")(course.name, leadMinutes)
                 } else {
-                    L("%s · 即将上课", "%s · Starting soon", "%s · 即將上課", "%s · 即將上課", "%s · まもなく授業開始")(course.name)
+                    L("%s｜即将上课", "%s | Starting soon", "%s｜即將上課", "%s｜即將上課", "%s｜まもなく授業開始")(course.name)
                 },
                 body = buildString {
-                    val separator = L("｜", " · ", "｜", "｜", "｜")()
+                    val separator = L("｜", " | ", "｜", "｜", "｜")()
                     val section = sectionText(course)
                     if (section.isNotEmpty()) append(section)
                     if (course.classroom.isNotEmpty()) {
@@ -348,9 +348,9 @@ object IosCourseNotifier {
         val lines = resolution.courses.mapNotNull { course ->
             val start = CourseTimeResolver.getStartTime(course, repo) ?: return@mapNotNull null
             if (course.classroom.isBlank()) {
-                "${course.name} $start"
+                "${course.name}｜$start"
             } else {
-                "${course.name} $start · ${course.classroom}"
+                "${course.name}｜$start｜${course.classroom}"
             }
         }
         return Notice(

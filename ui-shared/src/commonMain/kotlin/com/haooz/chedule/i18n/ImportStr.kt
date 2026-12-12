@@ -46,8 +46,8 @@ object ImportStr {
     val importedCoursesN = L("成功导入 %d 门课程", "Imported %d courses", "成功匯入 %d 門課程", "成功導入 %d 門課程", "%d 科目をインポートしました")
 
     // ── AI 文本导入：课程预览行 ──
-    val sectionRangeSuffix = L("｜第%d-%d节", " · Periods %d–%d", "｜第%d-%d節", "｜第%d-%d節", "｜第%d〜%d時限")
-    val classroomSuffix = L("｜%s", " · %s", "｜%s", "｜%s", "｜%s")
+    val sectionRangeSuffix = L("｜第%d-%d节", " | Periods %d–%d", "｜第%d-%d節", "｜第%d-%d節", "｜第%d〜%d時限")
+    val classroomSuffix = L("｜%s", " | %s", "｜%s", "｜%s", "｜%s")
 
     // ── AI 文本导入：解析（非 Composable，调用时刻取值） ──
     val unnamedCourse = L("未命名课程", "Unnamed course", "未命名課程", "未命名課程", "名称未設定の授業")

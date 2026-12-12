@@ -1437,7 +1437,7 @@ object CourseReminderHelper {
         val bigText = buildString {
             if (startTime.isNotEmpty()) {
                 append(startTime)
-                append(" · ")
+                append("｜")
             }
             append(AndroidNotifStr.classStartedNow())
         }

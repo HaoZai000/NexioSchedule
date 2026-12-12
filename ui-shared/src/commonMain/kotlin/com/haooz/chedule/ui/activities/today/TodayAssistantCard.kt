@@ -749,7 +749,7 @@ private fun CoursePageContent(
             val location = if (showClassroom) page.course?.classroom.orEmpty() else ""
             val teacher = if (showTeacher) page.course?.teacher.orEmpty() else ""
             if (location.isNotBlank()) append(location)
-            if (location.isNotBlank() && teacher.isNotBlank()) append(" · ")
+            if (location.isNotBlank() && teacher.isNotBlank()) append("｜")
             if (teacher.isNotBlank()) append(teacher)
         }
         if (meta.isNotBlank()) {

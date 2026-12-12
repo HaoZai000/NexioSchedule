@@ -194,13 +194,13 @@ internal object OhosCourseReminder {
             val courseName = ClassroomLabel.applyCourse(course.name, rule)
             val classroom = ClassroomLabel.apply(course.classroom, rule)
             val title = if (leadMinutes > 0) {
-                L("%s · %d分钟后上课", "%s · Class in %d min", "%s · %d分鐘後上課", "%s · %d分鐘後上課", "%s · あと%d分で授業開始")(courseName, leadMinutes)
+                L("%s｜%d分钟后上课", "%s | Class in %d min", "%s｜%d分鐘後上課", "%s｜%d分鐘後上課", "%s｜あと%d分で授業開始")(courseName, leadMinutes)
             } else {
-                L("%s · 即将上课", "%s · Starting soon", "%s · 即將上課", "%s · 即將上課", "%s · まもなく授業開始")(courseName)
+                L("%s｜即将上课", "%s | Starting soon", "%s｜即將上課", "%s｜即將上課", "%s｜まもなく授業開始")(courseName)
             }
             val section = sectionText(course)
             val body = buildString {
-                val separator = L("｜", " · ", "｜", "｜", "｜")()
+                val separator = L("｜", " | ", "｜", "｜", "｜")()
                 if (section.isNotEmpty()) append(section)
                 if (classroom.isNotEmpty()) {
                     if (isNotEmpty()) append(separator)
@@ -248,9 +248,9 @@ internal object OhosCourseReminder {
         val lines = resolution.courses.mapNotNull { course ->
             val start = CourseTimeResolver.getStartTime(course, repo) ?: return@mapNotNull null
             if (course.classroom.isBlank()) {
-                "${course.name} $start"
+                "${course.name}｜$start"
             } else {
-                "${course.name} $start · ${course.classroom}"
+                "${course.name}｜$start｜${course.classroom}"
             }
         }
         return Item(

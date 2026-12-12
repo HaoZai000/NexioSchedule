@@ -231,7 +231,7 @@ enum NativeCourseNotifier {
     private static func sendTestNotification() {
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
-        content.title = AppL10n.tr("大学英语Ⅱ · 10分钟后上课")
+        content.title = AppL10n.tr("大学英语Ⅱ｜10分钟后上课")
         content.body = AppL10n.tr("第3~4节｜博A201")
         content.sound = .default
         let now = Date().timeIntervalSince1970

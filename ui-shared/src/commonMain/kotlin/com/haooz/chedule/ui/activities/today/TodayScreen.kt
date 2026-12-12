@@ -1,27 +1,18 @@
 package com.haooz.chedule.ui.activities.today
 
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.zIndex
-import com.haooz.chedule.ui.activities.classschedule.MinuteHeight
-import com.haooz.chedule.ui.activities.classschedule.millisUntilNextMinute
-import com.haooz.chedule.ui.activities.classschedule.nowMinuteOfDay
-import com.haooz.chedule.ui.activities.classschedule.rememberTimelinePlacement
-import kotlin.math.roundToInt
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -74,12 +67,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.AppearanceConfig
 import com.haooz.chedule.data.appearance.AppearanceStore
-import com.haooz.chedule.data.appearance.scheduleSurfaceAlpha
 import com.haooz.chedule.data.appearance.CombinationDefaults
+import com.haooz.chedule.data.appearance.scheduleSurfaceAlpha
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
@@ -99,38 +94,41 @@ import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.i18n.TodayStr
+import com.haooz.chedule.ui.activities.classschedule.MinuteHeight
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
+import com.haooz.chedule.ui.activities.classschedule.millisUntilNextMinute
 import com.haooz.chedule.ui.activities.classschedule.minuteText
+import com.haooz.chedule.ui.activities.classschedule.nowMinuteOfDay
 import com.haooz.chedule.ui.activities.classschedule.parseHmMinutes
+import com.haooz.chedule.ui.activities.classschedule.rememberTimelinePlacement
 import com.haooz.chedule.ui.activities.classschedule.sectionAtMinute
-import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.activities.main.MorePopupMenus
 import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
 import com.haooz.chedule.ui.activities.main.PageMoreMenuState
 import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
-import com.haooz.chedule.ui.activities.main.rememberScheduleGlassStyle
 import com.haooz.chedule.ui.activities.main.TodayTopBar
 import com.haooz.chedule.ui.activities.main.jumpToPageSmoothly
-import com.haooz.chedule.ui.screens.CourseExpandRequest
-import com.haooz.chedule.ui.screens.CourseExpandOverlay
-import com.haooz.chedule.ui.screens.toExpandCourse
-import com.haooz.chedule.ui.screens.ExpandAxisMode
-import com.haooz.chedule.ui.components.withNoteSaved
+import com.haooz.chedule.ui.activities.main.rememberScheduleGlassStyle
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
-import com.haooz.chedule.ui.components.topBarPageDrag
-import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
-import com.haooz.chedule.ui.components.NestedHorizontalPagerBoundsState
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
+import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
+import com.haooz.chedule.ui.components.LocalPageStartPadding
+import com.haooz.chedule.ui.components.LocalSoftGlassSurface
+import com.haooz.chedule.ui.components.NestedHorizontalPagerBoundsState
 import com.haooz.chedule.ui.components.PageSwitchState
+import com.haooz.chedule.ui.components.SoftGlassSurface
+import com.haooz.chedule.ui.components.pageTopExtra
+import com.haooz.chedule.ui.components.rememberDatePickerColumnWidths
 import com.haooz.chedule.ui.components.softGlassBackdrop
 import com.haooz.chedule.ui.components.tabletNavSamplingSignal
-import com.haooz.chedule.ui.components.LocalPageStartPadding
-import com.haooz.chedule.ui.components.pageTopExtra
-import com.haooz.chedule.ui.components.LocalSoftGlassSurface
-import com.haooz.chedule.ui.components.SoftGlassSurface
-import com.haooz.chedule.ui.components.rememberDatePickerColumnWidths
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
-import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.chedule.ui.components.withNoteSaved
+import com.haooz.chedule.ui.screens.CourseExpandOverlay
+import com.haooz.chedule.ui.screens.CourseExpandRequest
+import com.haooz.chedule.ui.screens.ExpandAxisMode
+import com.haooz.chedule.ui.screens.toExpandCourse
+import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.CourseCardCaptureRegistry
 import com.haooz.chedule.ui.utils.CourseCardSource
@@ -138,13 +136,28 @@ import com.haooz.chedule.ui.utils.LocalCourseCardCaptures
 import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.captureCourseCards
 import com.haooz.chedule.ui.utils.courseCardCapture
-import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.courseCardRects
+import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberCourseCardCapture
 import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
+import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
+import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.numberpicker.NumberPicker
+import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.nexioui.overscroll.LocalOverScrollState
+import com.haooz.nexioui.overscroll.OverScrollState
+import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scaffold.Scaffold
+import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
@@ -153,35 +166,21 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import kotlin.random.Random
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.numberpicker.NumberPicker
-import com.haooz.nexioui.scaffold.Scaffold
-import com.haooz.nexioui.button.FlatTextButton
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.topappbar.collapsibleTopInset
-import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.LocalOverScrollState
-import com.haooz.nexioui.overscroll.OverScrollState
-import com.haooz.nexioui.overscroll.overScrollVertical
-import com.haooz.nexioui.scrolledge.scrollEdge
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import kotlinx.datetime.number
+import kotlin.math.roundToInt
+import kotlin.random.Random
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 
 
 /**
- * [TodayScreen.todayAssistantCard] 槽位的数据载体（页面算好传给宿主渲染）。
+ * [TodayAssistantCard] 槽位的数据载体（页面算好传给宿主渲染）。
  * 今日助手卡依赖 Android 天气栈（Gson / 定位 / Geocoder），留在 `:androidApp` 的 `TodayAssistant.kt`；
  * 本页只负责打包数据，渲染 lambda 由宿主注入。
  */
@@ -295,13 +294,12 @@ fun BlurCard(
     val captureModifier = if (capture == null) Modifier else Modifier.courseCardCapture(capture)
     // 竖条画在内容之后，只占左边 3dp，文字已让开
     val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
-    val barShape = shape
     val barModifier = if (leftBarColor == null) {
         Modifier
     } else {
         // 先按卡片形状裁一层：方头竖条贴边，溢出被圆角吃掉
         Modifier
-            .clip(barShape)
+            .clip(shape)
             .drawWithContent {
                 drawContent()
                 drawRect(color = leftBarColor, size = Size(3.dp.toPx(), size.height))
@@ -474,8 +472,8 @@ private fun CourseItemContent(course: Course, sectionTimes: Map<Int, String>, pa
             Text(
                 text = buildString {
                     append(course.timeDisplayTextLocalized())
-                    if (showClassroom && course.classroom.isNotEmpty()) append(" | ").append(course.classroom)
-                    if (showTeacher && course.teacher.isNotEmpty()) append(" | ").append(course.teacher)
+                    if (showClassroom && course.classroom.isNotEmpty()) append("｜").append(course.classroom)
+                    if (showTeacher && course.teacher.isNotEmpty()) append("｜").append(course.teacher)
                 },
                 style = NexioTheme.textStyles.body2.copy(fontSize = 14.sp),
                 color = NexioTheme.colorScheme.onSurfaceVariantSummary
@@ -522,8 +520,6 @@ fun TodayScreen(
     onCourseExpand: ((
         courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
     ) -> Unit)? = null,
-    /** 点日程卡：与课程同一套展开浮层；null 时本页自建浮层 */
-    onAgendaExpand: ((item: AgendaItem, anchor: Rect, week: Int) -> Unit)? = null,
     expandedCourseIds: Set<String> = emptySet(),
     /** 翻日位置来源。 */
     pageState: PageSwitchState,
@@ -833,7 +829,6 @@ fun TodayScreen(
     val p = AppMaterialSettings.cardSurfaceAlpha(cardSurfaceAlpha)
         .let { if (surfaceDark) it * CombinationDefaults.DARK_SURFACE_ALPHA_FACTOR else it }
         .coerceIn(0f, 1f)
-    val courseCardOpacity = p
     val highlightCardOpacity = (p + CombinationDefaults.HIGHLIGHT_SURFACE_ALPHA_BONUS)
         .coerceIn(0f, 1f)
 
@@ -864,7 +859,6 @@ fun TodayScreen(
             Modifier
         }
     val glassStyle = rememberScheduleGlassStyle(effectiveAppearance)
-    val headerGlassBackdrop: GlassBackdrop? = if (glassLayersEnabled) chromeBackdrop else null
     val headerGlassStyle: SoftGlassStyle? = if (glassLayersEnabled) glassStyle else null
     val dayCardGlassBackdrop: GlassBackdrop? = null
     val dayCardGlassStyle: SoftGlassStyle? = null
@@ -1026,10 +1020,9 @@ fun TodayScreen(
                 val pageListState = remember(page) {
                     LazyListState(listScrollMemory.index, listScrollMemory.offset)
                 }
-                val pageTimelineScroll = sharedTimelineScroll
-                // 只让当前页改写采样信号：邻页组合时抢走指针，滚动中玻璃就采不到当前页
+                    // 只让当前页改写采样信号：邻页组合时抢走指针，滚动中玻璃就采不到当前页
                 if (isActivePage) SideEffect { currentListState.value = pageListState }
-                SideEffect { currentTimelineScroll.value = pageTimelineScroll }
+                SideEffect { currentTimelineScroll.value = sharedTimelineScroll }
                 // 顶栏材质判据只认当前页；邻页的位移与顶栏无关
                 LaunchedEffect(pageListState, page) {
                     snapshotFlow {
@@ -1063,11 +1056,11 @@ fun TodayScreen(
                         )
                     }
                 }
-                LaunchedEffect(pageTimelineScroll) {
+                LaunchedEffect(sharedTimelineScroll) {
                     snapshotFlow {
                         Pair(
-                            pageTimelineScroll.isScrollInProgress,
-                            pageTimelineScroll.value
+                            sharedTimelineScroll.isScrollInProgress,
+                            sharedTimelineScroll.value
                         )
                     }.collect { (scrolling, offset) ->
                         onListScrollInProgress(scrolling)
@@ -1253,7 +1246,7 @@ fun TodayScreen(
                                     }
                                 }
                                 val handoffPending = rememberTimelinePlacement(
-                                    scrollState = pageTimelineScroll,
+                                    scrollState = sharedTimelineScroll,
                                     // 已经为这一天（或别的天）落过位：沿用共享量，
                                     // 不再把用户拽回「现在」
                                     targetScrollPx = if (timelinePlaced.value) 0 else targetScrollPx,
@@ -1264,7 +1257,7 @@ fun TodayScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
+                                        .scrollEdge(sharedTimelineScroll, pageEdge, overscroll = false)
                                         .then(
                                             if (settingsScrollBehavior != null) {
                                                 Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection)
@@ -1273,17 +1266,17 @@ fun TodayScreen(
                                         .scrollEndHaptic(
                                             hapticFeedbackType = HapticFeedbackType.TextHandleMove
                                         )
-                                        .verticalScroll(pageTimelineScroll)
+                                        .verticalScroll(sharedTimelineScroll)
                                         .then(
                                             if (handoffPending > 0) {
                                                 Modifier.offset {
-                                                    val limit = pageTimelineScroll.maxValue
+                                                    val limit = sharedTimelineScroll.maxValue
                                                     val settled = if (limit > 0) {
                                                         handoffPending.coerceAtMost(limit)
                                                     } else {
                                                         handoffPending
                                                     }
-                                                    IntOffset(0, pageTimelineScroll.value - settled)
+                                                    IntOffset(0, sharedTimelineScroll.value - settled)
                                                 }
                                             } else {
                                                 Modifier
@@ -1344,7 +1337,8 @@ fun TodayScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 addCourseSections(morningCourses, afternoonCourses, eveningCourses, pageCourses, isPageToday, pageDate,
-                                    displayWeek, sectionTimes, courseCardOpacity, showClassroom, showTeacher,
+                                    displayWeek, sectionTimes,
+                                    p, showClassroom, showTeacher,
                                     conflicts = todayConflicts,
                                     onCourseExpand = openListCard,
                                     expandedSourceId = expandedSourceId,
@@ -1385,7 +1379,7 @@ fun TodayScreen(
                                     }
                                 }
                                 val handoffPending = rememberTimelinePlacement(
-                                    scrollState = pageTimelineScroll,
+                                    scrollState = sharedTimelineScroll,
                                     // 已经为这一天（或别的天）落过位：沿用共享量，
                                     // 不再把用户拽回「现在」
                                     targetScrollPx = if (timelinePlaced.value) 0 else targetScrollPx,
@@ -1398,24 +1392,24 @@ fun TodayScreen(
                                         .fillMaxSize()
                                         .then(pageContentBackdropModifier)
                                         .then(pageSamplingBaseColorModifier)
-                                        .scrollEdge(pageTimelineScroll, pageEdge, overscroll = false)
+                                        .scrollEdge(sharedTimelineScroll, pageEdge, overscroll = false)
                                         .then(
                                             if (settingsScrollBehavior != null) {
                                                 Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection)
                                             } else Modifier
                                         )
                                         .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                                        .verticalScroll(pageTimelineScroll)
+                                        .verticalScroll(sharedTimelineScroll)
                                         .then(
                                             if (handoffPending > 0) {
                                                 Modifier.offset {
-                                                    val limit = pageTimelineScroll.maxValue
+                                                    val limit = sharedTimelineScroll.maxValue
                                                     val settled = if (limit > 0) {
                                                         handoffPending.coerceAtMost(limit)
                                                     } else {
                                                         handoffPending
                                                     }
-                                                    IntOffset(0, pageTimelineScroll.value - settled)
+                                                    IntOffset(0, sharedTimelineScroll.value - settled)
                                                 }
                                             } else {
                                                 Modifier
@@ -1546,7 +1540,7 @@ fun TodayScreen(
                             }
                             addCourseSections(
                                 morningCourses, afternoonCourses, eveningCourses, pageCourses,
-                                isPageToday, pageDate, displayWeek, sectionTimes, courseCardOpacity,
+                                isPageToday, pageDate, displayWeek, sectionTimes, p,
                                 showClassroom, showTeacher,
                                 conflicts = todayConflicts,
                                 onCourseExpand = openListCard,
@@ -1894,7 +1888,7 @@ private fun computeQuoteScene(
 
     val ongoing = ranges.find { coursePeriodOngoing(it.start, it.end, now) }
     // 深夜优先让给「没在上课」的状态；晚课拖到 23 点仍按上课中（含跨午夜晚课）
-    if (ongoing == null && now.hour in 23..4) return QuoteScene.DEEP_NIGHT
+    if (ongoing == null && now.hour in 23 downTo 4) return QuoteScene.DEEP_NIGHT
 
     if (ongoing != null) {
         val remain = ceilQuoteMinutes(now, ongoing.end)

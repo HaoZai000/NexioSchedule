@@ -235,8 +235,8 @@ internal fun CourseInfoCard(
                 if (course.teacher.isNotEmpty()) add(course.teacher)
             }
             if (extras.isNotEmpty()) {
-                append("  ")
-                append(extras.joinToString(" · "))
+                append("｜")
+                append(extras.joinToString("｜"))
             }
         }
     }
