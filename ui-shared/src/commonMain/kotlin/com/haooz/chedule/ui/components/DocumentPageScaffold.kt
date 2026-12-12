@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -70,6 +72,13 @@ private object StaticPageRecordKey
 
 /** 页内采样失效口：滚动与折叠由脚手架自动跟踪，页内状态变化需自己上报。 */
 val LocalPageRecordInvalidator = compositionLocalOf<() -> Unit> { {} }
+
+/** 页内坐标不包含外层卡片形变和路由转场的缩放、平移。 */
+internal class DocumentPageLayout(val scrollBehavior: SharedScrollBehavior) {
+    var root: LayoutCoordinates? = null
+}
+
+internal val LocalDocumentPageLayout = compositionLocalOf<DocumentPageLayout?> { null }
 
 /** 任一 [keys] 变化就重录采样层。必须在读得到这些状态的层级声明，键变了本段才会重组。 */
 @Composable
@@ -149,6 +158,7 @@ fun DocumentPageScaffold(
     // 弹窗采样层统一由 overlayDialogBackdrop 判：分栏宿主提供了整页层就用整页的。
     val pageBackdrop = overlayDialogBackdrop(liquidGlassBackdrop)
     val scrollBehavior = rememberSharedScrollBehavior()
+    val pageLayout = remember(scrollBehavior) { DocumentPageLayout(scrollBehavior) }
     val docMustRecord: () -> Boolean = remember(scrollBehavior, mustRecord) {
         var lastHeightOffset = Float.NaN
         var lastScrolled = Float.NaN
@@ -181,6 +191,7 @@ fun DocumentPageScaffold(
     CompositionLocalProvider(
         // 页内滚动容器用 Modifier.scrollEdge(state) 接到这份状态上，材质判据只认它。
         LocalScrollEdgeState provides scrollBehavior.edge,
+        LocalDocumentPageLayout provides pageLayout,
         LocalPageRecordInvalidator provides invalidatePageRecord,
     ) {
         // 全站统一的材质判据：按钮玻璃与阴影都从这里取值。
@@ -192,7 +203,7 @@ fun DocumentPageScaffold(
                 .consumeWindowInsets(PaddingValues(top = nativeBarInset)),
             topBar = {},
         ) { paddingValues ->
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().onPlaced { pageLayout.root = it }) {
                 val pageScope = this
 
                 // 采样层只包内容：顶栏按钮与浮层在层外，避免玻璃采样到自身。

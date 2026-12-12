@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -45,7 +42,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -56,6 +52,7 @@ import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.ui.activities.classschedule.rememberAppMinuteClock
 import com.haooz.chedule.ui.components.DocumentPageScaffold
+import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
@@ -76,8 +73,6 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.softglass.shape.continuousBorder
-import com.haooz.softglass.shape.continuousSurface
 import kotlinx.datetime.LocalDate
 
 internal enum class CampusService(
@@ -157,53 +152,7 @@ internal fun CampusSource.entryModifier(selected: CampusSource?): Modifier =
 
 internal fun LazyListScope.campusEmptyState(service: CampusService) {
     item(key = "empty") {
-        val colors = NexioTheme.colorScheme
-        val topSpace = Modifier.fillParentMaxHeight(0.16f)
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).semantics(mergeDescendants = true) {},
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(topSpace)
-            CampusEmptyIllustration(service.icon)
-            Text(
-                text = service.emptyTitle(),
-                modifier = Modifier.padding(top = 20.dp),
-                style = NexioTheme.textStyles.title4,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = service.emptyHint(),
-                modifier = Modifier.widthIn(max = 320.dp).padding(top = 8.dp),
-                style = NexioTheme.textStyles.body2,
-                color = colors.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CampusEmptyIllustration(icon: ImageVector) {
-    val colors = NexioTheme.colorScheme
-    val paper = Modifier.size(width = 64.dp, height = 78.dp)
-    Box(Modifier.size(width = 96.dp, height = 92.dp), contentAlignment = Alignment.Center) {
-        Box(paper.offset(x = (-8).dp, y = (-2).dp).rotate(-12f)
-            .continuousSurface(color = colors.primary.copy(alpha = 0.14f), cornerRadius = 12.dp))
-        Column(
-            modifier = paper.offset(x = 5.dp, y = 3.dp)
-                .continuousSurface(color = colors.surfaceContainer, cornerRadius = 12.dp)
-                .continuousBorder(width = 1.dp, color = colors.primary.copy(alpha = 0.24f), cornerRadius = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(icon, null, Modifier.size(30.dp), tint = colors.primary)
-            Spacer(Modifier.height(10.dp))
-            Spacer(Modifier.size(34.dp, 3.dp).continuousSurface(colors.primary.copy(alpha = 0.24f), 1.5.dp))
-            Spacer(Modifier.height(5.dp))
-            Spacer(Modifier.size(22.dp, 3.dp).continuousSurface(colors.primary.copy(alpha = 0.16f), 1.5.dp))
-        }
+        LazyPageEmptyState(service.icon, service.emptyTitle(), service.emptyHint())
     }
 }
 
