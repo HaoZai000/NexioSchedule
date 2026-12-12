@@ -54,7 +54,7 @@ object SwitchStr {
     // —— 课程管理 ——
     val courseManage = L("课程管理", "Course Management", "課程管理", "課程管理", "授業の管理")
     val noCourses = L("暂无课程", "No courses", "暫無課程", "暫無課程", "授業はまだありません")
-    val noCoursesHint = L("还没有添加任何课程", "No courses added yet", "還沒有新增任何課程", "還沒有添加任何課程", "授業はまだ何も追加されていません")
+    val noCoursesHint = L("添加课程或导入课表", "Add a course or import a schedule.", "新增課程或匯入課表", "添加課程或匯入課表", "授業を追加するか、時間割をインポートしてください")
     val editCourse = L("编辑课程", "Edit Course", "編輯課程", "編輯課程", "授業を編集")
     val newCourse = L("新建课程", "New Course", "新建課程", "新建課程", "授業を新規作成")
     val courseNameLabel = L("课程名称", "Course Name", "課程名稱", "課程名稱", "授業名")
@@ -76,7 +76,7 @@ object SwitchStr {
 
     // —— 学期课表预览 / 保存为图片 ——
     val semesterPreview = L("学期课表预览", "Semester schedule preview", "學期課表預覽", "學期課表預覽", "学期時間割のプレビュー")
-    val scheduleEmptyHint = L("这张课表还没有课程", "This schedule has no courses yet", "這張課表還沒有課程", "這張課表還沒有課程", "この時間割にはまだ授業がありません")
+    val scheduleEmptyHint = L("添加课程后即可预览学期课表", "Add courses to preview the semester schedule.", "新增課程後即可預覽學期課表", "添加課程後即可預覽學期課表", "授業を追加すると学期の時間割をプレビューできます")
     val preview = L("预览", "Preview", "預覽", "預覽", "プレビュー")
     val saveAsImage = L("保存为图片", "Save as Image", "儲存為圖片", "保存為圖片", "画像として保存")
     val saveImageConfirm = L("将课表「%s」保存为图片？", "Save schedule \"%s\" as an image?", "將課表「%s」儲存為圖片？", "將課表「%s」保存為圖片？", "時間割「%s」を画像として保存しますか？")

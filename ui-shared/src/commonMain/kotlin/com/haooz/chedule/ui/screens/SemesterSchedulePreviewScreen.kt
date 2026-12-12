@@ -62,6 +62,7 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SwitchStr
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.chedule.ui.components.DocumentPageScaffold
+import com.haooz.chedule.ui.components.PageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -73,6 +74,7 @@ import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Download
+import com.haooz.nexioui.icon.extended.Months
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
@@ -109,9 +111,6 @@ fun SemesterSchedulePreviewScreen(
     val isTablet = isTabletWidth()
     val horizontalPadding = if (isTablet) 32.dp else 16.dp
     val gridHorizontalPadding = if (isTablet) horizontalPadding else 4.dp
-    val hasCourses = courses.isNotEmpty()
-    val subtitleColor = NexioTheme.colorScheme.onSurfaceVariantSummary
-    val emptyColor = NexioTheme.colorScheme.onSurface.copy(alpha = 0.45f)
 
     DocumentPageScaffold(
         title = scheduleName,
@@ -134,40 +133,30 @@ fun SemesterSchedulePreviewScreen(
     ) { scrollBehavior, _ ->
         Scaffold(topBar = {}) { paddingValues ->
             val contentScroll = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scrollEdge(contentScroll, scrollBehavior)
-                    .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                    .collapsibleTopInset(scrollBehavior)
-                    .nestedScroll(scrollBehavior.nestedScrollConnection)
-                    .verticalScroll(contentScroll)
-                    .padding(
-                        top = paddingValues.calculateTopPadding() +
-                            CollapsibleTopAppBarDefaults.CollapsedHeight +
-                            pageTopExtra(isTablet, hasSmallTitle = false),
-                        bottom = 60.dp,
-                    ),
-            ) {
-                Text(
-                    text = if (hasCourses) SwitchStr.semesterPreview() else SwitchStr.noCourses(),
-                    fontSize = 14.sp,
-                    color = if (hasCourses) subtitleColor else emptyColor,
-                    modifier = Modifier.padding(start = horizontalPadding + 12.dp, end = horizontalPadding),
+            val contentModifier = Modifier
+                .fillMaxSize()
+                .scrollEdge(contentScroll, scrollBehavior)
+                .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
+                .collapsibleTopInset(scrollBehavior)
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .verticalScroll(contentScroll)
+                .padding(
+                    top = paddingValues.calculateTopPadding() +
+                        CollapsibleTopAppBarDefaults.CollapsedHeight +
+                        pageTopExtra(isTablet, hasSmallTitle = false),
+                    bottom = 60.dp,
                 )
-                Spacer(Modifier.height(16.dp))
-                if (!hasCourses) {
-                    Spacer(Modifier.height(48.dp))
+            if (courses.isEmpty()) {
+                SemesterScheduleEmptyState(contentModifier)
+            } else {
+                Column(modifier = contentModifier) {
                     Text(
-                        text = SwitchStr.scheduleEmptyHint(),
-                        fontSize = 15.sp,
-                        color = emptyColor,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = horizontalPadding),
+                        text = SwitchStr.semesterPreview(),
+                        fontSize = 14.sp,
+                        color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(start = horizontalPadding + 12.dp, end = horizontalPadding),
                     )
-                } else {
+                    Spacer(Modifier.height(16.dp))
                     SemesterScheduleGrid(
                         courses = courses,
                         morningSections = morningSections,
@@ -179,6 +168,16 @@ fun SemesterSchedulePreviewScreen(
             }
         }
     }
+}
+
+@Composable
+internal fun SemesterScheduleEmptyState(modifier: Modifier) {
+    PageEmptyState(
+        icon = NexioIcons.Months,
+        title = SwitchStr.noCourses(),
+        summary = SwitchStr.scheduleEmptyHint(),
+        modifier = modifier,
+    )
 }
 
 /** 预览网格的一行：节次号 + 顶部偏移与行高（dp）。行高固定，节次号才与行对齐。 */

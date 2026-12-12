@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -66,6 +68,7 @@ import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SwitchStr
+import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.theme.rememberCourseColors
@@ -83,6 +86,7 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Contacts
 import com.haooz.nexioui.icon.extended.Location
+import com.haooz.nexioui.icon.extended.Months
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -246,47 +250,34 @@ fun CourseManageScreen(
                         CollapsibleTopAppBarDefaults.CollapsedHeight +
                         pageTopExtra(isTablet, hasSmallTitle = false))
 
+                val contentPadding = PaddingValues(
+                    start = tabletHorizontalPadding,
+                    top = resolvedTopPadding,
+                    end = tabletHorizontalPadding,
+                    bottom = 60.dp,
+                )
+                // 空列表也要上报边缘剩余位移，顶栏才能随上滑折叠、下拉展开。
+                val scrollChrome = Modifier
+                    .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
+                    .collapsibleTopInset(scrollBehavior)
+                    .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier)
                 if (groupedCourses.isEmpty()) {
-                    // 空状态
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = resolvedTopPadding),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                    val emptyState = rememberLazyListState()
+                    LazyColumn(
+                        state = emptyState,
+                        modifier = Modifier.fillMaxSize().scrollEdge(emptyState, scrollBehavior).then(scrollChrome),
+                        contentPadding = contentPadding,
                     ) {
-                        Text(
-                            text = SwitchStr.noCourses(),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = SwitchStr.noCoursesHint(),
-                            fontSize = 14.sp,
-                            color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                        )
+                        item {
+                            LazyPageEmptyState(NexioIcons.Months, SwitchStr.noCourses(), SwitchStr.noCoursesHint())
+                        }
                     }
                 } else {
                     LazyVerticalStaggeredGrid(
                         columns = StaggeredGridCells.Fixed(columnsOverride ?: if (isTablet) 4 else 2),
                         state = gridState,
-                        modifier = Modifier.fillMaxSize()
-                            .scrollEdge(gridState, scrollBehavior)
-                            .scrollEndHaptic(
-                                hapticFeedbackType = HapticFeedbackType.TextHandleMove
-                            )
-                            .collapsibleTopInset(scrollBehavior)
-                            .then(
-                                scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier
-                            ),
-                        contentPadding = PaddingValues(
-                            start = tabletHorizontalPadding,
-                            top = resolvedTopPadding,
-                            end = tabletHorizontalPadding,
-                            bottom = 60.dp
-                        ),
+                        modifier = Modifier.fillMaxSize().scrollEdge(gridState, scrollBehavior).then(scrollChrome),
+                        contentPadding = contentPadding,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalItemSpacing = 12.dp
                     ) {

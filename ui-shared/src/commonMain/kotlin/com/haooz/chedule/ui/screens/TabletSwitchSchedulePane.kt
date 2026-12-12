@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -386,8 +385,6 @@ private fun SemesterSchedulePreview(
     modifier: Modifier = Modifier,
 ) {
     val hasCourses = courses.isNotEmpty()
-    val headerText = NexioTheme.colorScheme.onSurfaceVariantSummary
-    val emptyHint = NexioTheme.colorScheme.onSurface.copy(alpha = 0.45f)
     val scrollState = rememberScrollState()
 
     Column(
@@ -396,7 +393,7 @@ private fun SemesterSchedulePreview(
             .background(NexioTheme.colorScheme.surface)
             .scrollEdge(scrollState)
             .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-            .verticalScroll(scrollState)
+            .then(if (hasCourses) Modifier.verticalScroll(scrollState) else Modifier)
             .padding(start = 20.dp, end = 20.dp, top = contentTopPadding, bottom = 60.dp),
     ) {
         Text(
@@ -407,25 +404,17 @@ private fun SemesterSchedulePreview(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = if (hasCourses) SwitchStr.semesterPreview() else SwitchStr.noCourses(),
-            fontSize = 14.sp,
-            color = if (hasCourses) headerText else emptyHint,
-            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-        )
-
         if (!hasCourses) {
-            Spacer(Modifier.height(48.dp))
-            Text(
-                text = SwitchStr.scheduleEmptyHint(),
-                fontSize = 15.sp,
-                color = emptyHint,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            SemesterScheduleEmptyState(Modifier.fillMaxSize().verticalScroll(scrollState))
             return@Column
         }
 
+        Text(
+            text = SwitchStr.semesterPreview(),
+            fontSize = 14.sp,
+            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+        )
         SemesterScheduleGrid(
             courses = courses,
             morningSections = morningSections,

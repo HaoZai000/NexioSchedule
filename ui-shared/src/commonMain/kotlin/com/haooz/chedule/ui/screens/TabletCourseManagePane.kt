@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +43,7 @@ import com.haooz.chedule.ui.activities.CourseManageScreen
 import com.haooz.chedule.ui.basic.ShortcutMenu
 import com.haooz.chedule.ui.basic.ShortcutMenuItem
 import com.haooz.chedule.ui.components.LocalPageStartPadding
+import com.haooz.chedule.ui.components.PageEmptyState
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.utils.CourseSorting
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
@@ -57,6 +57,7 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Delete
 import com.haooz.nexioui.icon.extended.Edit
+import com.haooz.nexioui.icon.extended.Notes
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.theme.NexioTheme
@@ -206,15 +207,12 @@ fun TabletCourseManagePane(
                     .background(surfaceColor)
             ) {
                 if (selectedCourses.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (names.isEmpty()) SwitchStr.noCourses() else SwitchStr.selectCourseHint(),
-                            fontSize = 15.sp,
-                            color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                            textAlign = TextAlign.Center,
+                    // 没有课程时，左栏已显示空态。
+                    if (names.isNotEmpty()) {
+                        PageEmptyState(
+                            icon = NexioIcons.Notes,
+                            title = SwitchStr.selectCourseHint(),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 } else {
