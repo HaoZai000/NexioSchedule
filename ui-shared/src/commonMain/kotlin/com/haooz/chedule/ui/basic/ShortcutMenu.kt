@@ -3,6 +3,7 @@ package com.haooz.chedule.ui.basic
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -312,15 +313,22 @@ fun ShortcutMenu(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEach { item ->
-                    // 松手时由面板手势层统一触发（与下拉菜单一致）
+                    // 面板手势层不派发 action 时，普通点击是另一条独立通道。
+                    // 两条通道可能同时到达，用 item 级门闩保证只执行一次。
+                    var handled by remember { mutableStateOf(false) }
+                    LaunchedEffect(show) { if (show) handled = false }
                     val activate = {
-                        onDismiss()
-                        item.onClick()
+                        if (!handled) {
+                            handled = true
+                            onDismiss()
+                            item.onClick()
+                        }
                     }
                     Box(
                         modifier = Modifier
                             .size(width = itemWidth, height = itemHeight)
                             .clip(itemShape)
+                            .clickable { activate() }
                             // 登记横向区间 + 命中高亮（遮罩色与 150ms 淡变都取菜单同一套）
                             .dropdownPanelEntry(
                                 enabled = true,

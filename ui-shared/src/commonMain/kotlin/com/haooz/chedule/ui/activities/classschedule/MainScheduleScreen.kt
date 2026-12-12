@@ -1447,6 +1447,26 @@ private fun WeekGridPage(
     val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
 
+    // 当周有早于首节的自定义时间课时，整页顶部让出这段空间。
+    // 按当周课程算而不是按全课表算：翻到没有早课的周就不留白，网格高度跟着变。
+    val grid = remember(
+        config.grid, week, weekData, dayRange,
+        config.sectionTimes, config.cardHeightPerSection,
+    ) {
+        val weekCourses = dayRange.flatMap { weekData.day(week, it)?.courses.orEmpty() }
+        val topInset = computeWeekTopInsetDp(
+            courses = weekCourses,
+            sectionTimes = config.sectionTimes,
+            cardHeightPerSection = config.cardHeightPerSection,
+        )
+        val bottomInset = computeWeekBottomInsetDp(
+            courses = weekCourses,
+            sectionTimes = config.sectionTimes,
+            cardHeightPerSection = config.cardHeightPerSection,
+        )
+        config.grid.withInsets(topInset, bottomInset)
+    }
+
     // 日程按真实日期落到列上，与时间轴视图同一口径
     val agendaItems by viewModel.agendaItems.collectAsState()
 
@@ -1522,7 +1542,7 @@ private fun WeekGridPage(
                 scheduleSectionColumnWidth(config.isTablet)
             val bandEndPadding = if (config.isTablet) 24.dp else 2.dp
 
-            val bandPresence = rememberRevealPresence(config.grid.specialBands) {
+            val bandPresence = rememberRevealPresence(grid.specialBands) {
                 // 起止时间一起进 key：Gson 旁路可能让多个块 id 都落成 0
                 "${it.blockId}|${it.startTime}|${it.endTime}"
             }
@@ -1574,7 +1594,7 @@ private fun WeekGridPage(
                 dropHighlight = dropHighlight,
                 dropHighlightOrigin = dropHighlightOrigin,
                 pageDayRange = dayRange,
-                grid = config.grid,
+                grid = grid,
                 cardHeightPerSection = config.cardHeightPerSection,
                 cardCornerRadius = config.cardCornerRadius,
                 softGlassSurface = config.softGlassSurface,
@@ -1593,11 +1613,11 @@ private fun WeekGridPage(
                 with(density) { sectionWidthDp.toPx() }
             }
             val breakBandsPx: List<Pair<Float, Float>> = remember(
-                config.showBreakDividers, config.grid, density
+                config.showBreakDividers, grid, density
             ) {
                 if (config.showBreakDividers) {
                     val bandHeightPx = with(density) { 24.dp.toPx() }
-                    config.grid.dividerY.map { topDp ->
+                    grid.dividerY.map { topDp ->
                         val topPx = with(density) { topDp.dp.toPx() }
                         topPx to topPx + bandHeightPx
                     }
@@ -1605,10 +1625,10 @@ private fun WeekGridPage(
                     emptyList()
                 }
             }
-            val gridRowYsPx = remember(config.grid, breakBandsPx, density, config.totalSections) {
+            val gridRowYsPx = remember(grid, breakBandsPx, density, config.totalSections) {
                 buildList {
                     for (section in 1..config.totalSections) {
-                        val yDp = config.grid.sectionTop[section] ?: continue
+                        val yDp = grid.sectionTop[section] ?: continue
                         add(with(density) { yDp.dp.toPx() })
                     }
                     breakBandsPx.forEach { (top, bottom) ->
@@ -1639,9 +1659,14 @@ private fun WeekGridPage(
                         } else {
                             0f
                         }
+                        // 网格线只覆盖「节次占用的纵向范围」。上下留白是给早于首节 /
+                        // 晚于末节的自定义时间课让出来的空间，那里没有节次，画线会把
+                        // 空白切成格子，也会把线拉到不属于任何节次的时间段上。
+                        val gridTopY = grid.topInset.dp.toPx()
+                        val gridBottomY = (grid.totalHeight - grid.bottomInset).dp.toPx()
                         // 分界带中间不画，不贯穿午/晚休
-                        val topEdgeY = hairlinePx / 2f
-                        val bottomEdgeY = size.height - hairlinePx / 2f
+                        val topEdgeY = gridTopY + hairlinePx / 2f
+                        val bottomEdgeY = gridBottomY - hairlinePx / 2f
                         drawLine(
                             color = line,
                             start = Offset(sectionWidthPx, topEdgeY),
@@ -1676,9 +1701,11 @@ private fun WeekGridPage(
                                 } else {
                                     sectionWidthPx + dayWidthPx * index
                                 }
-                                var segStart = 0f
+                                // 竖线同样只在节次范围内画：留白区不该有列分隔线
+                                var segStart = gridTopY
                                 for ((bandTop, bandBottom) in breakBandsPx) {
-                                    val segEnd = bandTop.coerceIn(0f, size.height).coerceAtLeast(segStart)
+                                    val segEnd = bandTop.coerceIn(gridTopY, gridBottomY)
+                                        .coerceAtLeast(segStart)
                                     if (segEnd > segStart) {
                                         drawLine(
                                             color = line,
@@ -1687,13 +1714,14 @@ private fun WeekGridPage(
                                             strokeWidth = hairlinePx,
                                         )
                                     }
-                                    segStart = bandBottom.coerceIn(0f, size.height).coerceAtLeast(segStart)
+                                    segStart = bandBottom.coerceIn(gridTopY, gridBottomY)
+                                        .coerceAtLeast(segStart)
                                 }
-                                if (segStart < size.height) {
+                                if (segStart < gridBottomY) {
                                     drawLine(
                                         color = line,
                                         start = Offset(x, segStart),
-                                        end = Offset(x, size.height),
+                                        end = Offset(x, gridBottomY),
                                         strokeWidth = hairlinePx,
                                     )
                                 }
@@ -1713,7 +1741,7 @@ private fun WeekGridPage(
                     sectionTimes = config.sectionTimes,
                     sectionNames = config.sectionNames,
                     specialBlocks = config.specialBlocks,
-                    grid = config.grid,
+                    grid = grid,
                     cardHeightPerSection = config.cardHeightPerSection,
                     showBreakDividers = config.showBreakDividers,
                     currentSectionProvider = currentSectionProvider,
@@ -1832,7 +1860,7 @@ private fun WeekGridPage(
                         eveningSections = config.eveningSections,
                         sectionTimes = config.sectionTimes,
                         specialBlocks = config.specialBlocks,
-                        grid = config.grid,
+                        grid = grid,
                         currentWeek = displayWeekForDay,
                         isHoliday = isHoliday,
                         holidayExemptCourseIds = holidayExemptCourseIds,
@@ -1882,7 +1910,7 @@ private fun WeekGridPage(
             }
 
             // 点击层必须在 Row 之上：空节次层会消费整列点击
-            config.grid.specialBands.forEach { band ->
+            grid.specialBands.forEach { band ->
                 val bandItems = remember(config.specialBlocks, band.blockId) {
                     config.specialBlocks.firstOrNull { it.id == band.blockId }?.safeItems
                         ?: emptyList()
@@ -1945,11 +1973,11 @@ private fun WeekGridPage(
                 }
             }
 
-            val morningHeight = config.grid.dividerY.getOrNull(0)?.toInt()
+            val morningHeight = grid.dividerY.getOrNull(0)?.toInt()
                 ?: (config.morningSections * config.cardHeightPerSection).toInt()
             val afternoonHeight = (config.afternoonSections * config.cardHeightPerSection).toInt()
             val dividerOffset = if (config.showBreakDividers) 24 else 0
-            val dinnerBreakY = config.grid.dividerY.getOrNull(1)?.toInt()
+            val dinnerBreakY = grid.dividerY.getOrNull(1)?.toInt()
                 ?: (morningHeight + dividerOffset + afternoonHeight)
 
             // 两条分界带贴着节次几何画，直接显隐
