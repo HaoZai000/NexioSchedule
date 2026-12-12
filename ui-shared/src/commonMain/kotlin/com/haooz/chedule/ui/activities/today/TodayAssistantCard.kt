@@ -61,8 +61,11 @@ import com.haooz.chedule.data.util.millisBetween
 import com.haooz.chedule.data.util.nowLocalTime
 import com.haooz.chedule.data.util.parseHourMinute
 import com.haooz.chedule.data.util.todayLocalDate
+import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.AssistantStr
 import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.ui.activities.classschedule.toCardCourse
+import com.haooz.chedule.ui.components.ExamTicket
 import com.haooz.nexioui.progressbar.ProgressBar
 import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
 import com.haooz.chedule.ui.components.PagerPageIndicator
@@ -705,6 +708,7 @@ private fun generateSmartTip(
 @Composable
 private fun CoursePageContent(
     page: CourseStatusPage,
+    isExam: Boolean,
     showClassroom: Boolean,
     showTeacher: Boolean,
     accent: Color,
@@ -715,13 +719,14 @@ private fun CoursePageContent(
 ) {
     // Pager 把 pageContent 的每个顶层节点当成一页横排，必须自己收成一个 Column
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (page.label.isNotBlank() || page.timeMessage.isNotBlank()) {
+        if (isExam || page.label.isNotBlank() || page.timeMessage.isNotBlank()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (page.label.isNotBlank()) StatusBadge(text = page.label)
+                if (isExam) ExamTicket(tint = accent)
+                else if (page.label.isNotBlank()) StatusBadge(text = page.label)
                 if (page.timeMessage.isNotBlank()) {
                     Text(
                         text = page.timeMessage,
@@ -745,7 +750,7 @@ private fun CoursePageContent(
             overflow = TextOverflow.Ellipsis
         )
 
-        val meta = buildString {
+        val meta = if (isExam) page.course?.todayExamMeta(showClassroom).orEmpty() else buildString {
             val location = if (showClassroom) page.course?.classroom.orEmpty() else ""
             val teacher = if (showTeacher) page.course?.teacher.orEmpty() else ""
             if (location.isNotBlank()) append(location)
@@ -758,7 +763,7 @@ private fun CoursePageContent(
                 text = meta,
                 style = metaStyle,
                 color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
+                maxLines = if (isExam) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -791,7 +796,12 @@ fun TodayAssistantCard(
     /** 点击天气行进入天气详情页；null = 该端还没接详情页（此时整行不可点） */
     onOpenWeather: (() -> Unit)? = null,
 ) {
-    val courseStatus = rememberCourseStatus(courses, sectionTimes)
+    // 考试参与倒计时，但不参与「还有几节课」这类基于课程数量的提示。
+    val exams = LocalTodayExams.current
+    val schedule = remember(courses, exams, AppLanguage.resolved) {
+        if (exams.isEmpty()) courses else courses + exams.values.map { it.toCardCourse(inlineNote = false) }
+    }
+    val courseStatus = rememberCourseStatus(schedule, sectionTimes)
     // 「显示天气」关闭时天气行不渲染，卡片底部留白要跟顶部对齐
     val showWeather = rememberWeatherVisible()
     // 徽标、倒计时、进度条、柔光共用同一支强调色，避免多色打架
@@ -848,7 +858,12 @@ fun TodayAssistantCard(
     // 盐放 remember：每次进今日页换一次，同一时段重进也能换句；现算会每秒跳
     val tipSalt = remember { kotlin.random.Random.nextInt() }
     // 分钟变化或阶段切换（整点下课等）任一满足就重算，避免卡在上一阶段 60 秒
-    LaunchedEffect(courses, tomorrowCourses, sectionTimes, morningSections, afternoonSections) {
+    val selectedExam = pages.getOrNull(pageIndex)?.course?.id?.let { exams[it] }
+    LaunchedEffect(courses, tomorrowCourses, sectionTimes, morningSections, afternoonSections, selectedExam, exams) {
+        if (selectedExam != null || (courses.isEmpty() && exams.isNotEmpty())) {
+            smartTip = selectedExam?.let { "${it.startTime} – ${it.endTime}" }.orEmpty()
+            return@LaunchedEffect
+        }
         var lastKey = ""
         while (true) {
             val now = nowLocalTime()
@@ -935,13 +950,14 @@ fun TodayAssistantCard(
                     pages.getOrNull(index)?.let { page ->
                         CoursePageContent(
                             page = page,
+                            isExam = page.course?.id?.let { it in exams } == true,
                             showClassroom = showClassroom,
                             showTeacher = showTeacher,
                             accent = accent,
                             nameStyle = nameStyle,
                             metaStyle = metaStyle,
                             countdownStyle = countdownStyle,
-                            emptyName = if (courses.isEmpty()) {
+                            emptyName = if (schedule.isEmpty()) {
                                 AssistantStr.noCourseTodayRest()
                             } else {
                                 AssistantStr.noCourseNow()

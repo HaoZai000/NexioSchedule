@@ -127,6 +127,7 @@ import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
+import com.haooz.chedule.viewmodel.hasExamOn
 import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.overscroll.OverScrollState
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -965,12 +966,14 @@ private class WeekDataCache(
     private val repository: CourseRepository,
 ) {
     private val weekCache = HashMap<Int, Map<Int, DaySchedule>>(totalWeeks)
-    private val rangeCache = HashMap<Int, List<Int>>(totalWeeks)
     private val weekendCache = HashMap<Int, Set<Int>>(totalWeeks)
 
-    /** 该周可见的星期列（含智能周末）。 */
-    fun dayRange(week: Int): List<Int> = rangeCache.getOrPut(week) {
-        (1..5).toList() + weekendDays(week).filter { it in 6..7 }
+    /** 考试在周末课程缓存之外合并，修改日程不用重新解析课程与调休。 */
+    fun dayRange(week: Int, agendaItems: List<AgendaItem>): List<Int> {
+        val weekends = weekendDays(week)
+        return (1..5).toList() + (6..7).filter { day ->
+            day in weekends || agendaItems.hasExamOn(dateForPosition(week, day))
+        }
     }
 
     fun day(week: Int, dayOfWeek: Int): DaySchedule? {
@@ -1178,7 +1181,8 @@ private fun ScheduleWeekPage(
     val borrowedPage = jumpNeighbor?.isBorrowed(physicalPage) == true
 
     CompositionLocalProvider(LocalTextMotionInstant provides borrowedPage) {
-        val dayRange = remember(weekData, week) { weekData.dayRange(week) }
+        val agendaItems by viewModel.agendaItems.collectAsState()
+        val dayRange = remember(weekData, week, agendaItems) { weekData.dayRange(week, agendaItems) }
         // 屏外页的玻璃不必逐帧重采样：只有 ±1 页可能被拖进视野。距离按物理页算，
         // 借位页（换数据但位置相邻）仍要跟手。引用必须稳定，否则玻璃节点会重录采样。
         val pageGlassRedraw = remember(physicalPage, glassRedrawSignal) {
@@ -1205,6 +1209,7 @@ private fun ScheduleWeekPage(
                         page = page,
                         week = week,
                         dayRange = dayRange,
+                        agendaItems = agendaItems,
                         weekData = weekData,
                         config = config,
                         currentWeek = currentWeek,
@@ -1225,6 +1230,7 @@ private fun ScheduleWeekPage(
                         page = page,
                         week = week,
                         dayRange = dayRange,
+                        agendaItems = agendaItems,
                         weekData = weekData,
                         config = config,
                         currentWeek = currentWeek,
@@ -1260,6 +1266,7 @@ private fun TimelineWeekPage(
     page: Int,
     week: Int,
     dayRange: List<Int>,
+    agendaItems: List<AgendaItem>,
     weekData: WeekDataCache,
     config: WeekPageConfig,
     currentWeek: Int,
@@ -1278,7 +1285,6 @@ private fun TimelineWeekPage(
 ) {
     // 空白处点出的待添加槽位（只在本页有效）
     var pendingAdd by remember(page) { mutableStateOf<TimelinePendingAdd?>(null) }
-    val agendaItems by viewModel.agendaItems.collectAsState()
     // 教学周重组把整列摘掉的那几天：拖拽能命中但落不进去（与网格 blockedColumns 同口径）
     val blockedTimelineColumns = remember(week, dayRange) {
         dayRange.filter { dateForTeachingPosition(week, it) == null }.toSet()
@@ -1421,6 +1427,7 @@ private fun WeekGridPage(
     page: Int,
     week: Int,
     dayRange: List<Int>,
+    agendaItems: List<AgendaItem>,
     weekData: WeekDataCache,
     config: WeekPageConfig,
     currentWeek: Int,
@@ -1446,9 +1453,6 @@ private fun WeekGridPage(
 ) {
     val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
-
-    // 日程按真实日期落到列上，与时间轴视图同一口径
-    val agendaItems by viewModel.agendaItems.collectAsState()
 
     Column(
         modifier = Modifier

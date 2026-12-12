@@ -82,6 +82,7 @@ import com.haooz.chedule.ui.screens.CombinationThumbnail
 import com.haooz.chedule.ui.screens.CourseExpandOverlay
 import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
 import com.haooz.chedule.ui.screens.ExpandOverlayBlurDp
+import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -1408,7 +1409,13 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     viewModel.upsertAgenda(item)
                     // 与课程同理：浮层读的是 request 快照，不写回就还是编辑前的样子
                     expandedCardRequest = expandedCardRequest?.let { current ->
-                        current.copy(agendas = current.agendas + (item.id to item))
+                        if (item.id !in current.agendas) return@let current
+                        current.copy(
+                            agendas = current.agendas + (item.id to item),
+                            courses = current.courses.map { card ->
+                                if (card.id == item.id) item.toExpandCourse(current.viewingWeek) else card
+                            },
+                        )
                     }
                 },
                 onAgendaDelete = { id ->

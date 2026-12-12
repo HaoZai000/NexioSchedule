@@ -142,7 +142,7 @@ fun DayColumn(
     dayOfWeek: Int,
     courses: List<Course>,
     onCourseClick: (Course, Rect) -> Unit,
-    /** 当天日程：与自定义时间课同一套落位，卡片复用 [AgendaTimelineCard]（自己的色 + 竖条）。 */
+    /** 当天日程与考试：与自定义时间课同一套落位，卡片复用 [AgendaTimelineCard]。 */
     agenda: List<AgendaItem> = emptyList(),
     onAgendaClick: (AgendaItem, Rect) -> Unit = { _, _ -> },
     expandedCourseIds: Set<String> = emptySet(),
@@ -360,8 +360,7 @@ fun DayColumn(
             )
         }
 
-        // 日程卡：与自定义时间课完全同一套落位（按真实时间折算成本列高度），
-        // 卡片复用 AgendaTimelineCard —— 日程自己的颜色 + 左侧实色竖条，一眼不是课。
+        // 保留原始日程交给 AgendaTimelineCard，考试票签与展开详情都依赖 exam 信息。
         AgendaCardsLayer(
             agenda = agenda,
             style = cardStyle,

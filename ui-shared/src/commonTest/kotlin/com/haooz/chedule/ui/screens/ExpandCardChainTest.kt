@@ -1,6 +1,10 @@
 package com.haooz.chedule.ui.screens
 
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.ExamInfo
+import com.haooz.chedule.i18n.CampusStr
+import com.haooz.chedule.ui.activities.classschedule.toCardCourse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -85,6 +89,31 @@ class ExpandCardChainTest {
         assertEquals(listOf("34", "23", "12"), chain.sourceOrder)
         // 点中的那张永远在首位当形变起点，其余按同一份叠压序
         assertEquals(listOf("12", "34", "23"), chain.courses.map { it.id })
+    }
+
+    @Test
+    fun `重叠考试卡和详情只显示科目原名且保留本地化座位`() {
+        val exam = AgendaItem(
+            id = "exam", title = "Math", date = "2026-12-12", startTime = "08:15", endTime = "09:30",
+            location = "B203", note = "Calculator", exam = ExamInfo(seat = "07"),
+        )
+        val course = base("12", startSection = 1, endSection = 2)
+        val detail = buildExpandCardChain(
+            target = course, courses = listOf(course), agenda = listOf(exam),
+            week = 5, sectionTimes = sectionTimes,
+        ).courses.single { it.id == exam.id }
+
+        assertEquals(exam.title, detail.name)
+        assertEquals(CampusStr.examCardSeat("07"), detail.teacher)
+        assertEquals(exam.toCardCourse().name, detail.name)
+        assertEquals("B203", detail.classroom)
+        assertEquals("Math", exam.title)
+        assertEquals("", exam.copy(exam = ExamInfo(seat = " ")).toExpandCourse(5).teacher)
+
+        val event = exam.copy(exam = null)
+        assertEquals(event.title, event.toCardCourse().name)
+        assertEquals(event.note, event.toCardCourse().teacher)
+        assertEquals("", event.toExpandCourse(5).teacher)
     }
 
     private fun base(

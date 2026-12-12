@@ -5,11 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.haooz.chedule.data.holiday.HolidayCourseExclusion
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.repo.DayScheduleResolver
+import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.todayLocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +20,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
+
+/** 考试跟随真实日期，不受调课、停课影响；普通日程仍不改变智能周末的列数。 */
+internal fun List<AgendaItem>.hasExamOn(date: LocalDate?): Boolean =
+    date != null && any { it.exam != null && it.occursOn(date) }
 
 internal fun shouldAdvanceForReorganizedWeekend(
     today: LocalDate,
@@ -48,7 +54,7 @@ class SettingsViewModel : ViewModel() {
     private val _dataVersion = MutableStateFlow(0)
     val dataVersion: StateFlow<Int> = _dataVersion.asStateFlow()
 
-    fun getWeekendDaysForWeek(week: Int): Set<Int> {
+    fun getWeekendDaysForWeek(week: Int, agendaItems: List<AgendaItem> = emptyList()): Set<Int> {
         return if (_smartWeekend.value) {
             val rules = repository.getTeachingWeekReorganizations()
             if (rules.isNotEmpty()) {
@@ -58,8 +64,8 @@ class SettingsViewModel : ViewModel() {
                 return DayScheduleResolver.effectiveWeekendDays(
                     start, week, rules,
                 ) { date ->
-                    DayScheduleResolver
-                        .resolveDaySchedule(date, repository).courses.isNotEmpty()
+                    agendaItems.hasExamOn(date) ||
+                        DayScheduleResolver.resolveDaySchedule(date, repository).courses.isNotEmpty()
                 }
             }
             buildSet {
@@ -76,7 +82,7 @@ class SettingsViewModel : ViewModel() {
                     } else {
                         repository.hasCoursesOnDayInWeek(weekday, week)
                     }
-                    if (hasCourses) add(weekday)
+                    if (hasCourses || agendaItems.hasExamOn(date)) add(weekday)
                 }
             }
         } else {
@@ -86,16 +92,19 @@ class SettingsViewModel : ViewModel() {
 
     /**
      * 智能周末：当前日是否应自动跳到下周课表。
-     * 当天有课，或已配置调休且映射日/周有课 → 停留本周；
-     * 周六还要看周日 —— 周日有课说明本周没走完，同样停留本周；
-     * 无课可上（含 API 导入未配置 followWeekday、映射日无课）→ 跳下周。
+     * 周末今天或本周余下日期仍有课、考试时停留本周，调休只对课程生效。
      */
-    fun shouldAdvanceToNextWeek(todayDayOfWeek: Int, week: Int): Boolean {
+    fun shouldAdvanceToNextWeek(
+        todayDayOfWeek: Int,
+        week: Int,
+        agendaItems: List<AgendaItem> = emptyList(),
+    ): Boolean {
         if (!_smartWeekend.value) return false
         if (todayDayOfWeek !in 6..7) return false
+        val today = todayLocalDate()
+        if (agendaItems.hasExamOn(today)) return false
         val rules = repository.getTeachingWeekReorganizations()
         if (rules.isNotEmpty()) {
-            val today = todayLocalDate()
             val start = runCatching {
                 LocalDate.parse(repository.getClassStartTime().replace('/', '-'))
             }.getOrNull()
@@ -105,7 +114,7 @@ class SettingsViewModel : ViewModel() {
                     .resolveDaySchedule(today, repository).courses.isNotEmpty()
             }
         }
-        val today = todayLocalDate()
+        if (todayDayOfWeek == 6 && agendaItems.hasExamOn(today.plusDays(1))) return false
         // 周六/周日两次判定共用一份假期快照：loadAllByYear 无缓存，每次都是全量
         // SharedPreferences 解析；不共享的话「两天都无课」最坏一次判定跑两遍。
         // lazy 保证当天有直接课时整段不加载（本方法在主线程 remember 链路上）

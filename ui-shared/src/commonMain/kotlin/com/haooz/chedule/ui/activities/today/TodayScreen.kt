@@ -36,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -90,6 +91,8 @@ import com.haooz.chedule.data.util.nowLocalTime
 import com.haooz.chedule.data.util.parseHourMinute
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.todayLocalDate
+import com.haooz.chedule.i18n.AppLanguage
+import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.L10n
@@ -109,6 +112,7 @@ import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
 import com.haooz.chedule.ui.activities.main.TodayTopBar
 import com.haooz.chedule.ui.activities.main.jumpToPageSmoothly
 import com.haooz.chedule.ui.activities.main.rememberScheduleGlassStyle
+import com.haooz.chedule.ui.components.ExamTicket
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
@@ -366,8 +370,22 @@ fun BlurCard(
 }
 
 
+/** 考试借用 teacher 存放本地化座位号，不受「显示教师」开关影响。 */
+internal fun Course.todayExamMeta(showClassroom: Boolean): String = listOfNotNull(
+    classroom.takeIf { showClassroom && it.isNotBlank() },
+    teacher.takeIf { it.isNotBlank() },
+).joinToString(" · ")
+
 @Composable
-private fun CourseItemContent(course: Course, sectionTimes: Map<Int, String>, pageDate: LocalDate = todayLocalDate(), showClassroom: Boolean = true, showTeacher: Boolean = true, week: Int = 0) {
+private fun CourseItemContent(
+    course: Course,
+    sectionTimes: Map<Int, String>,
+    pageDate: LocalDate = todayLocalDate(),
+    showClassroom: Boolean = true,
+    showTeacher: Boolean = true,
+    week: Int = 0,
+    examTint: Color? = null,
+) {
     fun getSectionTimeRange(startSection: Int, endSection: Int): String {
         val startTime = sectionTimes[startSection]?.split("-")?.firstOrNull() ?: ""
         val endTime = sectionTimes[endSection]?.split("-")?.lastOrNull() ?: ""
@@ -386,10 +404,10 @@ private fun CourseItemContent(course: Course, sectionTimes: Map<Int, String>, pa
         }
     }
 
-    val timeRange = if (course.hasValidCustomTime()) {
-        "${course.customStartTime} - ${course.customEndTime}"
-    } else {
-        getSectionTimeRange(course.startSection, course.endSection)
+    val timeRange = when {
+        examTint != null -> course.timeDisplayTextLocalized()
+        course.hasValidCustomTime() -> "${course.customStartTime} - ${course.customEndTime}"
+        else -> getSectionTimeRange(course.startSection, course.endSection)
     }
     val startTimeStr = if (course.hasValidCustomTime()) {
         course.customStartTime ?: ""
@@ -462,22 +480,31 @@ private fun CourseItemContent(course: Course, sectionTimes: Map<Int, String>, pa
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = course.name,
-                style = NexioTheme.textStyles.body1.copy(fontSize = 17.sp),
-                fontWeight = FontWeight.Medium,
-                color = NexioTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = buildString {
-                    append(course.timeDisplayTextLocalized())
-                    if (showClassroom && course.classroom.isNotEmpty()) append("｜").append(course.classroom)
-                    if (showTeacher && course.teacher.isNotEmpty()) append("｜").append(course.teacher)
-                },
-                style = NexioTheme.textStyles.body2.copy(fontSize = 14.sp),
-                color = NexioTheme.colorScheme.onSurfaceVariantSummary
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (examTint != null) ExamTicket(tint = examTint)
+                Text(
+                    text = course.name,
+                    style = NexioTheme.textStyles.body1.copy(fontSize = 17.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = NexioTheme.colorScheme.onSurface
                 )
+            }
+            val meta = if (examTint != null) course.todayExamMeta(showClassroom) else buildString {
+                append(course.timeDisplayTextLocalized())
+                if (showClassroom && course.classroom.isNotEmpty()) append("｜").append(course.classroom)
+                if (showTeacher && course.teacher.isNotEmpty()) append("｜").append(course.teacher)
+            }
+            if (meta.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = meta,
+                    style = NexioTheme.textStyles.body2.copy(fontSize = 14.sp),
+                    color = NexioTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
             // 备注只在今日页显示：单周备注优先，没有就回退到「所有周」那条
             val note = if (week > 0) course.noteForWeek(week) else course.note
             if (note.isNotBlank()) {
@@ -511,6 +538,9 @@ private fun CourseItemContent(course: Course, sectionTimes: Map<Int, String>, pa
         }
     }
 }
+
+/** 助手由各宿主插入；只在今日页提供考试，避免把日程伪装成宿主的课程数据。 */
+internal val LocalTodayExams = compositionLocalOf<Map<String, AgendaItem>> { emptyMap() }
 
 @Composable
 fun TodayScreen(
@@ -971,7 +1001,17 @@ fun TodayScreen(
                 modifier = Modifier.fillMaxSize(),
             ) { physicalPage ->
                 val page = jumpNeighbor?.resolve(physicalPage) ?: physicalPage
+                val pageDate = currentLocalDate.plusDays((page - MAX_DATE_OFFSET).toLong())
+                val isPageToday = pageDate == currentLocalDate
+                val pageAgenda = remember(agendaItems, pageDate) {
+                    agendaItems.filter { it.occursOn(pageDate) }
+                }
+                val agendaById = remember(pageAgenda) { pageAgenda.associateBy { it.id } }
+                val todayExams = remember(isPageToday, agendaById) {
+                    if (isPageToday) agendaById.filterValues { it.exam != null } else emptyMap()
+                }
                 CompositionLocalProvider(
+                    LocalTodayExams provides todayExams,
                     LocalTextMotionInstant provides (jumpNeighbor?.isBorrowed(physicalPage) == true)
                 ) {
                 val pageEdge =
@@ -1067,8 +1107,6 @@ fun TodayScreen(
                         onScrollYChanged(offset)
                     }
                 }
-                val pageDate = currentLocalDate.plusDays((page - MAX_DATE_OFFSET).toLong())
-                val isPageToday = pageDate == currentLocalDate
                 val holidayVersion = remember(
                     dataVersion,
                     classStartTime,
@@ -1110,11 +1148,7 @@ fun TodayScreen(
                         else -> emptyList()
                     }
                 }
-                val pageAgenda = remember(agendaItems, pageDate) {
-                    agendaItems.filter { it.occursOn(pageDate) }
-                }
-                val agendaById = remember(pageAgenda) { pageAgenda.associateBy { it.id } }
-                val listCards = remember(pageCourses, pageAgenda, displayWeek, sectionTimes) {
+                val listCards = remember(pageCourses, pageAgenda, displayWeek, sectionTimes, AppLanguage.resolved) {
                     (pageCourses + pageAgenda.map { agenda ->
                         agenda.toExpandCourse(displayWeek).copy(note = agenda.note)
                     })
@@ -2025,7 +2059,9 @@ private fun QuoteCard(
         val seed = processId xor (scene.ordinal * 31L) xor (hour * 17L)
         (((seed % pool.size) + pool.size) % pool.size).toInt()
     }
-    val quote = pool[quoteIndex]()
+    // 仅有考试时不能提示「今天没课，可以休息」。
+    val exams = LocalTodayExams.current
+    val quote = if (exams.isNotEmpty()) CampusStr.examsToday(exams.size) else pool[quoteIndex]()
 
     BlurCard(
         surfaceOpacity = surfaceOpacity,
@@ -2467,18 +2503,19 @@ private fun CourseItemWithClick(
     showTeacher: Boolean = true,
     onCourseExpand: (Course, Rect, Int) -> Unit = { _, _, _ -> },
     expandedSourceId: String? = null,
-    /** 当天日程：列表里日程就是合成过的课程卡，靠 id 认回来画竖条 */
+    /** 用原始日程区分普通日程的色条与考试票签。 */
     agendaById: Map<String, AgendaItem> = emptyMap(),
 ) {
     val anchor = remember { arrayOf(Rect.Zero) }
     val agenda = agendaById[course.id]
-    val leftBarColor = agenda?.let { item ->
+    val isExam = agenda?.exam != null
+    val agendaTint = agenda?.let { item ->
         if (item.color != AgendaItem.NO_COLOR) Color(item.color) else scheduleAccentColor()
     }
     BlurCard(
         surfaceOpacity = surfaceOpacity,
         captureKey = course.id,
-        leftBarColor = leftBarColor,
+        leftBarColor = if (isExam) null else agendaTint,
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (course.id == expandedSourceId) 0f else 1f)
@@ -2489,7 +2526,12 @@ private fun CourseItemWithClick(
     ) {
         // 点击放在材质层内：涟漪落在 BlurCard 的圆角裁剪之内，不溢出四角
         Box(Modifier.fillMaxWidth().clickable { onCourseExpand(course, anchor[0], pageWeek) }) {
-            CourseItemContent(course, sectionTimes, pageDate, showClassroom, showTeacher, pageWeek)
+            CourseItemContent(
+                course, sectionTimes, pageDate, showClassroom,
+                showTeacher = showTeacher,
+                week = pageWeek,
+                examTint = if (isExam) agendaTint else null,
+            )
         }
     }
 }

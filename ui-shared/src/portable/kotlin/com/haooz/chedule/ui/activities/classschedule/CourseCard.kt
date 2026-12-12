@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +68,8 @@ import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.i18n.SchedStr
+import com.haooz.chedule.ui.components.CompactExamTicketHeight
+import com.haooz.chedule.ui.components.ExamTicket
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.rememberScheduleRevealState
@@ -143,6 +147,12 @@ private val ContentInfoGap = 2.dp
 /** 文字区与时间胶囊之间的间隙：胶囊已占掉边缘间距，这里只留一点呼吸。 */
 private val CapsuleTextGap = 2.dp
 
+private val CapsulePaddingV = 1.dp
+private val ExamTextPaddingV = 1.dp
+private val InlineTicketMaxWidth = 42.dp
+private val CourseNameLineHeight = 14.2.sp
+private fun capsuleLineHeight(fontSizeSp: Float) = (fontSizeSp * 1.2f).sp
+
 /** 卡面内角标/胶囊到卡片边缘的边距（手机 / 平板）。 */
 private val CardEdgePaddingPhone = 4.dp
 private val CardEdgePaddingTablet = 5.dp
@@ -189,9 +199,11 @@ fun CourseCard(
     tintOverride: Color? = null,
     /** 卡片左内缘实色竖条颜色；null = 不画。用卡色本身，不叠 alpha。 */
     leftBarColor: Color? = null,
+    /** 由原始日程判定，不从科目名或座位号猜测。 */
+    isExam: Boolean = false,
     /**
-     * 时间轴视图传卡片真实起止分钟：非 null 时顶部/底部时间角标始终显示。
-     * null 时只有自定义时间课显示自己的起止时间。
+     * 时间轴传入真实起止分钟；未传时只有自定义时间课显示起止时间。
+     * 短考试若放不下科目和票签，会成对收起时间角标。
      */
     timeStartMinute: Int? = null,
     timeEndMinute: Int? = null,
@@ -472,6 +484,8 @@ fun CourseCard(
             CardContent(
                 course = course,
                 textColor = textColor,
+                isExam = isExam,
+                contentHeight = if (disablePadding) cardHeight else cardHeight - CourseCardInnerInset * 2,
                 hasMultipleCourses = hasMultipleCourses,
                 conflictCourseCount = conflictCourseCount,
                 isTablet = isTablet,
@@ -769,6 +783,8 @@ private fun Rect.scaledAboutCenter(scale: Float): Rect {
 private fun BoxScope.CardContent(
     course: Course,
     textColor: Color,
+    isExam: Boolean,
+    contentHeight: Dp,
     hasMultipleCourses: Boolean,
     conflictCourseCount: Int,
     isTablet: Boolean,
@@ -804,10 +820,16 @@ private fun BoxScope.CardContent(
         timeEndMinute?.let(::minuteText)
     }
 
-    // 胶囊占自身矩形高度，文字区只拿剩余空间；胶囊只留到卡片边缘的间距，
-    // 与文字的间隙由文字区内边距提供，避免两层留白叠加
-    val topCapsule = topTimeText?.takeIf { it.isNotBlank() }
-    val bottomCapsule = bottomTimeText?.takeIf { it.isNotBlank() }
+    val textScale = cardTextScale.coerceIn(0.5f, 2.0f)
+    // 两端胶囊只留到卡边的间距，内侧间距由文字区提供。短考试先保住票签和一行科目。
+    val showTimes = !isExam || with(LocalDensity.current) {
+        val capsuleHeight = cardEdgePadding(isTablet) + CapsulePaddingV * 2 +
+            capsuleLineHeight(timeCapsuleFontSizeSp).toDp()
+        val examHeader = CompactExamTicketHeight + ContentInfoGap + (CourseNameLineHeight * textScale).toDp()
+        contentHeight >= (capsuleHeight + ExamTextPaddingV) * 2 + examHeader
+    }
+    val topCapsule = topTimeText?.takeIf { showTimes && it.isNotBlank() }
+    val bottomCapsule = bottomTimeText?.takeIf { showTimes && it.isNotBlank() }
 
     Column(modifier = Modifier.matchParentSize()) {
         if (topCapsule != null) {
@@ -831,7 +853,8 @@ private fun BoxScope.CardContent(
                 cardContentAlignment = cardContentAlignment,
                 showClassroom = showClassroom,
                 showTeacher = showTeacher,
-                cardTextScale = cardTextScale,
+                textScale = textScale,
+                examTint = if (isExam) courseTint else null,
                 hasTopCapsule = topCapsule != null,
                 hasBottomCapsule = bottomCapsule != null,
             )
@@ -887,28 +910,28 @@ private fun BoxScope.CardTextColumn(
     cardContentAlignment: CardContentAlignment,
     showClassroom: Boolean,
     showTeacher: Boolean,
-    cardTextScale: Float,
+    textScale: Float,
+    examTint: Color?,
     hasTopCapsule: Boolean,
     hasBottomCapsule: Boolean,
 ) {
-    val textScale = cardTextScale.coerceIn(0.5f, 2.0f)
     val infoFontSize = 11.sp * textScale
     val infoLineHeight = 12.sp * textScale
     val courseNameFontSize = 12.7.sp * textScale
-    val courseNameLineHeight = 14.2.sp * textScale
+    val courseNameLineHeight = CourseNameLineHeight * textScale
 
     val effectiveShowClassroom = showClassroom && course.classroom.isNotEmpty()
     val effectiveShowTeacher = showTeacher && course.teacher.isNotEmpty()
 
-    // 有胶囊的一侧只留胶囊与文字的间隙
-    val topPad = if (hasTopCapsule) CapsuleTextGap else ContentPaddingV
-    val bottomPad = if (hasBottomCapsule) CapsuleTextGap else ContentPaddingV
+    // 短考试收起胶囊后，最小 22dp 卡扣除内缩和留白还剩 16dp。
+    val topPad = if (examTint != null) ExamTextPaddingV else if (hasTopCapsule) CapsuleTextGap else ContentPaddingV
+    val bottomPad = if (examTint != null) ExamTextPaddingV else if (hasBottomCapsule) CapsuleTextGap else ContentPaddingV
 
     val density = LocalDensity.current
     val courseNameLineH = with(density) { courseNameLineHeight.toDp().value }
     val infoLineH = with(density) { infoLineHeight.toDp().value }
     val infoGapDp = ContentInfoGap.value
-    val infoCount = (if (effectiveShowClassroom) 1 else 0) + (if (effectiveShowTeacher) 1 else 0)
+    val requestedInfoCount = (if (effectiveShowClassroom) 1 else 0) + (if (effectiveShowTeacher) 1 else 0)
 
     val measurer = rememberTextMeasurer(cacheSize = 1)
     val baseTextStyle = LocalTextStyle.current
@@ -937,14 +960,28 @@ private fun BoxScope.CardTextColumn(
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
     ) {
-        // 可用高度 = 实测高度 - 上下内边距
-        val availableHeightDp = maxHeight.value - (topPad + bottomPad).value
-        // 先给地点/教师各留一行，余量给课名
+        val sidePad = if (examTint != null && maxWidth < 64.dp) 2.dp else ContentPaddingH
+        val textWidth = maxWidth - sidePad * 2
+        val textHeight = maxHeight - topPad - bottomPad
+        val ticketGap = if (hasTopCapsule || hasBottomCapsule) ContentInfoGap else 1.dp
+        val ticketRowHeight = CompactExamTicketHeight + ticketGap
+        val ticketAbove = examTint != null && textWidth >= 30.dp && textHeight >= ticketRowHeight + courseNameLineH.dp
+        // 极短的宽卡可以并排，窄列则把整行留给科目，不让票签挤掉标题。
+        val ticketInline = examTint != null && !ticketAbove && textHeight >= CompactExamTicketHeight &&
+            textWidth >= InlineTicketMaxWidth + ContentPaddingH + with(density) { courseNameFontSize.toDp() * 3 }
+        val availableHeightDp = textHeight.value - if (ticketAbove) ticketRowHeight.value else 0f
+        // 考试先留一行科目，再按整行依次容纳考场和座位，避免露出半行字。
+        val infoCount = when {
+            examTint == null -> requestedInfoCount
+            ticketInline -> 0
+            else -> ((availableHeightDp - courseNameLineH) / (infoLineH + infoGapDp))
+                .toInt().coerceIn(0, requestedInfoCount)
+        }
         val reservedForInfo = infoCount * (infoLineH + infoGapDp)
-        val nameMaxLines =
+        val nameMaxLines = if (ticketInline) 1 else
             ((availableHeightDp - reservedForInfo) / courseNameLineH).toInt().coerceAtLeast(1)
         // 与真实 Text 完全同宽：Box 最大宽减去 Column 左右 padding（按布局同款取整）
-        val textWidthPx = constraints.maxWidth - with(density) { ContentPaddingH.roundToPx() * 2 }
+        val textWidthPx = constraints.maxWidth - with(density) { sidePad.roundToPx() * 2 }
         val nameLineCount = remember(
             measurer,
             course.name,
@@ -980,18 +1017,8 @@ private fun BoxScope.CardTextColumn(
             ((leftover / infoLineH).toInt() / infoCount).coerceAtLeast(1)
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    start = ContentPaddingH,
-                    end = ContentPaddingH,
-                    top = topPad,
-                    bottom = bottomPad,
-                ),
-            verticalArrangement = verticalArrangement,
-            horizontalAlignment = horizontalAlignment,
-        ) {
+        @Composable
+        fun Subject(modifier: Modifier) {
             Text(
                 text = course.name,
                 fontSize = courseNameFontSize,
@@ -1001,9 +1028,33 @@ private fun BoxScope.CardTextColumn(
                 textAlign = textAlign,
                 maxLines = nameMaxLines,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = modifier,
             )
-            if (effectiveShowClassroom) {
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = sidePad, end = sidePad, top = topPad, bottom = bottomPad),
+            verticalArrangement = verticalArrangement,
+            horizontalAlignment = horizontalAlignment,
+        ) {
+            if (examTint != null && ticketAbove) {
+                ExamTicket(tint = examTint, compact = true)
+                Spacer(Modifier.height(ticketGap))
+            }
+            if (examTint != null && ticketInline) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(ContentPaddingH),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ExamTicket(tint = examTint, compact = true, modifier = Modifier.widthIn(max = InlineTicketMaxWidth))
+                    Subject(Modifier.weight(1f, fill = false))
+                }
+            } else {
+                Subject(Modifier.fillMaxWidth())
+            }
+            if (effectiveShowClassroom && infoCount > 0) {
                 Spacer(Modifier.height(ContentInfoGap))
                 Text(
                     text = "@${course.classroom}",
@@ -1016,7 +1067,7 @@ private fun BoxScope.CardTextColumn(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (effectiveShowTeacher) {
+            if (effectiveShowTeacher && infoCount == requestedInfoCount) {
                 Spacer(Modifier.height(ContentInfoGap))
                 Text(
                     text = course.teacher,
@@ -1150,7 +1201,7 @@ private fun TimeCapsule(
         text = text,
         fontSize = fontSizeSp.sp,
         // 显式行高：胶囊高度可控，不随平台字体默认行高膨胀
-        lineHeight = (fontSizeSp * 1.2f).sp,
+        lineHeight = capsuleLineHeight(fontSizeSp),
         color = textColor,
         modifier = modifier
             .padding(
@@ -1159,7 +1210,7 @@ private fun TimeCapsule(
             )
             .clip(ContinuousRoundedRectangle(4.dp))
             .background(textColor.copy(alpha = 0.1f))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
+            .padding(horizontal = 4.dp, vertical = CapsulePaddingV),
         maxLines = 1,
         textAlign = TextAlign.Center,
     )

@@ -195,6 +195,7 @@ fun CourseScheduleApp(
     val settingsViewModel: SettingsViewModel = settingsViewModel()
     val shiftViewModel: ShiftViewModel = shiftViewModel()
     val defaultHomepage by settingsViewModel.defaultHomepage.collectAsState()
+    val agendaItems by viewModel.agendaItems.collectAsState()
 
     // 底栏选中 tab 与主 pager 共用同一份可保存状态，进程被回收后能一起恢复。
     val selectedTabState = rememberSaveable(
@@ -529,8 +530,9 @@ fun CourseScheduleApp(
             smartWeekend,
             dataVersion,
             teachingWeekRules,
+            agendaItems,
         ) {
-            if (settingsViewModel.shouldAdvanceToNextWeek(currentDayOfWeek, currentWeek)) {
+            if (settingsViewModel.shouldAdvanceToNextWeek(currentDayOfWeek, currentWeek, agendaItems)) {
                 (basePage + 1).coerceIn(0, (totalWeeks - 1).coerceAtLeast(0))
             } else basePage
         }
@@ -590,8 +592,9 @@ fun CourseScheduleApp(
             morningSections,
             afternoonSections,
             eveningSections,
+            agendaItems,
         ) {
-            (1..5).toList() + settingsViewModel.getWeekendDaysForWeek(currentViewingWeek)
+            (1..5).toList() + settingsViewModel.getWeekendDaysForWeek(currentViewingWeek, agendaItems)
                 .filter { it in 6..7 }
         }
         weekDates = remember(currentViewingWeek, classStartTime, teachingWeekRules) {
@@ -792,6 +795,7 @@ fun CourseScheduleApp(
                 isDraggingCard,
                 floatingCardVisible,
                 dataVersion,
+                agendaItems,
                 currentWeek,
                 totalWeeks,
                 currentCombinationIndex,
@@ -808,7 +812,7 @@ fun CourseScheduleApp(
                 listOf(
                     mainTabPosition.currentPage, isShiftMode, showCustomizePage,
                     showSwitchSchedule, isWindowCutoutActive, shortcutMenuVisible, isDraggingCard,
-                    floatingCardVisible, dataVersion, currentWeek, totalWeeks,
+                    floatingCardVisible, dataVersion, agendaItems, currentWeek, totalWeeks,
                     currentCombinationIndex, effectiveIsDark, wallpaperBitmap,
                     TabletNavSideState.expanded,
                     weekPageState.settledPage, themeBackdropKey,

@@ -102,6 +102,7 @@ import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.HolidayStr
 import com.haooz.chedule.i18n.SchedStr
+import com.haooz.chedule.ui.activities.classschedule.toCardCourse
 import com.haooz.chedule.ui.components.CourseInfoCard
 import com.haooz.chedule.ui.components.CourseInfoGlass
 import com.haooz.chedule.ui.components.rememberCardRevealState
@@ -181,23 +182,8 @@ internal const val ExpandOverlayBlurDp = 12f
  *
  * id 沿用日程自己的（截图注册表按 id 索引，形变起点才对得上），周次填当前查看周以免灰化。
  */
-internal fun AgendaItem.toExpandCourse(viewingWeek: Int): Course = Course(
-    id = id,
-    name = title,
-    classroom = location,
-    // 备注在详情里单独成块，教师位留空，否则同一段文字会出现两次
-    teacher = "",
-    dayOfWeek = 1,
-    startSection = 1,
-    endSection = 1,
-    startWeek = viewingWeek,
-    endWeek = viewingWeek,
-    weekType = Course.WEEK_TYPE_ALL,
-    colorRes = if (color != AgendaItem.NO_COLOR) color else Course.courseColors.first(),
-    isCustomTime = true,
-    customStartTime = startTime,
-    customEndTime = endTime,
-)
+internal fun AgendaItem.toExpandCourse(viewingWeek: Int): Course =
+    toCardCourse(viewingWeek, inlineNote = false)
 
 /**
  * 展开时一起摊开的一摞卡：点中的那张在首位（形变从它起）。
