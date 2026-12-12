@@ -6,8 +6,8 @@ kotlin = "2.4.21"
 composeMultiplatform = "1.12.2"
 sqldelight = "2.4.1"
 
-softglass = "0.1.6"
-nexioui = "0.1.7"               # 用到 LocalNexioDialogContentBackdrop（0.1.7 起）
+softglass = "0.1.7"
+nexioui = "0.1.8"               # 用到 LocalNexioDialogContentBackdrop（0.1.7 起）、CurveResume（0.1.8 起）
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
 materialKolor = "4.1.1"
 compottie = "2.3.3"
