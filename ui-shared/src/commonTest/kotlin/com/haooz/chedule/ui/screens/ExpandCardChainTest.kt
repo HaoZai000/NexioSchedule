@@ -67,6 +67,26 @@ class ExpandCardChainTest {
         assertEquals(2, chain.courses.size, "别周同格课在源界面淡显，展开时必须一起还原")
     }
 
+    @Test
+    fun `除点中那张外，链内顺序与叠压序一致`() {
+        val first = base("12", startSection = 1, endSection = 2) // 08:00 起
+        val middle = base("23", startSection = 2, endSection = 3) // 08:55 起
+        val last = base("34", startSection = 3, endSection = 4) // 10:00 起
+
+        val chain = buildExpandCardChain(
+            target = first,
+            courses = listOf(first, middle, last),
+            agenda = emptyList(),
+            week = 5,
+            sectionTimes = sectionTimes,
+        )
+
+        // 开始越早越压在上面：叠压序（底 → 顶）= 34、23、12
+        assertEquals(listOf("34", "23", "12"), chain.sourceOrder)
+        // 点中的那张永远在首位当形变起点，其余按同一份叠压序
+        assertEquals(listOf("12", "34", "23"), chain.courses.map { it.id })
+    }
+
     private fun base(
         id: String,
         startSection: Int,

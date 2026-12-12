@@ -200,8 +200,3 @@ data class HolidayDayCourseResolution(
     val isHolidayBeforeCourseExclusionActive: Boolean = false,
 )
 
-/** 被停掉的那批课里选一个代表展示，其余记为 [hidden]（用于课表卡片折叠）。 */
-data class HolidayCourseDisplaySelection(
-    val representative: Course?,
-    val hidden: List<Course>,
-)

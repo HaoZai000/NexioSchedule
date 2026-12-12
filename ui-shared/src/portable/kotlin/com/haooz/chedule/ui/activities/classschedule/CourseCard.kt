@@ -206,14 +206,12 @@ fun CourseCard(
     touchState: ScheduleTouchState? = null,
     onClick: (anchor: Rect) -> Unit,
     onLongPressStart: (cardLeft: Float, cardTop: Float, width: Float, height: Float) -> Unit = { _, _, _, _ -> },
-    /** 本卡在本视图里的绘制序（0 = 最底），仅用于截图注册表还原遮挡关系。 */
-    sourceOrder: Int = -1,
     /** 截图来源：课表页 Schedule，今日页复用传 Today，避免跨来源抓错快照。 */
     captureSource: CourseCardSource = CourseCardSource.Schedule,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val capture = rememberCourseCardCapture(course.id, captureSource, sourceOrder)
+    val capture = rememberCourseCardCapture(course.id, captureSource)
     val sectionCount = course.endSection - course.startSection + 1
     val cardHeight = (customCardHeightDp ?: (sectionCount * cardHeightPerSection)).dp
     val glassSourceReady = softGlassSurface != null || (glassBackdrop != null && glassStyle != null)

@@ -134,7 +134,6 @@ import com.haooz.chedule.ui.utils.CourseCardSource
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.LocalCourseCardCaptures
 import com.haooz.chedule.ui.utils.captureCourseCards
-import com.haooz.chedule.ui.utils.courseCardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardRects
 import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
@@ -179,8 +178,6 @@ private const val OVERLAY_GLASS_RELEASE_DELAY_MS = 420L
 /**
  * 主内容层：整屏 Box（模糊/裁切/快照录制）+ Scaffold + 各页内容。
  * 层级自下而上：共享壁纸 → 页面内容（顶栏/菜单在页面内随页平移）→ 底栏 → 侧栏/弹窗宿主。
- * 参数只放外壳算好的局部值，其余走 [CourseScheduleAppState]；多为普通字段、靠外壳重组带新值，
- * 因此不能拆成只传 state 的独立 composable。
  */
 @Composable
 internal fun CourseScheduleAppMainContent(
@@ -197,14 +194,8 @@ internal fun CourseScheduleAppMainContent(
 ) {
     with(state) {
         val density = densityProvider
-        // 顶栏横滑切主 tab：手机端主 tab 是自绘平移（swipeEnabled = false）
-        // 主界面风格：沉浸模式收起底部导航，设置入口挪进右上角菜单。
-        // 只管手机端——平板是左侧 rail，导航和设置入口都不在这条链上。
         val mainUiStyle by settingsViewModel.mainUiStyle.collectAsState()
         val immersiveUi = mainUiStyle == "沉浸" && navBarStyle != "rail"
-        // 沉浸模式没有底栏圆钮，morph 缺起点；设置直接走路由
-        // 在设置页里切到沉浸模式：底栏没了，返回不能再缩回旧圆钮。
-        // 清掉起点矩形让 morph 走「无卡片边界」分支；背景快照本身不含圆钮，保留。
         LaunchedEffect(immersiveUi) {
             if (immersiveUi && settingsMorphActive) {
                 settingsButtonRect = null
@@ -254,7 +245,7 @@ internal fun CourseScheduleAppMainContent(
             if (AppMaterialSettings.isNoneTier()) Modifier
             else Modifier.layerBackdrop(backdrop, liquidGlassRecordKey, liquidGlassMustRecord)
 
-        /** 今日页与课表页共用的展开请求：截图、锚点和绘制序必须来自同一来源。 */
+        /** 今日页与课表页共用的展开请求：截图、锚点与层序都由调用方按同一份规则算好。 */
         suspend fun expandCourseCards(
             courses: List<Course>,
             anchor: Rect,
@@ -279,11 +270,9 @@ internal fun CourseScheduleAppMainContent(
                 viewingWeek = week,
                 sourceAnchors = sourceAnchors,
                 cardShots = shots,
-                // 层级完全照搬源界面的绘制序：展开就是「刚才看到的那一叠」原样摊开，
+                // 层序照搬源界面：展开就是「刚才看到的那一叠」原样摊开，
                 // 不因为点了哪张就把它提到最上面。
-                sourceLayerOrder = courseCardLayerOrder(
-                    courseCardCaptures, ids, anchor, sourceTag, sourceLayerOrder,
-                ),
+                sourceLayerOrder = sourceLayerOrder,
                 sourceCornerRadius = sourceCornerRadius,
                 axisMode = axisMode,
                 cardContentAlignment = displayAppearance.cardContentAlignment,

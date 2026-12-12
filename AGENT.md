@@ -161,6 +161,14 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 落地三条：算子配 `cargo test` + `cargo bench --bench ops`；JNI 与 C ABI 必须调同一个 `pub fn`；
 业务侧留降级（`.so` 缺失、色彩类型不支持时退回原行为）。
 
+### 4.9 卡片顺序只有一份
+
+网格、时间轴、今日页、展开浮层叠着的卡，顺序全部来自 `ui-shared/.../ui/utils/CourseCardLayering.kt`：
+`cardLayerRanksOf` 算「底 → 顶」层级喂 `zIndex`，`cardLayerDisplayComparatorBy` 取它的镜像给摊开层排版，
+`pickCardRepresentative` 决定同一格折叠时露哪一张（**必须是这摞的顶层**，否则课表里看到的那张和摊开后
+最前面那张是两门课，形变动画也会从用户没见过的卡上飞出去）。视图只查表，不许再写 `compareBy(...)`。
+按时间顺序排的（今日页列表、并排列几何）是另一回事，可以自己排。
+
 ## 5. 常见坑
 
 | 坑 | 现象 | 处理 |

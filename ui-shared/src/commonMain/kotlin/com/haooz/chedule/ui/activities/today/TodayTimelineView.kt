@@ -30,6 +30,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.model.AgendaItem
@@ -486,13 +487,13 @@ private fun TodayTimelineCardLayer(
             val cardModifier = Modifier
                 .width(laneWidth)
                 .offset(x = laneWidth * lane.toFloat(), y = top)
+                .zIndex(order.toFloat())
             val course = entry.course
             val agenda = entry.agenda
             if (course != null) {
                 TodayTimelineCard(
                     slot = course,
                     style = style,
-                    captureOrder = order,
                     onClick = { anchor -> onCourseClick(course.course, anchor) },
                     modifier = cardModifier
                         .alpha(if (course.course.id == expandedSourceId) 0f else 1f),
@@ -518,7 +519,6 @@ private fun TodayTimelineCardLayer(
                     showLocation = style.showClassroom,
                     showNote = style.showTeacher,
                     captureSource = CourseCardSource.Today,
-                    sourceOrder = order,
                     onClick = { anchor -> onAgendaExpand(agenda.item, anchor) },
                     modifier = cardModifier
                         .alpha(if (agenda.item.id == expandedSourceId) 0f else 1f),
@@ -536,7 +536,6 @@ private fun TodayTimelineCardLayer(
 private fun TodayTimelineCard(
     slot: TodayTimelineSlot,
     style: TodayTimelineStyle,
-    captureOrder: Int,
     onClick: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -567,7 +566,6 @@ private fun TodayTimelineCard(
         showTeacher = style.showTeacher,
         isDark = style.isDark,
         captureSource = CourseCardSource.Today,
-        sourceOrder = captureOrder,
         modifier = modifier,
         onClick = onClick,
     )

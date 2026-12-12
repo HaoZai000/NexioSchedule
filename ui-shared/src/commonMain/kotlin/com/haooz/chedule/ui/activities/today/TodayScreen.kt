@@ -139,7 +139,6 @@ import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.captureCourseCards
 import com.haooz.chedule.ui.utils.courseCardCapture
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
-import com.haooz.chedule.ui.utils.courseCardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardRects
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberCourseCardCapture
@@ -278,8 +277,6 @@ fun BlurCard(
     transitionRecording: Modifier = Modifier,
     /** 非空时把这张卡注册为逐卡截图源（传课程 id），供展开浮层取自己的完整像素。 */
     captureKey: String? = null,
-    /** 本页的绘制序（0 = 最底），浮层还原遮挡关系用；-1 表示不参与。 */
-    captureOrder: Int = -1,
     /** 非空时在卡片左内缘画一道实色竖条（日程卡专用） */
     leftBarColor: Color? = null,
     /** 实时采样源。只在采样层外的卡片上传，避免卡片采到自己的 RenderNode。 */
@@ -293,7 +290,7 @@ fun BlurCard(
     val capture = if (captureKey == null) {
         null
     } else {
-        rememberCourseCardCapture(captureKey, CourseCardSource.Today, captureOrder)
+        rememberCourseCardCapture(captureKey, CourseCardSource.Today)
     }
     val captureModifier = if (capture == null) Modifier else Modifier.courseCardCapture(capture)
     // 竖条画在内容之后，只占左边 3dp，文字已让开
@@ -682,9 +679,7 @@ fun TodayScreen(
                     viewingWeek = week,
                     sourceAnchors = sourceAnchors,
                     cardShots = shots,
-                    sourceLayerOrder = courseCardLayerOrder(
-                        captureRegistry, ids, anchor, CourseCardSource.Today, ids,
-                    ),
+                    sourceLayerOrder = ids,
                     sourceCornerRadius = if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
                         timelineCardCornerRadiusDp
                     } else {
@@ -727,9 +722,8 @@ fun TodayScreen(
                     viewingWeek = week,
                     sourceAnchors = sourceAnchors,
                     cardShots = shots,
-                    sourceLayerOrder = courseCardLayerOrder(
-                        captureRegistry, ids, anchor, CourseCardSource.Today, ids,
-                    ),
+                    // 今日页只展开一张：它是这一摞里唯一一张卡，层级就是它自己
+                    sourceLayerOrder = ids,
                     sourceCornerRadius = if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
                         timelineCardCornerRadiusDp
                     } else {

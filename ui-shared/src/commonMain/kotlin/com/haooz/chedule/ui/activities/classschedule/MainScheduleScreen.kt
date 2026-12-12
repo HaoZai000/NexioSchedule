@@ -84,7 +84,6 @@ import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
-import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.SpecialItem
 import com.haooz.chedule.data.model.TeachingWeekReorganization
@@ -117,8 +116,8 @@ import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.screens.buildExpandCardChain
 import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.utils.AppMaterialSettings
-import com.haooz.chedule.ui.utils.CardLayerItem
 import com.haooz.chedule.ui.utils.LocalHostNavigation
+import com.haooz.chedule.ui.utils.cardLayerItem
 import com.haooz.chedule.ui.utils.cardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
@@ -1359,14 +1358,16 @@ private fun TimelineWeekPage(
         // 与课程卡同一入口：把这一格叠着的一摞（课程 + 日程）一起摊开
         onAgendaExpand = { item, anchor ->
             val day = timelineDays.firstOrNull { d -> d.agenda.any { it.id == item.id } }
+            // 调休列映射到别的星期时，周次必须取这一列的显示周，否则日程会被当成「别周的」剔出这一摞
+            val displayWeek = day?.displayWeek ?: week
             val chain = buildExpandCardChain(
-                target = item.toExpandCourse(week),
+                target = item.toExpandCourse(displayWeek),
                 courses = day?.courses.orEmpty(),
                 agenda = day?.agenda.orEmpty(),
-                week = week,
+                week = displayWeek,
                 sectionTimes = config.sectionTimes,
             )
-            onCourseExpand(chain.courses, anchor, week, chain.sourceOrder)
+            onCourseExpand(chain.courses, anchor, displayWeek, chain.sourceOrder)
         },
         onCourseLongPress = onCourseLongPress,
         hiddenSlotsState = draggingSlotsState,
@@ -1802,7 +1803,7 @@ private fun WeekGridPage(
                         { item, anchor ->
                             // 同时间轴视图：把这一格叠着的一摞一起摊开
                             val chain = buildExpandCardChain(
-                                target = item.toExpandCourse(week),
+                                target = item.toExpandCourse(displayWeekForDay),
                                 courses = dayInfo?.courses.orEmpty(),
                                 agenda = dayAgenda,
                                 week = displayWeekForDay,
@@ -2499,20 +2500,10 @@ private fun List<Course>.orderFrom(course: Course): List<Course> =
     listOf(course) + filter { it.id != course.id }
 
 /**
- * 源视图的真实绘制顺序（从底到顶）：走全应用唯一 [cardLayerOrder]（本周压非本周、开始越早
- * 越在上、同开始短卡在上、再按 id），展开时才能「点哪层还是哪层」。
+ * 同一格这一摞卡的叠压序（从底到顶）：走全应用唯一 [cardLayerOrder]，展开时才能「点哪层还是哪层」。
+ * 只在找不到所属日（调休列映射到别的星期）时兜底，其余路径由 `buildExpandCardChain` 算。
  */
 private fun List<Course>.sourceLayerOrder(
     displayWeek: Int,
     sectionTimes: Map<Int, String>,
-): List<String> = cardLayerOrder(
-    map { course ->
-        val range = CourseTimeResolver.minuteRange(course, sectionTimes)
-        CardLayerItem(
-            id = course.id,
-            startMinute = range?.first ?: (course.startSection * 60),
-            endMinute = range?.second ?: ((course.endSection + 1) * 60),
-            isActive = course.isActiveInWeek(displayWeek),
-        )
-    }
-)
+): List<String> = cardLayerOrder(map { it.cardLayerItem(displayWeek, sectionTimes) })

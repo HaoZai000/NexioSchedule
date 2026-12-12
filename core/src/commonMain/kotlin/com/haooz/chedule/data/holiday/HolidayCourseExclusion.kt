@@ -12,9 +12,9 @@ import kotlinx.datetime.LocalTime
 /**
  * Pure rules for allowing selected courses on the final date of a holiday interval.
  *
- * 配套的 4 个数据结构（`HolidayEndCourseExclusion` / `HolidayBeforeCourseExclusion` /
- * `HolidayDayCourseResolution` / `HolidayCourseDisplaySelection`）在 `HolidayTypes.kt`
- * —— 纯 Int / Boolean / [Course] 构成，不碰平台 API。
+ * 配套的 3 个数据结构（`HolidayEndCourseExclusion` / `HolidayBeforeCourseExclusion` /
+ * `HolidayDayCourseResolution`）在 `HolidayTypes.kt` —— 纯 Int / Boolean / [Course] 构成，不碰平台 API。
+ * 「同一格露哪一张」是显示口径，不在这里，见 `ui.utils.pickCardRepresentative`。
  */
 object HolidayCourseExclusion {
     fun resolveDayCourses(
@@ -205,20 +205,6 @@ fun isBeforeHolidayDate(
             .filter { matchesCourse(it, exclusion, sectionTimes, sectionCount) }
             .map { it.id }
             .toSet()
-    }
-
-    fun selectDisplayCourses(
-        currentWeekCourses: List<Course>,
-        cancelledCourseIds: Set<String>,
-    ): HolidayCourseDisplaySelection {
-        val representativeIndex = currentWeekCourses.indexOfFirst {
-            it.id !in cancelledCourseIds
-        }.takeIf { it >= 0 } ?: currentWeekCourses.indices.firstOrNull()
-            ?: return HolidayCourseDisplaySelection(null, emptyList())
-        return HolidayCourseDisplaySelection(
-            representative = currentWeekCourses[representativeIndex],
-            hidden = currentWeekCourses.filterIndexed { index, _ -> index != representativeIndex },
-        )
     }
 
     private fun parseSectionTime(value: String?): Pair<LocalTime, LocalTime>? {
