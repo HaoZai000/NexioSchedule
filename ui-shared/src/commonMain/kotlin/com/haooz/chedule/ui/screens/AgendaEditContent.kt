@@ -21,10 +21,13 @@ import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.AgendaRepeat
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.AgendaCalendarBridge
+import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.i18n.AgendaStr
+import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.ui.components.text.material.Text as Text
@@ -48,11 +51,19 @@ internal val DefaultAgendaColor = Course.courseColors[1]
  * 挤在同一个 state 里只会让两种模式互相污染。
  */
 internal class AgendaFormState(
-    item: AgendaItem?,
+    val item: AgendaItem?,
     private val defaultDate: LocalDate,
     defaultStartTime: String?,
     defaultEndTime: String?,
+    newExam: Boolean = false,
 ) {
+    val exam = when {
+        item != null -> item.exam
+        newExam -> ExamInfo()
+        else -> null
+    }
+    val isExam = exam != null
+    var seat by mutableStateOf(exam?.seat.orEmpty())
     var title by mutableStateOf(item?.title ?: "")
     var location by mutableStateOf(item?.location ?: "")
     var note by mutableStateOf(item?.note ?: "")
@@ -71,7 +82,17 @@ internal class AgendaFormState(
      */
     var reminderMinutes by mutableStateOf(item?.reminderMinutes)
     /** 重复规则；null = 不重复。锚点取 [date]，修改日期不会重置已选规则，但规则会从新日期重新落位。 */
-    var repeat by mutableStateOf(item?.repeat)
+    var repeat by mutableStateOf(if (isExam) null else item?.repeat)
+
+    // 轮盘和最终保存共用校验，防止预填的考试时间绕过同日限制。普通日程仍可跨午夜。
+    fun acceptsTimeRange(start: String = startTime, end: String = endTime): Boolean {
+        if (!isExam) return start != end
+        val startMinutes = parseHmMinutes(start) ?: return false
+        val endMinutes = parseHmMinutes(end) ?: return false
+        return startMinutes < endMinutes
+    }
+
+    fun timeErrorText() = if (isExam) CampusStr.examTimeError() else CourseEditStr.timeSameError()
 
     fun dateValue(): LocalDate =
         runCatching { LocalDate.parse(date) }.getOrElse { defaultDate }
@@ -92,7 +113,7 @@ internal fun AgendaInfoCard(form: AgendaFormState) {
     Card(modifier = Modifier.fillMaxWidth(), colors = cardColors) {
         Column(modifier = Modifier.fillMaxWidth()) {
             AgendaTextFieldRow(
-                label = AgendaStr.title(),
+                label = if (form.isExam) CampusStr.subject() else AgendaStr.title(),
                 read = { form.title },
                 onValueChange = { form.title = it },
                 hint = CourseEditStr.required(),
@@ -100,13 +121,23 @@ internal fun AgendaInfoCard(form: AgendaFormState) {
                 bottomPadding = 14.dp,
             )
             AgendaTextFieldRow(
-                label = AgendaStr.location(),
+                label = if (form.isExam) CampusStr.room() else AgendaStr.location(),
                 read = { form.location },
                 onValueChange = { form.location = it.truncateAgendaLocation() },
                 hint = CommonStr.notRequired(),
                 topPadding = 14.dp,
                 bottomPadding = 14.dp,
             )
+            if (form.isExam) {
+                AgendaTextFieldRow(
+                    label = CampusStr.seatNumber(),
+                    read = { form.seat },
+                    onValueChange = { form.seat = it },
+                    hint = CommonStr.notRequired(),
+                    topPadding = 14.dp,
+                    bottomPadding = 14.dp,
+                )
+            }
             AgendaTextFieldRow(
                 label = AgendaStr.note(),
                 read = { form.note },
@@ -172,7 +203,7 @@ internal fun AgendaReminderCard(
             title = AgendaStr.reminder(),
             endActions = {
                 Text(
-                    text = agendaReminderText(form.reminderMinutes),
+                    text = agendaReminderText(form.reminderMinutes, form.isExam),
                     fontSize = 14.5.sp,
                     color = NexioTheme.colorScheme.onSurfaceVariantActions,
                     textAlign = TextAlign.End,
@@ -188,9 +219,9 @@ internal fun AgendaReminderCard(
  *
  * 轮盘给的是「数字 × 单位」，所以 1440 的整数倍必然是整天的值，反推不会失真。
  */
-internal fun agendaReminderText(minutes: Int?): String = when {
+internal fun agendaReminderText(minutes: Int?, isExam: Boolean = false): String = when {
     minutes == null -> AgendaStr.reminderOff()
-    minutes == 0 -> AgendaStr.reminderAtStart()
+    minutes == 0 -> if (isExam) CampusStr.examReminderAtStart() else AgendaStr.reminderAtStart()
     minutes % MINUTES_PER_DAY == 0 -> AgendaStr.reminderLeadDay(minutes / MINUTES_PER_DAY)
     minutes % MINUTES_PER_HOUR == 0 -> AgendaStr.reminderLeadHour(minutes / MINUTES_PER_HOUR)
     else -> AgendaStr.reminderLeadMinute(minutes)

@@ -63,6 +63,7 @@ import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.data.repo.CourseConflictHint
 import com.haooz.chedule.i18n.AgendaStr
+import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.i18n.NoteStr
@@ -244,15 +245,14 @@ fun AddCourseDialog(
     onAgendaConfirm: (AgendaItem) -> Unit = {},
     onAgendaDelete: (String) -> Unit = {},
     sectionTimes: Map<Int, String> = emptyMap(),
+    /** 仅新建时指定考试模式；编辑时由 [editingAgenda] 决定。 */
+    newExam: Boolean = false,
 ) {
     val isEdit = course != null
     // 表单状态只随「打开」重建，不能随 show 重置：关闭时还有退出动画
     val openKey = rememberOpenKey(show)
-    // 0 = 课程，1 = 日程。点日程卡片进来（editingAgenda 非空）直接落在日程分段
-    var editorMode by remember(openKey) { mutableIntStateOf(if (editingAgenda != null) 1 else 0) }
-    val isAgendaMode = editorMode == 1
     val hapticFeedback = LocalHapticFeedback.current
-    // 关弹窗一律先收键盘：三个输入框都是原生 EditText，键盘不会跟着弹窗一起走
+    // 关弹窗一律先收键盘：原生输入框的键盘不会跟着弹窗一起走
     val dismissKeyboard = rememberImeDismiss()
     val dismissSheet: () -> Unit = {
         dismissKeyboard()
@@ -304,8 +304,14 @@ fun AddCourseDialog(
             defaultDate = defaultDate ?: todayLocalDate(),
             defaultStartTime = defaultCustomStartTime,
             defaultEndTime = defaultCustomEndTime,
+            newExam = newExam,
         )
     }
+    // 考试复用日程表单，但不参与「课程 / 日程」切换。
+    val isExam = agendaForm.isExam
+    val agendaIsEdit = agendaForm.item != null
+    var editorMode by remember(openKey) { mutableIntStateOf(if (agendaIsEdit || isExam) 1 else 0) }
+    val isAgendaMode = editorMode == 1
     var showAgendaDateDialog by remember(openKey) { mutableStateOf(false) }
     var showAgendaTimeDialog by remember(openKey) { mutableStateOf(false) }
     // 提醒分两级：先选「不提醒 / 开始时 / 自定义」，自定义才进轮盘
@@ -404,7 +410,7 @@ fun AddCourseDialog(
         }
     }
 
-    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(24) }
+    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(25) }
     val contentMustRecord: () -> Boolean = remember(contentScroll, contentSnapshot) {
         {
             val now = arrayOf<Any?>(
@@ -416,7 +422,7 @@ fun AddCourseDialog(
                 editorMode, agendaForm.title, agendaForm.note, agendaForm.date,
                 agendaForm.startTime, agendaForm.endTime, agendaForm.selectedColor,
                 agendaForm.reminderMinutes, agendaForm.repeat,
-                agendaForm.location,
+                agendaForm.location, agendaForm.seat,
             )
             val changed = !now.contentEquals(contentSnapshot)
             if (changed) now.copyInto(contentSnapshot)
@@ -437,21 +443,21 @@ fun AddCourseDialog(
         if (isAgendaMode) {
             val title = agendaForm.title.trim().truncateAgendaTitle()
             when {
-                title.isEmpty() -> showToast(AgendaStr.enterTitle())
-                agendaForm.startTime == agendaForm.endTime ->
-                    showToast(CourseEditStr.timeSameError())
+                title.isEmpty() -> showToast(if (isExam) CampusStr.enterSubject() else AgendaStr.enterTitle())
+                !agendaForm.acceptsTimeRange() -> showToast(agendaForm.timeErrorText())
                 else -> {
                     val item = AgendaItem(
-                        id = editingAgenda?.id ?: randomUuidV4(),
+                        id = agendaForm.item?.id ?: randomUuidV4(),
                         title = title,
-                        date = agendaForm.date,
+                        date = agendaForm.dateValue().toString(),
                         startTime = agendaForm.startTime,
                         endTime = agendaForm.endTime,
                         location = agendaForm.location.trim().truncateAgendaLocation(),
                         note = agendaForm.note.trim().truncateNote(),
                         color = agendaForm.selectedColor,
                         reminderMinutes = agendaForm.reminderMinutes,
-                        repeat = agendaForm.repeat,
+                        repeat = if (isExam) null else agendaForm.repeat,
+                        exam = agendaForm.exam?.copy(seat = agendaForm.seat.trim()),
                         lastModified = Clock.System.now().toEpochMilliseconds(),
                     )
                     dismissKeyboard()
@@ -463,7 +469,10 @@ fun AddCourseDialog(
                                 onAgendaConfirm(item)
                                 onDismiss()
                             } else {
-                                showToast(AgendaStr.calendarPermissionRequired())
+                                showToast(
+                                    if (isExam) CampusStr.calendarPermissionRequired()
+                                    else AgendaStr.calendarPermissionRequired()
+                                )
                             }
                         }
                     } else {
@@ -522,15 +531,14 @@ fun AddCourseDialog(
     }
     val isTablet = isTabletWidth()
     val sheetTitle = when {
-        isAgendaMode -> if (editingAgenda != null) AgendaStr.editAgenda() else AgendaStr.addAgenda()
+        isExam -> if (agendaIsEdit) CampusStr.editExam() else CampusStr.addExam()
+        isAgendaMode -> if (agendaIsEdit) AgendaStr.editAgenda() else AgendaStr.addAgenda()
         isEdit -> CourseEditStr.editCourse()
         else -> CourseEditStr.addCourse()
     }
 
-    // 编辑已有日程时不显示「课程 / 日程」滑块：类型早已确定，这里既没有可选项，
-    // 也和编辑课程的顶部对不上（那条路径的 showTypeSwitch 恒为 false）。
-    // 只有新建时才有「二选一」这回事。
-    val typeSwitchVisible = showTypeSwitch && !isEdit && editingAgenda == null
+    // 只有时间轴新建普通安排才有「课程 / 日程」二选一。
+    val typeSwitchVisible = showTypeSwitch && !isEdit && !agendaIsEdit && !isExam
 
     val sheetHeader: (@Composable () -> Unit)? = if (typeSwitchVisible) {
         {
@@ -572,7 +580,6 @@ fun AddCourseDialog(
             conflictHintText = conflictHintText,
             mode = editorMode,
             agendaForm = agendaForm,
-            agendaIsEdit = editingAgenda != null,
             onShowAgendaDateDialog = { showAgendaDateDialog = true },
             onShowAgendaTimeDialog = {
                 agendaTempStartHour = parseTimeHour(agendaForm.startTime)
@@ -1020,9 +1027,9 @@ fun AddCourseDialog(
                     )
                     if (agendaTimeError) {
                         Text(
-                            text = CourseEditStr.timeSameError(),
+                            text = agendaForm.timeErrorText(),
                             style = NexioTheme.textStyles.footnote1,
-                            color = Color(0xFFF44336),
+                            color = NexioTheme.colorScheme.error,
                             modifier = Modifier.padding(top = 8.dp)
                         )
                     }
@@ -1045,16 +1052,11 @@ fun AddCourseDialog(
                             text = CommonStr.ok(),
                             onClick = {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                val startMinutes = agendaTempStartHour * 60 + agendaTempStartMinute
-                                val endMinutes = agendaTempEndHour * 60 + agendaTempEndMinute
-                                // 起止相同没有意义（时长 0 的卡也画不出来），其余一律接受，跨午夜同理
-                                if (startMinutes != endMinutes) {
-                                    agendaForm.startTime = formatTime(
-                                        agendaTempStartHour, agendaTempStartMinute
-                                    )
-                                    agendaForm.endTime = formatTime(
-                                        agendaTempEndHour, agendaTempEndMinute
-                                    )
+                                val start = formatTime(agendaTempStartHour, agendaTempStartMinute)
+                                val end = formatTime(agendaTempEndHour, agendaTempEndMinute)
+                                if (agendaForm.acceptsTimeRange(start, end)) {
+                                    agendaForm.startTime = start
+                                    agendaForm.endTime = end
                                     agendaTimeError = false
                                     showAgendaTimeDialog = false
                                 } else {
@@ -1098,7 +1100,7 @@ fun AddCourseDialog(
                     Card(modifier = Modifier.fillMaxWidth(), colors = dialogCardColors()) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             ReminderChoiceRow(
-                                title = AgendaStr.reminderAtStart(),
+                                title = agendaReminderText(0, isExam),
                                 selected = agendaForm.reminderMinutes == 0,
                                 onClick = {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -1238,8 +1240,8 @@ fun AddCourseDialog(
     )
 
     OverlayDialog(
-        title = AgendaStr.deleteAgenda(),
-        summary = AgendaStr.deleteAgendaConfirm(editingAgenda?.title.orEmpty()),
+        title = if (isExam) CampusStr.deleteExam() else AgendaStr.deleteAgenda(),
+        summary = AgendaStr.deleteAgendaConfirm(agendaForm.item?.title.orEmpty()),
         show = showAgendaDeleteDialog,
         onDismissRequest = { showAgendaDeleteDialog = false },
         liquidGlassBackdrop = sheetContentBackdropHolder.value ?: liquidGlassBackdrop,
@@ -1264,7 +1266,7 @@ fun AddCourseDialog(
                         text = CommonStr.delete(),
                         onClick = {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                            editingAgenda?.id?.let { onAgendaDelete(it) }
+                            agendaForm.item?.id?.let { onAgendaDelete(it) }
                             showAgendaDeleteDialog = false
                             dismissSheet()
                         },
@@ -1303,7 +1305,6 @@ private fun AddCourseDialogContent(
     /** 0 = 课程，1 = 日程 */
     mode: Int,
     agendaForm: AgendaFormState,
-    agendaIsEdit: Boolean,
     onShowAgendaDateDialog: () -> Unit,
     onShowAgendaTimeDialog: () -> Unit,
     /** 提醒：点开的是「不提醒 / 开始时 / 自定义」的选择菜单，不是轮盘。 */
@@ -1356,16 +1357,19 @@ private fun AddCourseDialogContent(
                     onShowTimeDialog = onShowAgendaTimeDialog,
                 )
             }
-            CardReveal(index = 2) {
-                AgendaRepeatCard(
-                    form = agendaForm,
-                    onShowRepeatMenu = onShowAgendaRepeatMenu,
-                    onShowRepeatEnd = onShowAgendaRepeatEnd,
-                )
+            var nextIndex = 2
+            if (!agendaForm.isExam) {
+                CardReveal(index = nextIndex++) {
+                    AgendaRepeatCard(
+                        form = agendaForm,
+                        onShowRepeatMenu = onShowAgendaRepeatMenu,
+                        onShowRepeatEnd = onShowAgendaRepeatEnd,
+                    )
+                }
             }
             // 提醒只在接了系统日历的平台上出现：它本质是日历事件上的 Reminders，应用不自己调度
             if (AgendaCalendarBridge.supported) {
-                CardReveal(index = 3) {
+                CardReveal(index = nextIndex++) {
                     AgendaReminderCard(
                         form = agendaForm,
                         onShowReminderDialog = onShowAgendaReminderMenu,
@@ -1373,17 +1377,17 @@ private fun AddCourseDialogContent(
                 }
             }
             // 日程也有卡片颜色，色板与课程同一套
-            CardReveal(index = 4) {
+            CardReveal(index = nextIndex++) {
                 ColorCard(
-                    title = AgendaStr.color(),
+                    title = if (agendaForm.isExam) CampusStr.examColor() else AgendaStr.color(),
                     isDark = isDark,
                     selectedColor = { agendaForm.selectedColor },
                     onSelectColor = { agendaForm.selectedColor = it },
                     onShowColorDialog = onShowAgendaColorDialog,
                 )
             }
-            if (agendaIsEdit) {
-                CardReveal(index = 5) {
+            if (agendaForm.item != null) {
+                CardReveal(index = nextIndex) {
                     Button(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1405,7 +1409,7 @@ private fun AddCourseDialogContent(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            AgendaStr.deleteAgenda(),
+                            if (agendaForm.isExam) CampusStr.deleteExam() else AgendaStr.deleteAgenda(),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFFF44336)
