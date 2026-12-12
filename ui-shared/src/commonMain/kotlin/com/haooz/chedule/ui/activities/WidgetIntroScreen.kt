@@ -118,7 +118,7 @@ private val WidgetPreviewMaxWidth = 340.dp
 /** 4×2 组件预览统一宽高比，锁定后不随设备屏宽变化 */
 private const val WidgetPreviewRatio4x2 = 2.15f
 
-/** 说明文字 / 边距选择器与预览卡共用一条列宽，平板不会被单独拉宽 */
+/** 说明文字相对页边距再内缩的一点余量 */
 private val WidgetIntroFeatureInset = 18.dp
 
 /** 预览卡上下的内边距（dp） */
@@ -148,17 +148,9 @@ fun WidgetIntroScreen(
     onRequestWidgetRefresh: () -> Unit = {},
     /** 点「自定义」：把当前页小部件的屏幕矩形交给宿主，浮层从原位起步 */
     onCustomizeRequest: (WidgetCustomizeRequest) -> Unit = {},
-    /**
-     * 浮层正在编辑的页：那一页的原预览要让位（alpha 0）。
-     * 浮层自己画了同一张小部件，两份同时在场就是「双重」。
-     * 用 alpha 而不是不挂载，矩形（onGloballyPositioned）才不会失效。
-     */
+    /** 浮层正在编辑的页 */
     hiddenPage: Int? = null,
-    /**
-     * 壁纸变更计数：宿主在「应用」后自增，逼这一页重读壁纸。
-     * 不直接读 [WidgetWallpaperStore.revision] 是因为这条链路必须确定地触发重组 ——
-     * 参数变了 Compose 一定会重跑，靠全局 state 的失效时机则会拖到下次进页面。
-     */
+    /** 壁纸变更计数 */
     wallpaperRevision: Int = 0,
     /** 「自定义」入口（换壁纸浮层）。鸿蒙卡片是 ArkTS 渲染，改不了这份预览，直接隐藏 */
     showCustomizeEntry: Boolean = true,
@@ -169,19 +161,13 @@ fun WidgetIntroScreen(
     val pagerScope = rememberCoroutineScope()
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
-    // 今明课程是 Android 桌面专属组件，iOS 端不展示该预览页
-    val pageCount = if (isIosPlatform) 2 else 3
-    // 每页小部件本体的屏幕矩形，供浮层从原位起步。
-    // 刻意不用 snapshot state：滚动时矩形每帧都变，进 state 会让入口按钮逐帧重组，
-    // 而按钮只在点击那一刻需要最新值。
+    val pageCount = if (isIosPlatform) 2 else 4
     val widgetBounds = remember { mutableMapOf<Int, Rect>() }
 
     // 各页壁纸：浮层里「应用」后靠 wallpaperRevision 触发重读
     val widgetWallpapers = remember { mutableStateMapOf<Int, WidgetWallpaper?>() }
     val widgetThemeModes = remember { mutableStateMapOf<Int, ThemeMode>() }
     val widgetAppearances = remember { mutableStateMapOf<Int, WidgetAppearance>() }
-    // 组合期同步刷一遍：应用后 save 已经把新位图放进缓存，这一帧就能拿到。
-    // 交给下面的 LaunchedEffect 会晚一帧 —— 表现是「退出浮层时先闪一下旧壁纸」。
     remember(wallpaperRevision, pageCount) {
         for (page in 0 until pageCount) {
             val key = widgetWallpaperKey(page)
@@ -223,9 +209,10 @@ fun WidgetIntroScreen(
                 WidgetPreviewMaxWidth
             }
             val previewHeight = previewWidth / WidgetPreviewRatio4x2
-            // 2×2 正方形边长 = 4×2 槽位高度，三页 pager 高度恒定
+            // 2×2 正方形边长 = 4×2 槽位高度，pager 高度恒定
             val smallWidgetSize = previewHeight
-            val smallPage = if (isIosPlatform) 1 else 2
+            // 正方形那几页：iOS 只有一页 2×2，序号也小一号
+            val squarePages = if (isIosPlatform) setOf(1) else setOf(2, 3)
 
             val contentScroll = rememberScrollState()
             Column(
@@ -262,8 +249,6 @@ fun WidgetIntroScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                // 槽尺寸固定（含模糊出血），翻页旋转轴落在小部件自身中心，
-                                // 而不是整页宽的中心 —— 平板上不会绕着一条看不见的远轴翻
                                 .width(previewWidth + WidgetPreviewBlurBleed * 2f)
                                 .height(previewHeight + WidgetPreviewBlurBleed * 2f)
                                 .graphicsLayer {
@@ -281,22 +266,18 @@ fun WidgetIntroScreen(
                                         BlurEffect(blur, blur)
                                     } else null
                                 }
-                                // 出血必须在 graphicsLayer 内侧：扩大离屏缓冲的采样范围，
-                                // 外层槽内边距已等量减回，静止布局不变
                                 .padding(WidgetPreviewBlurBleed),
                             contentAlignment = Alignment.Center
                         ) {
                             val pageWallpaper = widgetWallpapers[page]
                             val pageMode = widgetThemeModes[page] ?: ThemeMode.FOLLOW_WALLPAPER
-                            val bodySize = if (page == smallPage) {
+                            val bodySize = if (page in squarePages) {
                                 Modifier.size(smallWidgetSize)
                             } else {
                                 Modifier.size(previewWidth, previewHeight)
                             }
                             WidgetPreviewContent(
                                 page = page,
-                                // modifier 就是「小部件本体」：2×2 页拿到的是正方形，
-                                // 浮层从这块矩形起步才不会被压成 2.15:1
                                 modifier = bodySize
                                     .onGloballyPositioned { coords ->
                                         widgetBounds[page] = coords.boundsInRoot()
@@ -340,8 +321,8 @@ fun WidgetIntroScreen(
 
                 Column(
                     modifier = Modifier
-                        .width(previewWidth)
-                        .padding(horizontal = WidgetIntroFeatureInset),
+                        .fillMaxWidth()
+                        .padding(horizontal = tabletHorizontalPadding + WidgetIntroFeatureInset),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     FeatureItem(AboutStr.featureTodayTitle(), AboutStr.featureTodayDesc())
@@ -361,7 +342,7 @@ fun WidgetIntroScreen(
                 if (!isIosPlatform && showPaddingSelector) {
                     val repository = remember { CourseRepository() }
                     var paddingMode by remember { mutableIntStateOf(repository.getWidgetPaddingMode()) }
-                    Box(modifier = Modifier.width(previewWidth)) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = tabletHorizontalPadding)) {
                         WidgetPaddingSelector(
                             selectedMode = paddingMode,
                             liquidGlassBackdrop = liquidGlassBackdrop,
@@ -417,7 +398,7 @@ private fun WidgetCustomizeEntry(onClick: () -> Unit) {
 }
 
 /**
- * 三种预览页的统一入口：分页器与自定义浮层共用同一份内容，浮层里的小部件才和页面里一模一样。
+ * 每块小部件预览的统一入口：分页器与自定义浮层共用同一份内容，浮层里的小部件才和页面里一模一样。
  *
  * [modifier] 必须是**小部件本体**的尺寸（页面给固定 dp，浮层给 `fillMaxSize()`）。
  * 尺寸只由调用方决定，这里不再自己 `fillMaxWidth` / `aspectRatio` —— 那是平板把卡片
@@ -444,7 +425,8 @@ internal fun WidgetPreviewContent(
                 WidgetPreviewTodayTomorrow(modifier, wallpaper, appearance, isDark)
             }
 
-            else -> WidgetPreviewSmall2x2(modifier, wallpaper, appearance, isDark)
+            2 -> WidgetPreviewSmall2x2(modifier, wallpaper, appearance, isDark)
+            else -> WidgetPreviewSmallReminder(modifier, wallpaper, appearance, isDark)
         }
     }
 }
@@ -455,13 +437,7 @@ internal data class WidgetWallpaper(
     val crop: WidgetWallpaperCrop,
 )
 
-/**
- * 解析小部件该用深色还是浅色。
- *
- * 「跟随壁纸」时按**照片本身的明暗**锁死，不跟系统 —— 组件贴在桌面上，
- * 周围是壁纸而不是 App 界面，跟着系统走会在深色系统 + 浅色照片时出现白字压在亮部上。
- * 没壁纸可跟随时退回应用主题。
- */
+/** 解析小部件该用深色还是浅色 */
 internal fun resolveWidgetDark(
     wallpaper: ImageBitmap?,
     mode: ThemeMode,
@@ -618,7 +594,6 @@ private fun WidgetPreviewToday(
     val timeStartColor = if (isDark) ComposeColor(0x88FFFFFF) else ComposeColor(0x88000000)
     val timeEndColor = if (isDark) ComposeColor(0x55FFFFFF) else ComposeColor(0x55000000)
     val nowColor = if (isDark) ComposeColor(0xFF42A5F5) else ComposeColor(0xFF2196F3)
-    // 「正在上课」= 卡片底色 + 10% 蓝叠加层。叠加层单独画，所以调卡片不透明度时它不会跟着变淡
     val activeTint = ComposeColor(0x1A2196F3)
 
     Card(
@@ -633,8 +608,6 @@ private fun WidgetPreviewToday(
                 WidgetPreviewBackground(
                     bgColor = bgColor,
                     wallpaper = wallpaper,
-                    // 卡片磨砂并进背景模糊：卡片背后就是这张壁纸，一起糊即可，
-                    // 逐卡片取背后在预览里做不稳（采样层在 pager 里会拿到错帧）
                     wallpaperBlur = appearance.wallpaperBlur,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -676,8 +649,6 @@ private fun WidgetPreviewSmall2x2(
     val infoColor = if (isDark) ComposeColor(0x88FFFFFF) else ComposeColor(0x88000000)
     val remainingColor = if (isDark) ComposeColor(0x55FFFFFF) else ComposeColor(0x55000000)
 
-    // 根节点就是小部件本体：尺寸全由调用方给（页面给正方形、浮层给同一块矩形）。
-    // 不再套一层 2.15:1 的槽位 —— 那会让 2×2 的浮层被压成横条。
     WidgetGlassHost(
         wallpaper = wallpaper,
         modifier = modifier
@@ -687,8 +658,6 @@ private fun WidgetPreviewSmall2x2(
             WidgetPreviewBackground(
                 bgColor = bgColor,
                 wallpaper = wallpaper,
-                // 卡片磨砂并进背景模糊：卡片背后就是这张壁纸，一起糊即可，
-                // 逐卡片取背后在预览里做不稳（采样层在 pager 里会拿到错帧）
                 wallpaperBlur = appearance.wallpaperBlur,
                 modifier = Modifier.fillMaxSize()
             )
@@ -795,6 +764,121 @@ private fun WidgetPreviewSmall2x2(
 }
 
 @Composable
+private fun WidgetPreviewSmallReminder(
+    modifier: Modifier = Modifier,
+    wallpaper: WidgetWallpaper? = null,
+    appearance: WidgetAppearance = WidgetAppearance(),
+    isDark: Boolean = isAppDarkTheme(),
+) {
+    val bgColor = if (isDark) ComposeColor(0xFF1A1A1A) else ComposeColor(0xFFF7F7F7)
+    val borderColor = if (isDark) ComposeColor(0xFF2A2A2A) else ComposeColor(0x0D000000)
+    val titleColor = if (isDark) ComposeColor(0x77FFFFFF) else ComposeColor(0x77000000)
+    val cardBg = if (isDark) ComposeColor(0xFF262626) else ComposeColor.White
+    val nameColor = if (isDark) ComposeColor(0xFFEEEEEE) else ComposeColor(0xFF1A1A1A)
+    val timeColor = if (isDark) ComposeColor(0x88FFFFFF) else ComposeColor(0x88000000)
+    val infoColor = if (isDark) ComposeColor(0x55FFFFFF) else ComposeColor(0x55000000)
+    val activeCardBg = if (isDark) ComposeColor(0xFF1B2730) else ComposeColor(0xFFE1EDF7)
+
+    WidgetGlassHost(
+        wallpaper = wallpaper,
+        modifier = modifier
+            .border(1.dp, borderColor, ContinuousRoundedRectangle(20.dp))
+            .clip(ContinuousRoundedRectangle(20.dp)),
+        background = {
+            WidgetPreviewBackground(
+                bgColor = bgColor,
+                wallpaper = wallpaper,
+                wallpaperBlur = appearance.wallpaperBlur,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 9.dp, end = 9.dp, top = 9.dp, bottom = 9.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 周几占满左侧、周次靠右：周次字数变化不会挤压标题
+                Text(CommonStr.weekdayFri(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = titleColor, fontFamily = FontFamily.SansSerif, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(CommonStr.weekN(10), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = titleColor, fontFamily = FontFamily.SansSerif, maxLines = 1)
+            }
+
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                WidgetReminderCardPreview(
+                    name = AboutStr.previewCourseMath(),
+                    time = "08:00-09:35",
+                    info = AboutStr.previewInfoMathTeacher(),
+                    barColor = ComposeColor(0xFF4CAF50),
+                    cardColor = activeCardBg,
+                    nameColor = nameColor,
+                    timeColor = timeColor,
+                    infoColor = infoColor,
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                )
+                WidgetReminderCardPreview(
+                    name = AboutStr.previewCoursePhysics(),
+                    time = "09:55-11:30",
+                    info = AboutStr.previewInfoPhysicsTeacher(),
+                    barColor = ComposeColor(0xFFFF9800),
+                    cardColor = cardBg,
+                    nameColor = nameColor,
+                    timeColor = timeColor,
+                    infoColor = infoColor,
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetReminderCardPreview(
+    name: String, time: String, info: String,
+    barColor: ComposeColor, cardColor: ComposeColor,
+    nameColor: ComposeColor, timeColor: ComposeColor, infoColor: ComposeColor,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        WidgetCardGlass(
+            cardColor = cardColor,
+            cornerRadius = 14.dp,
+            modifier = Modifier.fillMaxSize()
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(vertical = 6.dp)
+                    .width(4.dp)
+                    .background(barColor, ContinuousRoundedRectangle(2.dp))
+            )
+            Column(
+                modifier = Modifier.weight(1f).padding(start = 10.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = nameColor, maxLines = 1)
+                Text(time, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = timeColor, fontFamily = FontFamily.SansSerif, maxLines = 1)
+                Text(info, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = infoColor, fontFamily = FontFamily.SansSerif, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 private fun WidgetPreviewTodayTomorrow(
     modifier: Modifier = Modifier,
     wallpaper: WidgetWallpaper? = null,
@@ -821,8 +905,6 @@ private fun WidgetPreviewTodayTomorrow(
                 WidgetPreviewBackground(
                     bgColor = bgColor,
                     wallpaper = wallpaper,
-                    // 卡片磨砂并进背景模糊：卡片背后就是这张壁纸，一起糊即可，
-                    // 逐卡片取背后在预览里做不稳（采样层在 pager 里会拿到错帧）
                     wallpaperBlur = appearance.wallpaperBlur,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -837,7 +919,6 @@ private fun WidgetPreviewTodayTomorrow(
                     modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 与真实组件一致：两个各占一半的表头槽位，明天槽位左移 4dp 起点
                     Text(AboutStr.previewHeaderToday(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = titleColor, fontFamily = FontFamily.SansSerif, maxLines = 1, modifier = Modifier.weight(1f))
                     Text(AboutStr.previewHeaderTomorrow(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = titleColor, fontFamily = FontFamily.SansSerif, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 }
@@ -875,7 +956,6 @@ private fun TodayTomorrowCardPreview(
     Card(
         cornerRadius = 14.dp,
         modifier = modifier,
-        // 底色交给 WidgetCardGlass：卡片自己再铺一层，圆角差一点点就会在四个角露白
         colors = CardDefaults.defaultColors(
             color = ComposeColor.Transparent,
             contentColor = ComposeColor.Transparent

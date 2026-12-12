@@ -104,7 +104,7 @@ import kotlin.math.roundToInt
 /**
  * 进入自定义浮层需要的现场信息。
  *
- * @param page 预览页序号（0=今日 4×2，1=今明 4×2，2=2×2）
+ * @param page 预览页序号（0=4×2 课程提醒，1=4×2 今明课程，2=2×2 今日课程，3=2×2 课程提醒）
  * @param bounds 该小部件此刻在屏幕（root）上的矩形。浮层从这里起步，
  *   首帧与页面里的预览逐像素重合，才谈得上「连贯移动」。
  */
@@ -143,7 +143,8 @@ private const val DIM_OUT_MILLIS = 260
 internal fun widgetWallpaperKey(page: Int): String = when (page) {
     0 -> WidgetWallpaperStore.KEY_TODAY
     1 -> WidgetWallpaperStore.KEY_TODAY_TOMORROW
-    else -> WidgetWallpaperStore.KEY_SMALL
+    2 -> WidgetWallpaperStore.KEY_SMALL
+    else -> WidgetWallpaperStore.KEY_TODAY
 }
 
 /**
