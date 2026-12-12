@@ -104,6 +104,9 @@ object ImportStr {
     // ── 学校选择 ──
     val noSchoolData = L("暂无学校数据", "No school data available", "暫無學校資料", "暫無學校數據", "学校データがまだありません")
     val noSchoolMatch = L("未找到匹配的学校", "No matching schools found", "未找到匹配的學校", "未找到匹配的學校", "一致する学校が見つかりませんでした")
+    val noTools = L("暂无可用工具", "No tools available", "暫無可用工具", "暫無可用工具", "利用できるツールはありません")
+    val noToolMatch = L("未找到匹配的工具", "No matching tools found", "找不到符合的工具", "未找到相符的工具", "一致するツールが見つかりませんでした")
+    val noImportDataHint = L("刷新列表后再试", "Refresh the list and try again", "重新整理清單後再試", "刷新列表後再試", "一覧を更新して再度お試しください")
     val checkingUpdates = L("正在检查更新", "Checking for updates", "正在檢查更新", "正在檢查更新", "更新を確認中")
 
     // ── 导入落库（第三方分享 / WakeUp 等） ──
@@ -183,6 +186,7 @@ object ImportStr {
     val aiEduPreviewActionN = L("查看预览（%d 门课）", "Preview %d courses", "檢視預覽（%d 門課）", "查看預覽（%d 門課）", "プレビューを見る（%d 科目）")
     val aiEduPreviewTitle = L("导入预览", "Import preview", "匯入預覽", "導入預覽", "インポートプレビュー")
     val aiEduPreviewEmpty = L("没有可预览的课程", "No courses to preview", "沒有可預覽的課程", "沒有可預覽的課程", "プレビューできる授業がありません")
+    val aiEduPreviewEmptyHint = L("返回 AI 教务导入，重新打开预览", "Go back to AI import and reopen the preview", "返回 AI 教務匯入，重新開啟預覽", "返回 AI 教務導入，重新開啟預覽", "AI 学務インポートに戻り、プレビューを開き直してください")
     /** 预览页提示：同课的连续节次与重复记录已在解析期合并 */
     fun aiEduPreviewMergedN(count: Int): String =
         L("已合并 %d 条课程记录（重复或连续节次）", "Merged %d course entries (duplicates or consecutive periods)", "已合併 %d 條課程記錄（重複或連續節次）", "已合併 %d 條課程記錄（重複或連續節次）", "%d 件の授業記録を結合しました（重複または連続する時限）")(count)
@@ -202,8 +206,8 @@ object ImportStr {
     // ── AI 教务导入：脚本历史 ──
     val aiEduHistory = L("历史", "History", "歷史", "歷史", "履歴")
     val aiEduHistoryTitle = L("AI 教务导入历史", "AI Import History", "AI 教務匯入歷史", "AI 教務導入歷史", "AI 学務インポート履歴")
-    val aiEduHistoryEmpty = L("还没有 AI 生成过脚本", "No AI-generated scripts yet", "還沒有 AI 生成過腳本", "還沒有 AI 生成過腳本", "AI で生成されたスクリプトはまだありません")
-    val aiEduHistoryEmptyHint = L("完成一次 AI 教务导入后，每个脚本都会留在这里", "Every script from an AI import will be kept here", "完成一次 AI 教務匯入後，每個腳本都會留在這裡", "完成一次 AI 教務導入後，每個腳本都會留在這裡", "AI 学務インポートを一度実行すると、スクリプトはすべてここに保存されます")
+    val aiEduHistoryEmpty = L("暂无脚本记录", "No scripts yet", "暫無腳本記錄", "暫無腳本記錄", "スクリプトの履歴はありません")
+    val aiEduHistoryEmptyHint = L("AI 导入时生成的脚本会保存在这里", "Scripts from AI imports appear here", "AI 匯入時產生的腳本會儲存在這裡", "AI 導入時生成的腳本會儲存在這裡", "AI インポートで生成したスクリプトがここに保存されます")
     val aiEduHistoryViewScript = L("查看脚本", "View script", "檢視腳本", "查看腳本", "スクリプトを見る")
     val aiEduHistoryHideScript = L("收起脚本", "Hide script", "收起腳本", "收起腳本", "スクリプトを閉じる")
     val aiEduHistorySuccess = L("成功 · %d 门课", "OK · %d courses", "成功 · %d 門課", "成功 · %d 門課", "成功 · %d 科目")

@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.ai.AiEduScriptRecord
 import com.haooz.chedule.data.ai.AiEduScriptStore
 import com.haooz.chedule.i18n.ImportStr
-import com.haooz.chedule.ui.activities.FeedbackPlaceholder
+import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.PageRecordOnChange
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
@@ -47,6 +47,8 @@ import kotlinx.datetime.number
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Recent
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
@@ -98,9 +100,10 @@ fun AiEduImportHistoryScreen(
                 list == null -> Unit
 
                 list.isEmpty() -> item(key = "empty") {
-                    FeedbackPlaceholder(
-                        text = ImportStr.aiEduHistoryEmptyHint(),
+                    LazyPageEmptyState(
+                        icon = NexioIcons.Recent,
                         title = ImportStr.aiEduHistoryEmpty(),
+                        summary = ImportStr.aiEduHistoryEmptyHint(),
                     )
                 }
 

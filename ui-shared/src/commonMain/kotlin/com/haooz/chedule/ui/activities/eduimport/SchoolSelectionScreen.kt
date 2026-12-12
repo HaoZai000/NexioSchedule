@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +48,9 @@ import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.school.AdapterData
 import com.haooz.chedule.data.school.SchoolData
 import com.haooz.chedule.data.school.SchoolRepository
+import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
+import com.haooz.chedule.ui.components.PageEmptyState
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.ExtractedShareTools
 import com.haooz.chedule.ui.utils.screenWidthDp
@@ -56,6 +60,7 @@ import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowRight
+import com.haooz.nexioui.icon.extended.Search
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.TopBarMaterialThreshold
 import com.haooz.nexioui.theme.NexioTheme
@@ -136,14 +141,21 @@ fun SchoolSelectionScreen(
     ) {
         when {
             filteredSchools.isEmpty() && !isUpdating -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (searchQuery.isBlank()) ImportStr.noSchoolData() else ImportStr.noSchoolMatch(),
-                        style = NexioTheme.textStyles.body1,
-                        color = NexioTheme.colorScheme.onSurfaceVariantActions,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                val searching = searchQuery.isNotBlank()
+                PageEmptyState(
+                    icon = NexioIcons.Search,
+                    title = when {
+                        selectedTab == 1 && searching -> ImportStr.noToolMatch()
+                        selectedTab == 1 -> ImportStr.noTools()
+                        searching -> ImportStr.noSchoolMatch()
+                        else -> ImportStr.noSchoolData()
+                    },
+                    summary = if (searching) CommonStr.searchHint() else ImportStr.noImportDataHint(),
+                    modifier = Modifier.fillMaxSize()
+                        .padding(top = topContentPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 60.dp),
+                )
             }
 
             isUpdating && filteredSchools.isEmpty() -> {

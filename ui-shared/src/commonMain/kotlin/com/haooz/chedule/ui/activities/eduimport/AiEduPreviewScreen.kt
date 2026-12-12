@@ -52,6 +52,7 @@ import com.haooz.chedule.ui.ai.AiEduPreviewHolder
 import com.haooz.chedule.ui.ai.EduAgentDraft
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
+import com.haooz.chedule.ui.components.PageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.components.overlayCardColors
@@ -82,6 +83,7 @@ import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowRight
+import com.haooz.nexioui.icon.extended.Months
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
@@ -173,39 +175,32 @@ fun AiEduPreviewScreen(
 
     Scaffold(topBar = {}) { paddingValues ->
         val contentScroll = rememberScrollState()
-        Column(
-            modifier = Modifier.fillMaxSize()
-                .scrollEdge(contentScroll, scrollBehavior)
-                .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                .collapsibleTopInset(scrollBehavior)
-                .then(
-                    scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier
-                )
-                .verticalScroll(contentScroll)
-                .padding(
-                    start = tabletHorizontalPadding,
-                    end = tabletHorizontalPadding,
-                    top = paddingValues.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
-                        pageTopExtra(isTablet, hasSmallTitle = true),
-                    bottom = 120.dp
-                )
-        ) {
-            SmallTitle(
-                text = ImportStr.parsePreview(),
+        val isEmpty = draft == null || courses.isEmpty()
+        val contentModifier = Modifier.fillMaxSize()
+            .scrollEdge(contentScroll, scrollBehavior)
+            .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
+            .collapsibleTopInset(scrollBehavior)
+            .then(
+                scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier
             )
-            if (draft == null || courses.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .continuousBackground(CardDefaults.defaultColors().color, CardDefaults.CornerRadius)
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        text = ImportStr.aiEduPreviewEmpty(),
-                        style = NexioTheme.textStyles.body1,
-                        color = NexioTheme.colorScheme.onSurfaceVariantActions
-                    )
-                }
-            } else {
+            .verticalScroll(contentScroll)
+            .padding(
+                start = tabletHorizontalPadding,
+                end = tabletHorizontalPadding,
+                top = paddingValues.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
+                    pageTopExtra(isTablet, hasSmallTitle = !isEmpty),
+                bottom = if (isEmpty) 60.dp else 120.dp
+            )
+        if (isEmpty) {
+            PageEmptyState(
+                icon = NexioIcons.Months,
+                title = ImportStr.aiEduPreviewEmpty(),
+                summary = ImportStr.aiEduPreviewEmptyHint(),
+                modifier = contentModifier,
+            )
+        } else {
+            Column(modifier = contentModifier) {
+                SmallTitle(text = ImportStr.parsePreview())
                 Column(
                     modifier = Modifier.fillMaxWidth()
                         .continuousBackground(CardDefaults.defaultColors().color, CardDefaults.CornerRadius)
