@@ -33,6 +33,7 @@ import com.haooz.chedule.data.platform.FeedbackClient
 import com.haooz.chedule.data.platform.FeedbackKind
 import com.haooz.chedule.data.platform.RoadmapRecord
 import com.haooz.chedule.i18n.FeedbackStr
+import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.FeedbackKindLabel
 import com.haooz.chedule.ui.components.FeedbackReplyBlock
 import com.haooz.chedule.ui.components.FeedbackStageBar
@@ -48,6 +49,9 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Search
+import com.haooz.nexioui.icon.extended.Tasks
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -171,13 +175,10 @@ fun FeedbackRoadmapScreen(
                 }
 
                 visible.isEmpty() -> item(key = "empty") {
-                    if (records.isEmpty()) {
-                        FeedbackPlaceholder(
-                            title = FeedbackStr.roadmapEmpty(),
-                            text = FeedbackStr.roadmapEmptyBody(),
-                        )
+                    if (filter == null) {
+                        LazyPageEmptyState(NexioIcons.Tasks, FeedbackStr.roadmapEmpty(), FeedbackStr.roadmapEmptyBody())
                     } else {
-                        FeedbackPlaceholder(text = FeedbackStr.filterEmpty())
+                        LazyPageEmptyState(NexioIcons.Search, FeedbackStr.filterEmpty(), FeedbackStr.changeFilter())
                     }
                 }
 

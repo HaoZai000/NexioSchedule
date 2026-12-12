@@ -35,6 +35,7 @@ import com.haooz.chedule.data.platform.FeedbackRecord
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.FeedbackStr
+import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.FeedbackKindLabel
 import com.haooz.chedule.ui.components.FeedbackReplyBlock
 import com.haooz.chedule.ui.components.FeedbackStageBar
@@ -53,6 +54,8 @@ import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Messages
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -135,15 +138,16 @@ fun FeedbackHistoryScreen(
                 }
 
                 records.isEmpty() -> item(key = "empty") {
-                    FeedbackPlaceholder(
-                        text = FeedbackStr.historyEmptyBody(),
-                        title = FeedbackStr.historyEmpty(),
-                        actionText = FeedbackStr.submit(),
-                        onAction = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                            onWriteFeedback()
-                        },
-                    )
+                    LazyPageEmptyState(NexioIcons.Messages, FeedbackStr.historyEmpty(), FeedbackStr.historyEmptyBody()) {
+                        FlatTextButton(
+                            text = FeedbackStr.writeFeedback(),
+                            textColor = NexioTheme.colorScheme.primary,
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                onWriteFeedback()
+                            },
+                        )
+                    }
                 }
 
                 else -> items(records, key = { it.id }) { record ->
@@ -306,11 +310,10 @@ private fun FeedbackHistoryCard(
     }
 }
 
-/** 空态 / 错误 / 加载 三合一：有 actionText 才显示按钮 */
+/** 加载和错误提示；有 actionText 时提供重试操作。 */
 @Composable
 internal fun FeedbackPlaceholder(
     text: String,
-    title: String = "",
     actionText: String = "",
     onAction: () -> Unit = {},
 ) {
@@ -323,15 +326,6 @@ internal fun FeedbackPlaceholder(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (title.isNotBlank()) {
-                Text(
-                    text = title,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = NexioTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-            }
             Text(
                 text = text,
                 fontSize = 14.sp,

@@ -66,8 +66,9 @@ object FeedbackStr {
 
     // ---- 我的反馈 ----
 
+    val writeFeedback = L("写反馈", "Write feedback", "撰寫意見", "提交意見", "フィードバックを書く")
     val historyEmpty = L("还没有提交过反馈", "No feedback yet", "還沒有提交過反饋", "還沒有提交過反饋", "まだフィードバックを送信したことがありません")
-    val historyEmptyBody = L("遇到问题或有想法，都可以在这里告诉我们", "Tell us about any issue or idea right here", "遇到問題或有想法，都可以在這裡告訴我們", "遇到問題或有想法，都可以在這裡告訴我們", "問題やアイデアがあれば、ここからお知らせください")
+    val historyEmptyBody = L("在这里查看回复和处理进度", "See replies and progress here.", "在這裡查看回覆和處理進度", "在這裡查看回覆和處理進度", "返信と対応状況をここで確認できます")
     val loading = L("正在加载…", "Loading…", "正在載入…", "正在載入…", "読み込み中…")
     val loadFailed = L("加载失败", "Failed to load", "載入失敗", "載入失敗", "読み込みに失敗しました")
     val retry = L("重试", "Retry", "重試", "重試", "再試行")
@@ -75,11 +76,12 @@ object FeedbackStr {
 
     // ---- 开发进度 ----
 
-    val roadmapEmpty = L("暂时还没有公开的进度", "Nothing published yet", "暫時還沒有公開的進度", "暫時還沒有公開的進度", "公開されている進捗はまだありません")
-    val roadmapEmptyBody = L("开发中的功能和修复会在这里更新", "Work in progress will show up here", "開發中的功能和修復會在這裡更新", "開發中的功能和修復會在這裡更新", "開発中の機能や修正はここで更新されます")
+    val roadmapEmpty = L("暂无公开进度", "Nothing published yet", "暫無公開進度", "暫無公開進度", "公開された進捗はありません")
+    val roadmapEmptyBody = L("新功能和修复进度会显示在这里", "Track new features and fixes here.", "新功能和修正進度會顯示在這裡", "新功能和修復進度會顯示在這裡", "新機能と修正の進捗をここで確認できます")
     val filterAll = L("全部", "All", "全部", "全部", "すべて")
     val filterFeature = L("新功能", "New features", "新功能", "新功能", "新機能")
     val filterBug = L("Bug 修复", "Bug fixes", "Bug 修復", "Bug 修復", "バグ修正")
+    val changeFilter = L("试试其他筛选条件", "Try a different filter.", "試試其他篩選條件", "試試其他篩選條件", "別の条件をお試しください")
     val filterEmpty = L("没有符合筛选的条目", "Nothing matches this filter", "沒有符合篩選的條目", "沒有符合篩選的條目", "フィルターに一致する項目がありません")
 
     val versionTag = L("版本 %s", "Version %s", "版本 %s", "版本 %s", "バージョン %s")
