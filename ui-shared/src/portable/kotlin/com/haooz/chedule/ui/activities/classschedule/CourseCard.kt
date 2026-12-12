@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -421,6 +422,8 @@ fun CourseCard(
             .background(filledCardColor, cardShape)
     }
 
+    // 同列其它课程改动时，手势协程也要调用最新的展开回调。
+    val currentOnClick by rememberUpdatedState(onClick)
     Box(
         modifier = surfaceModifier.courseCardGesture(
             course = course,
@@ -441,7 +444,7 @@ fun CourseCard(
                     sinkPressed = false
                     anims.sinkScale.snapTo(1f)
                 }
-                onClick(anchor.scaledAboutCenter(pressScale))
+                currentOnClick(anchor.scaledAboutCenter(pressScale))
             },
         ),
         contentAlignment = Alignment.Center,
