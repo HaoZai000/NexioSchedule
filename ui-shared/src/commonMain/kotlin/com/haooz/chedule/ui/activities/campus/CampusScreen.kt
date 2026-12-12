@@ -61,10 +61,6 @@ import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.icon.extended.ContactsCircle
-import com.haooz.nexioui.icon.extended.Layers
-import com.haooz.nexioui.icon.extended.Months
-import com.haooz.nexioui.icon.extended.Tasks
-import com.haooz.nexioui.icon.extended.Update
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -81,10 +77,10 @@ internal enum class CampusService(
     val emptyHint: L10n,
     val emptyTitle: L10n = CampusStr.unavailable,
 ) {
-    Exams(CampusStr.exams, NexioIcons.Months, CampusStr.examsHint, CampusStr.empty),
-    Grades(CampusStr.grades, NexioIcons.Tasks, CampusStr.gradesHint),
-    Update(CampusStr.update, NexioIcons.Update, CampusStr.updateHint),
-    Credits(CampusStr.credits, NexioIcons.Layers, CampusStr.creditsHint),
+    Exams(CampusStr.exams, CampusIcons.exams, CampusStr.examsHint, CampusStr.empty),
+    Grades(CampusStr.grades, CampusIcons.grades, CampusStr.gradesHint),
+    Update(CampusStr.update, CampusIcons.update, CampusStr.updateHint),
+    Credits(CampusStr.credits, CampusIcons.credits, CampusStr.creditsHint),
 }
 
 @Composable
