@@ -1,0 +1,160 @@
+package com.haooz.chedule.ui.activities.campus
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.haooz.chedule.data.model.AgendaItem
+import com.haooz.chedule.data.model.ExamInfo
+import com.haooz.chedule.i18n.AppLanguage
+import com.haooz.chedule.i18n.LanguagePref
+import com.haooz.chedule.ui.screens.AgendaFormState
+import com.haooz.nexioui.theme.NexioTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.datetime.LocalDate
+import org.jetbrains.skia.Bitmap
+
+class CampusScheduleTest {
+    private val date = LocalDate(2026, 12, 12)
+    private val exam = AgendaItem("id", "Math", date.toString(), "09:00", "11:00", exam = ExamInfo())
+
+    @Test
+    fun editingFromAnotherEntryKeepsExamAndSeat() {
+        val item = exam.copy(exam = ExamInfo(seat = "12B"))
+        val form = AgendaFormState(item, date, null, null)
+        assertTrue(form.isExam)
+        assertEquals("12B", form.seat)
+        assertEquals(item.title, form.title)
+    }
+
+    @Test
+    fun onlyRegularEventsCanCrossMidnight() {
+        val form = AgendaFormState(null, date, null, null, newExam = true)
+        assertFalse(form.acceptsTimeRange("23:00", "01:00"))
+        assertFalse(form.acceptsTimeRange("09:00", "09:00"))
+        assertTrue(form.acceptsTimeRange("09:00", "11:00"))
+        val event = AgendaFormState(null, date, null, null)
+        assertTrue(event.acceptsTimeRange("23:00", "01:00"))
+    }
+
+    @Test
+    fun startIsInclusiveAndEndIsExclusive() {
+        fun status(minute: Int) = examSchedule(listOf(exam), date, minute).single().status
+        assertEquals(ExamStatus.Upcoming, status(539))
+        assertEquals(ExamStatus.Ongoing, status(540))
+        assertEquals(ExamStatus.Ongoing, status(659))
+        assertEquals(ExamStatus.Ended, status(660))
+    }
+
+    @Test
+    fun nearestExamsFirstAndGlobalEventsExcluded() {
+        val items = listOf(
+            exam.copy(id = "global", exam = null),
+            exam.copy(id = "nextYear", date = "2027-01-02"),
+            exam.copy(id = "yesterday", date = "2026-12-11"),
+            exam.copy(id = "later", startTime = "10:45"),
+            exam.copy(id = "earlier", startTime = "07:30", endTime = "08:30"),
+            exam,
+        )
+        assertEquals(listOf("id", "later", "nextYear", "earlier", "yesterday"),
+            examSchedule(items, date, 600).map { it.item.id })
+    }
+
+    private fun examOn(name: String, date: String) = exam.copy(
+        id = name, title = name, date = date, location = "B203", exam = ExamInfo(seat = "07"),
+    )
+
+    @Test
+    fun januarySharesAutumnAndOnlyCurrentTermSkipsItsHeading() {
+        val previous = AppLanguage.pref
+        try {
+            AppLanguage.set(LanguagePref.ZH)
+            val today = LocalDate(2027, 1, 20)
+            val exams = examSchedule(listOf(
+                examOn("程序设计", "2027-01-20"), examOn("高等数学", "2027-01-31"), examOn("线性代数", "2026-12-28"),
+                examOn("大学英语", "2026-07-31"), examOn("微观经济学", "2026-02-01"),
+                examOn("概率论", "2026-01-31"), examOn("大学物理", "2027-02-01"),
+            ), today, 600)
+            val sections = campusSections(exams, today, ExamSlot::date)
+            assertEquals(listOf(null, "2027年 春夏学期", "2026年 春夏学期", "2025年 秋冬学期"),
+                sections.map { it.heading })
+            assertEquals(listOf("程序设计", "高等数学", "线性代数"), sections.first().records.map { it.item.title })
+            assertEquals(listOf("大学英语", "微观经济学"), sections[2].records.map { it.item.title })
+            for (dark in listOf(false, true)) {
+                val state = LazyListState()
+                var primary = 0
+                val scene = ImageComposeScene(380, 1040, density = Density(1f)) {
+                    NexioTheme(isDark = dark) {
+                        primary = NexioTheme.colorScheme.primary.toArgb()
+                        LazyColumn(Modifier.fillMaxSize().background(NexioTheme.colorScheme.surface),
+                            state = state, contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            examSections(sections, today) {}
+                        }
+                    }
+                }
+                try {
+                    scene.render().use { image ->
+                        // 标题与卡片共用列表项，状态变化不画线，只有切换学期才画线。
+                        assertEquals(exams.size, state.layoutInfo.totalItemsCount)
+                        Bitmap.makeFromImage(image).use { pixels ->
+                            val surface = pixels.getColor(0, 0)
+                            val upcoming = state.layoutInfo.visibleItemsInfo[1]
+                            // 首场进行中的考试没有小标题，描边只在卡片内侧。
+                            assertEquals(surface, pixels.getColor(15, 60))
+                            assertEquals(primary, pixels.getColor(16, 60))
+                            assertEquals(primary, pixels.getColor(190, 16))
+                            assertNotEquals(primary, pixels.getColor(16, upcoming.offset + 80))
+                            val starts = sections.drop(1).map { "exam:${it.records.first().item.id}" }
+                            for (item in state.layoutInfo.visibleItemsInfo) {
+                                val top = item.offset + state.layoutInfo.beforeContentPadding
+                                if (item.key !in starts) {
+                                    assertEquals(surface, pixels.getColor(20, top))
+                                    continue
+                                }
+                                val y = top + 12
+                                // 16dp 列表边距 + 8dp 分隔线内缩；标题上下仍用 SmallTitle 自身留白。
+                                assertEquals(surface, pixels.getColor(23, y))
+                                assertNotEquals(surface, pixels.getColor(24, y))
+                                assertNotEquals(surface, pixels.getColor(image.width - 25, y))
+                                assertEquals(surface, pixels.getColor(image.width - 24, y))
+                                // 0.8dp 线的抗锯齿会覆盖相邻像素；用同样带标题的待考项校验上下留白。
+                                assertEquals(upcoming.size + 12 + 1 + 12, item.size)
+                            }
+                        }
+                    }
+                } finally {
+                    scene.close()
+                }
+            }
+            val afterRollover = campusSections(exams, LocalDate(2027, 2, 1), ExamSlot::date)
+            assertNull(afterRollover.first().heading)
+            assertEquals("2026年 秋冬学期", afterRollover[1].heading)
+        } finally {
+            AppLanguage.set(previous)
+        }
+    }
+
+    @Test
+    fun movingAnExamAcrossAugustRegroupsTheSameRecord() {
+        val today = LocalDate(2026, 8, 1)
+        val original = examOn("数学", "2026-07-31")
+        fun section(item: AgendaItem) = campusSections(examSchedule(listOf(item), today, 0), today, ExamSlot::date).single()
+        assertEquals(false, section(original).isCurrent)
+        val moved = section(original.copy(date = "2026-08-01"))
+        assertNull(moved.heading)
+        assertEquals(original.id, moved.records.single().item.id)
+    }
+}
