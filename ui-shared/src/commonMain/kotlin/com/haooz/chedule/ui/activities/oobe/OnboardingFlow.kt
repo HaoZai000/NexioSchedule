@@ -27,7 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,11 +40,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.withFrameNanos
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
@@ -55,7 +55,6 @@ import com.haooz.chedule.ui.utils.TransitionLayerImage
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.freezeSource
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
-import com.haooz.nexioui.background.BgEffectConfig
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
@@ -70,54 +69,8 @@ import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/**
- * 引导页专用流光配色：同一套流光算法，换成淡蓝色调。
- *
- * 颜色按 RGBA 四元组摊平，每组 4 个分量。
- */
-internal val OobeBluePresetLight = BgEffectConfig.Config(
-    points = floatArrayOf(0.8f, 0.2f, 1.0f, 0.8f, 0.9f, 1.0f, 0.2f, 0.9f, 1.0f, 0.2f, 0.2f, 1.0f),
-    colors1 = floatArrayOf(
-        0.91f, 0.945f, 1.0f, 1.0f, 0.839f, 0.902f, 1.0f, 1.0f,
-        0.918f, 0.965f, 1.0f, 1.0f, 0.812f, 0.878f, 1.0f, 1.0f,
-    ),
-    colors2 = floatArrayOf(
-        0.749f, 0.851f, 1.0f, 1.0f, 0.89f, 0.941f, 1.0f, 1.0f,
-        0.847f, 0.906f, 1.0f, 1.0f, 0.776f, 0.867f, 1.0f, 1.0f,
-    ),
-    colors3 = floatArrayOf(
-        0.851f, 0.914f, 1.0f, 1.0f, 0.749f, 0.843f, 1.0f, 1.0f,
-        0.914f, 0.953f, 1.0f, 1.0f, 0.788f, 0.875f, 1.0f, 1.0f,
-    ),
-    colorInterpPeriod = 6.0f,
-    lightOffset = 0.1f,
-    saturateOffset = 0.15f,
-    pointOffset = 0.2f,
-)
-
-/** 深色版流光配色，仅在引导层需要跟随深色时使用（当前引导固定浅色，保留备用）。 */
-internal val OobeBluePresetDark = BgEffectConfig.Config(
-    points = floatArrayOf(0.8f, 0.2f, 1.0f, 0.8f, 0.9f, 1.0f, 0.2f, 0.9f, 1.0f, 0.2f, 0.2f, 1.0f),
-    colors1 = floatArrayOf(
-        0.106f, 0.165f, 0.29f, 0.55f, 0.063f, 0.118f, 0.22f, 0.6f,
-        0.086f, 0.161f, 0.302f, 0.6f, 0.055f, 0.102f, 0.188f, 0.6f,
-    ),
-    colors2 = floatArrayOf(
-        0.043f, 0.098f, 0.235f, 0.6f, 0.11f, 0.18f, 0.35f, 0.55f,
-        0.06f, 0.13f, 0.28f, 0.6f, 0.03f, 0.08f, 0.2f, 0.6f,
-    ),
-    colors3 = floatArrayOf(
-        0.16f, 0.24f, 0.42f, 0.5f, 0.07f, 0.13f, 0.3f, 0.55f,
-        0.13f, 0.21f, 0.4f, 0.5f, 0.05f, 0.11f, 0.26f, 0.6f,
-    ),
-    colorInterpPeriod = 8.0f,
-    lightOffset = 0.0f,
-    saturateOffset = 0.12f,
-    pointOffset = 0.4f,
-)
 
 /** 引导的两层：欢迎 + 语言（同一层，由 HyperOSActivationScreen 承担）、设置页（形变浮层）。 */
 private enum class OobePage { Activation, Setup }
@@ -169,13 +122,9 @@ private fun OnboardingFlowContent(
     mainContentLoaded: Boolean,
     onFinishStart: () -> Unit,
 ) {
-    // 当前是否已经进到设置页；欢迎 / 语言两页由 HyperOSActivationScreen 自己管
     var page by remember { mutableStateOf(OobePage.Activation) }
-    // 每次进设置页换一份新的形变实例：形变播完后内部状态不能再复用
     var setupSession by remember { mutableIntStateOf(0) }
-    // 形变起点 = 选中那张语言卡片（矩形 + 圆角 + 内容快照）
     var setupSource by remember { mutableStateOf<LanguageCardSource?>(null) }
-    // 设置页铺满后，下面的欢迎/语言页整层停绘：实时光场每帧都在算，盖住了就没必要再画
     var activationCovered by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
@@ -183,8 +132,6 @@ private fun OnboardingFlowContent(
     val finishBlurPx = remember(density) { with(density) { OOBE_FINISH_BLUR_DP.dp.toPx() } }
     val blurSupported = remember { isRenderEffectSupported() }
 
-    // 形变期间背景退到后面：整页快照缩到 0.9 + 12dp 模糊，露出部分用同图镜像补齐。
-    // 语言页快照为静止渐变 + 列表（光场入场时已淡完），冻住不跳色。
     val bgScale = remember { Animatable(1f) }
     val bgBlur = remember { Animatable(0f) }
     val bgBlurTarget = remember(density) { with(density) { OOBE_BG_BLUR_DP.dp.toPx() } }
@@ -223,28 +170,26 @@ private fun OnboardingFlowContent(
         targetValue = if (finishing) 1f else 0f,
         animationSpec = tween(OOBE_FINISH_MILLIS, easing = OobeSinOutEasing),
         label = "onboardingFinishAlpha",
+        finishedListener = { if (it == 1f) onFinish() },
     )
     // 退场缩小时按屏幕圆角裁切，四角跟屏幕形状对齐
     val finishClipShape = remember(screenCornerRadius, density) {
         if (screenCornerRadius.maxRadius > 0f) screenCornerRadius.toShape(density) else null
     }
-    // 退场收尾跟真实动画走：淡出到位才结束，掉帧拖长动画时不会提前卸载引导
-    LaunchedEffect(finishing) {
-        if (!finishing) return@LaunchedEffect
-        snapshotFlow { finishAlpha }.first { it >= 1f }
-        onFinish()
-    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 不缩放的整屏浅色底：退场缩小时四角露出的仍是引导底色，而不是下层深色 surface。
-        // background 必须在 graphicsLayer 之后，否则 alpha 管不到它
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = 1f - finishAlpha }
-                .background(OobeBackgroundBrush),
-        )
-
+    // 不缩放的浅色底直接按透明度绘制，四角不露深色 surface，也不单开全屏淡出层。
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind { drawRect(OobeBackgroundBrush, alpha = 1f - finishAlpha) }
+            // 命中范围不跟着退场缩小，避免连点穿透到主页，也不切换按钮的禁用色。
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (finishing) down.consume()
+                }
+            },
+    ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -261,17 +206,9 @@ private fun OnboardingFlowContent(
                     val shrink = 1f - OOBE_FINISH_SHRINK * finishScale
                     scaleX = shrink
                     scaleY = shrink
-                }
-                .then(
                     if (finishing && finishClipShape != null) {
-                        Modifier.clip(finishClipShape)
-                    } else {
-                        Modifier
-                    },
-                )
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
+                        shape = finishClipShape
+                        clip = true
                     }
                 },
         ) {
@@ -395,9 +332,13 @@ private fun OnboardingFlowContent(
                         OnboardingSetupScreen(
                             state = setupState,
                             onBack = close,
+                            finishing = finishing,
                             onFinishRequest = {
-                                finishing = true
-                                onFinishStart()
+                                // 连点可能先于下一次重组到达，直接检查宿主状态。
+                                if (mainContentLoaded && !finishing) {
+                                    finishing = true
+                                    onFinishStart()
+                                }
                             },
                             onReachedFinishPage = onReachedFinishPage,
                             settled = settled,
@@ -413,8 +354,7 @@ private fun OnboardingFlowContent(
 }
 
 /**
- * 设置页的卡片 → 全屏形变浮层：graphicsLayer 管缩放/位移/锚点，[morphClip] 裁形状，内容按 contentAlpha 淡入；
- * 退出由 [rememberMorphTransition] 收回卡片。头 1/3 行程另画源卡内容快照，避免文字与对勾在起手帧消失。
+ * 设置页的卡片 → 全屏形变浮层
  *
  * @param source 起点卡片：根坐标矩形 + 实际圆角 + 内容快照
  * @param started 是否放行展开：宿主先上屏起点卡态、切到背景快照后置 true

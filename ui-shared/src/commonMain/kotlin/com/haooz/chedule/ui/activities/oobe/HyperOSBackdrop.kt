@@ -1,11 +1,9 @@
-/** HyperOS 4 实时背景的状态与平台入口。 */
+/** HyperOS 4 实时背景的状态。 */
 package com.haooz.chedule.ui.activities.oobe
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 
 internal class HyperOSBackdropState {
     /** AdmissionAnimator.mLightProgress（0 → 1，影响网格形变幅度）。 */
@@ -38,41 +36,3 @@ internal class HyperOSBackdropState {
     var buttonRadius by mutableFloatStateOf(0f)
     var buttonShadowAlpha by mutableFloatStateOf(1f)
 }
-
-/**
- * HyperOS 4 欢迎页实时背景入口；桌面 / iOS / 鸿蒙走 commonMain 的 SKSL 实现。
- * @param active 背景是否可见；false 时停逐帧重绘（画面已透明，视觉不变）。
- */
-@Composable
-internal expect fun HyperOSWelcomeBackdrop(
-    state: HyperOSBackdropState,
-    modifier: Modifier,
-    active: Boolean = true,
-)
-
-/**
- * 平台原生玻璃按钮：反射调用 HyperOS 框架的 View.setMiGlass 等材质接口。
- * @return true 已使用平台玻璃（调用方无需 Compose 近似填充）；false 需回退。
- */
-@Composable
-internal expect fun HyperOSPlatformGlassButton(
-    modifier: Modifier,
-    alpha: Float,
-    scale: Float,
-    onClick: () -> Unit,
-): Boolean
-
-/** 语言卡片的 Compose 复刻参数；数值优先取 ROM 资源，失败用默认值。 */
-internal data class HyperOSCardSpec(
-    val cornerRadius: androidx.compose.ui.unit.Dp,
-    val strokeWidth: androidx.compose.ui.unit.Dp,
-    val height: androidx.compose.ui.unit.Dp,
-    val paddingH: androidx.compose.ui.unit.Dp,
-    val backgroundColor: androidx.compose.ui.graphics.Color,
-    val textSize: androidx.compose.ui.unit.TextUnit,
-    val textColor: androidx.compose.ui.graphics.Color,
-)
-
-/** 读取 ROM 卡片参数（仅 Android 返回；其他平台返回 null 用默认值）。 */
-@Composable
-internal expect fun rememberHyperOSCardSpec(): HyperOSCardSpec?

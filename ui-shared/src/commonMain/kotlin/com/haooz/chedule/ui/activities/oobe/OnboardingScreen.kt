@@ -43,6 +43,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -299,6 +300,7 @@ internal fun OnboardingLanguageScreen(
 
 /**
  * 设置页：协议与声明 → 基础设置 → 完成页；页内切换与平板主 tab 同套参数（新旧两页交叉缩放、淡变、模糊）。
+ * @param finishing 退场期间冻结完成页光场和玻璃采样
  * @param onFinishRequest 点击「开始使用」，退场动画由宿主统一处理
  * @param onReachedFinishPage 完成页入场结束后回调，宿主据此开始加载主界面
  * @param settled 形变是否已落定；落定前底部按钮不可点
@@ -309,6 +311,7 @@ internal fun OnboardingLanguageScreen(
 internal fun OnboardingSetupScreen(
     state: OobeSetupState,
     onBack: () -> Unit,
+    finishing: Boolean,
     onFinishRequest: () -> Unit,
     onReachedFinishPage: () -> Unit = {},
     settled: Boolean = true,
@@ -334,16 +337,20 @@ internal fun OnboardingSetupScreen(
         fromStep = shownStep
         shownStep = stepIndex
     }
+    val shown = steps[shownStep.coerceIn(0, lastStep)]
+    val finishIncoming = shown.kind == OobeKind.Finish
     LaunchedEffect(stepProgress) {
         stepProgress.animateTo(
             1f,
             tween(TabletTabTransitionSpec.DURATION_MS, easing = FastOutSlowInEasing),
         )
         fromStep = -1
+        if (finishIncoming) {
+            // 先让完成页落定、撤掉旧页，再把下一帧交给主页预加载。
+            withFrameNanos { }
+            onReachedFinishPage()
+        }
     }
-
-    val shown = steps[shownStep.coerceIn(0, lastStep)]
-    val finishIncoming = shown.kind == OobeKind.Finish
 
     val blurSupported = remember { isRenderEffectSupported() }
 
@@ -355,14 +362,6 @@ internal fun OnboardingSetupScreen(
         animationSpec = tween(320),
         label = "oobePrimaryButtonAlpha",
     )
-
-    // 完成页入场结束再通知宿主加载主界面，避免两套动画抢同一段帧
-    LaunchedEffect(current.kind) {
-        if (current.kind == OobeKind.Finish) {
-            delay(FINISH_ANNOUNCE_DELAY_MILLIS.toLong().milliseconds)
-            onReachedFinishPage()
-        }
-    }
 
     // 隐私政策在本层内就地展开，不走宿主路由，避免返回键被两处处理。
     var policyPresent by remember { mutableStateOf(false) }
@@ -397,8 +396,9 @@ internal fun OnboardingSetupScreen(
     }
 
     NavigationBackHandlerFor(
-        enabled = !policyOpen && current.kind != OobeKind.Finish && state.step > 0,
-        onBackCompleted = { state.step-- },
+        // 退场期间吞掉返回，避免下层的卡片收起动画同时启动。
+        enabled = !policyOpen && (finishing || (current.kind != OobeKind.Finish && state.step > 0)),
+        onBackCompleted = { if (!finishing) state.step-- },
         onBackCancelled = {},
     )
     NavigationBackHandlerFor(
@@ -479,7 +479,8 @@ internal fun OnboardingSetupScreen(
                         .layerBackdrop(
                             dropdownBackdrop,
                             recordKey = dropdownRecordKey,
-                            mustRecord = dropdownMustRecord,
+                            // 退场只变换外层；光场已经冻结，无需继续强制录制整屏。
+                            mustRecord = if (finishing) null else dropdownMustRecord,
                         ),
                 ) {
                     // 实色垫底：底部玻璃按钮采样的是这一层，整层透明会让它采到空气、
@@ -522,6 +523,7 @@ internal fun OnboardingSetupScreen(
                             HyperOSWelcomeBackdrop(
                                 state = finishGlowState,
                                 modifier = Modifier.fillMaxSize(),
+                                frozen = finishing,
                             )
                         }
                         OobeFinishHero(
@@ -668,9 +670,6 @@ internal fun OnboardingSetupScreen(
     }
 }
 
-/** 完成页入场到「通知宿主加载主界面」之间的等待（毫秒）。 */
-private const val FINISH_ANNOUNCE_DELAY_MILLIS = 420
-
 /** 应用内《隐私政策》全文页，盖在引导之上；返回只关这一层。 */
 @Composable
 private fun PolicyOverlay(onClose: () -> Unit) {
@@ -708,6 +707,8 @@ private fun OobeStepPage(
     playLottie: Boolean,
     onOpenPrivacyPolicy: () -> Unit,
 ) {
+    // 完成页由光场和说明文字单独绘制，不给空正文挂全屏缩放、模糊层。
+    if (step.kind == OobeKind.Finish) return
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -775,18 +776,15 @@ private fun OobeFinishHero(
     progress: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            // 进度只在绘制阶段读，淡入不触发重组
-            .graphicsLayer { alpha = progress() },
-    ) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         Text(
             text = desc(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = maxHeight * 0.41f + 13.dp + 74.dp)
-                .padding(horizontal = oobeHorizontalPadding(32.dp)),
+                .padding(horizontal = oobeHorizontalPadding(32.dp))
+                // 淡入层只包文字，不为一行说明合成整屏。
+                .graphicsLayer { alpha = progress() },
             fontSize = 14.sp,
             lineHeight = 20.sp,
             textAlign = TextAlign.Center,

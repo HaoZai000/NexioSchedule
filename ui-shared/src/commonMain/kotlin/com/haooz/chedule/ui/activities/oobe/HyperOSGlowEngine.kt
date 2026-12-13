@@ -1,29 +1,41 @@
-/** HyperOS 4 欢迎页背景：commonMain 的 SKSL 全屏直绘实现（桌面 / iOS / 鸿蒙）。 */
+/** HyperOS 4 欢迎页背景：共享正向网格光场、低分辨率后处理与全分辨率字标。 */
 package com.haooz.chedule.ui.activities.oobe
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas as BitmapCanvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.VertexMode
+import androidx.compose.ui.graphics.Vertices
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.SystemRegion
 import com.haooz.chedule.uishared.resources.Res
@@ -45,7 +57,6 @@ import top.yukonga.miuix.kmp.shader.asComposeShader
 import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
 import kotlin.math.floor
 import kotlin.math.pow
-import kotlin.time.TimeSource
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -56,9 +67,9 @@ import kotlin.math.sin
 // =====================================================================================
 
 /** 字标纹理：按区域选本地化文案，跟随系统或显式语言偏好。 */
-internal data class WordmarkResources(val logo: DrawableResource, val udf: DrawableResource)
+private data class WordmarkResources(val logo: DrawableResource, val udf: DrawableResource)
 
-internal fun currentWordmarkRes(): WordmarkResources = when (AppLanguage.wordmarkRegion) {
+private fun currentWordmarkRes(): WordmarkResources = when (AppLanguage.wordmarkRegion) {
     SystemRegion.ZH_CN -> WordmarkResources(Res.drawable.nexio_wordmark_zh_logo, Res.drawable.nexio_wordmark_zh_udf)
     SystemRegion.ZH_TW -> WordmarkResources(Res.drawable.nexio_wordmark_tw_logo, Res.drawable.nexio_wordmark_tw_udf)
     SystemRegion.ZH_HK -> WordmarkResources(Res.drawable.nexio_wordmark_hk_logo, Res.drawable.nexio_wordmark_hk_udf)
@@ -66,72 +77,41 @@ internal fun currentWordmarkRes(): WordmarkResources = when (AppLanguage.wordmar
     SystemRegion.OTHER -> WordmarkResources(Res.drawable.nexio_wordmark_en_logo, Res.drawable.nexio_wordmark_en_udf)
 }
 
+/** active=false 时整层已透明；frozen 仅停时钟，退场仍绘制最后一帧。 */
 @Composable
-internal fun HyperOSWelcomeBackdropSkia(
+internal fun HyperOSWelcomeBackdrop(
     state: HyperOSBackdropState,
     modifier: Modifier,
     active: Boolean = true,
+    frozen: Boolean = false,
 ) {
-    if (!isRuntimeShaderSupported()) {
-        // 不支持 runtime shader 的平台回退到静态渐变。
-        Canvas(modifier) {
-            drawRect(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFFB3A6F5), Color(0xFFF2F5FB)),
-                    center = Offset(size.width * 0.5f, size.height * 0.35f),
-                    radius = size.height * 0.55f,
-                ),
-            )
-        }
-        return
-    }
-
     val wordmark = currentWordmarkRes()
-    val logoImage = imageResource(wordmark.logo)
-    val udfImage = imageResource(wordmark.udf)
-    val density = LocalDensity.current
-    val engine = remember(logoImage, udfImage, density.density) {
-        HyperOSGlowEngineSkia(
-            logoBitmap = logoImage,
-            udfBitmap = udfImage,
-            density = density.density,
-        )
+    val logo = imageResource(wordmark.logo)
+    val udf = if (isRuntimeShaderSupported()) imageResource(wordmark.udf) else null
+    val density = LocalDensity.current.density
+    val engine = remember(logo, udf, density) { HyperOSGlowEngine(logo, udf, density) }
+    val postLayer = rememberGraphicsLayer()
+    var frame by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(engine, active, frozen) {
+        if (!active || frozen) return@LaunchedEffect
+        engine.resetClock()
+        while (true) withFrameNanos { frame = it }
     }
-    DisposableEffect(engine) {
-        onDispose { engine.release() }
-    }
-
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(engine, active) {
-        if (!active) return@LaunchedEffect
-        while (true) {
-            withFrameNanos { tick++ }
-        }
-    }
-
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
-            if (active) {
-                tick // 每帧读取，保证 draw 阶段重绘
-                engine.drawField(this, size.width.roundToInt(), size.height.roundToInt(), state)
-            }
+            if (active) engine.drawField(this, postLayer, frame, state, frozen)
         }
-        // 字标单独一层，模糊只作用于该层，不糊背景。
         Canvas(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val radius = state.logoBlur
-                    renderEffect = if (radius > 0.1f && isRenderEffectSupported()) {
-                        BlurEffect(null, radius, radius, TileMode.Clamp)
-                    } else {
-                        null
-                    }
-                },
+            Modifier.fillMaxSize().graphicsLayer {
+                val radius = state.logoBlur
+                renderEffect = if (radius > 0.1f && state.logoOpacity > 0.001f && isRenderEffectSupported()) {
+                    BlurEffect(null, radius, radius, TileMode.Clamp)
+                } else null
+            },
         ) {
-            if (active) {
-                tick
-                engine.drawLogo(this, size.width.roundToInt(), size.height.roundToInt(), state)
+            if (active && state.logoOpacity > 0.001f) {
+                frame // 字标采样随光色更新，在绘制阶段订阅。
+                engine.drawLogo(this, state)
             }
         }
     }
@@ -146,9 +126,9 @@ private const val REF_HEIGHT = 2608f
 private const val LOGO_CENTER_RATIO = 0.41f
 private const val LOGO_WIDTH_DP_PHONE = 330f
 
-internal class HyperOSGlowEngineSkia(
+private class HyperOSGlowEngine(
     private val logoBitmap: ImageBitmap,
-    private val udfBitmap: ImageBitmap,
+    udfBitmap: ImageBitmap?,
     private val density: Float,
 ) {
     // ---------- 物理状态（IntelliLightPainter.Physics） ----------
@@ -162,9 +142,16 @@ internal class HyperOSGlowEngineSkia(
     private val lights = Array(8) { FloatArray(2) }
 
     private var chipRotation = 0f
-    private val lightXBias = FloatArray(8)
-    private val lightXScale = FloatArray(8) { 1f }
-    private var chipRandomOffset = floatArrayOf(
+    // 固定种子按原版 2000 步标定的均值与逆振幅，不在每次进入欢迎/完成页时重新采样。
+    private val lightXBias = floatArrayOf(
+        0.014157542f, 0.059622217f, 0.43998376f, 0.17611521f,
+        0.090856686f, 0.12005536f, 0.0061947918f, -0.009828722f,
+    )
+    private val lightXScale = floatArrayOf(
+        0.9861065f, 0.9450211f, 0.69757277f, 0.85146916f,
+        0.9174249f, 0.8930299f, 0.99426275f, 0.99026734f,
+    )
+    private val chipRandomOffset = floatArrayOf(
         -80.79679f, -151.77667f, 289.53015f, 133.59625f, 152.01352f, 90.91115f,
         -256.38846f, 78.98083f, 230.8243f, -136.37402f, -38.153152f, 159.89685f,
         -13.360941f, -157.33534f, -135.0559f, -84.44102f, -200.09569f, -8.089579f,
@@ -201,57 +188,39 @@ internal class HyperOSGlowEngineSkia(
     private var postTime = 0f
     private var postTimeDir = 1f
     private var lastNano = 0L
-    private val timeSource = TimeSource.Monotonic
+    private var physicsFrames = 0f
 
-    // ---------- shader（AGSL / SkSL 同源，源码取自 Provision.apk） ----------
-    private val intelliShader = RuntimeShader(INTELLI_SHADER)
-    private val glowShader = RuntimeShader(GLOW_SHADER)
-    private val postShader = RuntimeShader(POST_SHADER)
-    private val logoShader = RuntimeShader(LOGO_SHADER)
-
-    private val logoTextureShader = ImageShader(logoBitmap, TileMode.Clamp, TileMode.Clamp)
-    private val udfTextureShader = ImageShader(udfBitmap, TileMode.Clamp, TileMode.Clamp)
+    private val postShader = udfBitmap?.let { RuntimeShader(POST_SHADER) }
+    private val logoShader = udfBitmap?.let {
+        RuntimeShader(LOGO_SHADER).apply {
+            setInputShader("uMainLogo", ImageShader(logoBitmap))
+            setInputShader("uMainLogoUdf", ImageShader(it))
+            setFloatUniform("uMainLogoInsetElevation", 0.83f)
+        }
+    }
 
     // ---------- 网格（AdmissionAnimator 的双三次曲面） ----------
     private var meshAnimTime = 0f
-    private var lightProgress = 0f
-    private var lowW = 0
-    private var lowH = 0
     private val meshPositions = Array(20) { FloatArray(2) }
-    private val meshPatchX = Array(12) { FloatArray(16) }
-    private val meshPatchY = Array(12) { FloatArray(16) }
+    private val mesh = GlowMesh()
+    private val meshPaint = Paint().apply { color = Color.White }
+    private var field: ImageBitmap? = null
+    private lateinit var fieldCanvas: BitmapCanvas
 
     init {
         initPhysics()
-        updatePhysics(70f)
+        updatePhysics()
         updateFragData()
-        // 静态纹理与常量 uniform 只绑一次。
-        logoShader.setInputShader("uMainLogo", logoTextureShader)
-        logoShader.setInputShader("uMainLogoUdf", udfTextureShader)
-        logoShader.setFloatUniform("uMainLogoInsetElevation", 0.83f)
     }
 
-    /**
-     * 全屏直绘，uniform 用全屏像素坐标；shader 链 IntelliLight → Mitchell → PostProcess，
-     * 字标背景取 Mitchell 输出。
-     */
-    private fun relinkShaders() {
-        glowShader.setInputShader("inputShader", intelliShader.asComposeShader())
-        postShader.setInputShader("uMeshGradient", glowShader.asComposeShader())
-        logoShader.setInputShader("uBackground", glowShader.asComposeShader())
+    fun resetClock() {
+        lastNano = 0L
     }
 
-    // =================================================================================
-    // 绘制
-    // =================================================================================
-
-    /** 每帧推进一次物理/调色，返回 dt（供网格动画用）。 */
-    private fun tick(state: HyperOSBackdropState): Float {
-        val now = timeSource.markNow().elapsedNow().inWholeNanoseconds
-        // GlowController.MAX_DELTA_SECONDS = 0.05f
-        val dt = if (lastNano == 0L) 0f else ((now - lastNano) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
+    private fun tick(now: Long, state: HyperOSBackdropState) {
+        val dt = if (lastNano == 0L) 0f else ((now - lastNano) / 1_000_000_000f).coerceIn(0f, 0.05f)
         lastNano = now
-
+        updateMesh(dt, state.lightProgress)
         update(dt)
         // settingProgress 0→1 收束到 #F7F7F7，返回时退回 0；归零后恢复流光调色循环
         val settingBlend = state.settingProgress
@@ -272,44 +241,75 @@ internal class HyperOSGlowEngineSkia(
             }
             refreshLightColors()
         }
-        return dt
     }
 
-    /** 全屏直绘光场：更新 uniform 后用 PostProcess shader 铺满画布，不走离屏层。 */
-    fun drawField(scope: DrawScope, width: Int, height: Int, state: HyperOSBackdropState) {
-        if (width <= 0 || height <= 0) return
-        tick(state)
-        ensureTargets(width, height)
-
-        updateUniforms(width, height, state)
-        relinkShaders()
-
-        scope.drawRect(ShaderBrush(postShader.asComposeShader()))
+    fun drawField(
+        scope: DrawScope,
+        postLayer: GraphicsLayer,
+        frame: Long,
+        state: HyperOSBackdropState,
+        frozen: Boolean,
+    ) = with(scope) {
+        if (size.isEmpty()) return@with
+        val w = max(1, (size.width * LOW_RES_SCALE).roundToInt())
+        val h = max(1, (size.height * LOW_RES_SCALE).roundToInt())
+        val cached = field?.takeIf { it.width == w && it.height == h }
+        val bitmap = cached ?: ImageBitmap(w, h).also {
+            field = it
+            fieldCanvas = BitmapCanvas(it)
+        }
+        // 退场期间即使父级重新录制也只复用最后一帧；窗口换尺寸时仍需填满新画布。
+        if (!frozen || cached == null) {
+            tick(frame, state)
+            mesh.update(meshPositions, w, h, lights, lightColors, uPower, uLightness)
+            fieldCanvas.drawVertices(mesh.vertices, BlendMode.Modulate, meshPaint)
+            if (postShader != null) {
+                // Skia 的 ImageShader 持有快照，两层在本帧共用形变后的光色。
+                val background = ImageShader(bitmap)
+                postShader.setInputShader("uMeshGradient", background)
+                logoShader?.setInputShader("uBackground", background)
+                updateUniforms(postShader, w, h, state)
+                postLayer.compositingStrategy = CompositingStrategy.Offscreen
+                postLayer.record(size = IntSize(w, h)) {
+                    drawRect(ShaderBrush(postShader.asComposeShader()))
+                }
+            }
+        }
+        if (postShader == null) {
+            drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+        } else {
+            scale(size.width / w, size.height / h, pivot = Offset.Zero) { drawLayer(postLayer) }
+        }
     }
 
-    /** 第二遍：字标单独一层，模糊由外层 graphicsLayer 的 RenderEffect 提供。 */
-    fun drawLogo(scope: DrawScope, width: Int, height: Int, state: HyperOSBackdropState) {
-        if (width <= 0 || height <= 0 || state.logoOpacity <= 0.001f) return
-        updateLogoUniforms(width, height, state)
-        // Skiko 的 asComposeShader() 是 uniform 快照，字标层要拿到本帧的 uBackground。
-        relinkShaders()
-        scope.drawRect(ShaderBrush(logoShader.asComposeShader()))
+    fun drawLogo(scope: DrawScope, state: HyperOSBackdropState) = with(scope) {
+        val bitmap = field ?: return@with
+        if (size.isEmpty()) return@with
+        val width = size.width.roundToInt()
+        val height = size.height.roundToInt()
+        val logoWidth = width * logoShaderWidthRatio(width) * state.logoScale
+        val logoHeight = logoWidth * logoBitmap.height / logoBitmap.width
+        val top = height * (LOGO_CENTER_RATIO + state.logoYRef / REF_HEIGHT) - logoHeight / 2
+        val left = (width - logoWidth) / 2
+        if (logoShader == null) {
+            drawImage(
+                logoBitmap,
+                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                dstSize = IntSize(logoWidth.roundToInt(), logoHeight.roundToInt()),
+                alpha = state.logoOpacity,
+                colorFilter = ColorFilter.tint(Color(0xFF454367)),
+            )
+        } else {
+            updateLogoUniforms(logoShader, width, height, bitmap, state)
+            drawRect(
+                brush = ShaderBrush(logoShader.asComposeShader()),
+                topLeft = Offset(left, top),
+                size = Size(logoWidth, logoHeight),
+            )
+        }
     }
 
-    private fun ensureTargets(width: Int, height: Int) {
-        // 全屏直绘：shader 的 fragCoord 就是全屏像素，uniform 必须用同一坐标系。
-        val w = max(1, width)
-        val h = max(1, height)
-        if (w == lowW && h == lowH) return
-        lowW = w
-        lowH = h
-        intelliShader.setFloatUniform("uResolution", w.toFloat(), h.toFloat())
-        intelliShader.setFloatUniform("uBgColor", 0.949f, 0.961f, 0.984f)
-        glowShader.setFloatUniform("uILResolution", w.toFloat(), h.toFloat())
-        postShader.setFloatUniform("uResolution", w.toFloat(), h.toFloat())
-    }
-
-    private fun updateMesh(dt: Float) {
+    private fun updateMesh(dt: Float, lightProgress: Float) {
         if (lightProgress <= 0f) {
             for (i in 0 until 20) {
                 meshPositions[i][0] = MESH_POINTS[i][0]
@@ -325,70 +325,11 @@ internal class HyperOSGlowEngineSkia(
                     MESH_OFFSETS[i][1] * kotlin.math.sin(d) * lightProgress
             }
         }
-        buildAllPatches()
     }
 
-    private fun buildAllPatches() {
-        for (row in 0 until 4) {
-            for (col in 0 until 3) {
-                val patch = row * 3 + col
-                val i4 = row * 4 + col
-                val i5 = (row + 1) * 4 + col
-                val i6 = i4 + 1
-                val i7 = i5 + 1
-                buildPatch(
-                    meshPositions[i4][0], meshPositions[i5][0], meshPositions[i6][0], meshPositions[i7][0],
-                    0f, 0f, 0f, 0f, 0.33333334f, 0.33333334f, 0.33333334f, 0.33333334f,
-                    meshPatchX[patch],
-                )
-                buildPatch(
-                    meshPositions[i4][1], meshPositions[i5][1], meshPositions[i6][1], meshPositions[i7][1],
-                    0.25f, 0.25f, 0.25f, 0.25f, 0f, 0f, 0f, 0f,
-                    meshPatchY[patch],
-                )
-            }
-        }
-    }
-
-    private fun buildPatch(
-        f: Float, f2: Float, f3: Float, f4: Float,
-        f5: Float, f6: Float, f7: Float, f8: Float,
-        f9: Float, f10: Float, f11: Float, f12: Float,
-        out: FloatArray,
-    ) {
-        out[0] = f
-        out[1] = f2
-        out[2] = f5
-        out[3] = f6
-        out[4] = f3
-        out[5] = f4
-        out[6] = f7
-        out[7] = f8
-        out[8] = f9
-        out[9] = f10
-        out[10] = 0f
-        out[11] = 0f
-        out[12] = f11
-        out[13] = f12
-        out[14] = 0f
-        out[15] = 0f
-    }
-
-    private fun updateUniforms(width: Int, height: Int, state: HyperOSBackdropState) {
-        // IntelliLight
-        intelliShader.setFloatUniform("uPower", uPower)
-        intelliShader.setFloatUniform("uLightness", uLightness)
-        for (i in 0 until 8) {
-            intelliShader.setFloatUniform("uLight$i", lights[i][0], lights[i][1])
-            intelliShader.setFloatUniform("uLightColor$i", lightColors[i])
-        }
-
-        // shader 的绝对像素常量按原版 0.3x 离屏写死，需同步折算 fragCoord 与像素 uniform，
-        // 否则光环、内发光、按钮阴影都会失真。
+    private fun updateUniforms(postShader: RuntimeShader, lowW: Int, lowH: Int, state: HyperOSBackdropState) {
         val fs = LOW_RES_SCALE
-        val lowW = width * fs
-        val lowH = height * fs
-        postShader.setFloatUniform("uFieldScale", fs)
+        postShader.setFloatUniform("uResolution", lowW.toFloat(), lowH.toFloat())
         postShader.setFloatUniform("uTime", postTime)
         postShader.setFloatUniform("uRippleMaskProgress", state.rippleProgress)
         postShader.setFloatUniform("uRippleMaskOpacity", state.rippleOpacity)
@@ -418,10 +359,12 @@ internal class HyperOSGlowEngineSkia(
         postShader.setFloatUniform("uCausticOpacity", 1f)
     }
 
-    private fun updateLogoUniforms(width: Int, height: Int, state: HyperOSBackdropState) {
+    private fun updateLogoUniforms(
+        logoShader: RuntimeShader, width: Int, height: Int, bitmap: ImageBitmap, state: HyperOSBackdropState,
+    ) {
         val logoWidthRatio = logoShaderWidthRatio(width)
         logoShader.setFloatUniform("uResolution", width.toFloat(), height.toFloat())
-        logoShader.setFloatUniform("uBgResolution", width.toFloat(), height.toFloat())
+        logoShader.setFloatUniform("uBgResolution", bitmap.width.toFloat(), bitmap.height.toFloat())
         logoShader.setFloatUniform(
             "uMainLogoResolution",
             logoBitmap.width.toFloat(),
@@ -442,14 +385,11 @@ internal class HyperOSGlowEngineSkia(
         return (if (isTablet) 380f else LOGO_WIDTH_DP_PHONE) * density / width
     }
 
-    fun release() = Unit
-
     // =================================================================================
     // 物理（IntelliLightPainter）
     // =================================================================================
 
     private fun initPhysics() {
-        calibrateLightBias()
         newSpring(springFlame, 0f, 0f, 0.018f, 0.19000006f)
         newSpring(springOn, 0f, 0f, 0.018f, 0.19000006f)
         newSpring(springVolume, 0f, 0f, 0.026999999f, 0.31937504f)
@@ -457,37 +397,6 @@ internal class HyperOSGlowEngineSkia(
         newSpring(springZoning, 1f, 0f, 0.018f, 0.19000006f)
         newSpring(springEnergy, 0f, 0f, 0.012f, 0.097500026f)
         newSpring(springLightness, 5f, 0f, 0.009f, 0.059099972f)
-    }
-
-    private fun calibrateLightBias() {
-        val sums = FloatArray(8)
-        val mins = FloatArray(8) { Float.MAX_VALUE }
-        val maxs = FloatArray(8) { -Float.MAX_VALUE }
-        val g1 = FloatArray(2)
-        val g2 = FloatArray(2)
-        for (step in 0 until 2000) {
-            val f2 = step * 0.05f
-            for (i in 0 until 8) {
-                val i5 = i * 3
-                val f3 = f2 * 0.05f
-                val n1 = noise2Final(i5 - 8.5f, chipRandomOffset[i5] + f3, g1, g2)
-                val n2 = noise2Final(i5 + 1 - 8.5f, chipRandomOffset[i5 + 1] + f3, g1, g2)
-                val n3 = noise2Final(i5 + 2 - 8.5f, chipRandomOffset[i5 + 2] + f3, g1, g2)
-                val a = n1 * 12.56637f
-                val b = n2 * 12.56637f
-                val c = n3 * 12.56637f
-                val value = sin(c) * (-sin(b)) * sin(a) + kotlin.math.cos(c) * kotlin.math.cos(b)
-                sums[i] += value
-                if (value < mins[i]) mins[i] = value
-                if (value > maxs[i]) maxs[i] = value
-            }
-        }
-        for (i in 0 until 8) {
-            val bias = sums[i] / 2000f
-            lightXBias[i] = bias
-            val spread = max(kotlin.math.abs(mins[i] - bias), kotlin.math.abs(maxs[i] - bias))
-            lightXScale[i] = if (spread > 0.001f) 1f / spread else 1f
-        }
     }
 
     private fun newSpring(s: SpringSkia, value: Float, velocity: Float, maxAccel: Float, amount: Float) {
@@ -498,8 +407,12 @@ internal class HyperOSGlowEngineSkia(
     }
 
     private fun update(dt: Float) {
-        val maxIterations = max(1, (60 * dt).roundToInt())
-        repeat(maxIterations) { updatePhysics(70f) }
+        // 固定 60Hz 物理步进，绘制更频繁或重复录制同一帧时不重复推进。
+        physicsFrames += 60f * dt
+        while (physicsFrames >= 1f) {
+            updatePhysics()
+            physicsFrames -= 1f
+        }
         updateFragData()
         if (dt > 0f) {
             colorTime += dt * 0.8f
@@ -515,7 +428,7 @@ internal class HyperOSGlowEngineSkia(
         }
     }
 
-    private fun updatePhysics(ms: Float) {
+    private fun updatePhysics() {
         updatePhysicsTick()
         finalizeStateForFrame()
     }
@@ -867,145 +780,13 @@ private fun lab2rgb(lab: FloatArray): FloatArray {
 }
 
 // =====================================================================================
-// shader 源码（直接取自 Provision.apk res/raw/*.glsl）
+// 光场后处理与字标着色器（基于 Provision 的 GLSL）
 // =====================================================================================
-
-private const val INTELLI_SHADER = """
-uniform float2 uResolution;
-uniform float uPower;
-uniform float uLightness;
-uniform float3 uBgColor;
-
-uniform float2 uLight0;  uniform float3 uLightColor0;
-uniform float2 uLight1;  uniform float3 uLightColor1;
-uniform float2 uLight2;  uniform float3 uLightColor2;
-uniform float2 uLight3;  uniform float3 uLightColor3;
-uniform float2 uLight4;  uniform float3 uLightColor4;
-uniform float2 uLight5;  uniform float3 uLightColor5;
-uniform float2 uLight6;  uniform float3 uLightColor6;
-uniform float2 uLight7;  uniform float3 uLightColor7;
-
-half3 applyLight(half2 pos, half2 lightPos, half3 lightColor, half3 current) {
-    half dist = length(lightPos - pos);
-    half s = 1.0 - smoothstep(0.0, 1.0, dist * 2.0);
-    return mix(current, lightColor, s);
-}
-
-half4 main(float2 fragCoord) {
-    float2 vUv = fragCoord / uResolution;
-    half2 uv = half2(vUv.x - 0.5, 0.5 - vUv.y);
-
-    half mixValue = mix(0.75, 0.775, half(uLightness));
-
-    half3 col = half3(uBgColor);
-
-    col = applyLight(uv, half2(uLight0), half3(uLightColor0), col);
-    col = applyLight(uv, half2(uLight1), half3(uLightColor1), col);
-    col = applyLight(uv, half2(uLight2), half3(uLightColor2), col);
-    col = applyLight(uv, half2(uLight3), half3(uLightColor3), col);
-    col = applyLight(uv, half2(uLight4), half3(uLightColor4), col);
-    col = applyLight(uv, half2(uLight5), half3(uLightColor5), col);
-    col = applyLight(uv, half2(uLight6), half3(uLightColor6), col);
-    col = applyLight(uv, half2(uLight7), half3(uLightColor7), col);
-
-    col = min(half3(1.0), col);
-
-    half brightness = 1.0 + half(uPower) * 0.25;
-    half luminance = dot(col, half3(0.2126, 0.7153, 0.0722));
-    half3 mixColor = mix(half3(luminance), col, half3(brightness)) * mixValue;
-
-    return half4(mixColor, 1.0);
-}
-"""
-
-private const val GLOW_SHADER = """
-uniform shader inputShader;
-uniform float2 uILResolution;
-
-half mitchell(half x) {
-    half ax = abs(x);
-    half ax2 = ax * ax;
-    half ax3 = ax2 * ax;
-    half inner = step(ax, 1.0) * ((7.0 * ax3 - 12.0 * ax2 + 5.333) / 6.0);
-    half outer = step(1.0, ax) * step(ax, 2.0) *
-                 ((-2.333 * ax3 + 12.0 * ax2 - 20.0 * ax + 10.667) / 6.0);
-    return inner + outer;
-}
-
-half4 sampleMitchell(float2 uv) {
-    float2 texSize = uILResolution;
-    float2 coord = uv * texSize - 0.5;
-    half2 f = half2(fract(coord));
-    float2 base = floor(coord);
-    float2 maxCoord = texSize - 1.0;
-
-    half wy0 = mitchell(-1.0 - f.y);
-    half wy1 = mitchell(-f.y);
-    half wy2 = mitchell(1.0 - f.y);
-    half wy3 = mitchell(2.0 - f.y);
-
-    half wx0 = mitchell(-1.0 - f.x);
-    half wx1 = mitchell(-f.x);
-    half wx2 = mitchell(1.0 - f.x);
-    half wx3 = mitchell(2.0 - f.x);
-
-    half4 result = half4(0.0);
-    half totalWeight = 0.0;
-
-    float y0 = clamp(base.y - 1.0, 0.0, maxCoord.y) + 0.5;
-    float y1 = clamp(base.y,       0.0, maxCoord.y) + 0.5;
-    float y2 = clamp(base.y + 1.0, 0.0, maxCoord.y) + 0.5;
-    float y3 = clamp(base.y + 2.0, 0.0, maxCoord.y) + 0.5;
-
-    float x0 = clamp(base.x - 1.0, 0.0, maxCoord.x) + 0.5;
-    float x1 = clamp(base.x,       0.0, maxCoord.x) + 0.5;
-    float x2 = clamp(base.x + 1.0, 0.0, maxCoord.x) + 0.5;
-    float x3 = clamp(base.x + 2.0, 0.0, maxCoord.x) + 0.5;
-
-    half w;
-    w = wx0 * wy0; result += w * half4(inputShader.eval(float2(x0, y0))); totalWeight += w;
-    w = wx1 * wy0; result += w * half4(inputShader.eval(float2(x1, y0))); totalWeight += w;
-    w = wx2 * wy0; result += w * half4(inputShader.eval(float2(x2, y0))); totalWeight += w;
-    w = wx3 * wy0; result += w * half4(inputShader.eval(float2(x3, y0))); totalWeight += w;
-
-    w = wx0 * wy1; result += w * half4(inputShader.eval(float2(x0, y1))); totalWeight += w;
-    w = wx1 * wy1; result += w * half4(inputShader.eval(float2(x1, y1))); totalWeight += w;
-    w = wx2 * wy1; result += w * half4(inputShader.eval(float2(x2, y1))); totalWeight += w;
-    w = wx3 * wy1; result += w * half4(inputShader.eval(float2(x3, y1))); totalWeight += w;
-
-    w = wx0 * wy2; result += w * half4(inputShader.eval(float2(x0, y2))); totalWeight += w;
-    w = wx1 * wy2; result += w * half4(inputShader.eval(float2(x1, y2))); totalWeight += w;
-    w = wx2 * wy2; result += w * half4(inputShader.eval(float2(x2, y2))); totalWeight += w;
-    w = wx3 * wy2; result += w * half4(inputShader.eval(float2(x3, y2))); totalWeight += w;
-
-    w = wx0 * wy3; result += w * half4(inputShader.eval(float2(x0, y3))); totalWeight += w;
-    w = wx1 * wy3; result += w * half4(inputShader.eval(float2(x1, y3))); totalWeight += w;
-    w = wx2 * wy3; result += w * half4(inputShader.eval(float2(x2, y3))); totalWeight += w;
-    w = wx3 * wy3; result += w * half4(inputShader.eval(float2(x3, y3))); totalWeight += w;
-
-    return result / totalWeight;
-}
-
-half gradientNoise(half2 uv) {
-    return fract(52.9829 * fract(dot(uv, half2(0.06711, 0.00584))));
-}
-
-half4 main(float2 fragCoord) {
-    float2 uv = fragCoord / uILResolution;
-    half3 color = sampleMitchell(uv).rgb;
-    color += (1.0 / 255.0) * gradientNoise(half2(fragCoord)) - (0.5 / 255.0);
-    return half4(color, 1.0);
-}
-"""
 
 private const val POST_SHADER = """
 uniform shader uMeshGradient;
 
 uniform float2 uResolution;
-// 全屏直绘时 fragCoord 是全屏像素，而原版 shader 的绝对像素常量（光环 60px、
-// 内发光 /100、边缘 AA 1px）都是按 0.3 倍离屏写的。把这个系数乘进 fragCoord，
-// 得到与原版完全一致的虚拟低分辨率坐标系，uResolution 仍保持全屏尺寸。
-uniform float  uFieldScale;
 uniform float  uTime;
 uniform float  uRippleMaskProgress;
 uniform float  uRippleMaskOpacity;
@@ -1152,9 +933,8 @@ half4 blendScreen(half4 src, half4 dst) {
 }
 
 half4 main(float2 fragCoord) {
-    // 输入光场是全屏直绘的，eval 必须用全屏坐标；其余效果走原版的 0.3x 虚拟网格。
-    float2 xy = fragCoord * uFieldScale;
-    float2 fieldRes = uResolution * uFieldScale;
+    float2 xy = fragCoord;
+    float2 fieldRes = uResolution;
     float2 uv = xy / fieldRes;
     float flippedY = 1.0 - uv.y;
 
@@ -1345,137 +1125,8 @@ half4 main(float2 fragCoord) {
 }
 """
 
-/**
- * 网格形变的片元侧等价实现：牛顿反解把屏幕坐标映射回补丁 (U,V)，再算出 globalUV。
- * 牛顿反解不稳定，当前未接入渲染链，仅保留供编译校验。
- */
-private val WARP_SHADER: String = buildString {
-    for (i in 0 until 12) {
-        append("uniform float uPX$i[16];\nuniform float uPY$i[16];\n")
-    }
-    append(
-        """
-uniform shader inputShader;
-uniform float2 uResolution;
-uniform float2 uILResolution;
-
-""".trimIndent(),
-    )
-    for (axis in arrayOf("X", "Y")) {
-        append("float eval$axis(int idx, float u, float v) {\n")
-        for (i in 0 until 12) {
-            append(if (i == 0) "    if" else "    else if")
-            append(" (idx == $i) {\n")
-            append("        float u3=u*u*u, u2=u*u, v3=v*v*v, v2=v*v;\n")
-            append("        float4 HU=float4(2*u3-3*u2+1,-2*u3+3*u2,u3-2*u2+u,u3-u2);\n")
-            append("        float4 HV=float4(2*v3-3*v2+1,-2*v3+3*v2,v3-2*v2+v,v3-v2);\n")
-            append("        float4 r;\n")
-            val u = "uP$axis$i"
-            append("        r.x=HU.x*$u[0]+HU.y*$u[4]+HU.z*$u[8]+HU.w*$u[12];\n")
-            append("        r.y=HU.x*$u[1]+HU.y*$u[5]+HU.z*$u[9]+HU.w*$u[13];\n")
-            append("        r.z=HU.x*$u[2]+HU.y*$u[6]+HU.z*$u[10]+HU.w*$u[14];\n")
-            append("        r.w=HU.x*$u[3]+HU.y*$u[7]+HU.z*$u[11]+HU.w*$u[15];\n")
-            append("        return dot(r,HV);\n    }\n")
-        }
-        append("    return 0.0;\n}\n\n")
-    }
-    append(
-        """
-float det2(float2 a, float2 b) {
-    return a.x * b.y - a.y * b.x;
-}
-
-float2 patchScreen(int idx, float u, float v) {
-    float2 p = float2(evalX(idx, u, v), evalY(idx, u, v));
-    return float2(p.x * uResolution.x, (1.0 - p.y) * uResolution.y);
-}
-
-float2 patchPoint(float U, float V) {
-    float Uc = clamp(U, 0.0, 3.0);
-    float Vc = clamp(V, 0.0, 4.0);
-    int ci = int(Uc);
-    int ri = int(Vc);
-    int col = ci < 2 ? ci : 2;
-    int row = ri < 3 ? ri : 3;
-    return patchScreen(row * 3 + col,
-        clamp(Uc - float(col), 0.0, 1.0),
-        clamp(Vc - float(row), 0.0, 1.0));
-}
-
-half4 main(float2 fragCoord) {
-    // MESH_POINTS 的 V 轴朝上（顶点着色器用 (1 - y) * height 映射到屏幕），
-    // 所以屏幕 y 必须先翻转再作为初值；否则上/下半屏会从错误的补丁开始迭代，
-    // 在 V=4 的边界上前向差分还会被 clamp 成 0，直接 break 出全透明采样。
-    float2 UV = float2(fragCoord.x / uResolution.x * 3.0,
-                       (1.0 - fragCoord.y / uResolution.y) * 4.0);
-    // 先用牛顿法把屏幕坐标反解到补丁的 (U,V) 参数域；补丁网格很密（每个补丁 20×20），
-    // 之后再用与原版三角形完全相同的重心插值算出 globalUV。
-    for (int k = 0; k < 8; k++) {
-        float2 p = patchPoint(UV.x, UV.y);
-        float2 e = fragCoord - p;
-        if (dot(e, e) < 0.04) break;
-        float h = 0.01;
-        // 边界处改用反向差分，避免 clamp 后梯度为 0 导致整片采样透明。
-        float hu = UV.x + h <= 3.0 ? h : -h;
-        float hv = UV.y + h <= 4.0 ? h : -h;
-        float2 du = (patchPoint(UV.x + hu, UV.y) - p) / hu;
-        float2 dv = (patchPoint(UV.x, UV.y + hv) - p) / hv;
-        float det = det2(du, dv);
-        if (abs(det) < 0.0001) break;
-        UV += float2(det2(e, dv) / det, det2(du, e) / det);
-    }
-    UV = clamp(UV, float2(0.0), float2(3.0, 4.0));
-
-    int ci = int(UV.x);
-    int ri = int(UV.y);
-    int col = ci < 2 ? ci : 2;
-    int row = ri < 3 ? ri : 3;
-    int idx = row * 3 + col;
-    float gu = (UV.x - float(col)) * 19.0;
-    float gv = (UV.y - float(row)) * 19.0;
-    int i = int(clamp(floor(gu), 0.0, 18.0));
-    int j = int(clamp(floor(gv), 0.0, 18.0));
-    float u0 = float(i) / 19.0;
-    float u1 = (float(i) + 1.0) / 19.0;
-    float v0 = float(j) / 19.0;
-    float v1 = (float(j) + 1.0) / 19.0;
-
-    float2 p00 = patchScreen(idx, u0, v0);
-    float2 p01 = patchScreen(idx, u0, v1);
-    float2 p10 = patchScreen(idx, u1, v0);
-    float2 p11 = patchScreen(idx, u1, v1);
-
-    float lu;
-    float lv;
-    // 原版索引缓冲的两个三角形：(p00,p01,p10) 与 (p01,p10,p11)。
-    if (det2(p10 - p01, fragCoord - p01) * det2(p10 - p01, p00 - p01) >= 0.0) {
-        float det = det2(p01 - p00, p10 - p00);
-        float a = det2(fragCoord - p00, p10 - p00) / det;
-        float b = det2(p01 - p00, fragCoord - p00) / det;
-        lu = u0 + b * (u1 - u0);
-        lv = v0 + a * (v1 - v0);
-    } else {
-        float det = det2(p10 - p11, p01 - p11);
-        float a = det2(fragCoord - p11, p01 - p11) / det;
-        float b = det2(p10 - p11, fragCoord - p11) / det;
-        lu = u1 + b * (u0 - u1);
-        lv = v1 + a * (v0 - v1);
-    }
-    lu = clamp(lu, 0.0, 1.0);
-    lv = clamp(lv, 0.0, 1.0);
-
-    float2 globalUV = float2((float(col) + lu) / 3.0, (float(row) + lv) / 4.0);
-    return inputShader.eval(globalUV * uILResolution);
-}
-""".trimIndent(),
-    )
-}
-
 /** 供 JVM 冒烟测试用：确认 shader 能被 SkSL 编译器接受。 */
 internal val HYPER_OS_SHADER_SOURCES = listOf(
-    INTELLI_SHADER,
-    GLOW_SHADER,
-    WARP_SHADER,
     POST_SHADER,
     LOGO_SHADER,
 )
