@@ -410,7 +410,6 @@ internal fun NexioIosRouteContent(router: AppRouter, route: AppRoute) {
             mode = ScheduleDataManageMode.Import,
             switchableModes = listOf(ScheduleDataManageMode.Import, ScheduleDataManageMode.Export),
             scheduleFileController = fileController,
-            onHolidayDataChanged = onHolidayDataChanged,
             onFetchShareCode = { code -> ShareCodeImport.fetchShareCode(code) },
             onImportThirdParty = { source, code -> ShareCodeImport.importThirdParty(source, code) },
         )
