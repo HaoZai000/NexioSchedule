@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -106,8 +107,8 @@ import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
@@ -167,13 +168,9 @@ fun CourseScheduleApp(
             easing = OobeHomeSpringEasing,
         ),
         label = "mainEnterScale",
+        // 弹簧会越过 1 再回弹，不能按阈值或墙钟时间提前撤掉圆角。
+        finishedListener = { if (it == 1f) mainEnterClipActive = false },
     )
-    LaunchedEffect(onboardingFinishing) {
-        if (!onboardingFinishing) return@LaunchedEffect
-        delay(OOBE_HOME_ENTER_MILLIS.toLong().milliseconds)
-        snapshotFlow { mainEnterScale }.first { it >= 1f }
-        mainEnterClipActive = false
-    }
     val mainEnterAlpha by animateFloatAsState(
         targetValue = if (onboardingFinishing || !showOnboarding) 1f else 0f,
         animationSpec = tween(
@@ -183,14 +180,6 @@ fun CourseScheduleApp(
         ),
         label = "mainEnterAlpha",
     )
-    LaunchedEffect(mainContentReady) {
-        if (!mainContentReady) return@LaunchedEffect
-        withFrameNanos { }
-        withFrameNanos { }
-        // 首帧布局/绘制落地后再让按钮出现，避免弹出时卡一下
-        delay(200.milliseconds)
-        mainContentLoaded = true
-    }
 
     val viewModel: CourseViewModel = courseViewModel()
     val scheduleViewModel: ScheduleViewModel = scheduleViewModel()
@@ -750,8 +739,8 @@ fun CourseScheduleApp(
         val enterClipShape = remember(screenCornerRadius, densityProvider) {
             if (screenCornerRadius.maxRadius > 0f) screenCornerRadius.toShape(densityProvider) else null
         }
-        val shellShape = if (mainEnterClipActive && enterClipShape != null) enterClipShape else RectangleShape
-        Box(modifier = Modifier.fillMaxSize().background(shellBackground, shellShape)) {
+        val activeEnterShape = if (mainEnterClipActive) enterClipShape else null
+        Box(modifier = Modifier.fillMaxSize().background(shellBackground, activeEnterShape ?: RectangleShape)) {
             // 材质档位进 remember key：切档当场重算，否则卡片模糊/折射需重启才生效
             val materialLevel = AppMaterialSettings.level
             val materialNone = materialLevel == AppMaterialSettings.NONE
@@ -894,24 +883,37 @@ fun CourseScheduleApp(
             )
 
             if (mainContentReady) {
-                val enterClip: Modifier =
-                    if (mainEnterClipActive && enterClipShape != null) {
-                        Modifier.clip(enterClipShape)
-                    } else {
-                        Modifier
+                val preload = if (!mainContentLoaded) {
+                    // alpha 为 0 时平台可能跳过绘制，用非空布局和下一帧放行，不依赖 draw 回调。
+                    val placed = remember { CompletableDeferred<Unit>() }
+                    LaunchedEffect(placed) {
+                        placed.await()
+                        withFrameNanos { }
+                        mainContentLoaded = true
                     }
+                    Modifier.onPlaced {
+                        if (it.size.width > 0 && it.size.height > 0) placed.complete(Unit)
+                    }
+                } else Modifier
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(preload)
                         .then(if (campusPull.showingCampus) Modifier.clearAndSetSemantics {} else Modifier)
-                        .then(enterClip)
+                        // 放大阶段还需在固定的屏幕边界裁一次。
+                        .then(if (activeEnterShape != null) Modifier.clip(activeEnterShape) else Modifier)
                         .campusHomeMotion(enterClipShape) { campusPull.fraction }
                         .graphicsLayer {
-                            alpha = mainEnterAlpha
+                            // 仅在不透明完成页下面预绘一帧，随后藏到用户点击「开始使用」。
+                            alpha = if (mainContentLoaded) mainEnterAlpha else 1f
                             scaleX = mainEnterScale
                             scaleY = mainEnterScale
-                        }
-                        .then(enterClip),
+                            // 弹簧缩到 1 以下时圆角随内容走，直接复用缩放层裁切。
+                            if (activeEnterShape != null) {
+                                shape = activeEnterShape
+                                clip = true
+                            }
+                        },
                 ) {
                     CourseScheduleAppMainContent(
                         state = state,
@@ -937,7 +939,10 @@ fun CourseScheduleApp(
             // 首启引导盖在最上层，隐私同意在其中完成。
             if (showOnboarding) {
                 OnboardingFlow(
-                    onFinish = { showOnboarding = false },
+                    onFinish = {
+                        showOnboarding = false
+                        onboardingFinishing = false
+                    },
                     onFinishStart = {
                         // 和退场同一拍打开圆角，不等 LaunchedEffect
                         mainEnterClipActive = true
