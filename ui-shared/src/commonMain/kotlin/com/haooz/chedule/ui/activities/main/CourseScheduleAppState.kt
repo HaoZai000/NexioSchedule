@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -71,9 +72,9 @@ import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.HostNavigationState
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.TodayViewMode
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.captureScreenWithNativeChrome
-import com.haooz.chedule.ui.utils.freezeSource
+import com.haooz.nexioui.motion.freezeSource
 import com.haooz.chedule.ui.utils.loadScheduleViewMode
 import com.haooz.chedule.ui.utils.loadTodayViewMode
 import com.haooz.chedule.ui.utils.saveScheduleViewMode
@@ -96,12 +97,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -346,6 +350,9 @@ class CourseScheduleAppState {
     // 速度/采样时间只在 spring 起始读；offset 走 floatingOffset* 的 graphicsLayer，不进组合
     val dragMotion = DragMotionHolder()
     var draggedWeek by mutableIntStateOf(1)
+
+    /** 长按起手的轮次：收尾要等落页，期间若又起了新一轮长按，旧收尾据此作废。 */
+    var dragSession: Int = 0
 
     // 源卡片所在的**列**星期（几何坐标）。调课日列的数据星期 ≠ 列星期，
     // 落点原格高亮、几何吸附都要用列，写库才用数据星期
@@ -916,6 +923,8 @@ class CourseScheduleAppState {
 
     /** 直接取消浮层（返回键 / 点空白 / 无有效落点）：先弹回 1.0 再收尾，让原卡片的 alpha 平滑恢复。 */
     val dismissFloatingCard: () -> Unit = {
+        // 这一轮拖拽作废：还在等落页的收尾认出轮次变了，不再写库
+        dragSession++
         // 浮层可能不走 onCourseDragEnd 就被关掉，自动翻周必须一起停
         stopEdgeAutoPage()
         // 高光 / 提示都看它：不在收尾路径里复位会一直亮着
@@ -1196,7 +1205,7 @@ class CourseScheduleAppState {
         edgeAutoPageStopRequested = true
         if (edgeAutoPageAnimating) {
             // 动画已经开跑：取消会把 pager 停在半页。让它落页，循环看到
-            // stopRequested 会退出；落点由 onCourseDragEnd 的 isScrollInProgress 守卫拦下。
+            // stopRequested 会退出；落点由 onCourseDragEnd 等落页后再结算。
             edgeAutoPageDirection = 0
             return
         }
@@ -1204,6 +1213,19 @@ class CourseScheduleAppState {
         edgeAutoPageJob = null
         edgeAutoPageDir = 0
         edgeAutoPageDirection = 0
+    }
+
+    /** 落点结算前等周页停手：还在吸附时 [gridGeometry] 属于上一页（列宽按上一周的 dayRange），
+     *  会落错周；超时放行，按无落点吸回原位。 */
+    suspend fun awaitWeekLanding(timeoutMs: Long = 700) {
+        withTimeoutOrNull(timeoutMs.milliseconds) {
+            snapshotFlow {
+                !weekPageState.dragging &&
+                    abs(weekPageState.offsetFraction) <= 0.02f &&
+                    (scheduleViewMode == ScheduleViewMode.TIMELINE ||
+                        gridGeometry?.pageWeek == currentViewingWeek)
+            }.first { it }
+        }
     }
 
     /**
@@ -1693,7 +1715,7 @@ class CourseScheduleAppState {
             commitSectionDrop(source, week, target)
         }
         setMinuteDragTarget(null)
-        // 时间轴不判翻周是否落定：lane 按物理页登记，动画中松手写的是正在进入的那一页。
+        // lane 按物理页登记：调用方已经等翻周落定，这里写的就是停稳的那一页
         flashSourceResidue(source, week)
     }
 

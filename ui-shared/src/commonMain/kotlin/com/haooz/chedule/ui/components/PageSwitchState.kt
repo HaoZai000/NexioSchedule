@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.haooz.nexioui.overscroll.OverscrollMath
@@ -130,6 +131,26 @@ class PageSwitchState(initialPage: Int) {
     }
 
     /**
+     * 起一条落页协程，结束时回收 [settleJob]：`settleJob?.isActive` 不是快照状态，
+     * 不回收会让 [isAnimating] 卡在 true（页内几何不再上报，非程序化滑周后就落不了点）。
+     * 惰性启动防止同步跑完的收尾早于记账、把已结束的 Job 记下来。
+     */
+    private fun CoroutineScope.launchSettle(block: suspend CoroutineScope.() -> Unit) {
+        var job: Job? = null
+        val started = launch(start = CoroutineStart.LAZY) {
+            try {
+                block()
+            } finally {
+                // 只清自己这一代，避免旧 Job 的收尾把新起的落页清掉
+                if (settleJob === job) settleJob = null
+            }
+        }
+        job = started
+        settleJob = started
+        started.start()
+    }
+
+    /**
      * 松手落页，返回落点页。
      *
      * @param velocityPages 松手速度（页/秒，正 = 往下一页）
@@ -149,7 +170,7 @@ class PageSwitchState(initialPage: Int) {
         settleJob?.cancel()
         if (edgePage >= 0) {
             commanded = edgePage
-            settleJob = thisScope?.launch {
+            thisScope?.launchSettle {
                 position.snapTo(edgePage.toFloat())
                 edgeExtra = releasedPos - edgePage
                 dragging = false
@@ -170,7 +191,7 @@ class PageSwitchState(initialPage: Int) {
             (anchor + 1).coerceAtMost(lastPage),
         )
         commanded = target
-        settleJob = thisScope?.launch {
+        thisScope?.launchSettle {
             position.snapTo(releasedPos)
             dragging = false
             val limit = abs(target - releasedPos) * SETTLE_VELOCITY_PER_PAGE
