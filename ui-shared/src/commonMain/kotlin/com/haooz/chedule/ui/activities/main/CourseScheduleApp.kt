@@ -375,13 +375,18 @@ fun CourseScheduleApp(
 
         // ── 6. 副作用：主题、系统栏与尺寸 ──
         val campusActive = campusPull.phase != CampusPhase.Home
-        val statusDark = if (campusActive) isDark else effectiveIsDark
-        LaunchedEffect(statusDark, appSettingDark, showOnboarding) {
+        val statusDark = when {
+            !campusActive -> effectiveIsDark
+            campusPull.selectedService != null -> appSettingDark
+            else -> true
+        }
+        val navDark = (campusPull.showingCampus && campusPull.selectedService == null) || appSettingDark
+        LaunchedEffect(statusDark, navDark, showOnboarding) {
             // 引导层锁浅色主题，系统栏图标也锁深色，否则白底栏上会浮出白图标。
             if (showOnboarding) {
                 onSystemBarsChanged(false, false)
             } else {
-                onSystemBarsChanged(statusDark, appSettingDark)
+                onSystemBarsChanged(statusDark, navDark)
             }
         }
 
@@ -909,10 +914,10 @@ fun CourseScheduleApp(
                         .then(if (campusPull.showingCampus) Modifier.clearAndSetSemantics {} else Modifier)
                         // 放大阶段还需在固定的屏幕边界裁一次。
                         .then(if (activeEnterShape != null) Modifier.clip(activeEnterShape) else Modifier)
-                        .campusHomeMotion(enterClipShape) { campusPull.fraction }
+                        .campusHomeMotion(campusPull, screenCornerRadius)
                         .graphicsLayer {
                             // 仅在不透明完成页下面预绘一帧，随后藏到用户点击「开始使用」。
-                            alpha = if (mainContentLoaded) mainEnterAlpha else 1f
+                            alpha = if (mainContentLoaded) mainEnterAlpha * campusPull.homeAlpha else 1f
                             scaleX = mainEnterScale
                             scaleY = mainEnterScale
                             // 弹簧缩到 1 以下时圆角随内容走，直接复用缩放层裁切。
@@ -920,7 +925,9 @@ fun CourseScheduleApp(
                                 shape = activeEnterShape
                                 clip = true
                             }
-                        },
+                        }
+                        // 外壳底色随首页一起淡出，底下的实色返回区才不会被盖住。
+                        .then(if (campusPull.phase != CampusPhase.Home) Modifier.background(shellBackground) else Modifier),
                 ) {
                     CourseScheduleAppMainContent(
                         state = state,

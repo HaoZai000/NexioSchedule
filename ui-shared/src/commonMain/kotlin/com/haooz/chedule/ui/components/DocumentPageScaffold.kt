@@ -120,6 +120,7 @@ fun PageHeaderContent(
  * @param endAction 顶栏右侧动作，第三参数为采样层。
  * @param overlay 覆盖整页的浮层，绘制在顶栏之上并跟随页面级模糊。
  * @param headerOverlay 标题下方的固定头部内容，与顶栏按钮共用材质状态。
+ * @param fixedTitleOnly 固定使用折叠标题，不显示顶栏返回按钮。
  */
 @Composable
 fun DocumentPageScaffold(
@@ -133,6 +134,7 @@ fun DocumentPageScaffold(
     endAction: (@Composable (backdropAlpha: Float, shadowAlpha: Float, backdrop: GlassBackdrop) -> Unit)? = null,
     overlay: (@Composable BoxScope.(liquidGlassBackdrop: GlassBackdrop) -> Unit)? = null,
     headerOverlay: (@Composable (backdrop: GlassBackdrop, scrollBehavior: SharedScrollBehavior) -> Unit)? = null,
+    fixedTitleOnly: Boolean = false,
     content: @Composable (scrollBehavior: SharedScrollBehavior, liquidGlassBackdrop: GlassBackdrop) -> Unit,
 ) {
     val nativeChrome = LocalNativeDocumentChrome.current
@@ -231,28 +233,25 @@ fun DocumentPageScaffold(
                 ) {
                     ProgressiveBlurTopBar(
                         backdrop = liquidGlassBackdrop,
-                        // 有头部组件时加高糊带，先盖住组件再淡出。
-                        height = if (headerOverlay == null) {
-                            Dp.Unspecified
-                        } else {
-                            PageBlurBaseHeight +
-                                (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() -
-                                    nativeBarInset).coerceAtLeast(0.dp) +
-                                HeaderComponentBlurExtra
-                        },
+                        // 固定小标题没有大标题占位，无状态栏时也不能让默认糊带盖住首行。
+                        height = if (headerOverlay != null || fixedTitleOnly) {
+                            val barHeight = if (headerOverlay != null) PageBlurBaseHeight + HeaderComponentBlurExtra
+                            else CollapsibleTopAppBarDefaults.CollapsedHeight + 12.dp
+                            barHeight + (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() -
+                                nativeBarInset).coerceAtLeast(0.dp)
+                        } else Dp.Unspecified,
                         topInsetAdjustment = nativeBarInset,
                         noTopStatusBar = hostVerticalBarEdge(),
                     ) {
                         CollapsibleTopAppBar(
                             title = title,
                             largeTitle = title,
-                            // 平板右栏的标题锁定为折叠态。
-                            showLargeTitle = if (paneChrome.forceCollapsedTitle) false else null,
+                            showLargeTitle = if (fixedTitleOnly || paneChrome.forceCollapsedTitle) false else null,
                             modifier = Modifier,
                             scrollBehavior = scrollBehavior,
                             materialState = material,
                             contentPadding = {},
-                            startAction = if (showNavigationActions && paneChrome.showBackButton) {
+                            startAction = if (!fixedTitleOnly && showNavigationActions && paneChrome.showBackButton) {
                                 { backdropAlpha, shadowAlpha ->
                                     IconButton(
                                         onClick = onBack,

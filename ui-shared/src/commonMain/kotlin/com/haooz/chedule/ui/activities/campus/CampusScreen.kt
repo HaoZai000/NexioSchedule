@@ -18,10 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -43,6 +41,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -51,6 +50,10 @@ import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.ui.activities.classschedule.rememberAppMinuteClock
+import com.haooz.chedule.ui.activities.main.CampusColors
+import com.haooz.chedule.ui.activities.main.CampusHomeFrame
+import com.haooz.chedule.ui.activities.main.CampusPullState
+import com.haooz.chedule.ui.activities.main.CampusReturnHeight
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
@@ -84,42 +87,45 @@ internal enum class CampusService(
 }
 
 @Composable
-internal fun CampusScreen(viewModel: CourseViewModel, onClose: () -> Unit) {
+internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
+    val onClose = pull::close
     val items by viewModel.agendaItems.collectAsState()
     val minute = rememberAppMinuteClock().minute.intValue
     val today = todayLocalDate()
     val exams = remember(items, today, minute) { examSchedule(items, today, minute) }
-    var selected by remember { mutableStateOf<CampusSource?>(null) }
     // 图层由页面持有，避免列表项离开可视区域时释放返回动画的源卡。
     val sources = CampusService.entries.associateWith { service ->
         val layer = rememberGraphicsLayer()
         remember(layer) { CampusSource(service, TransitionLayerSnapshot(layer)) }
     }
-    NavigationBackHandlerFor(enabled = selected == null, onBackCompleted = onClose, onBackCancelled = {})
-    val pageKey = Triple(exams, selected?.service, today)
+    val selected = pull.selectedService?.let(sources::getValue)
+    NavigationBackHandlerFor(enabled = pull.showingCampus && selected == null, onBackCompleted = onClose, onBackCancelled = {})
+    val pageKey = Triple(exams, pull.selectedService, today)
     Box(Modifier.fillMaxSize()) {
         CampusPageTransition(
             source = selected,
             pageKey = pageKey,
-            onClosed = { selected = null },
+            onClosed = { pull.selectedService = null },
+            homeBackground = CampusColors.colorScheme.surface,
             home = {
-                DocumentPageScaffold(title = CampusStr.title(), onBack = onClose, recordKey = pageKey) { behavior, _ ->
-                    CampusList(behavior, Modifier.closeAtEnd(onClose)) {
-                        item {
-                            CampusEntries(
-                                exams = exams,
-                                today = today,
-                                entryModifier = { service -> sources.getValue(service).entryModifier(selected) },
-                                onOpen = { service ->
-                                    val source = sources.getValue(service)
-                                    if (selected == null && !source.bounds.isEmpty) selected = source
-                                },
-                            )
-                        }
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                Text(CampusStr.close(), style = NexioTheme.textStyles.footnote1,
-                                    color = NexioTheme.colorScheme.onSurfaceVariantSummary)
+                CampusHomeFrame(pull) {
+                    DocumentPageScaffold(
+                        title = CampusStr.title(),
+                        onBack = onClose,
+                        recordKey = pageKey,
+                        fixedTitleOnly = true,
+                    ) { behavior, _ ->
+                        CampusList(behavior, Modifier.closeAtEnd(onClose), extraBottom = CampusReturnHeight) {
+                            item {
+                                CampusEntries(
+                                    exams = exams,
+                                    today = today,
+                                    entryModifier = { service -> sources.getValue(service).entryModifier(selected) },
+                                    onOpen = { service ->
+                                        val source = sources.getValue(service)
+                                        if (pull.selectedService == null && !source.bounds.isEmpty) pull.selectedService = service
+                                    },
+                                )
                             }
                         }
                     }
@@ -261,6 +267,7 @@ private fun ExamPreview(exams: List<ExamSlot>, today: LocalDate) {
 internal fun CampusList(
     behavior: SharedScrollBehavior,
     modifier: Modifier = Modifier,
+    extraBottom: Dp = 0.dp,
     content: LazyListScope.() -> Unit,
 ) {
     val tablet = isTabletWidth()
@@ -275,7 +282,7 @@ internal fun CampusList(
                 start = side, end = side,
                 top = padding.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
                     pageTopExtra(tablet, hasSmallTitle = false),
-                bottom = padding.calculateBottomPadding() + 32.dp,
+                bottom = padding.calculateBottomPadding() + 32.dp + extraBottom,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,

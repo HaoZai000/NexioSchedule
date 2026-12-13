@@ -1,11 +1,11 @@
 package com.haooz.chedule.i18n
 
 internal object CampusStr {
-    val title = L("校园", "Campus", "校園", "校園", "キャンパス")
-    val pull = L("下拉进入校园", "Pull down to open Campus", "下拉進入校園", "下拉進入校園", "下に引いてキャンパスを開く")
-    val release = L("松开进入校园", "Release to open Campus", "放開進入校園", "放手進入校園", "指を離してキャンパスを開く")
-    val open = L("进入校园", "Open Campus", "進入校園", "進入校園", "キャンパスを開く")
-    val close = L("上滑收起校园", "Swipe up to close Campus", "上滑收起校園", "向上掃收起校園", "上にスワイプして閉じる")
+    val title = L("校园生活", "Campus Life", "校園生活", "校園生活", "キャンパスライフ")
+    val pull = L("下拉进入校园生活", "Pull down to open Campus Life", "下拉進入校園生活", "下拉進入校園生活", "下に引いてキャンパスライフを開く")
+    val release = L("松开进入校园生活", "Release to open Campus Life", "放開進入校園生活", "放手進入校園生活", "指を離してキャンパスライフを開く")
+    val open = L("进入校园生活", "Open Campus Life", "進入校園生活", "進入校園生活", "キャンパスライフを開く")
+    val returnHome = L("返回首页", "Back to Home", "返回首頁", "返回首頁", "ホームに戻る")
 
     val school = L("学校登录", "School sign-in", "學校登入", "學校登入", "学校アカウントでログイン")
     val exams = L("考试安排", "Exam schedule", "考試安排", "考試安排", "試験日程")

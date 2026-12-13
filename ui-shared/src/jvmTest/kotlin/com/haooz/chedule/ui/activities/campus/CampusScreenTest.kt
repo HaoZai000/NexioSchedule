@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,8 +22,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.ExamInfo
+import com.haooz.chedule.ui.activities.main.CampusColors
+import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.theme.NexioTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -90,6 +94,63 @@ class CampusScreenTest {
             } finally {
                 scene.close()
             }
+        }
+    }
+
+    @Test
+    fun darkCardDoesNotLeakLightDestinationAlongMorphEdges() {
+        lateinit var source: CampusSource
+        lateinit var close: () -> Unit
+        var selected by mutableStateOf<CampusSource?>(null)
+        val scene = ImageComposeScene(287, 435, density = Density(1.25f)) {
+            CompositionLocalProvider(LocalForcedDarkTheme provides false) {
+                NexioTheme(isDark = false) {
+                    val layer = rememberGraphicsLayer()
+                    source = remember(layer) { CampusSource(CampusService.Exams, TransitionLayerSnapshot(layer)) }
+                    Box(Modifier.fillMaxSize()) {
+                        CampusPageTransition(selected, Unit, onClosed = { selected = null }, homeBackground = Color.Black, home = {
+                            AppNexioTheme(CampusColors) {
+                                Box(Modifier.fillMaxSize().background(Color.Black).padding(12.dp)) {
+                                    Card(Modifier.size(129.dp, 87.dp).then(source.entryModifier(selected)),
+                                        cornerRadius = CampusEntryRadius) {}
+                                }
+                            }
+                        }) { _, onBack ->
+                            close = onBack
+                            Box(Modifier.fillMaxSize().background(Color.White))
+                        }
+                    }
+                }
+            }
+        }
+        var index = 0
+        var worst = 0
+        var checked = 0
+        fun frame() {
+            scene.render(++index * 16_666_667L).use { image ->
+                Bitmap.makeFromImage(image).use { pixels ->
+                    val center = pixels.getColor(96, 70) and 255
+                    if (center in 65..200) {
+                        checked++
+                        for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                            worst = maxOf(worst, (pixels.getColor(x, y) and 255) - center)
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            frame()
+            selected = source
+            repeat(48) { frame() }
+            assertTrue(checked > 0)
+            checked = 0
+            close()
+            repeat(42) { frame() }
+            assertTrue(checked > 0)
+            assertTrue(worst <= 3, "edge brighter than solid card by $worst")
+        } finally {
+            scene.close()
         }
     }
 

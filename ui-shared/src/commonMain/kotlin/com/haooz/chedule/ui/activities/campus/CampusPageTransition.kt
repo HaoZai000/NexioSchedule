@@ -2,10 +2,8 @@ package com.haooz.chedule.ui.activities.campus
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -23,18 +20,18 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.ui.utils.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
-import com.haooz.chedule.ui.utils.TransitionLayerImage
+import com.haooz.chedule.ui.activities.main.CampusColors
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.freezeSource
 import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.chedule.ui.utils.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
@@ -46,6 +43,7 @@ import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.CompletableDeferred
 
 internal val CampusEntryRadius = 16.dp
@@ -59,6 +57,7 @@ internal fun CampusPageTransition(
     source: CampusSource?,
     pageKey: Any,
     onClosed: () -> Unit,
+    homeBackground: Color = NexioTheme.colorScheme.surface,
     home: @Composable () -> Unit,
     content: @Composable (CampusService, onBack: () -> Unit) -> Unit,
 ) {
@@ -107,7 +106,7 @@ internal fun CampusPageTransition(
         MirroredSnapshotBackdrop(
             snapshot = it,
             shrink = { shrink },
-            backgroundColor = NexioTheme.colorScheme.surface,
+            backgroundColor = homeBackground,
             blurRadiusPx = { blur },
         )
     }
@@ -138,14 +137,11 @@ internal fun CampusPageTransition(
                 scaleY = frame.scale
                 translationX = frame.translationX
                 translationY = frame.translationY
-            }.morphClip(morph).background(NexioTheme.colorScheme.surface),
+            }.morphClip(morph).morphSnapshotBackground(
+                morph, source.card, NexioTheme.colorScheme.surface, ContinuousRoundedRectangle(CampusEntryRadius),
+                sourceBackground = CampusColors.colorScheme.surfaceContainer,
+            ),
         ) {
-            TransitionLayerImage(
-                snapshot = source.card,
-                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = morph.state.value.snapshotAlpha },
-                contentScale = ContentScale.FillWidth,
-                alignment = Alignment.TopStart,
-            )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = morph.state.value.contentAlpha }) {
                 content(source.service) { morph.close() }
             }
