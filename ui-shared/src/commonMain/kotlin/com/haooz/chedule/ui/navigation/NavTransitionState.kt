@@ -1,126 +1,87 @@
 package com.haooz.chedule.ui.navigation
 
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.animate
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.Easing
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
-import com.haooz.chedule.ui.utils.LocalContentFrozen
-import com.haooz.chedule.ui.utils.skipDrawWhen
-import kotlin.math.roundToInt
-
-/** 转场到位时触发玻璃重采样的离散脉冲。 */
-val LocalMainLayerRedrawSignal = staticCompositionLocalOf { {} }
+import com.haooz.nexioui.navstack.NavTransitionConfig
 
 /**
- * 主界面整层的转场位移（px，负 = 左移），供「按窗口坐标采壁纸」的玻璃补回
+ * 兼容层：转场状态与主界面视差已迁入 NexioUI（[com.haooz.nexioui.navstack]），
+ * 这里保留本应用既有的包名与签名，避免宿主（Android / iOS / 鸿蒙）逐个改导入。
+ *
+ * 新代码请直接使用 `com.haooz.nexioui.navstack` 下的定义；这些别名实例与库内是同一个。
  */
-@Stable
-class MainLayerTranslation {
-    var dxPx: Float = 0f
-}
 
-val LocalMainLayerTranslation = staticCompositionLocalOf { MainLayerTranslation() }
+/** @see com.haooz.nexioui.navstack.NavTransitionState */
+typealias NavTransitionState = com.haooz.nexioui.navstack.NavTransitionState
+
+/** @see com.haooz.nexioui.navstack.MainLayerTranslation */
+typealias MainLayerTranslation = com.haooz.nexioui.navstack.MainLayerTranslation
+
+/** @see com.haooz.nexioui.navstack.LocalMainLayerRedrawSignal */
+val LocalMainLayerRedrawSignal = com.haooz.nexioui.navstack.LocalMainLayerRedrawSignal
+
+/** @see com.haooz.nexioui.navstack.LocalMainLayerTranslation */
+val LocalMainLayerTranslation = com.haooz.nexioui.navstack.LocalMainLayerTranslation
+
+/** @see com.haooz.nexioui.navstack.NAV_PARALLAX */
+const val NAV_PARALLAX = com.haooz.nexioui.navstack.NAV_PARALLAX
+
+// ── 转场基准手感 ──────────────────────────────────────────────────────────────
+// 页面栈用 NavTransitionConfig.Default；以下常量供「自绘层级」的派生转场对齐同一套节奏
+// （平板双栏、引导页策略页、iOS 原生文档壳）。改基准只改库里的 config 默认值即可。
+
+/** 入场时长（ms），= [NavTransitionConfig.Default].enterMillis */
+val NAV_ENTER_DURATION: Int = NavTransitionConfig.Default.enterMillis
+
+/** 出场时长（ms），= [NavTransitionConfig.Default].exitMillis */
+val NAV_EXIT_DURATION: Int = NavTransitionConfig.Default.exitMillis
+
+/** 被覆盖层的黑幕峰值，= [NavTransitionConfig.Default].scrimAlpha */
+val NAV_BG_DIM: Float = NavTransitionConfig.Default.scrimAlpha
+
+/** 入场曲线 */
+val NAV_ENTER_EASING: Easing = NavTransitionConfig.Default.enterEasing
+
+/** 出场曲线 */
+val NAV_EXIT_EASING: Easing = NavTransitionConfig.Default.exitEasing
 
 /**
- * 转场进度 0..1，栈顶与常驻主界面各持一份，由宿主施加视差。
- * 主界面那份只在 depth 跨越 0/1 时驱动。
+ * 在整段开/关曲线上截取剩余段，供自绘层级做打断续播。
+ *
+ * @see com.haooz.nexioui.navstack.resumeOnCurveRange
  */
-@Stable
-class NavTransitionState(initialValue: Float = 0f) {
-    // 显式 .floatValue：委托操作符只在 @Composable 上下文可用，这是个普通类
-    private val raw = mutableFloatStateOf(initialValue)
+fun settleOnGlobalCurve(
+    fromProgress: Float,
+    toProgress: Float,
+    fullEasing: Easing,
+    totalDuration: Int,
+    invertGlobal: Boolean,
+    minDuration: Int,
+): Pair<Int, Easing> = com.haooz.nexioui.navstack.resumeOnCurveRange(
+    fromProgress = fromProgress,
+    toProgress = toProgress,
+    fullEasing = fullEasing,
+    totalDurationMillis = totalDuration,
+    invertGlobal = invertGlobal,
+    minDurationMillis = minDuration,
+)
 
-    /** 当前进度；只在 layout / draw lambda 里读，组合期读会逐帧重组。 */
-    val value: Float get() = raw.floatValue
-
-    /** 突变代数：作废旧动画，保证跟手值不被入场动画盖回。 */
-    private var mutation = 0
-
-    /**
-     * 从当前值续播到 [target]。
-     * @return false 表示被打断，调用方不要跑收尾。
-     */
-    suspend fun animateTo(target: Float, spec: AnimationSpec<Float>): Boolean {
-        val token = ++mutation
-        animate(
-            initialValue = raw.floatValue,
-            targetValue = target,
-            initialVelocity = 0f,
-            animationSpec = spec,
-        ) { value, _ -> if (token == mutation) raw.floatValue = value }
-        return token == mutation
-    }
-
-    /** 预测性返回跟手：逐帧直接落值、不播动画，并把正在跑的转场动画挤掉（见 [mutation]）。 */
-    fun snapTo(target: Float) {
-        mutation++
-        raw.floatValue = target.coerceIn(0f, 1f)
-    }
-}
-
-/** 主界面与下层页共用的转场视差系数。 */
-const val NAV_PARALLAX = 0.24f
-
-/** initialValue 仅首次组合生效，栈恢复时不重播入场。 */
+/** @see com.haooz.nexioui.navstack.rememberNavTransitionState */
 @Composable
 fun rememberNavTransitionState(initialValue: Float = 0f): NavTransitionState =
-    remember { NavTransitionState(initialValue) }
+    com.haooz.nexioui.navstack.rememberNavTransitionState(initialValue)
 
-/** 主界面外层容器：按进度施加视差，完全被推走即停画。 */
-
+/** @see com.haooz.nexioui.navstack.MainLayerTransition */
 @Composable
 fun MainLayerTransition(
     state: NavTransitionState,
     modifier: Modifier = Modifier,
     paused: () -> Boolean = { state.value >= 1f },
     content: @Composable () -> Unit,
-) {
-    // 主界面精确归位才补一帧重采样，中间帧不变则不重绘
-    val settledEpoch = remember { mutableIntStateOf(0) }
-    LaunchedEffect(state) {
-        var wasSettled = true
-        snapshotFlow { state.value }.collect { v ->
-            val settled = v <= 0f
-            if (settled && !wasSettled) settledEpoch.intValue++
-            wasSettled = settled
-        }
-    }
-    // 稳定引用：draw 期读，组合期读会逐帧重组
-    val redraw: () -> Unit = remember(state) { { settledEpoch.intValue } }
-    // 整层位移：layout 期写，玻璃在 draw 期读
-    val translation = remember { MainLayerTranslation() }
-    // 主界面被推开/拉回的那段同样冻结内容动效，只搬这一层的像素
-    val frozen = remember { derivedStateOf { state.value > 0f && state.value < 1f } }
-    CompositionLocalProvider(
-        LocalMainLayerRedrawSignal provides redraw,
-        LocalMainLayerTranslation provides translation,
-        LocalContentFrozen provides frozen.value,
-    ) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .skipDrawWhen(paused)
-                .layout { measurable, constraints ->
-                    // 原样 measure，位移只在 place 阶段施加，子节点不重测
-                    val placeable = measurable.measure(constraints)
-                    val dx = (-NAV_PARALLAX * state.value * placeable.width).roundToInt()
-                    translation.dxPx = dx.toFloat()
-                    layout(placeable.width, placeable.height) {
-                        placeable.place(dx, 0)
-                    }
-                },
-        ) { content() }
-    }
-}
+) = com.haooz.nexioui.navstack.MainLayerTransition(
+    state = state,
+    modifier = modifier,
+    paused = paused,
+    content = content,
+)
