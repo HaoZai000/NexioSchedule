@@ -64,7 +64,8 @@ class AppRouter {
         field = mutableStateListOf<AppRoute>()
 
     /**
-     * 入栈。只挡「已在栈顶」：A → B → A 合法，非栈顶同名路由照样入栈，故 [layerKeys] 的裸 id/`#2`/`#3` 去重仍需保留。
+     * 入栈。只挡「已在栈顶」：A → B → A 合法，非栈顶同名路由照样入栈，
+     * 故 NavStack 那边裸 id/`#2`/`#3` 的 key 去重仍需保留。
      */
     fun navigate(route: AppRoute) {
         if (nativeRouteHandler?.invoke(route) == true) return

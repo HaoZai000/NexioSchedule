@@ -62,7 +62,7 @@ import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.cardexpand.cardContentSize
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle

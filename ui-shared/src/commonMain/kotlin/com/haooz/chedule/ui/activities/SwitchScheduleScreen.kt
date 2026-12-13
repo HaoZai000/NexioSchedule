@@ -118,7 +118,7 @@ import com.haooz.chedule.ui.utils.NativeDocumentLeadingActionEffect
 import com.haooz.chedule.ui.utils.NativeDocumentOverlayEffect
 import com.haooz.chedule.ui.utils.NativeDocumentSecondaryActionEffect
 import com.haooz.chedule.ui.utils.PredictiveBackAnimation
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
 import com.haooz.chedule.ui.utils.clipDuringTransition
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge

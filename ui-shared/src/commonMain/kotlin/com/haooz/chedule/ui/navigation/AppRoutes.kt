@@ -174,7 +174,7 @@ import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
-import com.haooz.chedule.ui.utils.MirroredSnapshotBackdrop
+import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.NativeDocumentAction
 import com.haooz.chedule.ui.utils.NativeDocumentActionEffect
 import com.haooz.chedule.ui.utils.NativeDocumentOverlayEffect
@@ -183,9 +183,9 @@ import com.haooz.chedule.ui.utils.ShareCodeFetchResult
 import com.haooz.chedule.ui.utils.ShiftModeRequest
 import com.haooz.chedule.ui.utils.ThirdPartySharePayload
 import com.haooz.chedule.ui.utils.ThirdPartyShareSource
-import com.haooz.chedule.ui.utils.TransitionLayerImage
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
-import com.haooz.chedule.ui.utils.freezeSource
+import com.haooz.nexioui.motion.TransitionLayerImage
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.freezeSource
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.isIosPlatform
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx

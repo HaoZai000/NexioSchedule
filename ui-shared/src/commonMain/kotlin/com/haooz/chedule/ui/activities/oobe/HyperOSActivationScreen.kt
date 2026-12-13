@@ -87,7 +87,7 @@ import com.haooz.chedule.ui.components.text.miuix.Text
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.uishared.resources.Res
 import com.haooz.chedule.uishared.resources.hyperos_check

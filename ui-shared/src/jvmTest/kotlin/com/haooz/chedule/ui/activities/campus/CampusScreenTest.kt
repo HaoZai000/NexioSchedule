@@ -25,7 +25,7 @@ import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.ui.activities.main.CampusColors
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.theme.NexioTheme
 import kotlin.test.Test
