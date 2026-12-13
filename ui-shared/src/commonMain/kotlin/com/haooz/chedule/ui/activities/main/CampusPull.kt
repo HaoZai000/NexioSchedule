@@ -149,8 +149,8 @@ internal class CampusPullState : NestedScrollConnection {
 
     suspend fun settle() {
         val spec = when (phase) {
-            CampusPhase.Rebounding -> tween<Float>(200, easing = LinearOutSlowInEasing)
-            CampusPhase.Entering, CampusPhase.Leaving -> spring<Float>(
+            CampusPhase.Rebounding -> tween(200, easing = LinearOutSlowInEasing)
+            CampusPhase.Entering, CampusPhase.Leaving -> spring(
                 dampingRatio = if (phase == CampusPhase.Entering) 0.8f else 0.84f,
                 stiffness = if (phase == CampusPhase.Entering) 260f else 300f,
                 visibilityThreshold = 0.0005f,
@@ -273,7 +273,7 @@ internal val CampusColors = AppThemeColors(
     isDark = true,
     isDynamicColor = false,
     colorScheme = NexioDarkColorScheme.copy(
-        surface = Color(0xFF2D3238),
+        surface = Color(0xFF23272C),
         surfaceContainer = Color(0xFF3D444C),
         onSurfaceVariantSummary = Color(0xFFCBD1D8),
         primary = Color(0xFFB2D1EF),
