@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import com.haooz.nexioui.divider.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -228,12 +228,7 @@ fun McpServiceScreen(
 
 @Composable
 private fun SettingDivider() {
-    val theme = NexioTheme.colorScheme
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        thickness = 0.5.dp,
-        color = theme.onSurfaceVariantActions.copy(alpha = 0.1f),
-    )
+    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 }
 
 private val SECTION_GAP = 12.dp

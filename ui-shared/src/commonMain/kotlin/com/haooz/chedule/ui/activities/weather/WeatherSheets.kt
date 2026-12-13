@@ -58,6 +58,7 @@ import com.haooz.nexioui.blurbottomsheet.LocalBlurBottomSheetContentExpanded
 import com.haooz.nexioui.blurbottomsheet.LocalSheetContentBackdrop
 import com.haooz.nexioui.blurbottomsheet.LocalSheetTopBarMaterial
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.theme.NexioTheme
 
 /** 天气页底部详情面板：主页面只留概览，详细数据做成点开的面板。 */
@@ -413,7 +414,6 @@ private fun AllDaysBody(snapshot: WeatherSnapshot) {
     }
     val minTemp = days.mapNotNull { it.low }.minOrNull() ?: 0.0
     val maxTemp = days.mapNotNull { it.high }.maxOrNull() ?: 1.0
-    val divider = NexioTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     Card(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(0.dp),
@@ -422,13 +422,7 @@ private fun AllDaysBody(snapshot: WeatherSnapshot) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             days.forEachIndexed { index, day ->
                 if (index > 0) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .height(1.dp)
-                            .background(divider)
-                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 }
                 DayBlock(day, index, minTemp, maxTemp)
             }

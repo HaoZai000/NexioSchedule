@@ -69,6 +69,7 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -660,13 +661,7 @@ private fun RecentSupportSection(
                         donations.forEachIndexed { index, item ->
                             SupporterRow(item = item)
                             if (index < donations.lastIndex) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 68.dp, end = 16.dp)
-                                        .height(0.5.dp)
-                                        .background(NexioTheme.colorScheme.surfaceVariant)
-                                )
+                                HorizontalDivider(modifier = Modifier.padding(start = 68.dp, end = 16.dp))
                             }
                         }
                     }

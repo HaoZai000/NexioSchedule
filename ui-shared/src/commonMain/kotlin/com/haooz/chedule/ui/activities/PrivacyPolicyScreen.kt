@@ -36,6 +36,7 @@ import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -637,12 +638,7 @@ private fun PolicyTable(rows: List<List<L10n>>) {
             }
             if (index < rows.lastIndex) {
                 Spacer(modifier = Modifier.height(16.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(NexioTheme.colorScheme.onSurfaceVariantActions.copy(alpha = 0.12f))
-                )
+                HorizontalDivider()
             }
         }
         Spacer(modifier = Modifier.height(12.dp))

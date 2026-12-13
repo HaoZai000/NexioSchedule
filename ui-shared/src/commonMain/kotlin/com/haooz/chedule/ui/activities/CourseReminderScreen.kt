@@ -63,7 +63,6 @@ import com.haooz.nexioui.cardexpand.cardContentSize
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
-import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -1051,14 +1050,7 @@ fun CourseReminderScreen(
                             color = NexioTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        color = if (isAppDarkTheme()) {
-                            Color.White.copy(alpha = 0.1f)
-                        } else {
-                            Color.Black.copy(alpha = 0.06f)
-                        },
-                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

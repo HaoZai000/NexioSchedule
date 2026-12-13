@@ -49,6 +49,7 @@ import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.window.isTabletWidth
@@ -219,13 +220,7 @@ fun ChangelogScreen(
 
                         // 分割线（当前渲染的最后一条不显示）
                         if (index < renderCount - 1) {
-                            Spacer(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 18.dp)
-                                    .height(0.5.dp)
-                                    .background(NexioTheme.colorScheme.onSurfaceVariantActions.copy(alpha = 0.07f))
-                            )
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                         }
                     }
                 }

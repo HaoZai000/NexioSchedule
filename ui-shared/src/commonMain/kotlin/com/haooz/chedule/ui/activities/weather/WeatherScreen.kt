@@ -109,6 +109,7 @@ import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.CloudFill
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -858,11 +859,7 @@ private fun AlertCard(alerts: List<WeatherAlert>) {
                     AlertRow(alert)
                     if (index != alerts.lastIndex) {
                         Spacer(Modifier.height(14.dp))
-                        Box(
-                            modifier = Modifier.fillMaxWidth()
-                                .height(0.5.dp)
-                                .background(NexioTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.14f))
-                        )
+                        HorizontalDivider()
                         Spacer(Modifier.height(14.dp))
                     }
                 }
@@ -903,10 +900,7 @@ private fun AlertRow(alert: WeatherAlert) {
         }
         if (body.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().height(0.5.dp)
-                    .background(NexioTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f))
-            )
+            HorizontalDivider()
             Spacer(Modifier.height(10.dp))
             Text(
                 text = body,
@@ -1310,13 +1304,7 @@ private fun DailyCard(
             // 行不再可点（点某一天只能看那一天，想横向比还得开关多次），
             // 统一收到底部这个入口：一次列出源给的**全部**天。
             // 分隔线左右跟正文对齐（内缩），下面的按钮不用 —— 它的点击区要通到卡片边缘
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = CARD_H_PADDING)
-                    .height(1.dp)
-                    .background(NexioTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-            )
+            HorizontalDivider(modifier = Modifier.padding(horizontal = CARD_H_PADDING))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

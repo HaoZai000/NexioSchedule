@@ -57,6 +57,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.checkbox.Checkbox
 import androidx.compose.material3.Icon
@@ -281,10 +282,8 @@ fun AiImportScreen(
                                         .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
                                 )
                                 if (idx < parsedWarnings.lastIndex) {
-                                    androidx.compose.material3.HorizontalDivider(
-                                        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-                                        thickness = 0.5.dp,
-                                        color = NexioTheme.colorScheme.onSurfaceVariantActions.copy(alpha = 0.1f)
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 16.dp, end = 16.dp)
                                     )
                                 }
                             }

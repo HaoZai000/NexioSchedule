@@ -229,10 +229,7 @@ fun WatchSyncSheet(
                                         },
                                     )
                                     if (index != targets.lastIndex) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 16.dp),
-                                            thickness = 0.5.dp,
-                                        )
+                                        HorizontalDivider(modifier = Modifier.padding(start = 16.dp))
                                     }
                                 }
                             }

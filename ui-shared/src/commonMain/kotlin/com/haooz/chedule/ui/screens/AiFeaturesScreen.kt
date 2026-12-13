@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import com.haooz.nexioui.divider.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -226,11 +226,7 @@ fun AiFeaturesScreen(
                                 used = quota.shrinkUsed,
                                 limit = quota.shrinkLimit,
                             )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 12.dp),
-                                thickness = 0.5.dp,
-                                color = theme.onSurfaceVariantActions.copy(alpha = 0.1f),
-                            )
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
                             QuotaLine(
                                 label = AiStr.quotaAgent(),
                                 used = quota.agentUsed,
@@ -313,11 +309,7 @@ fun AiFeaturesScreen(
                         dropdownColors = dropdownColors,
                     )
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-                        thickness = 0.5.dp,
-                        color = theme.onSurfaceVariantActions.copy(alpha = 0.1f),
-                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 16.dp, end = 16.dp))
 
                     // 免费额度与自填配置互斥：切换服务商时高度做展开/收起动画
                     CardExpand(visible = isFreeProvider) {

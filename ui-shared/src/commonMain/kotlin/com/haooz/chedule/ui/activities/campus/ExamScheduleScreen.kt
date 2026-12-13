@@ -17,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -108,12 +107,7 @@ internal fun LazyListScope.examSections(
             // 标题和首张卡共用一个列表项，避免叠加列表的 12dp 间距。
             Column {
                 if (termIndex > 0 && index == 0) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                        thickness = 0.8.dp,
-                        color = if (NexioTheme.isDark) Color.White.copy(alpha = 0.1f)
-                            else Color.Black.copy(alpha = 0.06f),
-                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
                 }
                 if (showTitle) {
                     val title = section.heading ?: when (slot.status) {

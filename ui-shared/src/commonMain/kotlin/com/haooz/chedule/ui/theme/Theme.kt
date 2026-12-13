@@ -81,7 +81,7 @@ fun rememberAppThemeColors(
     val useMonet = monetEnabled && isMonetColorAvailable()
     val monetScheme = if (useMonet) platformMonetMaterialColors(dark) else null
     val scheme = when {
-        monetScheme != null -> monetScheme.toNexioColorScheme()
+        monetScheme != null -> monetScheme.toNexioColorScheme(dark)
         dark -> NexioDarkColorScheme
         else -> NexioLightColorScheme
     }
@@ -226,7 +226,7 @@ private fun opaqueOver(fg: Color, bg: Color): Color {
 private fun ensureOpaqueOver(fg: Color, bg: Color): Color =
     if (fg.alpha >= 1f) fg else opaqueOver(fg, bg).copy(alpha = 1f)
 
-private fun ColorScheme.toNexioColorScheme(): NexioColorScheme {
+private fun ColorScheme.toNexioColorScheme(isDark: Boolean): NexioColorScheme {
     val baseSurface = surface
     val onSurfaceSecondary = ensureOpaqueOver(onSurface.copy(alpha = 0.8f), baseSurface)
     val onSurfaceContainerHigh = ensureOpaqueOver(onSurface.copy(alpha = 0.8f), surfaceContainerHigh)
@@ -245,7 +245,8 @@ private fun ColorScheme.toNexioColorScheme(): NexioColorScheme {
         onSurfaceVariantSummary = onSurfaceVariant,
         onSurfaceVariantActions = onSurfaceVariant,
         outline = outline,
-        dividerLine = outlineVariant,
+        // 分割线不跟随动态取色：统一 6% 黑 / 10% 白，与 NexioUI DividerDefaults 一致
+        dividerLine = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.06f),
         secondary = outlineVariant,
         onSecondary = outline,
         onSecondaryVariant = onSurface,
