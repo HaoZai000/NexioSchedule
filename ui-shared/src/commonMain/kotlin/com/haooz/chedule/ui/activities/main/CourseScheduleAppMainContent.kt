@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -183,7 +184,7 @@ internal fun CourseScheduleAppMainContent(
     chromeBackdrop: GlassBackdrop,
     /** 采样层重录指纹：结构量变化时强制重录一帧 */
     liquidGlassRecordKey: List<Any?>,
-    liquidGlassMustRecord: () -> Boolean,
+    pageMustRecord: () -> Boolean,
     wallpaperImage: ImageBitmap?,
     /** 课表外观页编辑前的壁纸（退出前一直显示这一张） */
     originalWallpaperImage: ImageBitmap?,
@@ -234,6 +235,12 @@ internal fun CourseScheduleAppMainContent(
                 mainLayerRedraw()
             }
         }
+
+        // 整屏录制包含页间位移；横向切换的两张主页只录各自的局部内容。
+        val liquidGlassMustRecord: () -> Boolean = remember(pageMustRecord, mainTabPosition) {
+            { pageMustRecord() || mainTabPosition.isAnimating }
+        }
+        val homeMustRecord = if (mainTabSwipe != null) pageMustRecord else liquidGlassMustRecord
 
         // 无材质档：玻璃全关，内容层不挂采样层。
         fun pageContentLayer(backdrop: LayerBackdrop): Modifier =
@@ -303,9 +310,13 @@ internal fun CourseScheduleAppMainContent(
             else if (settingsBackgroundSnapshot != null) 0f
             else managePageBlurRadius.value
 
-        LaunchedEffect(mainTabPosition.currentPage, weekPageState.currentPage, todayPageState.currentPage) {
-            expandGeneration[0]++
-            expandedCardRequest = null
+        LaunchedEffect(mainTabPosition, weekPageState, todayPageState) {
+            snapshotFlow {
+                Triple(mainTabPosition.currentPage, weekPageState.currentPage, todayPageState.currentPage)
+            }.collect {
+                expandGeneration[0]++
+                expandedCardRequest = null
+            }
         }
         LaunchedEffect(expandedCardRequest == null) {
             // 展开时由浮层按形变进度逐帧推半径（见 onProgress）；这里只管
@@ -805,6 +816,14 @@ internal fun CourseScheduleAppMainContent(
                         }
 
                         Box(modifier = Modifier.fillMaxSize()) {
+                            // 页内内容与顶栏同速，但共享壁纸固定在窗口上，要让糊层自己跟踪横移。
+                            val barSampleTrack: () -> Float = remember(mainTabSwipe, showSharedWallpaperLayer) {
+                                if (mainTabSwipe == null || !showSharedWallpaperLayer) {
+                                    tabletNavExpandSampleTrack
+                                } else {
+                                    { tabletNavExpandSampleTrack() + mainTabSwipe.visual }
+                                }
+                            }
                             // 课表页与排班页共用顶栏参数，只有内容/主题/模式不同
                             @Composable
                             fun scheduleChrome(
@@ -813,6 +832,7 @@ internal fun CourseScheduleAppMainContent(
                                 shiftMode: Boolean,
                                 onCourseManage: () -> Unit,
                             ) = SchedulePageChrome(
+                                viewingWeek = currentViewingWeek,
                                 currentWeek = currentWeek,
                                 totalWeeks = totalWeeks,
                                 isHoliday = viewingIsHoliday,
@@ -838,9 +858,9 @@ internal fun CourseScheduleAppMainContent(
                                 isShiftMode = shiftMode,
                                 titleEndPadding = titleEndPadding,
                                 blurResampleKey = railBlurResampleEpoch.intValue,
-                                blurSampleTrack = tabletNavExpandSampleTrack,
+                                blurSampleTrack = barSampleTrack,
                                 contentRecordKey = liquidGlassRecordKey,
-                                contentMustRecord = liquidGlassMustRecord,
+                                contentMustRecord = if (shiftMode) liquidGlassMustRecord else homeMustRecord,
                             )
 
                             // 主 tab 只由底栏/侧栏点击切换，关闭手势翻页；方向与原生宿主/rail 一致。
@@ -981,9 +1001,9 @@ internal fun CourseScheduleAppMainContent(
                                                                 },
                                                                 titleEndPadding = titleEndPadding,
                                                                 blurResampleKey = railBlurResampleEpoch.intValue,
-                                                                blurSampleTrack = tabletNavExpandSampleTrack,
+                                                                blurSampleTrack = barSampleTrack,
                                                                 contentRecordKey = liquidGlassRecordKey,
-                                                                contentMustRecord = liquidGlassMustRecord,
+                                                                contentMustRecord = homeMustRecord,
                                                             ),
                                                         )
                                                     }
@@ -1718,7 +1738,7 @@ internal fun CourseScheduleAppMainContent(
                     val hapticFeedback = LocalHapticFeedback.current
                     LaunchedEffect(showJumpWeekDialog) {
                         if (showJumpWeekDialog) {
-                            jumpWeekTemp = weekPageState.currentPage + 1
+                            jumpWeekTemp = currentViewingWeek
                         }
                     }
                     OverlayDialog(

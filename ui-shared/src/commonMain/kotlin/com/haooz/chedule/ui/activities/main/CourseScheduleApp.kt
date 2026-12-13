@@ -264,7 +264,7 @@ fun CourseScheduleApp(
         settingsContentBackdrop = rememberLayerBackdrop()
         courseManageContentBackdrop = rememberLayerBackdrop()
         switchScheduleContentBackdrop = rememberLayerBackdrop()
-        mainContentBackdrop = rememberCombinedBackdrop(
+        val pageLayers = rememberCombinedBackdrop(
             wallpaperBackdrop,
             todayContentBackdrop,
             scheduleContentBackdrop,
@@ -273,6 +273,9 @@ fun CourseScheduleApp(
             courseManageContentBackdrop,
             switchScheduleContentBackdrop,
         )
+        mainContentBackdrop = remember(state, pageLayers) {
+            MainTabBackdrop(pageLayers) { mainTabPosition }
+        }
         // 「回到今日」按钮单独一层再进组合层（一层只能有一个录制点）。
         backToNowSampleBackdrop = rememberLayerBackdrop()
         // 宿主自绘底栏时 Compose 不画，摘掉底栏采样层以免空采样。
@@ -786,8 +789,14 @@ fun CourseScheduleApp(
                     scheme.tertiaryContainer,
                 )
             }
+            // 横移过程由固定采样端跟踪，等位置交接完成后再为落页补录。
+            val recordedTab = if (useVerticalMainPager || isShiftMode) {
+                mainTabPosition.currentPage
+            } else {
+                mainTabSwitchState.settledPage
+            }
             val liquidGlassRecordKey = remember(
-                mainTabPosition.currentPage,
+                recordedTab,
                 isShiftMode,
                 showCustomizePage,
                 showSwitchSchedule,
@@ -811,7 +820,7 @@ fun CourseScheduleApp(
                 wallpaperScale,
             ) {
                 listOf(
-                    mainTabPosition.currentPage, isShiftMode, showCustomizePage,
+                    recordedTab, isShiftMode, showCustomizePage,
                     showSwitchSchedule, isWindowCutoutActive, shortcutMenuVisible, isDraggingCard,
                     floatingCardVisible, dataVersion, agendaItems, currentWeek, totalWeeks,
                     currentCombinationIndex, effectiveIsDark, wallpaperBitmap,
@@ -826,12 +835,11 @@ fun CourseScheduleApp(
             val latestIsCustomizeExiting by rememberUpdatedState(isCustomizeExiting)
 
             // 采样层重录谓词：闭包自带比较状态，只能建一份
-            val liquidGlassMustRecord: () -> Boolean = remember(
+            val pageMustRecord: () -> Boolean = remember(
                 scheduleScrollState,
                 todayListScrollInProgress,
                 weekPageState,
                 todayPageState,
-                mainTabPosition,
             ) {
                 // 侧栏进度只在 draw 阶段读，不进组合
                 val navSampling = TabletNavSamplingTracker()
@@ -852,7 +860,6 @@ fun CourseScheduleApp(
                     scheduleScrollState.isScrollInProgress ||
                             todayListScrollInProgress.value ||
                             todayPageChanged ||
-                            mainTabPosition.isAnimating ||
                             navSampling.moved() ||
                             forceRail ||
                             epochBumped ||
@@ -920,7 +927,7 @@ fun CourseScheduleApp(
                         displayAppearance = displayAppearance,
                         chromeBackdrop = mainContentBackdrop,
                         liquidGlassRecordKey = liquidGlassRecordKey,
-                        liquidGlassMustRecord = liquidGlassMustRecord,
+                        pageMustRecord = pageMustRecord,
                         wallpaperImage = wallpaperBitmap,
                         originalWallpaperImage = originalWallpaperBitmap,
                         softGlassSurface = scheduleGlassSurface,

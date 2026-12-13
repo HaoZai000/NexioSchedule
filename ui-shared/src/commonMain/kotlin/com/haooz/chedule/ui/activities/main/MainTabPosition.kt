@@ -2,6 +2,19 @@ package com.haooz.chedule.ui.activities.main
 
 import androidx.compose.foundation.pager.PagerState
 import com.haooz.chedule.ui.components.PageSwitchState
+import com.haooz.softglass.backdrop.GlassBackdrop
+
+/** 固定底栏在 draw 期追踪页面坐标；纯平移不需要重新录制页内像素。 */
+internal class MainTabBackdrop(
+    private val pages: GlassBackdrop,
+    private val position: () -> MainTabPosition,
+) : GlassBackdrop by pages {
+    override val contentVersion: Int
+        get() {
+            val tab = position()
+            return pages.contentVersion * 31 + (tab.currentPage + tab.offsetFraction).toBits()
+        }
+}
 
 /** 主 tab 位置来源；口径与 [PagerState] 一致。 */
 interface MainTabPosition {
