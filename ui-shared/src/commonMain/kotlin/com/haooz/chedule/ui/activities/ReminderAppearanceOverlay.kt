@@ -1,6 +1,5 @@
 package com.haooz.chedule.ui.activities
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -75,8 +72,8 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.chedule.ui.utils.TransitionLayerImage
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.chedule.ui.utils.morphSnapshotBackground
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatIconButton
@@ -132,7 +129,7 @@ private const val PANEL_CORNER_DP = 34f
 private const val ENTRY_CORNER_DP = 20f
 
 /** 通知外观只是个小面板，形变按全屏基准提速，背景快照时长在路由侧同步换算。 */
-const val REMINDER_APPEARANCE_MORPH_SPEED = 1.25f
+const val REMINDER_APPEARANCE_MORPH_SPEED = 1.2f
 
 /** 「通知外观」浮层的宿主状态：页面写入入口与能力信息，浮层从中读取。 */
 @Stable
@@ -377,7 +374,10 @@ private fun MorphingPanel(
                 shape = ContinuousRoundedRectangle(radius.dp)
                 clip = true
             }
-            .background(panelColor)
+            .morphSnapshotBackground(
+                morph, host.entrySnapshot, panelColor, ContinuousRoundedRectangle(ENTRY_CORNER_DP.dp),
+                sourceBackground = NexioTheme.colorScheme.surfaceContainer,
+            )
             // 与 bottomsheet 同一道高光描边：圆角逐帧跟随形变，底部略提亮。
             .sheetRimHighlight(
                 isDark = isAppDarkTheme(),
@@ -398,24 +398,6 @@ private fun MorphingPanel(
                 indication = null,
             ) {},
     ) {
-        // 入口行快照：容器缩到行宽时，这块正好是一行大小。
-        host.entrySnapshot?.let { shot ->
-            val aspect = remember(shot, card, panelSize) {
-                if (card.height > 0f) panelSize.width / card.height else 0f
-            }
-            if (aspect > 0f) {
-                TransitionLayerImage(
-                    snapshot = shot,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .aspectRatio(aspect)
-                        .graphicsLayer { alpha = morph.state.value.snapshotAlpha },
-                    contentScale = ContentScale.Crop,
-                )
-            }
-        }
-
         // 高度变化走卡片标准弹簧，外层背景/裁切每帧跟随实际高度。
         Box(
             modifier = Modifier

@@ -12,7 +12,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,7 +92,6 @@ import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.chedule.ui.utils.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
-import com.haooz.chedule.ui.utils.TransitionLayerImage
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
@@ -101,6 +99,7 @@ import com.haooz.chedule.ui.utils.buildShareScheduleMap
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.loadScheduleThemeMode
+import com.haooz.chedule.ui.utils.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.saveScheduleThemeMode
 import com.haooz.nexioui.icon.NexioIcons
@@ -137,7 +136,6 @@ import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousCapsule
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1624,9 +1622,9 @@ private fun SettingsMorphOverlay(
         embedded = overlaidByRoute,
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
-        // 圆钮 → 整页：保持圆形不形变，
-        openCircleHold = 0.32f,
-        exitCircleHold = 0.24f,
+        // 圆钮 → 整页：保持段锁成胶囊
+        openHold = 0.16f,
+        exitHold = 0.2f,
     )
 
     Box(
@@ -1653,21 +1651,8 @@ private fun SettingsMorphOverlay(
                     translationY = s.translationY
                 }
                 .morphClip(morph)
-                .background(NexioTheme.colorScheme.background),
+                .morphSnapshotBackground(morph, cardSnapshot, NexioTheme.colorScheme.background, ContinuousCapsule()),
         ) {
-            // 源卡片快照：铺满页面宽，整页缩小后正好落在圆钮矩形上，随展开淡出
-            if (cardSnapshot != null) {
-                TransitionLayerImage(
-                    snapshot = cardSnapshot,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .clip(ContinuousRoundedRectangle(28.dp))
-                        .graphicsLayer { alpha = morph.state.value.snapshotAlpha },
-                    contentScale = ContentScale.FillWidth,
-                    alignment = Alignment.TopStart,
-                )
-            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()

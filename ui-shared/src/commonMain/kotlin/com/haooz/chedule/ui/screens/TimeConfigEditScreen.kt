@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -79,10 +78,10 @@ import com.haooz.chedule.ui.utils.NativeDocumentEditorChrome
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.NativeDocumentEditorEffect
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.chedule.ui.utils.TransitionLayerImage
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.chedule.ui.utils.morphSnapshotBackground
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -550,27 +549,13 @@ fun TimeConfigEditScreen(
                     translationY = s.translationY
                 }
                 .morphClip(morph)
-                .background(
-                    if (isFabCreation) NexioTheme.colorScheme.primary
-                    else NexioTheme.colorScheme.background
+                .morphSnapshotBackground(
+                    morph, cardSnapshot,
+                    background = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.background,
+                    sourceShape = ContinuousRoundedRectangle(cardStartCornerRadius.dp),
+                    sourceBackground = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.surfaceContainer,
                 )
         ) {
-            if (cardSnapshot != null) {
-                TransitionLayerImage(
-                    snapshot = cardSnapshot,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val s = morph.state.value
-                            shape = ContinuousRoundedRectangle((cardStartCornerRadius / s.scale).dp)
-                            clip = true
-                            alpha = s.snapshotAlpha
-                        },
-                    contentScale = ContentScale.FillWidth
-                )
-            }
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()

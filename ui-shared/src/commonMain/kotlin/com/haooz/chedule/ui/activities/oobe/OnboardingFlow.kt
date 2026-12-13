@@ -7,14 +7,11 @@ package com.haooz.chedule.ui.activities.oobe
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -28,9 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlurEffect
@@ -42,7 +37,6 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.ui.theme.AppNexioTheme
@@ -51,9 +45,9 @@ import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.chedule.ui.utils.TransitionLayerImage
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.freezeSource
+import com.haooz.chedule.ui.utils.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
@@ -66,9 +60,9 @@ import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.platform.isRenderEffectSupported
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.launch
 
 
@@ -428,28 +422,8 @@ private fun OobeSetupMorphLayer(
                 .morphClip(morph)
                 // 底色须不透明，否则透出下层语言页；用白色（起手帧压在白卡片上不闪浅蓝），
                 // 设置页内部再铺渐变 / 完成页流光。
-                .background(Color.White),
+                .morphSnapshotBackground(morph, source.snapshot, Color.White, ContinuousRoundedRectangle(source.cornerRadius)),
         ) {
-            // 源卡内容快照在形变开头顶着（snapshotAlpha 于 1/3 行程归零）；按原宽高比铺满页宽贴左上角，
-            // 收起时正好落回卡片原位。
-            source.snapshot?.let { snapshot ->
-                val aspect = remember(snapshot) {
-                    val w = snapshot.layer.size.width
-                    val h = snapshot.layer.size.height
-                    if (w > 0 && h > 0) w.toFloat() / h else 1f
-                }
-                TransitionLayerImage(
-                    snapshot = snapshot,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .aspectRatio(aspect)
-                        .clip(ContinuousRoundedRectangle(source.cornerRadius))
-                        .graphicsLayer { alpha = morph.state.value.snapshotAlpha },
-                    contentScale = ContentScale.FillBounds,
-                    alignment = Alignment.TopStart,
-                )
-            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()

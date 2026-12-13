@@ -47,12 +47,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,11 +75,11 @@ import com.haooz.chedule.ui.utils.NativeDocumentEditorChrome
 import com.haooz.chedule.ui.utils.NativeDocumentEditorEffect
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.chedule.ui.utils.TransitionLayerImage
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.chedule.ui.utils.morphSnapshotBackground
 import com.haooz.nexioui.button.Button
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
@@ -99,6 +99,7 @@ import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.smalltitle.SmallTitle
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
 import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
@@ -334,25 +335,11 @@ fun CourseEditScreen(
                     translationY = s.translationY
                 }
                 .morphClip(morph)
-                .background(NexioTheme.colorScheme.surface)
-                .background(cardColor.copy(alpha = cardAlpha))
-        ) {
-            if (cardSnapshot != null) {
-                TransitionLayerImage(
-                    snapshot = cardSnapshot,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val s = morph.state.value
-                            shape = ContinuousRoundedRectangle((18 / s.scale).dp)
-                            clip = true
-                            alpha = s.snapshotAlpha
-                        },
-                    contentScale = ContentScale.FillWidth
+                .morphSnapshotBackground(
+                    morph, cardSnapshot, cardColor.copy(alpha = cardAlpha).compositeOver(NexioTheme.colorScheme.surface),
+                    sourceShape = ContinuousRoundedRectangle(16.dp),
                 )
-            }
-
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1018,13 +1005,7 @@ private fun CourseGroupCard(
                     }
                 }
 
-                Spacer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(0.5.dp)
-                        .background(NexioTheme.colorScheme.onSurfaceVariantActions.copy(alpha = 0.07f))
-                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
                 Row(
                     modifier = Modifier

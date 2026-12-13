@@ -9,16 +9,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathHitTester
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -27,6 +37,9 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.haooz.nexioui.motion.MorphTransition
 import com.haooz.softglass.platform.isRenderEffectSupported
 
 /** 快照的源区域：指定了 [TransitionLayerSnapshot.bounds] 用 bounds，否则取整层尺寸。 */
@@ -79,6 +92,92 @@ class TransitionLayerSnapshot(
 suspend fun TransitionLayerSnapshot.freezeSource() {
     if (frozen != null) return
     frozen = runCatching { layer.toImageBitmap() }.getOrNull()
+}
+
+/** 源轮廓固定在快照坐标里，外层 morphClip 仍负责逐帧变化的可见边界。 */
+internal fun Modifier.morphSnapshotBackground(
+    morph: MorphTransition,
+    snapshot: TransitionLayerSnapshot?,
+    background: Color,
+    sourceShape: Shape,
+    sourceBackground: Color = background,
+): Modifier = drawWithCache {
+    val drawSource = snapshot?.let { morphSnapshotPainter(it, sourceShape) }
+    onDrawBehind {
+        val frame = morph.state.value
+        if (drawSource == null || frame.snapshotAlpha <= 0f) {
+            drawRect(background)
+        } else {
+            drawRect(sourceBackground)
+            drawSource(frame.clipBottom)
+            // 先铺暗卡再淡入目标底色，避免抗锯齿边缘透出亮底。
+            if (frame.snapshotAlpha < 1f) drawRect(background, alpha = 1f - frame.snapshotAlpha)
+        }
+    }
+}
+
+internal fun CacheDrawScope.morphSnapshotPainter(
+    snapshot: TransitionLayerSnapshot,
+    shape: Shape,
+): (DrawScope.(Float) -> Unit)? {
+    val source = sourceBoundsOf(snapshot)
+    if (source.isEmpty || size.isEmpty()) return null
+    val outline = shape.createOutline(source.size, layoutDirection, this)
+    val path = Path().apply { addOutline(outline) }
+    val factor = size.width / source.width
+    val mid = source.height / 2f
+    val edge = obtainGraphicsLayer()
+    val width = source.width.toInt().coerceAtLeast(1)
+    val frozen = snapshot.frozen
+    edge.record(size = IntSize(width, 1)) {
+        // 圆钮直接用圆方程，避免把圆弧转成二次曲线时引入采样误差。
+        val hit = when (outline) {
+            is Outline.Rounded -> outline.roundRect::contains
+            is Outline.Rectangle -> outline.rect::contains
+            is Outline.Generic -> PathHitTester(path)::contains
+        }
+        // 沿下轮廓走，每列取最后一个仍在路径内的像素。相邻同高列合并，直边只重放一次。
+        var row = source.height.toInt() - 1
+        var start = 0
+        fun emit(end: Int) {
+            if (start == end) return
+            if (frozen != null) {
+                drawImage(frozen, srcOffset = IntOffset(source.left.toInt() + start, source.top.toInt() + row),
+                    srcSize = IntSize(end - start, 1), dstOffset = IntOffset(start, 0), filterQuality = FilterQuality.None)
+            } else {
+                clipRect(left = start.toFloat(), right = end.toFloat()) {
+                    translate(-source.left, -source.top - row) { drawLayer(snapshot.layer) }
+                }
+            }
+            start = end
+        }
+        for (x in 0 until width) {
+            var y = row
+            while (y > mid.toInt() && !hit(Offset(x + 0.5f, y + 0.5f))) y--
+            while (y + 1 < source.height && hit(Offset(x + 0.5f, y + 1.5f))) y++
+            if (y != row) {
+                emit(x)
+                row = y
+            }
+        }
+        emit(width)
+    }
+    return { clipBottom ->
+        val bottom = clipBottom.coerceIn(0f, size.height) / factor
+        scale(factor, factor, pivot = Offset.Zero) {
+            clipRect(right = source.width, bottom = bottom) {
+                clipPath(path) {
+                    translate(-source.left, -source.top) { drawSnapshot(snapshot) }
+                }
+                // 只填下半部轮廓之外的区域；圆角从弧线上开始，直边从底边开始。
+                if (bottom > mid) clipPath(path, ClipOp.Difference) {
+                    translate(top = mid) {
+                        scale(1f, bottom - mid, pivot = Offset.Zero) { drawLayer(edge) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 按 [contentScale] / [alignment] 布局快照，不分配、不光栅化位图。 */
