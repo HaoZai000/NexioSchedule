@@ -369,15 +369,7 @@ fun ShiftScheduleScreen(
             )) {
             ScheduleTopBar(
                 visible = true,
-                pagerCurrentPage = pageState.currentPage,
-                currentWeek = c.currentWeek,
-                isHoliday = c.isHoliday,
-                dayRange = c.dayRange,
-                currentDayOfWeek = c.currentDayOfWeek,
-                isCurrentWeek = pageState.currentPage + 1 == c.currentWeek &&
-                    c.currentWeek in 1..c.totalWeeks,
-                weekDates = c.weekDates,
-                isReorganized = c.isReorganized,
+                chrome = c,
                 onOpenSwitchSchedule = c.onOpenSwitchSchedule,
                 onJumpWeek = c.onJumpWeek,
                 onEnterCustomize = c.onEnterCustomize,

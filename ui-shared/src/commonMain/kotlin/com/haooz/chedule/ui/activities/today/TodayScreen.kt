@@ -133,6 +133,7 @@ import com.haooz.chedule.ui.screens.CourseExpandRequest
 import com.haooz.chedule.ui.screens.ExpandAxisMode
 import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.theme.scheduleAccentColor
+import com.haooz.chedule.ui.utils.AgendaDateIndex
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.CourseCardCaptureRegistry
 import com.haooz.chedule.ui.utils.CourseCardSource
@@ -610,13 +611,13 @@ fun TodayScreen(
     // 当前页的列表状态：draw 期直接读，滚动时同步失效；不要用异步 tick（会晚一帧、看起来在跳）
     val currentListState = remember { mutableStateOf<LazyListState?>(null) }
     // 时间轴模式下滚动发生在时间轴自己的 ScrollState 上，玻璃采样信号也要认它
-    val currentTimelineScroll = remember { mutableStateOf<ScrollState?>(null) }
-    val baseGlassSignal: () -> Unit = remember(pageState, overScrollState, tabRedraw, settingsScrollBehavior) {
+    val sharedTimelineScroll = rememberScrollState()
+    val baseGlassSignal: () -> Unit = remember(pageState, overScrollState, tabRedraw, settingsScrollBehavior, sharedTimelineScroll) {
         {
             currentListState.value?.firstVisibleItemIndex
             currentListState.value?.firstVisibleItemScrollOffset
-            currentTimelineScroll.value?.value
-            currentTimelineScroll.value?.isScrollInProgress
+            sharedTimelineScroll.value
+            sharedTimelineScroll.isScrollInProgress
             // 标题折叠不走 LazyListState：heightOffset 与 edge.scrolledPx 才是这一段的位移来源
             settingsScrollBehavior?.state?.heightOffset
             settingsScrollBehavior?.edge?.scrolledPx
@@ -661,6 +662,21 @@ fun TodayScreen(
         mutableStateOf(localDateTimeAt(Clock.System.now().toEpochMilliseconds()))
     }
     val currentLocalDate = currentLocalDateTime.date
+    val agendaIndex = remember(agendaItems) { AgendaDateIndex(agendaItems) }
+    // 只缓存原始解析，不把智能周末过滤带给助手。三个常驻日页之外给借位和明日各留一格。
+    val resolveDay: (LocalDate) -> DayScheduleResolver.DayScheduleResolution = remember(
+        courses, dataVersion, classStartTime, totalWeeks, sectionTimes,
+        morningSections, afternoonSections, eveningSections, currentLocalDate,
+        holidayDataTick, holidayDataRevision, resolveRepository,
+    ) {
+        val recent = linkedMapOf<LocalDate, DayScheduleResolver.DayScheduleResolution>()
+        return@remember { date: LocalDate ->
+            recent.getOrPut(date) {
+                if (recent.size >= 5) recent.remove(recent.keys.first())
+                DayScheduleResolver.resolveDaySchedule(date = date, repository = resolveRepository)
+            }
+        }
+    }
     val nextDayReminder by settingsViewModel.nextDayReminder.collectAsState()
     val nextDayReminderHour by settingsViewModel.nextDayReminderHour.collectAsState()
     val nextDayReminderMinute by settingsViewModel.nextDayReminderMinute.collectAsState()
@@ -669,7 +685,7 @@ fun TodayScreen(
         (nextDayReminderHour * 60 + nextDayReminderMinute).coerceIn(0, 24 * 60 - 1)
     val earlyShowActive = nextDayReminder && earlyShowThresholdMinutes > 0 &&
         currentLocalDateTime.hour * 60 + currentLocalDateTime.minute >= earlyShowThresholdMinutes
-    val initialDaysOffset = pageState.currentPage - MAX_DATE_OFFSET
+    val initialDaysOffset = remember(pageState) { pageState.currentPage - MAX_DATE_OFFSET }
     val initialDate = currentLocalDate.plusDays(initialDaysOffset.toLong())
     var selectedDate by remember { mutableStateOf(initialDate) }
     var isToday by remember { mutableStateOf(initialDaysOffset == 0) }
@@ -764,10 +780,12 @@ fun TodayScreen(
     }
     // 形变期间藏掉源卡：宿主用宿主上报的 id，自建浮层用自己测量到的那批 id
     val expandedSourceId = (if (onCourseExpand == null) ownExpandedIds else expandedCourseIds).firstOrNull()
-    LaunchedEffect(pageState.currentPage) {
-        expandGeneration[0]++
-        ownExpandedIds = emptySet()
-        expandedCardRequest = null
+    LaunchedEffect(pageState) {
+        snapshotFlow { pageState.currentPage }.collect {
+            expandGeneration[0]++
+            ownExpandedIds = emptySet()
+            expandedCardRequest = null
+        }
     }
     var datePickerYear by remember { mutableIntStateOf(todayLocalDate().year) }
     var datePickerMonth by remember { mutableIntStateOf(todayLocalDate().month.number - 1) }
@@ -988,8 +1006,19 @@ fun TodayScreen(
         }
     ) { paddingValues ->
         val listScrollMemory = remember { ListScrollMemory() }
-        val sharedTimelineScroll = rememberScrollState()
         val timelinePlaced = remember { mutableStateOf(false) }
+        val isTimeline = scheduleViewMode == ScheduleViewMode.TIMELINE
+        // 时间轴各页共用同一份位移，不能让预组合的邻页重复上报。
+        if (isTimeline) {
+            LaunchedEffect(sharedTimelineScroll) {
+                snapshotFlow {
+                    sharedTimelineScroll.isScrollInProgress to sharedTimelineScroll.value
+                }.collect { (scrolling, offset) ->
+                    onListScrollInProgress(scrolling)
+                    onScrollYChanged(offset)
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -998,14 +1027,13 @@ fun TodayScreen(
                 state = pageState,
                 pageCount = MAX_DATE_OFFSET * 2,
                 beyondPageCount = 1,
+                windowAnchor = { pageState.settledPage },
                 modifier = Modifier.fillMaxSize(),
             ) { physicalPage ->
                 val page = jumpNeighbor?.resolve(physicalPage) ?: physicalPage
                 val pageDate = currentLocalDate.plusDays((page - MAX_DATE_OFFSET).toLong())
                 val isPageToday = pageDate == currentLocalDate
-                val pageAgenda = remember(agendaItems, pageDate) {
-                    agendaItems.filter { it.occursOn(pageDate) }
-                }
+                val pageAgenda = remember(agendaIndex, pageDate) { agendaIndex.on(pageDate) }
                 val agendaById = remember(pageAgenda) { pageAgenda.associateBy { it.id } }
                 val todayExams = remember(isPageToday, agendaById) {
                     if (isPageToday) agendaById.filterValues { it.exam != null } else emptyMap()
@@ -1060,22 +1088,27 @@ fun TodayScreen(
                 val pageListState = remember(page) {
                     LazyListState(listScrollMemory.index, listScrollMemory.offset)
                 }
-                    // 只让当前页改写采样信号：邻页组合时抢走指针，滚动中玻璃就采不到当前页
+                // 只让当前页改写采样信号：邻页组合时抢走指针，滚动中玻璃就采不到当前页
                 if (isActivePage) SideEffect { currentListState.value = pageListState }
-                SideEffect { currentTimelineScroll.value = sharedTimelineScroll }
-                // 顶栏材质判据只认当前页；邻页的位移与顶栏无关
-                LaunchedEffect(pageListState, page) {
-                    snapshotFlow {
-                        Triple(
-                            pageListState.isScrollInProgress,
-                            pageListState.firstVisibleItemIndex,
-                            pageListState.firstVisibleItemScrollOffset,
-                        )
-                    }.collect { (scrolling, index, offset) ->
-                        if (page == pageState.currentPage) {
+                if (!isTimeline && isActivePage) {
+                    LaunchedEffect(pageListState) {
+                        // 预组合的邻页可能停在旧位置，先对齐再监听，避免把旧位移报给顶栏。
+                        if (listScrollMemory.index != pageListState.firstVisibleItemIndex ||
+                            listScrollMemory.offset != pageListState.firstVisibleItemScrollOffset
+                        ) {
+                            pageListState.scrollToItem(listScrollMemory.index, listScrollMemory.offset)
+                        }
+                        snapshotFlow {
+                            Triple(
+                                pageListState.isScrollInProgress,
+                                pageListState.firstVisibleItemIndex,
+                                pageListState.firstVisibleItemScrollOffset,
+                            )
+                        }.collect { (scrolling, index, offset) ->
+                            if (page != pageState.currentPage) return@collect
                             onListScrollInProgress(scrolling)
                             onScrollYChanged(offset)
-                            // 只在真正滚动时记：静止时的发射带着邻页自己的旧值，写回去会盖掉当前位置
+                            // 短列表静止时可能被夹到末尾，不能覆盖跨日记忆。
                             if (scrolling) {
                                 listScrollMemory.index = index
                                 listScrollMemory.offset = offset
@@ -1083,99 +1116,45 @@ fun TodayScreen(
                         }
                     }
                 }
-                // 预组合的邻页建得比当前页早，读到的共享量可能已经过时；
-                // 翻到这一页时把位置对齐过去（首帧就是原位，不用等落位）
-                LaunchedEffect(page, isActivePage) {
-                    if (!isActivePage) return@LaunchedEffect
-                    val drifted = listScrollMemory.index != pageListState.firstVisibleItemIndex ||
-                        listScrollMemory.offset != pageListState.firstVisibleItemScrollOffset
-                    if (drifted) {
-                        pageListState.scrollToItem(
-                            listScrollMemory.index,
-                            listScrollMemory.offset,
-                        )
-                    }
-                }
-                LaunchedEffect(sharedTimelineScroll) {
-                    snapshotFlow {
-                        Pair(
-                            sharedTimelineScroll.isScrollInProgress,
-                            sharedTimelineScroll.value
-                        )
-                    }.collect { (scrolling, offset) ->
-                        onListScrollInProgress(scrolling)
-                        onScrollYChanged(offset)
-                    }
-                }
-                val holidayVersion = remember(
-                    dataVersion,
-                    classStartTime,
-                    holidayDataTick,
-                    holidayDataRevision,
-                    currentLocalDate,
-                ) {
-                    HolidayManager.getVersion()
-                }
-                // 与提醒/小部件同口径：假日前移除命中课程，末日仅保留命中课程，调休按映射查课
-                val pageResolution = remember(
-                    pageDate,
-                    courses,
-                    dataVersion,
-                    holidayVersion,
-                    classStartTime,
-                    totalWeeks,
-                    sectionTimes,
-                    morningSections,
-                    afternoonSections,
-                    eveningSections,
-                ) {
-                    DayScheduleResolver.resolveDaySchedule(
-                        date = pageDate,
-                        repository = resolveRepository,
-                    )
-                }
+                val pageResolution = remember(pageDate, resolveDay) { resolveDay(pageDate) }
                 val displayWeek = pageResolution.displayWeek
                 val pageCourses = remember(pageResolution, smartWeekend, dataVersion) {
-                    val dayRange =
-                        (1..5).toList() + settingsViewModel.getWeekendDaysForWeek(displayWeek)
-                            .filter { it in 6..7 }
-                    // 节假日仅在未启用末日课程例外时清空；调休补班允许覆盖智能周末隐藏
+                    // 按映射后的教学日判断；调休补班不受智能周末隐藏影响。
+                    val day = pageResolution.displayDayOfWeek
                     when {
                         pageResolution.isHolidayDate &&
                             !pageResolution.isHolidayEndCourseExclusionActive -> emptyList()
-                        pageResolution.isWorkSwap || pageResolution.displayDayOfWeek in dayRange ->
+                        pageResolution.courses.isEmpty() -> emptyList()
+                        pageResolution.isWorkSwap || day in 1..5 -> pageResolution.courses
+                        day in 6..7 && day in settingsViewModel.getWeekendDaysForWeek(displayWeek) ->
                             pageResolution.courses
                         else -> emptyList()
                     }
                 }
-                val listCards = remember(pageCourses, pageAgenda, displayWeek, sectionTimes, AppLanguage.resolved) {
-                    (pageCourses + pageAgenda.map { agenda ->
+                val cardsByPeriod: Map<Int, List<Course>> = if (isTimeline) emptyMap() else remember(
+                    pageCourses, pageAgenda, displayWeek, sectionTimes, AppLanguage.resolved,
+                    morningSections, afternoonSections,
+                ) {
+                    val cards = pageCourses + pageAgenda.map { agenda ->
                         agenda.toExpandCourse(displayWeek).copy(note = agenda.note)
-                    })
+                    }
+                    // 每张卡只算一次排序键，分区保留起止时间和 id 的顺序。
+                    cards.map { it to CourseTimeResolver.minuteRange(it, sectionTimes) }
                         .sortedWith(
-                            compareBy<Course> {
-                                CourseTimeResolver.minuteRange(it, sectionTimes)?.first
-                                    ?: Int.MAX_VALUE
-                            }.thenBy {
-                                CourseTimeResolver.minuteRange(it, sectionTimes)?.second
-                                    ?: Int.MAX_VALUE
-                            }.thenBy { it.id }
+                            compareBy(
+                                { it.second?.first ?: Int.MAX_VALUE },
+                                { it.second?.second ?: Int.MAX_VALUE },
+                                { it.first.id },
+                            )
+                        )
+                        .groupBy(
+                            keySelector = { it.first.periodIndex(sectionTimes, morningSections, afternoonSections) },
+                            valueTransform = { it.first },
                         )
                 }
-                val coursePeriods = remember(listCards, sectionTimes, morningSections, afternoonSections) {
-                    listCards.associateWith {
-                        it.periodIndex(sectionTimes, morningSections, afternoonSections)
-                    }
-                }
-                val morningCourses = remember(listCards, coursePeriods) {
-                    listCards.filter { coursePeriods[it] == Course.PERIOD_MORNING }
-                }
-                val afternoonCourses = remember(listCards, coursePeriods) {
-                    listCards.filter { coursePeriods[it] == Course.PERIOD_AFTERNOON }
-                }
-                val eveningCourses = remember(listCards, coursePeriods) {
-                    listCards.filter { coursePeriods[it] == Course.PERIOD_EVENING }
-                }
+                val morningCourses = cardsByPeriod[Course.PERIOD_MORNING].orEmpty()
+                val afternoonCourses = cardsByPeriod[Course.PERIOD_AFTERNOON].orEmpty()
+                val eveningCourses = cardsByPeriod[Course.PERIOD_EVENING].orEmpty()
                 // 点列表里的卡：日程走日程展开（详情卡带日期徽标与竖条），普通课照旧
                 val openListCard: (Course, Rect, Int) -> Unit = { card, anchor, week ->
                     val item = agendaById[card.id]
@@ -1183,22 +1162,16 @@ fun TodayScreen(
                     else expandTodayCourse(card, anchor, week)
                 }
                 // 冲突按全天一起判定；上午 / 下午 / 晚上只决定展示顺序，不参与判定
-                val todayConflicts = remember(pageCourses, sectionTimes) {
-                    buildTodayConflictInfo(pageCourses, sectionTimes)
+                val todayConflicts: Map<String, TodayConflictInfo> = if (isTimeline || pageCourses.size < 2) {
+                    emptyMap()
+                } else {
+                    remember(pageCourses, sectionTimes) {
+                        buildTodayConflictInfo(pageCourses, sectionTimes)
+                    }
                 }
 
-                val tomorrowCourses = remember(
-                    isPageToday, pageDate, courses, dataVersion, holidayVersion, classStartTime,
-                    totalWeeks, sectionTimes, morningSections, afternoonSections, eveningSections,
-                ) {
-                    if (!isPageToday) emptyList()
-                    else {
-                        // 原 forTomorrow = true 就是「今天 + 1 天」
-                        val tomorrow = todayLocalDate().plusDays(1)
-                        DayScheduleResolver
-                            .resolveDaySchedule(date = tomorrow, repository = resolveRepository)
-                            .courses
-                    }
+                val tomorrowCourses = remember(isPageToday, pageDate, resolveDay) {
+                    if (isPageToday) resolveDay(pageDate.plusDays(1)).courses else emptyList()
                 }
 
                 if (isTablet) {

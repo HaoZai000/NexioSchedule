@@ -777,13 +777,10 @@ class CourseScheduleAppState {
      */
     var pendingViewingWeek by mutableIntStateOf(0)
 
-    // 基线必须用 currentPage：手动翻页过半页标题/日期行就该跟着换
+    // 点选时直接显示目标周；手势过半跟随当前页，借位期间也只暴露该页实际展示的周。
     val currentViewingWeek: Int
-        get() {
-            val live = weekPageState.currentPage + 1
-            val target = pendingViewingWeek
-            return if (target >= 1 && target != live) target else live
-        }
+        get() = pendingViewingWeek.takeIf { it >= 1 }
+            ?: (weekJumpNeighbor.resolve(weekPageState.currentPage) + 1)
 
     val viewingIsHoliday get() =
         ScheduleWeekContent.isHoliday(currentViewingWeek, totalWeeks, weeksWithContent)
@@ -1174,7 +1171,7 @@ class CourseScheduleAppState {
     /**
      * 程序化跳周（回本周 / 跳周对话框）：**立刻**把「当前周」指向目标周，再滑过去
      *
-     * 正常结束保持覆盖，等 `settledPage` 追上后由外壳的 LaunchedEffect 撤掉；
+     * 正常结束保持覆盖，等 `currentPage` 追上后由外壳的 LaunchedEffect 撤掉；
      * 被打断（用户反向滑 / 抢占）立即撤掉，标题回到真实页。
      */
     suspend fun jumpToWeek(targetWeek: Int) {

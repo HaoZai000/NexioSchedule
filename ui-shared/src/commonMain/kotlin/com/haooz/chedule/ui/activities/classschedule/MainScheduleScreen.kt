@@ -115,6 +115,7 @@ import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.screens.buildExpandCardChain
 import com.haooz.chedule.ui.screens.toExpandCourse
+import com.haooz.chedule.ui.utils.AgendaDateIndex
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.cardLayerItem
@@ -127,7 +128,6 @@ import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
-import com.haooz.chedule.viewmodel.hasExamOn
 import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.overscroll.OverScrollState
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -426,7 +426,7 @@ fun MainScheduleScreen(
 
     val allDays = remember { (1..7).toList() }
     val coursesByDay = remember(courses) {
-        allDays.associateWith { dayOfWeek -> courses.filter { it.dayOfWeek == dayOfWeek } }
+        courses.groupBy { it.dayOfWeek }
     }
 
     val scheduleRepository = remember { CourseRepository.getInstance() }
@@ -518,7 +518,6 @@ fun MainScheduleScreen(
         WeekDataCache(
             totalWeeks = totalWeeks,
             days = allDays,
-            allCourses = courses,
             coursesByDay = coursesByDay,
             showNonCurrentWeek = showNonCurrentWeek,
             smartWeekend = smartWeekend,
@@ -679,6 +678,8 @@ fun MainScheduleScreen(
         val bounceState = remember { WallpaperBounceState() }
         WallpaperBounceBack(bounceState, minWallpaperScale, onWallpaperScaleChange)
 
+        val agendaItems by viewModel.agendaItems.collectAsState()
+        val agendaIndex = remember(agendaItems) { AgendaDateIndex(agendaItems) }
         WeekPagerHost(
             state = pageState,
             pageCount = totalWeeks,
@@ -704,6 +705,7 @@ fun MainScheduleScreen(
                 jumpNeighbor = jumpNeighbor,
                 pageState = pageState,
                 viewModel = viewModel,
+                agendaIndex = agendaIndex,
                 weekData = weekData,
                 currentWeek = currentWeek,
                 config = pageConfig,
@@ -834,15 +836,7 @@ fun MainScheduleScreen(
                     onMainTabSwipeEnd = onMainTabSwipeEnd,
                     scheduleViewMode = scheduleViewMode,
                     onScheduleViewModeChange = onScheduleViewModeChange,
-                    pagerCurrentPage = pageState.currentPage,
-                    currentWeek = c.currentWeek,
-                    isHoliday = c.isHoliday,
-                    dayRange = c.dayRange,
-                    currentDayOfWeek = c.currentDayOfWeek,
-                    isCurrentWeek = pageState.currentPage + 1 == c.currentWeek &&
-                        c.currentWeek in 1..c.totalWeeks,
-                    weekDates = c.weekDates,
-                    isReorganized = c.isReorganized,
+                    chrome = c,
                     onOpenSwitchSchedule = c.onOpenSwitchSchedule,
                     onJumpWeek = c.onJumpWeek,
                     onEnterCustomize = c.onEnterCustomize,
@@ -948,7 +942,6 @@ private data class DaySchedule(
 private class WeekDataCache(
     private val totalWeeks: Int,
     private val days: List<Int>,
-    private val allCourses: List<Course>,
     private val coursesByDay: Map<Int, List<Course>>,
     private val showNonCurrentWeek: Boolean,
     private val smartWeekend: Boolean,
@@ -969,10 +962,10 @@ private class WeekDataCache(
     private val weekendCache = HashMap<Int, Set<Int>>(totalWeeks)
 
     /** 考试在周末课程缓存之外合并，修改日程不用重新解析课程与调休。 */
-    fun dayRange(week: Int, agendaItems: List<AgendaItem>): List<Int> {
+    fun dayRange(week: Int, agendaIndex: AgendaDateIndex): List<Int> {
         val weekends = weekendDays(week)
         return (1..5).toList() + (6..7).filter { day ->
-            day in weekends || agendaItems.hasExamOn(dateForPosition(week, day))
+            day in weekends || agendaIndex.hasExamOn(dateForPosition(week, day))
         }
     }
 
@@ -1072,7 +1065,7 @@ private class WeekDataCache(
             val hasWorkSwap = dateString?.let {
                 workswapIndex[it]?.let { swap -> followPositionFor(swap) != null }
             } == true
-            return allCourses.any { it.dayOfWeek == calendarDay && it.isActiveInWeek(week) } ||
+            return coursesByDay[calendarDay].orEmpty().any { it.isActiveInWeek(week) } ||
                 hasWorkSwap
         }
         buildSet {
@@ -1147,6 +1140,7 @@ private fun ScheduleWeekPage(
     jumpNeighbor: PagerJumpNeighbor?,
     pageState: PageSwitchState,
     viewModel: CourseViewModel,
+    agendaIndex: AgendaDateIndex,
     weekData: WeekDataCache,
     currentWeek: Int,
     config: WeekPageConfig,
@@ -1181,8 +1175,7 @@ private fun ScheduleWeekPage(
     val borrowedPage = jumpNeighbor?.isBorrowed(physicalPage) == true
 
     CompositionLocalProvider(LocalTextMotionInstant provides borrowedPage) {
-        val agendaItems by viewModel.agendaItems.collectAsState()
-        val dayRange = remember(weekData, week, agendaItems) { weekData.dayRange(week, agendaItems) }
+        val dayRange = remember(weekData, week, agendaIndex) { weekData.dayRange(week, agendaIndex) }
         // 屏外页的玻璃不必逐帧重采样：只有 ±1 页可能被拖进视野。距离按物理页算，
         // 借位页（换数据但位置相邻）仍要跟手。引用必须稳定，否则玻璃节点会重录采样。
         val pageGlassRedraw = remember(physicalPage, glassRedrawSignal) {
@@ -1209,7 +1202,7 @@ private fun ScheduleWeekPage(
                         page = page,
                         week = week,
                         dayRange = dayRange,
-                        agendaItems = agendaItems,
+                        agendaIndex = agendaIndex,
                         weekData = weekData,
                         config = config,
                         currentWeek = currentWeek,
@@ -1230,7 +1223,7 @@ private fun ScheduleWeekPage(
                         page = page,
                         week = week,
                         dayRange = dayRange,
-                        agendaItems = agendaItems,
+                        agendaIndex = agendaIndex,
                         weekData = weekData,
                         config = config,
                         currentWeek = currentWeek,
@@ -1266,7 +1259,7 @@ private fun TimelineWeekPage(
     page: Int,
     week: Int,
     dayRange: List<Int>,
-    agendaItems: List<AgendaItem>,
+    agendaIndex: AgendaDateIndex,
     weekData: WeekDataCache,
     config: WeekPageConfig,
     currentWeek: Int,
@@ -1286,11 +1279,11 @@ private fun TimelineWeekPage(
     // 空白处点出的待添加槽位（只在本页有效）
     var pendingAdd by remember(page) { mutableStateOf<TimelinePendingAdd?>(null) }
     // 教学周重组把整列摘掉的那几天：拖拽能命中但落不进去（与网格 blockedColumns 同口径）
-    val blockedTimelineColumns = remember(week, dayRange) {
+    val blockedTimelineColumns = remember(week, dayRange, dateForTeachingPosition) {
         dayRange.filter { dateForTeachingPosition(week, it) == null }.toSet()
     }
     // 列表身份要稳定：TimelineWeekGrid 按 days 内容做 remember，每次重组新建会重复布局
-    val timelineDays = remember(dayRange, weekData, week, agendaItems) {
+    val timelineDays = remember(dayRange, weekData, week, agendaIndex) {
         dayRange.map { day ->
             val info = weekData.day(week, day)
             // 日程按真实日期匹配（含重复规则铺到这一天的）：调休列显示的是别的星期的课，但它的日期就是那一格的日子
@@ -1300,7 +1293,7 @@ private fun TimelineWeekPage(
                 displayWeek = info?.displayWeek ?: week,
                 displayDay = info?.displayDay ?: day,
                 courses = info?.courses.orEmpty(),
-                agenda = date?.let { d -> agendaItems.filter { it.occursOn(d) } }.orEmpty(),
+                agenda = date?.let(agendaIndex::on).orEmpty(),
                 cancelledIds = info?.cancelledCourseIds.orEmpty(),
                 exemptIds = info?.exemptCourseIds.orEmpty(),
                 isHoliday = info?.isHoliday ?: false,
@@ -1427,7 +1420,7 @@ private fun WeekGridPage(
     page: Int,
     week: Int,
     dayRange: List<Int>,
-    agendaItems: List<AgendaItem>,
+    agendaIndex: AgendaDateIndex,
     weekData: WeekDataCache,
     config: WeekPageConfig,
     currentWeek: Int,
@@ -1482,11 +1475,6 @@ private fun WeekGridPage(
         Box(modifier = Modifier.fillMaxWidth()) {
             val dayBoundsArray = remember { arrayOfNulls<FloatArray>(8) }
             var lastDayBoundsVersion by remember { mutableIntStateOf(0) }
-            LaunchedEffect(Unit) {
-                snapshotFlow { scrollInProgress.value }.collect { scrolling ->
-                    if (!scrolling) lastDayBoundsVersion++
-                }
-            }
 
             // 用当前（实时写入的）dayBounds 数组拼几何；长按瞬间同步推一次
             fun buildGridGeometry(): ScheduleGridGeometry {
@@ -1737,10 +1725,8 @@ private fun WeekGridPage(
                     val addWeekForCol = if (isWorkSwap) displayWeekForDay else -1
 
                     // 当天日程按真实日期匹配（调休列显示别的星期的课，日程跟这一格的日期）
-                    val dayAgenda = remember(dayOfWeek, week, agendaItems, dateForTeachingPosition) {
-                        dateForTeachingPosition(week, dayOfWeek)
-                            ?.let { date -> agendaItems.filter { it.occursOn(date) } }
-                            .orEmpty()
+                    val dayAgenda = remember(dayOfWeek, week, agendaIndex, dateForTeachingPosition) {
+                        dateForTeachingPosition(week, dayOfWeek)?.let(agendaIndex::on).orEmpty()
                     }
                     val stableOnCourseClick: (Course, Rect) -> Unit = remember(
                         onCourseExpand, dayInfo, dayAgenda, displayWeekForDay,
@@ -1940,12 +1926,12 @@ private fun WeekGridPage(
                     }
                 }
             }
-            // 翻周停下后补推一次几何：SideEffect 只在组合重跑时推，落点会用到上一页周次
-            LaunchedEffect(Unit) {
-                snapshotFlow { pageState.isAnimating }.collect { animating ->
-                    if (!animating && page == pageState.currentPage) {
-                        onGridGeometryChange(buildGridGeometry())
-                    }
+            // 只让落点页在停滑后补推最新几何，屏外页不再订阅纵向滚动。
+            LaunchedEffect(pageState, page, scrollInProgress) {
+                snapshotFlow {
+                    page == pageState.currentPage && !pageState.isAnimating && !scrollInProgress.value
+                }.collect { ready ->
+                    if (ready) pushFreshGeometry()
                 }
             }
 
@@ -2286,8 +2272,7 @@ private fun WeekPagerHost(
             // 兜底：窗口必须覆盖当前页（各级 beyond 都留了一页余量），跨多页时直接跳到落点
             val effectiveBeyond = if (snapshot.animating) maxOf(snapshot.beyond, 1) else snapshot.beyond
             val lagLimit = (effectiveBeyond - 1).coerceAtLeast(0)
-            while (snapshot.currentPage - anchorPage > lagLimit) anchorPage++
-            while (anchorPage - snapshot.currentPage > lagLimit) anchorPage--
+            anchorPage = anchorPage.coerceIn(snapshot.currentPage - lagLimit, snapshot.currentPage + lagLimit)
 
             if (snapshot.animating) return@collectLatest
             // 停稳后先等一拍再换锚点：邻页预组合不再落在收尾动画帧上

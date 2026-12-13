@@ -109,9 +109,10 @@ fun scheduleContentTopPadding(statusBarHeight: Dp, verticalBarEdge: Boolean): Dp
 /**
  * 课表 / 排班页顶栏的宿主注入数据。
  *
- * 翻周位置、当前周等直接读页面内的 PageSwitchState，这里只传外部动作与周数据。
+ * 周数、日期和今日高亮统一以 [viewingWeek] 为准，不能把跨周动画借用的物理页号当作周数。
  */
 class SchedulePageChrome(
+    val viewingWeek: Int,
     val currentWeek: Int,
     val totalWeeks: Int,
     val isHoliday: Boolean,
@@ -142,14 +143,7 @@ class SchedulePageChrome(
 @Composable
 fun ScheduleTopBar(
     visible: Boolean,
-    pagerCurrentPage: Int,
-    currentWeek: Int,
-    isHoliday: Boolean,
-    dayRange: List<Int>,
-    currentDayOfWeek: Int,
-    isCurrentWeek: Boolean,
-    weekDates: List<LocalDate>,
-    isReorganized: Boolean,
+    chrome: SchedulePageChrome,
     onOpenSwitchSchedule: () -> Unit,
     onJumpWeek: () -> Unit = {},
     onEnterCustomize: () -> Unit = {},
@@ -183,9 +177,9 @@ fun ScheduleTopBar(
     val nativeBarInset = (LocalHostNavigation.current?.topBarInset ?: 0.0).dp
 
     val titleText = when {
-        isHoliday -> SchedStr.onBreak()
-        currentWeek < 1 -> SchedStr.semesterNotStarted()
-        else -> CommonStr.weekN(pagerCurrentPage + 1)
+        chrome.isHoliday -> SchedStr.onBreak()
+        chrome.currentWeek < 1 -> SchedStr.semesterNotStarted()
+        else -> CommonStr.weekN(chrome.viewingWeek)
     }
 
     // 竖排 tab bar 形态（折叠屏折叠态）：屏幕顶部没有状态栏，走另一套几何
@@ -327,11 +321,11 @@ fun ScheduleTopBar(
                 )
             }
             DayOfWeekRow(
-                dayRange = dayRange,
-                currentDayOfWeek = currentDayOfWeek,
-                isCurrentWeek = isCurrentWeek,
-                weekDates = weekDates,
-                isReorganized = isReorganized,
+                dayRange = chrome.dayRange,
+                currentDayOfWeek = chrome.currentDayOfWeek,
+                isCurrentWeek = chrome.viewingWeek == chrome.currentWeek && chrome.currentWeek in 1..chrome.totalWeeks,
+                weekDates = chrome.weekDates,
+                isReorganized = chrome.isReorganized,
                 isTablet = isTablet,
                 contentEndPadding = titleEndPadding,
                 modifier = Modifier.dayOfWeekTopPadding(statusBarHeight, noTopStatusBar, scrollBehavior),
