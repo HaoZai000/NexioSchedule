@@ -810,10 +810,13 @@ private fun BasicSettingsCard(
         containerColor = Color.Transparent,
         selectedContainerColor = Color.Transparent,
     )
-    // 与设置页同口径：玻璃能力不完整（Android < 33）时档位锁进无材质
-    val materialLocked = !AppMaterialSettings.isGlassCapable()
-    val effectiveMaterialLevel =
-        if (materialLocked) AppMaterialSettings.NONE else state.materialLevel
+    val softTierAvailable = AppMaterialSettings.isGlassCapable()
+    val materialLocked = !AppMaterialSettings.isMaterialSelectable()
+    val effectiveMaterialLevel = when {
+        materialLocked -> AppMaterialSettings.NONE
+        AppMaterialSettings.isLevelCapable(state.materialLevel) -> state.materialLevel
+        else -> AppMaterialSettings.level
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -850,9 +853,9 @@ private fun BasicSettingsCard(
                             )
                         )
                     } else {
-                        // 与设置页同构：玻璃两档收进二级，平衡 / 无材质直接平铺
-                        listOf(
-                            DropdownItem(
+                        // 与设置页同构：玻璃两档收进二级（缺着色时不出现），平衡 / 无材质直接平铺
+                        listOfNotNull(
+                            if (softTierAvailable) DropdownItem(
                                 text = PreferenceStr.glassTexture(),
                                 summary = listOf(
                                     AppMaterialSettings.BEST,
@@ -869,7 +872,7 @@ private fun BasicSettingsCard(
                                         onClick = { selectAppMaterial(value) },
                                     )
                                 },
-                            ),
+                            ) else null,
                             DropdownItem(
                                 text = AppMaterialSettings.labelOf(AppMaterialSettings.BALANCED),
                                 selected = effectiveMaterialLevel == AppMaterialSettings.BALANCED,
@@ -885,8 +888,12 @@ private fun BasicSettingsCard(
                 )
                 OptionDropdownMenu(
                     title = PreferenceStr.appMaterialEffect(),
-                    // summary 为空时自动显示当前选中档位；锁定态给出原因
-                    summary = if (materialLocked) PreferenceStr.materialLockedSummary() else null,
+                    // summary 为空时自动显示当前选中档位；锁定 / 仅磨砂可用时给出原因
+                    summary = when {
+                        materialLocked -> PreferenceStr.materialLockedSummary()
+                        !softTierAvailable -> PreferenceStr.materialFrostedOnlySummary()
+                        else -> null
+                    },
                     entry = appMaterialEntry,
                     collapseOnSelection = true,
                     renderInRootScaffold = false,

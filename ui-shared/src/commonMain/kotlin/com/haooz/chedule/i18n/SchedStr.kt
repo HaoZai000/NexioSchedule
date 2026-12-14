@@ -58,6 +58,8 @@ object SchedStr {
     val cardRim = L("高光描边", "Rim highlight", "高光描邊", "高光描邊", "ハイライトの輪郭")
     val noMaterial = L("无材质", "No Material", "無材質", "無材質", "マテリアルなし")
     val wallpaperRequired = L("需设置壁纸", "Wallpaper required", "需設定桌布", "需設定壁紙", "壁紙の設定が必要です")
+    // 卡片玻璃要 AGSL 着色；Android 12 / 12L 只有模糊，卡片退纯色
+    val cardGlassUnsupported = L("当前系统版本卡片不支持玻璃", "Glass cards need Android 13 or later", "當前系統版本卡片不支援玻璃", "當前系統版本卡片不支持玻璃", "この OS バージョンではカードのガラスは使えません")
     val courseCardHeight = L("课程卡片高度", "Course card height", "課程卡片高度", "課程卡片高度", "授業カードの高さ")
     val courseCardCornerRadius = L("课程卡片圆角", "Course card corner radius", "課程卡片圓角", "課程卡片圓角", "授業カードの角丸")
     val cardContentAlignment = L("卡片内容对齐方式", "Card content alignment", "卡片內容對齊方式", "卡片內容對齊方式", "カード内容の整列方法")

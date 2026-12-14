@@ -239,9 +239,14 @@ internal fun EffectSheetContent(
     val config = draft.config
     // 采样层指纹：滑杆、开关、下拉选择与壁纸/材质态都会改像素
     ReportSheetContentRecordKey(listOf(config, hasWallpaper, materialNone, themeMode))
-    val cardTuningEnabled = hasWallpaper && !materialNone
-    val cardTuningDisabledText =
-        if (materialNone) SchedStr.noMaterial() else SchedStr.wallpaperRequired()
+    // 卡片玻璃要 AGSL 画壁纸采样面：Android 12 / 12L（只有模糊）上滑杆无效果，直接置灰
+    val cardsGlassOn = com.haooz.chedule.ui.utils.AppMaterialSettings.isCardGlassAvailable()
+    val cardTuningEnabled = hasWallpaper && cardsGlassOn
+    val cardTuningDisabledText = when {
+        materialNone -> SchedStr.noMaterial()
+        !cardsGlassOn -> SchedStr.cardGlassUnsupported()
+        else -> SchedStr.wallpaperRequired()
+    }
 
     SheetCard {
         val themeEntry = if (hasWallpaper) {

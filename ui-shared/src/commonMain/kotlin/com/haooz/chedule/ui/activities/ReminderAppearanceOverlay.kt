@@ -129,7 +129,7 @@ private const val PANEL_CORNER_DP = 34f
 private const val ENTRY_CORNER_DP = 20f
 
 /** 通知外观只是个小面板，形变按全屏基准提速，背景快照时长在路由侧同步换算。 */
-const val REMINDER_APPEARANCE_MORPH_SPEED = 1.2f
+const val REMINDER_APPEARANCE_MORPH_SPEED = 1.12f
 
 /** 「通知外观」浮层的宿主状态：页面写入入口与能力信息，浮层从中读取。 */
 @Stable

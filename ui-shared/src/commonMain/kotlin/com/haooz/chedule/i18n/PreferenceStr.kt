@@ -19,7 +19,10 @@ object PreferenceStr {
     val monetColorUnavailable = L("需要 Android 12 及以上版本", "Requires Android 12 or later", "需要 Android 12 及以上版本", "需要 Android 12 及以上版本", "Android 12 以降が必要です")
     val appMaterialEffect = L("应用材质效果", "App Material Effects", "應用材質效果", "應用材質效果", "アプリのマテリアル効果")
     val materialLockedSummary =
-        L("当前系统版本不支持玻璃效果，已锁定为无材质", "Glass effects are not supported on this system version; locked to None", "當前系統版本不支援玻璃效果，已鎖定為無材質", "當前系統版本不支持玻璃效果，已鎖定為無材質", "この OS バージョンではガラス効果はサポートされていません。なしに固定しました")
+        L("当前系统版本不支持其他效果", "Other effects are not supported on this system version", "當前系統版本不支援其他效果", "當前系統版本不支持其他效果", "この OS バージョンでは他の効果はサポートされていません")
+    // 只有清透磨砂可用（Android 12 / 12L：有 RenderEffect 模糊，没有 AGSL 着色）
+    val materialFrostedOnlySummary =
+        L("当前系统版本仅支持清透磨砂", "Only Frosted Glass is supported on this system version", "當前系統版本僅支援清透磨砂", "當前系統版本僅支持清透磨砂", "この OS バージョンではクリアなフロストのみ利用できます")
     // 玻璃两档（柔光 / 液态）共用的二级菜单标题
     val glassTexture = L("玻璃质感", "Glass", "玻璃質感", "玻璃質感", "ガラス")
     // 顶栏渐进模糊的两种实现：默认样式走 AGSL 逐像素渐变，COUI 样式走两遍可变半径高斯

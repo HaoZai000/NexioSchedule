@@ -256,7 +256,7 @@ internal fun buildExpandCardChain(
 // ── 时长与常量 ───────────────────────────────────────────────────────
 
 /** 整段开合统一变速，保留原曲线和弹簧越界幅度。 */
-private const val ExpandSpeed = 1.2f
+private const val ExpandSpeed = 1.12f
 private const val ExitStaggerMs = 28
 
 /**
@@ -469,6 +469,9 @@ internal fun CourseExpandOverlay(
         handoffFroms = emptyMap()
         if (!closing) {
             addAfterClose = null
+            // 首帧留给初始化：浮层挂载后的测量、采样层与源卡快照先在起点位姿上屏，
+            // 不消费这一帧进度；等它过去再起时钟，动画就不会跑在还没就绪的画面上。
+            withFrameNanos { }
             withFrameNanos { }
             clock.open()
         } else {

@@ -25,10 +25,15 @@ import com.haooz.nexioui.material.NexioMaterialLevel
  * COUI 样式（false）走两遍可变半径高斯。液态档共用几何与边光，折射换位移场、调色走 liquidClear，
  * 模糊降一档（见 [GlassMaterialLevel.LIQUID]）。
  *
- * 玻璃由「模糊」与「着色」两段能力组成：RenderEffect 负责模糊，softglass 运行时 shader 负责
- * 着色 / 折射。缺任一段都会让玻璃只画模糊不画底色（透明），因此 [normalize] 在
- * `isGlassCapable()` 为 false 时一律锁无材质档，[isNoneTier] / [glassEffectsEnabled]
- * 及所有调用方都拿到一致的降级结果。
+ * 玻璃由「模糊」与「着色」两段能力组成：RenderEffect 负责模糊（API ≥ 31），softglass 运行时
+ * AGSL shader 负责着色 / 折射（API ≥ 33）。门槛按档判定，不做一刀切：
+ *
+ * - 柔光 / 液态：折射、边光、玻璃体都靠 AGSL → 两段能力缺一不可（[isGlassCapable]）；
+ * - 清透磨砂：折射与边光已关（见 `GlassMaterialLevel.FROSTED`），只剩「模糊 + 磨砂膜」，
+ *   缺着色时 blur 照常合成、底色由组件自己的表面色块顶住 → 只要模糊（[isFrostedCapable]）；
+ * - 课程卡：壁纸采样面恒由 AGSL 绘制，缺着色直接没有玻璃 → 单独判 [isCardGlassAvailable]。
+ *
+ * [normalize] 按档降级：柔光 / 液态缺着色落到清透磨砂，连模糊都没有才落到无材质。
  */
 object AppMaterialSettings {
 
@@ -56,16 +61,40 @@ object AppMaterialSettings {
     fun glassLevel(): GlassMaterialLevel = materialLevel()
 
     /**
-     * 本机是否具备玻璃渲染能力：模糊（RenderEffect，Android API ≥ 31）与
-     * 着色 / 折射（softglass 运行时 shader，Android API ≥ 33）缺一不可。
+     * 柔光 / 液态两档的玻璃渲染能力：模糊（RenderEffect，Android API ≥ 31）与
+     * 着色 / 折射（softglass 运行时 AGSL shader，Android API ≥ 33）缺一不可。
      *
-     * 只有模糊没有着色时玻璃会被画成「只有模糊、没有底色」的透明块，
-     * 所以能力不足一律按无材质处理，而不是部分降级。
+     * 这两档的折射、边光、玻璃体都由着色器画；缺着色会只剩一块没有折射的膜，
+     * 与档位名不符，所以按不完整处理。清透磨砂的门槛见 [isFrostedCapable]。
      */
-    fun isGlassCapable(): Boolean = isRenderEffectSupported() && isSoftGlassShaderAvailable()
+    fun isGlassCapable(): Boolean = isFrostedCapable() && isSoftGlassShaderAvailable()
 
-    /** 档位是否可切换：平台未锁定且本机具备玻璃渲染能力。 */
-    fun isMaterialSelectable(): Boolean = lockedLevel == null && isGlassCapable()
+    /**
+     * 清透磨砂档的能力门槛：只要 RenderEffect 模糊（Android API ≥ 31）。
+     *
+     * 磨砂档已关闭折射与边光，着色器缺席时浮层的 blur 照常合成、底色由组件自己的表面色块顶住，
+     * 观感就是「模糊 + 磨砂膜」；唯一退让是课程卡没有壁纸采样面（见 [isCardGlassAvailable]）。
+     */
+    fun isFrostedCapable(): Boolean = isRenderEffectSupported()
+
+    /**
+     * 课程卡能否挂玻璃：卡片的壁纸采样面由 AGSL 绘制，需要 API ≥ 33；无材质档自然不可用。
+     *
+     * 缺着色时卡片退回纯色（[com.haooz.chedule.ui.components.rememberSoftGlassSurface] 返回 null），
+     * 外观页的卡片模糊 / 折射滑杆据此置灰。
+     */
+    fun isCardGlassAvailable(): Boolean = level != NONE && isSoftGlassShaderAvailable()
+
+    /** 某一档在当前机器上是否可用（无材质恒可用），供设置页按档展示。 */
+    fun isLevelCapable(level: String): Boolean = when (level) {
+        NONE -> true
+        BALANCED -> isFrostedCapable()
+        BEST, LIQUID -> isGlassCapable()
+        else -> false
+    }
+
+    /** 档位是否可切换：平台未锁定且本机至少支持清透磨砂。 */
+    fun isMaterialSelectable(): Boolean = lockedLevel == null && isFrostedCapable()
 
     // Pair.first 是持久化数据键（BEST/LIQUID/BALANCED/...），Pair.second 是展示名；按当前语言取值，不缓存
     val entries: List<Pair<String, String>>
@@ -194,13 +223,18 @@ object AppMaterialSettings {
         syncGlassConsumers()
     }
 
-    /** 旧值 / 非法值（含已下线的 "performance"）落到柔光玻璃档；玻璃能力不完整一律锁进无材质档。 */
+    /** 旧值 / 非法值（含已下线的 "performance"）落到柔光玻璃档；之后按档降级，不做一票否决。 */
     private fun normalize(level: String): String {
         lockedLevel?.let { return it }
         val resolved = when (level) {
             BEST, LIQUID, BALANCED, NONE -> level
             else -> BEST
         }
-        return if (resolved != NONE && !isGlassCapable()) NONE else resolved
+        // 柔光 / 液态缺 AGSL 着色时落到清透磨砂（磨砂只要模糊）；连模糊都没有才落到无材质。
+        return when {
+            isLevelCapable(resolved) -> resolved
+            isFrostedCapable() -> BALANCED
+            else -> NONE
+        }
     }
 }

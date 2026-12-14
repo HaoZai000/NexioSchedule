@@ -161,13 +161,13 @@ fun PreferenceSettingsScreen(
             appPrefs.getBoolean(AppMaterialSettings.KEY_TRUE_PROGRESSIVE_BLUR, true)
         )
     }
-    // 统一限制：玻璃需要「模糊 + 着色」两段能力，任一不可用（Android < 33）一律锁进无材质档；
-    // 桌面 / iOS 恒支持不锁。判据与 AppMaterialSettings.normalize 共用 isGlassCapable()。
-    val materialLocked = !AppMaterialSettings.isGlassCapable()
-    val effectiveMaterialLevel = if (materialLocked) {
-        AppMaterialSettings.NONE
-    } else {
-        appMaterialLevel
+    val softTierAvailable = AppMaterialSettings.isGlassCapable()
+    val materialLocked = !AppMaterialSettings.isMaterialSelectable()
+    val effectiveMaterialLevel = when {
+        materialLocked -> AppMaterialSettings.NONE
+        // 存档档位本机不支持时显示降级后的实际档位（例如存档柔光的 API 31/32 机器）
+        AppMaterialSettings.isLevelCapable(appMaterialLevel) -> appMaterialLevel
+        else -> AppMaterialSettings.level
     }
     // 启动时同步到全局，后续材质效果直接读 AppMaterialSettings.level；
     // 渐进模糊开关也在这里兜一次（未调 load() 的入口靠它对齐）。
@@ -310,9 +310,9 @@ fun PreferenceSettingsScreen(
                                             )
                                         )
                                     } else {
-                                        // 玻璃两档保留二级；其余两档直接平铺，不再套二级菜单
-                                        listOf(
-                                            DropdownItem(
+                                        // 玻璃两档保留二级（缺 AGSL 着色时不出现）；其余两档直接平铺
+                                        listOfNotNull(
+                                            if (softTierAvailable) DropdownItem(
                                                 text = PreferenceStr.glassTexture(),
                                                 summary = listOf(
                                                     AppMaterialSettings.BEST,
@@ -329,7 +329,7 @@ fun PreferenceSettingsScreen(
                                                         onClick = { selectAppMaterial(value) },
                                                     )
                                                 },
-                                            ),
+                                            ) else null,
                                             DropdownItem(
                                                 text = AppMaterialSettings.labelOf(
                                                     AppMaterialSettings.BALANCED
@@ -355,8 +355,12 @@ fun PreferenceSettingsScreen(
                                 )
                                 OptionDropdownMenu(
                                     title = PreferenceStr.appMaterialEffect(),
-                                    // summary 为空时自动显示当前选中档位；锁定态给出原因
-                                    summary = if (materialLocked) PreferenceStr.materialLockedSummary() else null,
+                                    // summary 为空时自动显示当前选中档位；锁定 / 仅磨砂可用时给出原因
+                                    summary = when {
+                                        materialLocked -> PreferenceStr.materialLockedSummary()
+                                        !softTierAvailable -> PreferenceStr.materialFrostedOnlySummary()
+                                        else -> null
+                                    },
                                     entry = appMaterialEntry,
                                     collapseOnSelection = true,
                                     liquidGlassBackdrop = liquidGlassBackdrop,
