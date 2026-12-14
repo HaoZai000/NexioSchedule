@@ -165,19 +165,18 @@ fun applyScheduleData(
             val directStartSection = (courseMap["startSection"] as? Number)?.toInt()
             val directEndSection = (courseMap["endSection"] as? Number)?.toInt()
             // 自定义时间的课（ICS 里靠 X-NEXIO-CUSTOM-* 带回来）：节次只是占位，
-            // 真正的时间来自 customStartTime/customEndTime。跨午夜课如果硬走钟点映射，
-            // findSectionByTime 必然失败、整门课被丢掉，所以这里给个兜底节次。
             val isCustomTimeCourse = (courseMap["isCustomTime"] as? Boolean) == true &&
                 !(courseMap["customStartTime"] as? String).isNullOrBlank() &&
                 !(courseMap["customEndTime"] as? String).isNullOrBlank()
-            val sectionPair = if (directStartSection != null && directEndSection != null) {
+            val sectionPair = if (isCustomTimeCourse) {
+                Pair(0, 0)
+            } else if (directStartSection != null && directEndSection != null) {
                 Pair(directStartSection, directEndSection)
             } else {
                 val startTotalMinutes = (courseMap["startTotalMinutes"] as? Number)?.toInt()
                 val endTotalMinutes = (courseMap["endTotalMinutes"] as? Number)?.toInt()
                 if (startTotalMinutes != null && endTotalMinutes != null) {
                     findSectionByTime(startTotalMinutes, endTotalMinutes)
-                        ?: if (isCustomTimeCourse) Pair(1, 1) else null
                 } else null
             }
 

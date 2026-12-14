@@ -80,7 +80,7 @@ class BackupMaterializationTest {
     }
 
     @Test
-    fun `备份里的周次与总周数来自表`() {
+    fun `备份不含当前周（派生缓存），总周数来自表`() {
         val name = schedule("备份设置")
         freshState(name)
         seedRow(name)
@@ -91,7 +91,11 @@ class BackupMaterializationTest {
 
         val backup = repository.exportAllPreferences()
 
-        assertEquals(5, backup["schedule_${name}_current_week"], "备份必须用表里的当前周")
+        // current_week 是派生缓存：恢复时按开学日重算，新规范导出不再携带
+        assertTrue(
+            !backup.containsKey("schedule_${name}_current_week"),
+            "新规范备份不应包含 current_week",
+        )
         assertEquals(16, backup["schedule_${name}_total_weeks"], "备份必须用表里的总周数")
     }
 

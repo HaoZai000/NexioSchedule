@@ -60,7 +60,8 @@ class ScheduleSettingsRowTest {
         assertEquals("2026/09/08", row.classStart)
         assertEquals(7, repository.getCurrentWeek(name))
         // 不再写 prefs 镜像：备份的值一律从表物化，所以这里必须仍然正确
-        assertEquals(7, backupValueOf(name, "current_week"))
+        // current_week 是派生缓存：新规范备份不携带，恢复时按开学日重算
+        assertNull(backupValueOf(name, "current_week"), "新规范备份不应包含 current_week")
         assertEquals(16, backupValueOf(name, "total_weeks"))
         assertEquals("2026/09/08", backupValueOf(name, "class_start_time"))
     }

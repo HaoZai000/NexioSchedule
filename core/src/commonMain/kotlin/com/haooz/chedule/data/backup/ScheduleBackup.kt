@@ -411,13 +411,13 @@ class WebDavManager(
             when {
                 response.isSuccessful -> {
                     val body = response.text.ifEmpty { "{}" }
-                    @Suppress("UNCHECKED_CAST")
-                    val backupData = runCatching {
+                    val root = runCatching {
+                        @Suppress("UNCHECKED_CAST")
                         jsonToPlainValue(parseJsonObject(body)) as? Map<String, Any>
                     }.getOrNull() ?: emptyMap()
 
-                    @Suppress("UNCHECKED_CAST")
-                    val data = backupData["data"] as? Map<String, Any> ?: emptyMap()
+                    // 拆云端封装 + 旧格式归一化收敛在 BackupLegacyCompat，与本机文件恢复同口径
+                    val data = normalizeBackupRoot(root)
 
                     if (data.isEmpty()) {
                         return@withContext RestoreResult.Error(displayText("备份数据为空", "Backup data is empty", "備份資料為空", "備份資料為空", "バックアップデータが空です"))
@@ -456,12 +456,11 @@ class WebDavManager(
                 )
             }
             val body = response.text.ifEmpty { "{}" }
-            @Suppress("UNCHECKED_CAST")
             val root = runCatching {
+                @Suppress("UNCHECKED_CAST")
                 jsonToPlainValue(parseJsonObject(body)) as? Map<String, Any>
             }.getOrNull() ?: emptyMap()
-            @Suppress("UNCHECKED_CAST")
-            val data = root["data"] as? Map<String, Any> ?: emptyMap()
+            val data = normalizeBackupRoot(root)
             if (data.isEmpty()) Result.failure(Exception(displayText("备份数据为空", "Backup data is empty", "備份資料為空", "備份資料為空", "バックアップデータが空です"))) else Result.success(data)
         } catch (e: Exception) {
             Result.failure(e)
@@ -825,8 +824,7 @@ fun validateFullScheduleBackupStructure(data: Map<String, Any>): List<String> {
     data.keys.asSequence()
         .filter {
             it.startsWith("schedule_") && it != "schedule_names" && it != "schedule_folders" &&
-                // schedule_folder_map 是老版本遗留键，需豁免以兼容老用户备份。
-                it != "schedule_folder_map" &&
+                // schedule_folder_map 遗留键由 BackupLegacyCompat 读侧归一化丢弃，到这里已不存在
                 !it.startsWith("schedule_time_config_")
         }
         .forEach { key ->
@@ -865,9 +863,19 @@ fun validateSingleScheduleCourseData(
         require(requiredInteger("dayOfWeek") in 1..7) {
             "Invalid single-schedule course dayOfWeek"
         }
-        val startSection = requiredInteger("startSection")
-        val endSection = requiredInteger("endSection")
-        require(startSection > 0 && endSection >= startSection) {
+        val isCustomTime = course["isCustomTime"] as? Boolean ?: false
+        // 新规范：自定义时间课不带节次键（真实时间在 customStartTime/EndTime），缺键按占位 0 读；
+        // 普通课节次仍是必填整数，缺键抛错
+        fun sectionInteger(key: String): Int =
+            if (isCustomTime && !course.containsKey(key)) 0 else requiredInteger(key)
+        val startSection = sectionInteger("startSection")
+        val endSection = sectionInteger("endSection")
+        val validSectionRange = if (isCustomTime) {
+            startSection >= 0 && endSection >= startSection
+        } else {
+            startSection > 0 && endSection >= startSection
+        }
+        require(validSectionRange) {
             "Invalid single-schedule course section range"
         }
     }

@@ -86,10 +86,13 @@ val BACKUP_NAME_REGEX: Regex = Regex("^(.+)_(\\d{8}_\\d{6})$")
 /**
  * 统计备份 JSON 里的课表数：单课表备份（含 `schedule_name` + `courses`）为 1；全量备份按
  * `schedule_<名>_courses` 键的前缀去重计数；解析失败为 0。键名是备份落盘格式，逐字不能改。
+ * 从网盘下载的云端封装同样要能统计，否则列表里显示「0 张课表」。
  */
 fun countSchedulesInBackupJson(json: String): Int = try {
     @Suppress("UNCHECKED_CAST")
-    val data = jsonToPlainValue(parseJsonObject(json)) as Map<String, Any>
+    val root = jsonToPlainValue(parseJsonObject(json)) as Map<String, Any>
+    // 统计只需拆封装（BackupLegacyCompat），不必做字段级归一化
+    val data = unwrapCloudBackupEnvelope(root)
     if (data.containsKey("schedule_name") && data.containsKey("courses")) {
         1
     } else {

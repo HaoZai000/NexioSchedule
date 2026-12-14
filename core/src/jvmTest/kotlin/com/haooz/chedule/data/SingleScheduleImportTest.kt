@@ -57,7 +57,14 @@ class SingleScheduleImportTest {
 
         assertEquals(1, store.load(name).size, "导入完就该有行，不该等下次读取")
         assertEquals(listOf("高等数学"), store.load(name).map { it.name })
-        assertEquals(3, store.settingsOf(name)?.currentWeek, "当前周要落在行上")
+        // current_week 是派生缓存：导入后按开学日对齐到今天（与全量恢复同口径），
+        // 备份里的快照值 3 只是旧格式兜底，有开学日就被重算覆盖
+        val expectedWeek = com.haooz.chedule.data.model.TeachingWeekReorganization.mapDate(
+            semesterStartDate = kotlinx.datetime.LocalDate.parse("2026-09-01"),
+            date = com.haooz.chedule.data.util.todayLocalDate(),
+            rules = emptyList(),
+        ).week.toInt().coerceIn(1, 18)
+        assertEquals(expectedWeek, store.settingsOf(name)?.currentWeek, "当前周按开学日重算后落在行上")
         assertEquals(18, store.settingsOf(name)?.totalWeeks)
         assertEquals("2026/09/01", store.settingsOf(name)?.classStart)
         assertEquals(true, store.displaySettingsOf(name)?.smartWeekend)

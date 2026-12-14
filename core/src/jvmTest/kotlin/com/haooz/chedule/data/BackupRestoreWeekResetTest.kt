@@ -12,6 +12,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDate
 
 /**
@@ -45,7 +46,11 @@ class BackupRestoreWeekResetTest {
             repo.setCurrentWeek(1)
         }
         val backup = repository.exportAllPreferences()
-        assertEquals(1, (backup["schedule_${SCHEDULE}_current_week"] as Number).toInt(), "备份里确实是坏值 1")
+        // 新规范：current_week 是派生缓存，导出不再携带（旧备份里那份坏值快照正是问题根源）
+        assertTrue(
+            !backup.containsKey("schedule_${SCHEDULE}_current_week"),
+            "新规范备份不应包含 current_week",
+        )
 
         restoreOnFreshDevice(repository, backup)
 

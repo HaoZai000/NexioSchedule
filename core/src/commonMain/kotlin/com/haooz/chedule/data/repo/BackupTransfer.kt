@@ -11,8 +11,10 @@ import com.haooz.chedule.data.backup.encodeStringList
 import com.haooz.chedule.data.backup.encodeTimeConfig
 import com.haooz.chedule.data.backup.ensureEmptyScheduleCourseEntries
 import com.haooz.chedule.data.backup.isAgendaItemsTextValid
+import com.haooz.chedule.data.backup.normalizeBackupData
 import com.haooz.chedule.data.backup.normalizeFullScheduleBackup
 import com.haooz.chedule.data.backup.parseLongIdList
+import com.haooz.chedule.data.backup.parseLegacyTimeConfigSnapshot
 import com.haooz.chedule.data.backup.parseTimeConfigSnapshotOrNull
 import com.haooz.chedule.data.backup.shouldPreserveRestoredFolderMembership
 import com.haooz.chedule.data.backup.validateSingleScheduleCourseData
@@ -36,7 +38,6 @@ import com.haooz.chedule.data.repo.CourseRepository.Companion.parseFlexibleDate
 import com.haooz.chedule.data.storage.CourseRowAnchor
 import com.haooz.chedule.data.storage.StoredFolder
 import com.haooz.chedule.data.storage.StoredTimeConfig
-import com.haooz.chedule.data.util.toJsonElement
 import com.haooz.chedule.data.util.todayLocalDate
 
 /**
@@ -86,7 +87,8 @@ internal class BackupTransfer(private val host: RepoHost) {
     }
 
     fun importAllPreferences(data: Map<String, Any>) {
-        val normalized = normalizeFullScheduleBackup(data)
+        // 读侧边界归一化（BackupLegacyCompat）：旧格式统一成新规范后再补名单、过校验
+        val normalized = normalizeFullScheduleBackup(normalizeBackupData(data))
         val legacyTarget = normalized[KEY_CURRENT_SCHEDULE_ID] as? String
         withValidatedFullScheduleBackup(normalized, legacyTarget) { holidayBackup ->
             restoreAllPreferences(
@@ -151,8 +153,12 @@ internal class BackupTransfer(private val host: RepoHost) {
             val classroom = courseMap["classroom"] as? String ?: ""
             val teacher = courseMap["teacher"] as? String ?: ""
             val dayOfWeek = (courseMap["dayOfWeek"] as? Number)?.toInt() ?: return@mapNotNull null
-            val startSection = (courseMap["startSection"] as? Number)?.toInt() ?: return@mapNotNull null
-            val endSection = (courseMap["endSection"] as? Number)?.toInt() ?: return@mapNotNull null
+            val isCustomTime = (courseMap["isCustomTime"] as? Boolean) ?: false
+            // 新规范：自定义时间课不带节次键（占位 0/0）；普通课缺节次仍按坏数据整门丢弃
+            val startSection = (courseMap["startSection"] as? Number)?.toInt()
+                ?: if (isCustomTime) 0 else return@mapNotNull null
+            val endSection = (courseMap["endSection"] as? Number)?.toInt()
+                ?: if (isCustomTime) 0 else return@mapNotNull null
             // JSON 数组元素可能是 Double/Integer，一律走 Number
             val selectedWeeks = (courseMap["selectedWeeks"] as? List<*>)
                 ?.mapNotNull { (it as? Number)?.toInt() }
@@ -186,7 +192,7 @@ internal class BackupTransfer(private val host: RepoHost) {
                 dayOfWeek = dayOfWeek,
                 startSection = startSection,
                 endSection = endSection,
-                isCustomTime = (courseMap["isCustomTime"] as? Boolean) ?: false,
+                isCustomTime = isCustomTime,
                 customStartTime = courseMap["customStartTime"] as? String,
                 customEndTime = courseMap["customEndTime"] as? String,
                 startWeek = startWeek,
@@ -238,6 +244,10 @@ internal class BackupTransfer(private val host: RepoHost) {
                 ?.let { HolidayManager.restoreBackupDataFor(scheduleName, it) }
         }
 
+        // 单课表恢复同样按开学日对齐当前周（对齐全量路径）：新规范备份不带 current_week，
+        // 有开学日就重算；没有开学日时保留导入值/库内旧值兜底
+        realignScheduleCurrentWeekToToday(scheduleName)
+
         // 全部写完之后再统一失效：中途失效会让后面的写读到刚清空的缓存再回填一次
         host.invalidateAllCaches()
         host.dispatchCourseChanged("restore", "")
@@ -256,7 +266,8 @@ internal class BackupTransfer(private val host: RepoHost) {
 
         // 已删课表的残留键必须清掉：恢复校验会把它判成「属于未知课表」，整份备份都被拒
         if (names.isNotEmpty()) {
-            val kept = setOf(KEY_SCHEDULE_NAMES, KEY_SCHEDULE_FOLDERS, "schedule_folder_map")
+            // schedule_folder_map 遗留键不再随新格式导出：归一化层读侧丢弃，写侧这里清掉
+            val kept = setOf(KEY_SCHEDULE_NAMES, KEY_SCHEDULE_FOLDERS)
             result.keys
                 .filter { key ->
                     key.startsWith("schedule_") && key !in kept &&
@@ -311,15 +322,14 @@ internal class BackupTransfer(private val host: RepoHost) {
 
         // 三个设置字段只取行里的值，**不走 getClassStartTime**：它缺值时会写今天并建行，
         // 导出过程中建行，物化到的就是默认列。
+        // current_week 不导出：派生缓存，恢复时按开学日重算（realignCurrentWeekToToday）。
         names.forEach { name ->
             val prefix = host.getScheduleKeyPrefix(name)
             val row = host.rowSettingsOf(name)
-            val currentWeek = row?.currentWeek
             val totalWeeks = row?.totalWeeks
             val classStart = row?.classStart
 
-            if (currentWeek != null) result["${prefix}$KEY_CURRENT_WEEK"] = currentWeek
-            else result.remove("${prefix}$KEY_CURRENT_WEEK")
+            result.remove("${prefix}$KEY_CURRENT_WEEK")
             if (totalWeeks != null) result["${prefix}$KEY_TOTAL_WEEKS"] = totalWeeks
             else result.remove("${prefix}$KEY_TOTAL_WEEKS")
             if (classStart != null) result["${prefix}$KEY_CLASS_START_TIME"] = classStart
@@ -513,51 +523,44 @@ internal class BackupTransfer(private val host: RepoHost) {
      * 跨设备恢复经常对不上。开学日才是真相：有开学日就重算写回，没有就保留备份值。
      */
     private fun realignCurrentWeekToToday() {
+        host.getScheduleNames().forEach { name -> realignScheduleCurrentWeekToToday(name) }
+    }
+
+    /** 单张课表按开学日 + 今天重算当前周；全量恢复逐表调用，单课表恢复只调自己那张。 */
+    private fun realignScheduleCurrentWeekToToday(name: String) {
         val today = todayLocalDate()
-        host.getScheduleNames().forEach { name ->
-            val row = host.rowSettingsOf(name) ?: return@forEach
-            val startDate = parseFlexibleDate(row.classStart) ?: return@forEach
-            val rules = host.teachingWeekReorganizationsRawOf(name)
-                ?.let { raw -> runCatching { TeachingWeekReorganization.decode(raw, Int.MAX_VALUE) }.getOrNull() }
-                .orEmpty()
-            val week = runCatching {
-                TeachingWeekReorganization.mapDate(
-                    semesterStartDate = startDate,
-                    date = today,
-                    rules = rules,
-                ).week.toInt()
-            }.getOrNull() ?: return@forEach
-            // 开学前的 0 / 负数不落库：那不是「当前周」，写进去会让周次条显示异常
-            if (week < 1) return@forEach
-            // 学期结束后不越过总周数
-            val target = week.coerceAtMost(row.totalWeeks.coerceAtLeast(1))
-            if (target == row.currentWeek) return@forEach
-            NexioLog.d(
-                TAG,
-                "恢复后按开学日校正当前周：$name ${row.currentWeek} -> $target（开学日 ${row.classStart}）",
-            )
-            host.writeRowSettings(name, currentWeek = target)
-        }
+        val row = host.rowSettingsOf(name) ?: return
+        val startDate = parseFlexibleDate(row.classStart) ?: return
+        val rules = host.teachingWeekReorganizationsRawOf(name)
+            ?.let { raw -> runCatching { TeachingWeekReorganization.decode(raw, Int.MAX_VALUE) }.getOrNull() }
+            .orEmpty()
+        val week = runCatching {
+            TeachingWeekReorganization.mapDate(
+                semesterStartDate = startDate,
+                date = today,
+                rules = rules,
+            ).week.toInt()
+        }.getOrNull() ?: return
+        // 开学前的 0 / 负数不落库：那不是「当前周」，写进去会让周次条显示异常
+        if (week < 1) return
+        // 学期结束后不越过总周数
+        val target = week.coerceAtMost(row.totalWeeks.coerceAtLeast(1))
+        if (target == row.currentWeek) return
+        NexioLog.d(
+            TAG,
+            "恢复后按开学日校正当前周：$name ${row.currentWeek} -> $target（开学日 ${row.classStart}）",
+        )
+        host.writeRowSettings(name, currentWeek = target)
     }
 
     // ── 单课表备份里的作息 ────────────────────────────────────────────────────
 
     /**
      * 从单课表备份还原作息；认不出格式返回 null（调用方退回复制当前课表）。
-     *
-     * 两种形态都收：整份 JSON **字符串**，或扁平 **Map**（当前导出格式）。
+     * 字符串/扁平 Map 双形态兼容集中在 BackupLegacyCompat.parseLegacyTimeConfigSnapshot。
      */
     private fun buildImportedTimeConfig(scheduleName: String, raw: Any): TimeConfig? =
-        parseTimeConfigSnapshot(raw)?.copy(name = scheduleName, id = 0L)
-
-    private fun parseTimeConfigSnapshot(raw: Any): TimeConfig? {
-        // 字符串要按「它本身就是 JSON 文本」解析。走 toJsonElement 会被包成字符串字面量，
-        // 解析出来是 primitive 而不是对象，于是所有字符串形态的作息都被判成损坏。
-        val json = raw as? String
-            ?: (runCatching { toJsonElement(raw).toString() }.getOrNull() ?: return null)
-        val parsed = parseTimeConfigSnapshotOrNull(json) ?: return null
-        return TimeConfig.sanitize(0L, parsed)
-    }
+        parseLegacyTimeConfigSnapshot(raw)?.copy(name = scheduleName, id = 0L)
 
     // ── 备份白名单 ────────────────────────────────────────────────────────────
 

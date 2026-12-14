@@ -47,10 +47,12 @@ fun parseBackupPayload(json: String): BackupPayload {
     // jsonToPlainValue 产出的 plain Map（String/Double/Boolean/LinkedHashMap/List）与
     // 原 Gson TypeToken<Map<String,Any>> 逐类一致，下游 as? Number/String 判断不受影响。
     @Suppress("UNCHECKED_CAST")
-    val data = (jsonToPlainValue(parseJsonObject(json)) as? Map<String, Any>)
+    val root = (jsonToPlainValue(parseJsonObject(json)) as? Map<String, Any>)
         ?: throw IllegalArgumentException(
             displayText("文件内容不是有效的 JSON 对象", "The file is not a valid JSON object", "檔案內容不是有效的 JSON 物件", "檔案內容不是有效的 JSON 物件", "ファイルの内容が有効な JSON オブジェクトではありません")
         )
+    // 读侧边界归一化（拆云端封装 + 旧格式归一）集中在 BackupLegacyCompat，下游只见新规范
+    val data = normalizeBackupRoot(root)
 
     val scheduleName = data["schedule_name"]
     val courses = data["courses"]

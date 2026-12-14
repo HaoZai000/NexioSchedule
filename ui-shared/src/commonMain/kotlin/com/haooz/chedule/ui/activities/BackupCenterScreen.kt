@@ -257,7 +257,6 @@ private suspend fun buildBackupData(scope: BackupScope, scheduleName: String): M
                 "schedule_name" to scheduleName,
                 "semester_settings" to mapOf(
                     "class_start_time" to repository.getClassStartTime(scheduleName),
-                    "current_week" to repository.getCurrentWeek(scheduleName),
                     "total_weeks" to repository.getTotalWeeks(scheduleName),
                     "smart_weekend" to repository.getSmartWeekend(scheduleName),
                     "show_non_current_week" to repository.getShowNonCurrentWeek(scheduleName),

@@ -88,10 +88,26 @@ class GsonParitySyntheticTest {
         val courses = sampleCourses()
         // 备注是后加字段：空值不落盘，存量课程 JSON 才能逐字不变。
         // Gson 走反射会把空 note / 空 weekNotes 一起写出来 —— 这条差异是有意的，比较前剔掉。
+        // 自定义时间课新规范不写节次（占位无信息量）—— 同为有意差异，比较前剔掉 Gson 侧节次键。
         assertEquals(
-            dropEmptyNoteFields(semantic(gson.toJson(courses))),
+            dropCustomCourseSections(dropEmptyNoteFields(semantic(gson.toJson(courses)))),
             semantic(encodeCourses(courses)),
         )
+    }
+
+    /** 自定义时间课（isCustomTime=true）剔掉节次键：新规范导出不再携带占位节次。 */
+    private fun dropCustomCourseSections(value: Any?): Any? = when (value) {
+        is List<*> -> value.map { item ->
+            val map = item as? Map<*, *>
+            if (map != null && map["isCustomTime"] == true) {
+                map.entries
+                    .filterNot { it.key == "startSection" || it.key == "endSection" }
+                    .associate { it.key.toString() to it.value }
+            } else {
+                item
+            }
+        }
+        else -> value
     }
 
     /** 递归删掉空备注字段：`note` 为 ""、`weekNotes` 为空对象。 */
@@ -109,10 +125,14 @@ class GsonParitySyntheticTest {
     @Test
     fun `课程编解码往返稳定`() {
         val courses = sampleCourses()
+        // 自定义课新规范不写节次，解码缺省 0/0：往返期望是节次归一后的课程
+        val normalized = courses.map {
+            if (it.isCustomTime) it.copy(startSection = 0, endSection = 0) else it
+        }
         val once = decodeCourses(encodeCourses(courses))
         val twice = decodeCourses(encodeCourses(once))
         assertEquals(once, twice)
-        assertEquals(courses, once)
+        assertEquals(normalized, once)
     }
 
     @Test

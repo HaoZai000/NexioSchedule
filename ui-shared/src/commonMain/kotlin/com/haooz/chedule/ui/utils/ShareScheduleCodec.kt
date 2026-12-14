@@ -40,7 +40,6 @@ fun buildShareScheduleMap(
     val settings = shareScheduleSettings(
         baseSettings = mapOf(
             "class_start_time" to repository.getClassStartTime(scheduleName),
-            "current_week" to repository.getCurrentWeek(scheduleName),
             "total_weeks" to repository.getTotalWeeks(scheduleName),
             "smart_weekend" to repository.getSmartWeekend(scheduleName),
             "show_non_current_week" to repository.getShowNonCurrentWeek(scheduleName),
@@ -76,8 +75,10 @@ fun courseToShareMap(course: Course): Map<String, Any?> = buildMap {
     put("classroom", course.classroom)
     put("teacher", course.teacher)
     put("dayOfWeek", course.dayOfWeek)
-    put("startSection", course.startSection)
-    put("endSection", course.endSection)
+    if (!course.isCustomTime) {
+        put("startSection", course.startSection)
+        put("endSection", course.endSection)
+    }
     put("isCustomTime", course.isCustomTime)
     put("customStartTime", course.customStartTime)
     put("customEndTime", course.customEndTime)
@@ -259,13 +260,16 @@ fun parseShareCourses(data: Map<String, Any>): List<Map<String, Any?>> {
         require(day.isFinite() && day % 1.0 == 0.0 && day in 1.0..7.0) {
             MiscStr.shareDayInvalid()
         }
+        val isCustomTimeCourse = course["isCustomTime"] == true
         val hasDirectSections = course.containsKey("startSection") || course.containsKey("endSection")
-        if (hasDirectSections) {
+        if (isCustomTimeCourse && !hasDirectSections) {
+        } else if (hasDirectSections) {
             val startSection = (course["startSection"] as? Number)?.toDouble()
                 ?: throw IllegalArgumentException(MiscStr.shareStartSectionInvalid())
             val endSection = (course["endSection"] as? Number)?.toDouble()
                 ?: throw IllegalArgumentException(MiscStr.shareEndSectionInvalid())
-            require(startSection.isFinite() && startSection % 1.0 == 0.0 && startSection >= 1.0 &&
+            val minSection = if (isCustomTimeCourse) 0.0 else 1.0
+            require(startSection.isFinite() && startSection % 1.0 == 0.0 && startSection >= minSection &&
                 endSection.isFinite() && endSection % 1.0 == 0.0 && endSection >= startSection
             ) { MiscStr.shareSectionRangeInvalid() }
         } else {

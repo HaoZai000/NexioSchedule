@@ -77,8 +77,10 @@ fun Course.toJsonMap(): Map<String, Any?> = buildMap {
     put("classroom", classroom)
     put("teacher", teacher)
     put("dayOfWeek", dayOfWeek)
-    put("startSection", startSection)
-    put("endSection", endSection)
+    if (!isCustomTime) {
+        put("startSection", startSection)
+        put("endSection", endSection)
+    }
     put("startWeek", startWeek)
     put("endWeek", endWeek)
     put("weekType", weekType)
