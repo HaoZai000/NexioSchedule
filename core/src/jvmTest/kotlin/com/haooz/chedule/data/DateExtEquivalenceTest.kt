@@ -184,8 +184,8 @@ class DateExtEquivalenceTest {
     @Test
     fun `MIN MAX 哨兵与 epoch day 边界自洽`() {
         assertTrue(LOCAL_DATE_MIN < LOCAL_DATE_MAX)
-        assertEquals(LOCAL_DATE_MIN.toEpochDays().toLong(), LOCAL_DATE_MIN_EPOCH_DAY)
-        assertEquals(LOCAL_DATE_MAX.toEpochDays().toLong(), LOCAL_DATE_MAX_EPOCH_DAY)
+        assertEquals(LOCAL_DATE_MIN.toEpochDays(), LOCAL_DATE_MIN_EPOCH_DAY)
+        assertEquals(LOCAL_DATE_MAX.toEpochDays(), LOCAL_DATE_MAX_EPOCH_DAY)
         // 哨兵必须能被构造出来，且正好落在 kotlinx-datetime 的可表示区间端点
         // （源码里的 MIN_EPOCH_DAY / MAX_EPOCH_DAY，钉死在这里防止改库后静默偏移）
         assertEquals(-999_999, LOCAL_DATE_MIN.year)

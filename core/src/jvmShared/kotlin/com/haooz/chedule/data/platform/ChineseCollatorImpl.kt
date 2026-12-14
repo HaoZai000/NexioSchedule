@@ -15,5 +15,5 @@ internal object ChineseCollatorImpl {
         Collator.getInstance(Locale.CHINA).apply { strength = Collator.SECONDARY }
     }
 
-    fun compare(a: String, b: String): Int = collators.get().compare(a, b)
+    fun compare(a: String, b: String): Int = checkNotNull(collators.get()).compare(a, b)
 }

@@ -255,8 +255,9 @@ internal suspend fun PageSwitchState.jumpToPageSmoothly(
         return
     }
 
-    // 停止吸附与越界回弹
-    runCatching { cancel() }
+    // 停止吸附与越界回弹。cancel() 是挂起函数、在本次跳转之前不持有任何借位状态，
+    // 所以它被取消（协程已作废）时直接往上抛即可，不用兜住。
+    cancel()
 
     if (neighbor == null) {
         snapTo(if (delta > 0) dest - 1 else dest + 1)
@@ -267,18 +268,34 @@ internal suspend fun PageSwitchState.jumpToPageSmoothly(
     // 借位：相邻那页先变成目标页并组合出来（空等一帧），再滑一页过去
     val virtualPage = (currentPage + if (delta > 0) 1 else -1).coerceIn(0, lastPage)
     neighbor.borrow(virtualPage, dest)
-    runCatching { withFrameNanos { } }
     try {
+        // 等一帧再滑：借位页这一帧才组合出内容，否则滑过去第一帧是空白。
+        // 放在 try 里，中途被取消也能走到 finally 把借位页还原。
+        withFrameNanos { }
         animateTo(virtualPage)
         // 正常走完才把落点换成真身：借位内容与真身逐像素相同，看不出切换。
-        runCatching { adoptBorrowedPage(dest) }
+        adoptBorrowedPageQuietly(dest)
     } catch (c: CancellationException) {
         // 打断时把借位页换成真身页。
-        runCatching { adoptBorrowedPage(dest) }
+        adoptBorrowedPageQuietly(dest)
         throw c
     } finally {
         // 还原借位页。
         neighbor.clear()
+    }
+}
+
+/**
+ * 借位跳页的收尾：把借位页换成真身页。
+ *
+ * `adoptBorrowedPage` 里的 `snapTo` 在**已取消**的协程上会立刻抛 `CancellationException`，
+ * 在这里兜住，免得它把调用方正要往上抛的原始取消顶掉。
+ */
+private suspend fun PageSwitchState.adoptBorrowedPageQuietly(dest: Int) {
+    try {
+        adoptBorrowedPage(dest)
+    } catch (_: Throwable) {
+        // 收尾失败不影响结果：借位页由调用方在 finally 里还原
     }
 }
 

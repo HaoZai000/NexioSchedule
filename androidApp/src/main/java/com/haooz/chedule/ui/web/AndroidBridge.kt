@@ -12,6 +12,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NexioLog
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.ImportStr
 
@@ -55,7 +56,7 @@ class AndroidBridge(
      */
     @JavascriptInterface
     fun netLog(json: String) {
-        runCatching { recordEduNetLog(json) }
+        ignoreFailure { recordEduNetLog(json) }
     }
 
     /** App 侧按需开启（个别必须转发的学校/适配器） */

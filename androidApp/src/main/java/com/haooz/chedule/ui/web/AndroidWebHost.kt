@@ -41,6 +41,7 @@ import androidx.webkit.WebViewFeature
 import com.haooz.chedule.data.NativePixels
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.SchedStr
 import java.util.concurrent.atomic.AtomicBoolean
@@ -269,7 +270,7 @@ fun rememberAndroidWebHost(
                 webView.postDelayed({
                     // 延迟期间用户可能已退出导入页（WebView 被 destroy）：detach 后不重载
                     if (!webView.isAttachedToWindow) return@postDelayed
-                    runCatching { webView.reload() }
+                    ignoreFailure { webView.reload() }
                 }, forwardReloadDelayMs)
             }
         }

@@ -14,6 +14,7 @@ import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.SpecialItem
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.data.util.todayLocalDate
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -79,7 +80,7 @@ object McpLocalServer {
         val socket = serverSocket ?: return
         serverSocket = null
         pendingWrites.clear()
-        runCatching { socket.close() }
+        ignoreFailure { socket.close() }
         Log.i(TAG, "MCP 服务已停止")
     }
 
@@ -98,7 +99,7 @@ object McpLocalServer {
             } catch (e: Exception) {
                 Log.w(TAG, "请求处理失败", e)
             } finally {
-                runCatching { client.close() }
+                ignoreFailure { client.close() }
             }
         }
     }

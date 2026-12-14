@@ -60,7 +60,7 @@ class ScheduleImportCodecTest {
     }
 
     @Test
-    fun `全量导出（扁平 schedule_* 键值）被识别为无效格式`() {
+    fun `全量导出（扁平 schedule_ 前缀键值）被识别为无效格式`() {
         val text = loadFixture("/backup_full_export.json")
         val (ok, msg, data) = parseFullScheduleJson(text)
         assertEquals(false, ok)

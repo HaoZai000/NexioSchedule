@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.ui.activities.CalendarSyncResult
 import com.haooz.chedule.ui.activities.ScheduleCalendarEvent
 import com.haooz.chedule.ui.activities.buildScheduleCalendarEvents
@@ -62,7 +63,7 @@ object CalendarScheduleSync {
             // 整批清掉本包写过的旧事件：课表里删掉的课、改过的时间都不该在日历里留残影。
             // 只删 `nexio://class/` 前缀 —— 同一个包还写过日程（`nexio://agenda/`），
             // 按包名删会连带清掉用户的日程提醒。这一步失败不拦着，下面按签名删还能兜住重复。
-            runCatching {
+            ignoreFailure {
                 context.contentResolver.delete(
                     CalendarContract.Events.CONTENT_URI,
                     "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND " +
@@ -143,7 +144,7 @@ object CalendarScheduleSync {
         reminderMinutes: Int?,
     ) {
         val startMillis = event.start.toEpochMillis()
-        runCatching {
+        ignoreFailure {
             context.contentResolver.delete(
                 CalendarContract.Events.CONTENT_URI,
                 "${CalendarContract.Events.CALENDAR_ID}=? AND " +
@@ -181,7 +182,7 @@ object CalendarScheduleSync {
      */
     private fun ensureReminder(context: Context, eventId: Long, minutes: Int?) {
         if (minutes == null) return
-        runCatching {
+        ignoreFailure {
             val exists = context.contentResolver.query(
                 CalendarContract.Reminders.CONTENT_URI,
                 arrayOf(CalendarContract.Reminders._ID),
@@ -189,7 +190,7 @@ object CalendarScheduleSync {
                 arrayOf(eventId.toString(), minutes.toString()),
                 null,
             )?.use { it.count > 0 } ?: false
-            if (exists) return@runCatching
+            if (exists) return@ignoreFailure
 
             val inserted = context.contentResolver.insert(
                 CalendarContract.Reminders.CONTENT_URI,
@@ -198,7 +199,7 @@ object CalendarScheduleSync {
                     put(CalendarContract.Reminders.MINUTES, minutes)
                     put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
                 },
-            ) ?: return@runCatching
+            ) ?: return@ignoreFailure
 
             // 事件行上的 HAS_ALARM 不跟着置 1，部分日历应用不显示这条提醒
             context.contentResolver.update(

@@ -15,6 +15,7 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AndroidSqlStorage
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.CourseStorage
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.platform.AndroidScheduleEffects
 import com.haooz.chedule.shizuku.ShizukuManager
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
@@ -157,7 +158,7 @@ class NexioApplication : Application() {
 
     /** 仅 debuggable 包开启 WebView 远程调试（chrome://inspect），排查资源加载问题时可直接看到每个请求状态码/MIME。 */
     private fun enableWebViewRemoteDebugging() {
-        runCatching {
+        ignoreFailure {
             val debuggable =
                 (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
             if (debuggable) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
@@ -166,7 +167,7 @@ class NexioApplication : Application() {
 
     /** 手表课表推送：启动注册，课程变更走 CourseRepository 监听 */
     private fun initWearableSync() {
-        runCatching {
+        ignoreFailure {
             com.haooz.chedule.wearable.WearableScheduleSync.init(this)
             val repo = CourseRepository.getInstance()
             repo.addCourseChangedListener { _, _ ->
@@ -181,13 +182,13 @@ class NexioApplication : Application() {
      */
     private fun warmUpStorage() {
         CoroutineScope(Dispatchers.IO).launch {
-            HOT_NAMESPACES.forEach { name -> runCatching { AppStorage.store(name) } }
+            HOT_NAMESPACES.forEach { name -> ignoreFailure { AppStorage.store(name) } }
 
             // 课程读取预热：把首屏要用的数据先读进缓存
             runCatching {
                 val repository = CourseRepository()
                 repository.getScheduleNames().forEach { schedule ->
-                    runCatching { repository.getCoursesForSchedule(schedule) }
+                    ignoreFailure { repository.getCoursesForSchedule(schedule) }
                 }
             }.onFailure { NexioLog.w(TAG, "课程预热失败（首屏会再读一次）", it) }
 
@@ -236,7 +237,7 @@ class NexioApplication : Application() {
     /** 清理分享卡片与旧版更新 APK，避免 cache/files 无界膨胀 */
     private fun cleanupTransientFiles() {
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching {
+            ignoreFailure {
                 val now = System.currentTimeMillis()
                 val dayMs = 24L * 60 * 60 * 1000
                 File(cacheDir, "share").listFiles()?.forEach { file ->

@@ -129,7 +129,9 @@ class HolidaySchedulePartitionTest {
         seed("表B", 2026, listOf(holiday("元旦", "2026-01-01")))
         val exported = HolidayManager.exportAllSchedulesBackupData(listOf("表A", "表B"))
 
-        val parsed = jsonToPlainValue(parseJsonObject(encodeBackupJson(exported))) as Map<String, Any>
+        // JSON 平原值的泛型在运行期已擦除，只能靠断言约定：顶层一定是对象
+        @Suppress("UNCHECKED_CAST")
+        val parsed = jsonToPlainValue(parseJsonObject(encodeBackupJson(exported))) as Map<String, Any?>
         val decoded = HolidayManager.decodeAllSchedulesBackupData(parsed)
 
         assertEquals(setOf("表A", "表B"), decoded.keys)

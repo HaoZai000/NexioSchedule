@@ -39,7 +39,6 @@ class BackupCodecTest {
         val json = loadFixture("/backup_single_schedule.json")
         val payload = parseBackupPayload(json)
         assertTrue(payload is BackupPayload.Single, "真实单课表备份应识别为 Single，实际：$payload")
-        payload as BackupPayload.Single
         assertEquals("数字经济3", payload.scheduleName, "课表名应逐字保留")
         assertEquals(23, payload.courses.size, "课程数量应与真实备份一致（23 门）")
 
@@ -48,7 +47,7 @@ class BackupCodecTest {
         assertEquals(20, settings.totalWeeks, "总周数应为 20")
         assertNotNull(settings.classStartTime, "开学日期应解析成功")
         // normalizeClassStartDate 归一化后的格式（"2026/09/02" → 内部标准格式），只需非空且含年份
-        assertTrue(settings.classStartTime!!.startsWith("2026"), "开学日期年份应为 2026")
+        assertTrue(settings.classStartTime.startsWith("2026"), "开学日期年份应为 2026")
     }
 
     @Test
@@ -93,7 +92,6 @@ class BackupCodecTest {
         // 写出的 JSON 能被恢复门禁读回 → Single
         val payload = parseBackupPayload(json)
         assertTrue(payload is BackupPayload.Single, "写读 round-trip 后应为 Single，实际：$payload")
-        payload as BackupPayload.Single
         assertEquals("测试表", payload.scheduleName)
         assertEquals(1, payload.courses.size)
         assertEquals("高等数学", payload.courses[0]["name"])
@@ -103,7 +101,7 @@ class BackupCodecTest {
         @Suppress("UNCHECKED_CAST")
         val writtenTc = payload.timeConfig as? Map<String, Any?>
         assertNotNull(writtenTc, "time_config 应被写读保留")
-        val restored = timeConfigFromJsonMap(writtenTc!!)
+        val restored = timeConfigFromJsonMap(writtenTc)
         assertEquals(5, restored.morningSections, "morningSections 应 round-trip 一致")
         assertEquals(3, restored.eveningSections, "eveningSections 应 round-trip 一致")
     }
@@ -114,7 +112,6 @@ class BackupCodecTest {
         val original = loadFixture("/backup_single_schedule.json")
         val payload1 = parseBackupPayload(original)
         assertTrue(payload1 is BackupPayload.Single)
-        payload1 as BackupPayload.Single
         // 用原备份的结构重建 Map 再编码（简化：直接编码 courses + semester 字段）
         val rebuilt = mapOf<String, Any?>(
             "schedule_name" to payload1.scheduleName,
@@ -124,6 +121,6 @@ class BackupCodecTest {
         val json2 = encodeBackupJson(rebuilt)
         val payload2 = parseBackupPayload(json2)
         assertTrue(payload2 is BackupPayload.Single)
-        assertEquals(payload1.courses.size, (payload2 as BackupPayload.Single).courses.size, "重写后课程数不变")
+        assertEquals(payload1.courses.size, payload2.courses.size, "重写后课程数不变")
     }
 }

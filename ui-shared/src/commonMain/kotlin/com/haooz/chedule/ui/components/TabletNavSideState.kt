@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.nexioui.tabletnav.TabletNavState
 import kotlinx.coroutines.flow.drop
 
@@ -31,7 +32,7 @@ private object TabletNavPrefs {
 
     /** 一次事务写两个键，避免只落一半（展开写了、胶囊没写）。 */
     fun save(expanded: Boolean, topBarMode: Boolean) {
-        runCatching {
+        ignoreFailure {
             AppStorage.store(PREFS_NAME).edit {
                 putBoolean(KEY_SIDEBAR_EXPANDED, expanded)
                 putBoolean(KEY_TOP_BAR_MODE, topBarMode)

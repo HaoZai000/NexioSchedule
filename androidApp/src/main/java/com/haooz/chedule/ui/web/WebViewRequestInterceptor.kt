@@ -63,11 +63,9 @@ class WebViewRequestInterceptor {
         fun registerPostData(id: String, body: String, contentType: String) {
             synchronized(postBodyRegistry) {
                 if (postBodyRegistry.size >= MAX_POST_REGISTRY) {
-                    val iterator = postBodyRegistry.entries.iterator()
-                    while (postBodyRegistry.size >= MAX_POST_REGISTRY && iterator.hasNext()) {
-                        iterator.next()
-                        iterator.remove()
-                    }
+                    // 丢掉最早登记的几条给新 id 腾位置（LinkedHashMap 的迭代顺序就是登记顺序）
+                    val evict = postBodyRegistry.size - MAX_POST_REGISTRY + 1
+                    postBodyRegistry.keys.take(evict).forEach { postBodyRegistry.remove(it) }
                 }
                 postBodyRegistry[id] = RegisteredPostData(body, contentType)
             }

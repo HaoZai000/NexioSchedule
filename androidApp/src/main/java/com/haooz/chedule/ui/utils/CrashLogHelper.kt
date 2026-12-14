@@ -16,6 +16,7 @@ import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.storage.getStringOrNull
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AndroidMiscStr
 import java.io.File
 import java.io.PrintWriter
@@ -130,7 +131,7 @@ object CrashLogHelper {
         runCatching {
             defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-                runCatching {
+                ignoreFailure {
                     // 必须在 stopRecording 改写状态前取，否则报告里 wasRecording 恒为 false
                     val wasRecording = isRecording
                     if (isRecording) stopRecording(app, reason = "crash")
@@ -148,7 +149,7 @@ object CrashLogHelper {
         }
         // 恢复上次被中断的录制：涉及 SP 与文件，必须挪出启动路径
         Thread {
-            runCatching { ensureRecovered(app) }
+            ignoreFailure { ensureRecovered(app) }
         }.apply {
             isDaemon = true
             name = "crash-log-boot"
@@ -163,7 +164,7 @@ object CrashLogHelper {
         if (recovered) return
         synchronized(recoveryLock) {
             if (recovered) return
-            runCatching { recoverInterruptedRecording(context.applicationContext) }
+            ignoreFailure { recoverInterruptedRecording(context.applicationContext) }
             recovered = true
         }
     }
@@ -233,7 +234,7 @@ object CrashLogHelper {
         }
         // 只保留最新一份录制：新文件已写成功，此前的 recording_*.txt 全部清掉。
         // 否则这些含设备信息与操作轨迹的文件会一直累积在 filesDir 里且永不回收。
-        runCatching { trimRecordingFiles(dir, file) }
+        ignoreFailure { trimRecordingFiles(dir, file) }
         prefs().edit {
             putBoolean(KEY_RECORDING_ACTIVE, true)
             putString(KEY_RECORDING_FILE, file.absolutePath)
@@ -488,7 +489,7 @@ object CrashLogHelper {
         }
         if (active && !path.isNullOrBlank()) {
             // 上次进程被杀：把已刷盘轨迹标成自动结束，分享按钮可点亮
-            runCatching {
+            ignoreFailure {
                 File(path).appendText(
                     "\n=== auto_ended=process_killed at ${formatTime(System.currentTimeMillis())} ===\n"
                 )
@@ -509,7 +510,7 @@ object CrashLogHelper {
         val ctx = appContext ?: return
         val path = prefs().getStringOrNull(KEY_RECORDING_FILE) ?: return
         flushExecutor.execute {
-            runCatching { flushTracesNow(path, final = false, endReason = null) }
+            ignoreFailure { flushTracesNow(path, final = false, endReason = null) }
         }
     }
 
@@ -539,14 +540,14 @@ object CrashLogHelper {
             }
         }
         if (snapshot.isNotEmpty()) {
-            runCatching {
+            ignoreFailure {
                 file.appendText(snapshot.joinToString(separator = "\n", postfix = "\n"))
             }
         }
         if (maxSeq > from) lastFlushedSeq.set(maxSeq)
         if (final) {
             val reason = endReason ?: "manual"
-            runCatching {
+            ignoreFailure {
                 file.appendText(
                     buildString {
                         appendLine()
@@ -638,8 +639,8 @@ object CrashLogHelper {
             appendLine(tryDumpLogcat(quick = true))
         }
         val crashFile = File(dir, "crash_$stamp.txt")
-        runCatching { crashFile.writeText(body) }
-        runCatching {
+        ignoreFailure { crashFile.writeText(body) }
+        ignoreFailure {
             val rt = Runtime.getRuntime()
             val heap = (rt.totalMemory() - rt.freeMemory()) / (1024f * 1024f)
             val max = rt.maxMemory() / (1024f * 1024f)
@@ -657,7 +658,7 @@ object CrashLogHelper {
         hasReadyRecording = true
         readyReason = "crash"
         readyRecordingPath = crashFile.absolutePath
-        runCatching {
+        ignoreFailure {
             prefs().edit {
                 putString("ready_reason", readyReason)
                 putString(KEY_READY_FILE, crashFile.absolutePath)
@@ -674,12 +675,12 @@ object CrashLogHelper {
         val files = dir.listFiles()
             ?.filter { it.isFile && it.name.startsWith("recording_") && it.absolutePath != keepPath }
             ?: return
-        files.forEach { runCatching { it.delete() } }
+        files.forEach { ignoreFailure { it.delete() } }
     }
 
     /** 分享用的临时文件同样只留最新一份（在 cacheDir，但没必要堆积） */
     private fun trimShareFiles(dir: File) {
-        dir.listFiles()?.forEach { runCatching { it.delete() } }
+        dir.listFiles()?.forEach { ignoreFailure { it.delete() } }
     }
 
     private fun trimCrashFiles(dir: File) {
@@ -687,7 +688,7 @@ object CrashLogHelper {
             ?.filter { it.isFile && it.name.startsWith("crash_") && !it.name.endsWith("_mem.txt") }
             ?.sortedByDescending { it.name }
             ?: return
-        files.drop(MAX_CRASH_FILES).forEach { runCatching { it.delete() } }
+        files.drop(MAX_CRASH_FILES).forEach { ignoreFailure { it.delete() } }
     }
 
     private fun deviceInfo(context: Context): String {
@@ -751,7 +752,7 @@ object CrashLogHelper {
             val buffer = StringBuilder()
             // 读流与等待都放子线程，调用方只等超时，超时即强杀
             val pump = Thread {
-                runCatching {
+                ignoreFailure {
                     process.inputStream.bufferedReader().use { r ->
                         while (true) {
                             val line = r.readLine() ?: break
@@ -765,7 +766,7 @@ object CrashLogHelper {
             }
             pump.start()
             val waiter = Thread {
-                runCatching { process.waitFor() }
+                ignoreFailure { process.waitFor() }
             }.apply {
                 isDaemon = true
                 name = "logcat-wait"
@@ -773,7 +774,7 @@ object CrashLogHelper {
             waiter.start()
             waiter.join(timeoutMs)
             if (waiter.isAlive) {
-                runCatching { process.destroyForcibly() }
+                ignoreFailure { process.destroyForcibly() }
                 pump.join(200)
             }
             buffer.toString()

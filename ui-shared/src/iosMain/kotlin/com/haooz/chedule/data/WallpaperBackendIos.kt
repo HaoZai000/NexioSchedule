@@ -7,6 +7,7 @@ import com.haooz.chedule.data.platform.AppFile
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.haooz.chedule.data.util.ignoreFailure
 import kotlinx.cinterop.useContents
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
@@ -44,7 +45,7 @@ internal class IosWallpaperBackend : WallpaperBackend {
         val source = AppFiles.root.resolve(WallpaperStore.FILE_NAME)
         val cache = AppFiles.root.resolve(RAW_CACHE)
         // 壁纸已被清掉但像素缓存还在：作废，否则会读回一张已经删掉的壁纸
-        if (cache.exists() && !source.exists()) runCatching { cache.delete() }
+        if (cache.exists() && !source.exists()) ignoreFailure { cache.delete() }
         decodeRaw(cache)?.let { return it }
         if (!source.exists()) return null
         return try {

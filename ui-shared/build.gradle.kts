@@ -152,3 +152,8 @@ tasks.configureEach {
         }
     }
 }
+
+// skiko 用 System.load 加载本地库；JDK 24+ 不带这个开关会打 restricted method 警告。
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}

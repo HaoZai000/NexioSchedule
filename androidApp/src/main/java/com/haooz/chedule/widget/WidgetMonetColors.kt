@@ -12,6 +12,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
 import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.ui.theme.KEY_MONET_COLOR
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +86,9 @@ object WidgetMonetColors {
     fun installRefresh(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val app = context.applicationContext
-        val refresh = {
+        // 显式 () -> Unit：launch 的 Job 没人用，隐式推断会让每一次 refresh() 都触发
+        // 「返回值未使用」告警。
+        val refresh: () -> Unit = {
             CoroutineScope(Dispatchers.IO).launch {
                 WidgetUpdateCache.clear()
                 WidgetUpdateCache.updateInstalledWidgets(app)
@@ -94,7 +97,7 @@ object WidgetMonetColors {
         AppStorage.store(THEME_PREFS).registerListener { key ->
             if (key == KEY_MONET_COLOR) refresh()
         }
-        runCatching {
+        ignoreFailure {
             WallpaperManager.getInstance(app).addOnColorsChangedListener(
                 WallpaperManager.OnColorsChangedListener { _, _ -> if (switchEnabled()) refresh() },
                 Handler(Looper.getMainLooper()),

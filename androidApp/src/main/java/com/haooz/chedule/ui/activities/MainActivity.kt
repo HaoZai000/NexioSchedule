@@ -44,6 +44,7 @@ import com.haooz.chedule.data.platform.PrivacyConsent
 import com.haooz.chedule.data.platform.StatsReporter
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.reminder.ClassDndHelper
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_MAIN_TAB = "extra_main_tab"
 
         fun setTaskExcludedFromRecents(context: Context, hidden: Boolean) {
-            runCatching {
+            ignoreFailure {
                 val manager = context.getSystemService(ActivityManager::class.java)
                 val appTask = manager.appTasks.firstOrNull { task ->
                     task.taskInfo?.baseIntent?.component?.packageName == context.packageName
@@ -439,7 +440,7 @@ internal fun decodeWallpaperSampled(
         }
     } catch (_: Exception) { } finally {
         // 成功/失败都删，避免 cacheDir 残留 wallpaper_pick_*.img
-        runCatching { cacheFile.delete() }
+        ignoreFailure { cacheFile.delete() }
     }
     return null
 }
@@ -452,7 +453,7 @@ internal fun decodeWallpaperSampled(
  * 共享层快照回收回调落到 Android Bitmap.recycle()；isRecycled 检查在此做，共享层只决定该不该回收。
  */
 private val SharedBitmapRecycler: (ImageBitmap) -> Unit = { image ->
-    runCatching {
+    ignoreFailure {
         val bmp = image.asAndroidBitmap()
         if (!bmp.isRecycled) bmp.recycle()
     }

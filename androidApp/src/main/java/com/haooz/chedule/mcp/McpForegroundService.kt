@@ -11,6 +11,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.haooz.chedule.R
 import com.haooz.chedule.data.mcp.McpServiceBridge
+import com.haooz.chedule.data.util.ignoreFailure
 
 /**
  * MCP 服务保活。
@@ -64,13 +65,13 @@ class McpForegroundService : Service() {
         private const val NOTIFICATION_ID = 0x4D43
 
         fun start(context: Context) {
-            runCatching {
+            ignoreFailure {
                 context.startForegroundService(Intent(context, McpForegroundService::class.java))
             }
         }
 
         fun stop(context: Context) {
-            runCatching {
+            ignoreFailure {
                 context.stopService(Intent(context, McpForegroundService::class.java))
             }
         }

@@ -1,13 +1,13 @@
 # Nexio 版本目录：依赖版本的唯一来源，构建脚本只引用 libs.*
 
 [versions]
-agp = "9.4.0"                   # 必须与 ../softglass、../nexioui 一致
+agp = "9.5.3"                   # 必须与 ../softglass、../nexioui 一致
 kotlin = "2.5.0"
 composeMultiplatform = "1.13.0"
 sqldelight = "2.4.1"
 
-softglass = "0.1.8"
-nexioui = "0.1.10"
+softglass = "0.1.9"
+nexioui = "0.1.11"
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
 materialKolor = "6.1.0"
 compottie = "2.4.0"

@@ -255,7 +255,7 @@ class AgendaBackupTest {
         val payload = parseBackupPayload(encodeBackupJson(fullBackup("备份表")))
         val full = payload as? BackupPayload.Full
         assertTrue(full != null, "实际：$payload")
-        assertEquals(sample.size, agendaItemsCountInBackup(full!!.data))
+        assertEquals(sample.size, agendaItemsCountInBackup(full.data))
     }
 
     @Test

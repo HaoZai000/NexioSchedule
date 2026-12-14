@@ -22,6 +22,7 @@ import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.L
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -119,7 +120,7 @@ class BleScheduleSender(private val context: Context) {
             le.startScan(filters, settings, callback)
             withTimeoutOrNull(timeoutMs) { finished.await() }
         } finally {
-            runCatching { le.stopScan(callback) }
+            ignoreFailure { le.stopScan(callback) }
             scanner = null
             scanCallback = null
         }
@@ -129,7 +130,7 @@ class BleScheduleSender(private val context: Context) {
     /** 取消进行中的扫描（用户关掉面板时调用） */
     fun stopScan() {
         val cb = scanCallback ?: return
-        runCatching { scanner?.stopScan(cb) }
+        ignoreFailure { scanner?.stopScan(cb) }
         scanCallback = null
         scanner = null
     }
@@ -171,7 +172,7 @@ class BleScheduleSender(private val context: Context) {
                     status == BluetoothGatt.GATT_SUCCESS
                 ) {
                     connected.complete(true)
-                    runCatching { gatt.requestMtu(REQUEST_MTU) }
+                    ignoreFailure { gatt.requestMtu(REQUEST_MTU) }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     connected.complete(false)
                     if (!mtuReady.isCompleted) mtuReady.complete(MIN_MTU)
@@ -183,7 +184,7 @@ class BleScheduleSender(private val context: Context) {
             override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
                 // 协商失败就退回默认 MTU，仍然可以按 20 字节分片慢慢写
                 mtuReady.complete(if (status == BluetoothGatt.GATT_SUCCESS) mtu else MIN_MTU)
-                runCatching { gatt.discoverServices() }
+                ignoreFailure { gatt.discoverServices() }
             }
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
@@ -263,8 +264,8 @@ class BleScheduleSender(private val context: Context) {
             }
             NexioLog.i(TAG, "sent ${framed.size}B in $index chunks (mtu=$mtu)")
         } finally {
-            runCatching { gatt.disconnect() }
-            runCatching { gatt.close() }
+            ignoreFailure { gatt.disconnect() }
+            ignoreFailure { gatt.close() }
         }
     }
 }

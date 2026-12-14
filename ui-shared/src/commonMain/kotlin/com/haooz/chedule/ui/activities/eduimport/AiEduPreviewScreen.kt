@@ -45,6 +45,7 @@ import com.haooz.chedule.data.ai.AiEduScriptUploader
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
@@ -465,13 +466,13 @@ private fun applyAgentDraft(
     val bridge = EduImportBridgeCore(onCoursesImported = {}, onTaskCompleted = {})
     bridge.setImportTableId(null)
     draft.configJson?.let { json ->
-        runCatching { bridge.handle("saveCourseConfig", listOf(json)) }
+        ignoreFailure { bridge.handle("saveCourseConfig", listOf(json)) }
     }
     draft.timeSlotsJson?.let { json ->
-        runCatching { bridge.handle("savePresetTimeSlots", listOf(json)) }
+        ignoreFailure { bridge.handle("savePresetTimeSlots", listOf(json)) }
     }
     draft.comboJson?.let { json ->
-        runCatching { bridge.handle("saveComboSchedule", listOf(json)) }
+        ignoreFailure { bridge.handle("saveComboSchedule", listOf(json)) }
     }
 
     if (draft.timeSlotsJson != null) {

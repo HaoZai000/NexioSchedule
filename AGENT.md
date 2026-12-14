@@ -37,10 +37,10 @@
 
 | 层 | 版本 |
 |---|---|
-| Kotlin / AGP / Gradle | `2.5.0` / `9.4.0` / `9.9.2` |
+| Kotlin / AGP / Gradle | `2.5.0` / `9.5.3` / `9.9.3` |
 | Compose Multiplatform | `1.13.0` |
 | Android Compose BOM / Material3 | `2026.12.00` / `1.5.0` |
-| NexioUI / SoftGlass | `0.1.10` / `0.1.8` |
+| NexioUI / SoftGlass | `0.1.11` / `0.1.9` |
 | SQLDelight | `2.4.1` |
 | kotlinx-serialization / datetime / Gson | `1.13.0` / `0.8.0` / `2.15.0` |
 | OkHttp（仅 androidMain） | `5.5.1` |
@@ -180,6 +180,10 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 | 中文项目名 | `compose.resources` 拿项目名拼包名会生成非法类名 | 必须显式设 `packageOfResClass`（已设，别删） |
 | R8 重复定义 | `miuix` 相关类被 NexioUI 传递引入 | 已 `exclude` `miuix-ui-android` / `miuix-squircle`，别放开 |
 | 手绘 vector 双份 | 改了一侧忘了另一侧 | 跑 `checkMirroredDrawables` |
+| `runCatching` 当语句用 | Kotlin 2.5 起报「返回值未使用」（`RETURN_VALUE_NOT_USED`） | 改 `data.util.ignoreFailure { ... }`：语义一致，取消仍照常上抛；**别**用 `runCatching` 的结果去接 |
+| `inline` 跨模块内联 | `:core` 按 toolchain 25 编、Android 宿主按 17 编，内联进低版本字节码直接编译失败 | 公共工具别标 `inline`；只在同模块内部用的才加 |
+| 同一个库目录并发跑两个构建 | App 与 NexioUI/SoftGlass 单独构建会同时写同一个 `build/`，出现 `NoSuchFileException: .../classes/kotlin/jvm/main/com`、`NoClassDefFoundError` | 一次只跑一个；坏了先 `./gradlew :<module>:clean`（不要手删 `build/`） |
+| `Configuration.setVisible` 废弃 | SQLDelight 2.4.1（Maven Central 最新版）的 `SqlDelightDatabase` 构造里还在调 | 只能等上游修；别为它开 `--warning-mode=none` |
 
 ## 6. 测试
 

@@ -28,6 +28,7 @@ import com.haooz.chedule.data.storage.ScheduleRowSettings
 import com.haooz.chedule.data.storage.StoredTimeConfig
 import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.data.util.formatSlashDate
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.data.util.todayLocalDate
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -2017,7 +2018,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
         val kept = ids.filter { it in bound }
         saveTimeConfigIds(kept)
         CourseStorage.rows?.let { rows ->
-            orphans.forEach { orphan -> runCatching { rows.deleteTimeConfigRow(orphan) } }
+            orphans.forEach { orphan -> ignoreFailure { rows.deleteTimeConfigRow(orphan) } }
         }
         synchronizedOn(cacheLock) {
             timeConfigCache = timeConfigCache - orphans.toSet()

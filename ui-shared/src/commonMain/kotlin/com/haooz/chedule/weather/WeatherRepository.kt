@@ -2,6 +2,7 @@ package com.haooz.chedule.weather
 
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.util.ignoreFailure
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -127,7 +128,7 @@ object WeatherStore {
 
     init {
         // 对象第一次被引用时就还原：卡片要立刻有数据
-        runCatching { ensureRestored() }
+        ignoreFailure { ensureRestored() }
     }
 
     /** 设置页改源 / 手动刷新时置零，下次进来重拉（落盘缓存一并作废）。 */
@@ -243,17 +244,17 @@ object WeatherStore {
         // 存储未就绪时不还原也不置位，留待下次访问；否则会丢失落盘数据。
         if (!AppStorage.isReady) return
         restored = true
-        runCatching {
+        ignoreFailure {
             val prefs = AppStorage.store(PREFS)
             val raw = prefs.getString(KEY_SNAPSHOT, "")
             val at = prefs.getLong(KEY_LOADED_AT, 0L)
-            if (raw.isEmpty() || at <= 0L) return@runCatching
+            if (raw.isEmpty() || at <= 0L) return@ignoreFailure
             val now = Clock.System.now().toEpochMilliseconds()
             if (now - at > CACHE_MAX_AGE_MS) {
                 clearPersisted()
-                return@runCatching
+                return@ignoreFailure
             }
-            val cached = decodeWeatherSnapshot(raw) ?: return@runCatching
+            val cached = decodeWeatherSnapshot(raw) ?: return@ignoreFailure
             _snapshot.value = cached
             loadedAtMs = at
             lastAttemptAtMs = at
@@ -273,7 +274,7 @@ object WeatherStore {
         source: WeatherRepository.Source,
     ) {
         if (!AppStorage.isReady) return
-        runCatching {
+        ignoreFailure {
             val raw = encodeWeatherSnapshot(snapshot)
             AppStorage.store(PREFS).edit {
                 putString(KEY_SNAPSHOT, raw)
@@ -286,7 +287,7 @@ object WeatherStore {
 
     private fun clearPersisted() {
         if (!AppStorage.isReady) return
-        runCatching {
+        ignoreFailure {
             AppStorage.store(PREFS).edit {
                 remove(KEY_SNAPSHOT)
                 remove(KEY_LOADED_AT)

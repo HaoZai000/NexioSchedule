@@ -208,7 +208,7 @@ class WebDavManagerContractTest {
 
         val result = manager.backupAllData(com.haooz.chedule.data.repo.CourseRepository.getInstance())
         assertTrue(result is BackupResult.Error, "实际: $result")
-        val message = (result as BackupResult.Error).message
+        val message = result.message
         assertTrue(message.contains("409"), "实际: $message")
         assertTrue(message.contains("备份路径"), "建目录失败时应提示路径问题，实际: $message")
         // 关键：MKCOL 失败**没有**提前返回，PUT 照样发出去了
@@ -439,7 +439,7 @@ class WebDavManagerContractTest {
         val repository = com.haooz.chedule.data.repo.CourseRepository.getInstance()
         val result = manager.restoreLatestBackup(repository)
         assertTrue(result is RestoreResult.Success, "实际: $result")
-        assertEquals("2026-10-01 12:00:00", (result as RestoreResult.Success).backupTime)
+        assertEquals("2026-10-01 12:00:00", result.backupTime)
 
         // GET 的是**最新**那个（20261001 > 20260901）
         val get = http.requests.single { it.method == "GET" }

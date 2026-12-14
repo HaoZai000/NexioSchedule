@@ -125,6 +125,8 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach {
+    // sqlite-jdbc 走 System.load；JDK 24+ 不给这个开关就会打 restricted method 警告。
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     testLogging {
         events("passed", "failed", "skipped")
         showStandardStreams = false

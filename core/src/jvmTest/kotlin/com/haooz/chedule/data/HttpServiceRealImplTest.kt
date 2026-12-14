@@ -2,6 +2,7 @@ package com.haooz.chedule.data
 
 import com.haooz.chedule.data.platform.HttpTimeouts
 import com.haooz.chedule.data.platform.createHttpService
+import com.haooz.chedule.data.util.ignoreFailure
 import java.net.ServerSocket
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -77,7 +78,7 @@ class HttpServiceRealImplTest {
 
         override fun close() {
             closed = true
-            runCatching { socket.close() }
+            ignoreFailure { socket.close() }
         }
     }
 

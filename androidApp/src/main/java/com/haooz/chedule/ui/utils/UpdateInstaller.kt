@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.shizuku.ShizukuManager
 import java.io.File
@@ -42,7 +43,7 @@ internal object UpdateInstaller {
         if (!check.ok) {
             if (file.exists()) {
                 NexioLog.w(TAG, AndroidMiscStr.logLocalApkInvalidN(tag, check.reason))
-                runCatching { file.delete() }
+                ignoreFailure { file.delete() }
             }
             return false
         }
@@ -116,7 +117,7 @@ internal object UpdateInstaller {
             // 记住服务端 SHA-256（若有），下次复用本地包时按字节级复核
             finalFile
         } catch (e: Exception) {
-            runCatching { part.delete() }
+            ignoreFailure { part.delete() }
             throw e
         }
     }

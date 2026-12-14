@@ -24,6 +24,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.data.util.localDateTimeAt
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.data.util.minusDays
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.todayLocalDate
@@ -496,7 +497,7 @@ object CourseReminderHelper {
             }
             // 全量重排与写 SP 放到后台线程
             Thread {
-                runCatching { doStartReminderService(app, CourseRepository(), fromCoalesced = true) }
+                ignoreFailure { doStartReminderService(app, CourseRepository(), fromCoalesced = true) }
             }.apply {
                 isDaemon = true
                 name = "reminder-coalesced"
@@ -1360,8 +1361,8 @@ object CourseReminderHelper {
                 )
             }
             builder.setStyle(progressStyle)
-            runCatching { builder.setRequestPromotedOngoing(true) }
-            runCatching { builder.setShortCriticalText(shortCriticalText) }
+            ignoreFailure { builder.setRequestPromotedOngoing(true) }
+            ignoreFailure { builder.setShortCriticalText(shortCriticalText) }
             builder.build().apply {
                 flags = flags or Notification.FLAG_ONLY_ALERT_ONCE
             }

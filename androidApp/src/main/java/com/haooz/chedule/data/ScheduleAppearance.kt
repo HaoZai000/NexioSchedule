@@ -17,6 +17,7 @@ import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.storage.getStringOrNull
+import com.haooz.chedule.data.util.ignoreFailure
 import java.io.File
 import java.io.FileOutputStream
 
@@ -184,7 +185,7 @@ object ScheduleAppearance {
             File(appContext.filesDir, "$LEGACY_WALLPAPER_PREFIX$legacyId.png")
         )
         candidates.firstOrNull { it.exists() }?.let { src ->
-            runCatching { src.copyTo(target, overwrite = true) }
+            ignoreFailure { src.copyTo(target, overwrite = true) }
         }
     }
 

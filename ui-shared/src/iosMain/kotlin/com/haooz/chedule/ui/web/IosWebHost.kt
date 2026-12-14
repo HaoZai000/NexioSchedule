@@ -14,6 +14,7 @@ import androidx.compose.ui.viewinterop.UIKitView
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.data.util.parseJsonArray
 import com.haooz.chedule.i18n.L
 import com.haooz.chedule.ui.utils.IosUiHost
@@ -369,7 +370,7 @@ private class IosWebHostController {
     private fun handle(name: String, args: List<Any?>) {
         NexioLog.d(TAG, "bridge: $name")
         when (name) {
-            "netLog" -> runCatching { recordEduNetLog(args.getOrNull(0)?.toString().orEmpty()) }
+            "netLog" -> ignoreFailure { recordEduNetLog(args.getOrNull(0)?.toString().orEmpty()) }
             "showToast" -> showToast(args.getOrNull(0)?.toString().orEmpty())
             "showAlert" -> {
                 val promiseId = args.getOrNull(3)?.toString()

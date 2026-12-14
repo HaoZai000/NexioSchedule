@@ -462,10 +462,14 @@ private class BackupCenterState(
             val cloudResult = if (toCloud) webDav.backupAllData(CourseRepository()) else null
             busy = null
             val lines = buildList {
-                localResult?.fold(
-                    onSuccess = { add(BackupStr.backupLocalOk()) },
-                    onFailure = { add(BackupStr.backupLocalFailedN(it.message ?: BackupStr.formatError())) },
-                )
+                localResult?.let { result ->
+                    add(
+                        result.fold(
+                            onSuccess = { BackupStr.backupLocalOk() },
+                            onFailure = { BackupStr.backupLocalFailedN(it.message ?: BackupStr.formatError()) },
+                        ),
+                    )
+                }
                 when (cloudResult) {
                     is BackupResult.Success -> add(BackupStr.backupCloudOk())
                     is BackupResult.Error -> add(BackupStr.backupCloudFailedN(cloudResult.message))

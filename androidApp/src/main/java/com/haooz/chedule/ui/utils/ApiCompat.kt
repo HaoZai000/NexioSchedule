@@ -10,6 +10,7 @@ import android.view.Window
 import android.view.WindowInsetsController
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import com.haooz.chedule.data.util.ignoreFailure
 
 /**
  * minSdk 26 兼容层。
@@ -84,7 +85,7 @@ object ApiCompat {
      */
     fun setSystemBarsAppearance(window: Window, appearance: Int, mask: Int) {
         if (Build.VERSION.SDK_INT >= 30) {
-            runCatching { window.insetsController?.setSystemBarsAppearance(appearance, mask) }
+            ignoreFailure { window.insetsController?.setSystemBarsAppearance(appearance, mask) }
             return
         }
         @Suppress("DEPRECATION")

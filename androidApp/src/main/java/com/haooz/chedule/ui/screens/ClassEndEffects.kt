@@ -21,6 +21,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.ui.activities.today.ClassEndEffectSettings
 import kotlin.math.cos
 import kotlin.math.sin
@@ -39,7 +40,7 @@ fun pulseClassEndHaptic(context: Context, haptic: HapticFeedback? = null) {
     if (!ClassEndEffectSettings.vibrateEnabled()) return
 
     if (haptic != null) {
-        runCatching { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey) }
+        ignoreFailure { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey) }
         return
     }
 
@@ -68,7 +69,7 @@ fun pulseClassEndHaptic(context: Context, haptic: HapticFeedback? = null) {
     } else {
         VibrationEffect.createOneShot(10L, 255)
     }
-    runCatching { vibrator.vibrate(effect) }
+    ignoreFailure { vibrator.vibrate(effect) }
 }
 
 // 设计空间：1.0f ≈ 画布短边一格。x/y 同比缩放，爆发保持正圆
