@@ -392,11 +392,11 @@ fun CourseScheduleApp(
 
         // 尺寸变化（含自由窗口）：把当前变换从旧屏重映射到新屏
         LaunchedEffect(screenWPx, screenHPx) {
-            val (prevW, prevH) = wallpaperScreenRef
+            val [prevW, prevH] = wallpaperScreenRef
             if (prevW == screenWPx && prevH == screenHPx) return@LaunchedEffect
             val bitmap = wallpaperBitmap
             if (bitmap != null && prevW > 0f && prevH > 0f) {
-                val (newOffset, newScale) = remapWallpaperForScreen(
+                val [newOffset, newScale] = remapWallpaperForScreen(
                     wallpaperOffset, wallpaperScale, bitmap, prevW, prevH, screenWPx, screenHPx
                 )
                 wallpaperOffset = newOffset

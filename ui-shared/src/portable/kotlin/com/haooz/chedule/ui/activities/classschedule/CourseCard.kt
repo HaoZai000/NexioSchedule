@@ -90,12 +90,12 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.time.Duration.Companion.milliseconds
 
 // ── 公共类型与 CompositionLocal ─────────────────────────────────────────────
 
@@ -228,7 +228,6 @@ fun CourseCard(
     val cardHeight = (customCardHeightDp ?: (sectionCount * cardHeightPerSection)).dp
     val glassSourceReady = softGlassSurface != null || (glassBackdrop != null && glassStyle != null)
     val materialsEnabled = !LocalMaterialNoneEnabled.current
-    val layeredSurface = glassSourceReady
     val cornerRadius = if (isTablet) cardCornerRadius * 1.3f else cardCornerRadius
     val glassRedraw = LocalGlassRedrawSignal.current
 
@@ -430,7 +429,7 @@ fun CourseCard(
         .onGloballyPositioned { cardCoords[0] = it }
         .courseCardCapture(capture, restCoords)
 
-    val surfaceModifier = if (layeredSurface) {
+    val surfaceModifier = if (glassSourceReady) {
         layeringSurfaceModifier(
             baseModifier = baseModifier,
             cardShape = cardShape,
@@ -471,7 +470,7 @@ fun CourseCard(
             onClick = { anchor ->
                 val pressScale = anims.sinkScale.value * anims.rippleScale.value
                 scope.launch {
-                    delay(PressHoldFallbackMs)
+                    delay(PressHoldFallbackMs.milliseconds)
                     sinkPressed = false
                     anims.sinkScale.snapTo(1f)
                 }
@@ -518,7 +517,7 @@ fun CourseCard(
                     },
             )
         }
-        if (layeredSurface) {
+        if (glassSourceReady) {
             // 内容单独成合成层，与玻璃采样节点的每帧失效隔离
             Box(modifier = Modifier.matchParentSize().graphicsLayer { }) {
                 this.cardContent()
@@ -904,7 +903,7 @@ private fun BoxScope.CardContent(
  * 同步量出，与真实 Text 同字体、同宽、同 maxLines，首帧即最终排版。
  */
 @Composable
-private fun BoxScope.CardTextColumn(
+private fun CardTextColumn(
     course: Course,
     textColor: Color,
     cardContentAlignment: CardContentAlignment,
