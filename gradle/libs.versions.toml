@@ -2,22 +2,22 @@
 
 [versions]
 agp = "9.4.0"                   # 必须与 ../softglass、../nexioui 一致
-kotlin = "2.4.21"
-composeMultiplatform = "1.12.2"
+kotlin = "2.5.0"
+composeMultiplatform = "1.13.0"
 sqldelight = "2.4.1"
 
-softglass = "0.1.8"             # 用到 layerBackdrop 的 alwaysRecord（0.1.8 起）
-nexioui = "0.1.10"              # 用到 navstack（0.1.9 起）、形变快照工具与胶囊保持段（0.1.10 起）
+softglass = "0.1.8"
+nexioui = "0.1.10"
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
-materialKolor = "4.1.1"
-compottie = "2.3.3"
+materialKolor = "6.1.0"
+compottie = "2.4.0"
 annotations = "26.1.0"
 
-coreKtx = "1.18.0"
+coreKtx = "1.19.0"
 lifecycleRuntimeKtx = "2.11.0"
 activityCompose = "1.13.0"
-composeBom = "2026.05.01"
-material3 = "1.5.0-alpha19"     # MotionScheme 公开 API
+composeBom = "2026.12.00"
+material3 = "1.5.0"             # MotionScheme 公开 API（BOM 2026.12.00 同版）
 webkit = "1.17.0"
 navigationevent = "1.1.2"
 profileinstaller = "1.4.1"
@@ -47,6 +47,12 @@ androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graph
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
 navigationevent-compose = { group = "androidx.navigationevent", name = "navigationevent-compose", version.ref = "navigationevent" }
+
+# JetBrains Compose（CMP 1.13 起 compose.* 访问器已废弃，统一显式坐标）
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMultiplatform" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
 
 # UI 组件
 softglass = { module = "com.github.HaoZai000.SoftGlass:softglass", version.ref = "softglass" }

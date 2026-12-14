@@ -1,5 +1,5 @@
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -25,7 +25,12 @@ val hasSigningKey = signingStoreFile != null
 
 android {
     namespace = "com.haooz.chedule"
-    compileSdk = 37
+    // Compose 1.13 / Material3 1.5 的 AAR 元数据要求 compileSdk ≥ 37.1
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.haooz.chedule"
@@ -157,7 +162,7 @@ tasks.register<DefaultTask>("downloadEduIndex") {
             val target = assetsDir.resolve(fileName)
             for (url in urls) {
                 try {
-                    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    val connection = (URI(url).toURL().openConnection() as HttpURLConnection).apply {
                         instanceFollowRedirects = true
                         setRequestProperty("User-Agent", okhttpUserAgent)
                         setRequestProperty("Accept", "*/*")
@@ -249,7 +254,7 @@ if (rustCargoBinary == null || rustNdkDir == null) {
 
 android {
     // 本机库从构建目录并入，不往源码树写 .so。
-    sourceSets["main"].jniLibs.srcDir(rustJniLibsDir.get().asFile)
+    sourceSets["main"].jniLibs.directories.add(rustJniLibsDir.get().asFile.absolutePath)
 }
 
 tasks.configureEach {

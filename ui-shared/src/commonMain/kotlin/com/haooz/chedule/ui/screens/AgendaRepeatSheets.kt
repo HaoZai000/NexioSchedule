@@ -4,13 +4,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -19,18 +23,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.AgendaRepeat
@@ -40,15 +38,14 @@ import com.haooz.chedule.i18n.AgendaStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.i18n.TodayStr
-import com.haooz.chedule.ui.components.rememberDatePickerColumnWidths
-import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.components.overlayCardColor
+import com.haooz.chedule.ui.components.rememberDatePickerColumnWidths
+import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.basiccomponent.BasicComponent
-import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.card.Card
@@ -56,7 +53,6 @@ import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.daterangecalendar.CalendarMode
 import com.haooz.nexioui.daterangecalendar.CalendarStrings
 import com.haooz.nexioui.daterangecalendar.DateRangeCalendar
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
@@ -135,7 +131,7 @@ internal fun AgendaRepeatMenuDialog(
             // 卡片二：四个预设平铺成一列，选了就结束
             Card(modifier = Modifier.fillMaxWidth(), colors = repeatCardColors()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    presets.forEach { (label, preset) ->
+                    presets.forEach { [label, preset] ->
                         RepeatChoiceRow(
                             title = label,
                             selected = repeat == preset,
@@ -222,7 +218,7 @@ internal fun AgendaRepeatCustomDialog(
             OptionDropdownMenu(
                 title = AgendaStr.repeatRule(),
                 entry = DropdownEntry(
-                    items = frequencyOptions.map { (value, label) ->
+                    items = frequencyOptions.map { [value, label] ->
                         DropdownItem(
                             text = label,
                             selected = frequency == value,
@@ -230,7 +226,6 @@ internal fun AgendaRepeatCustomDialog(
                         )
                     }
                 ),
-                dropdownColors = repeatDropdownColors(),
                 liquidGlassBackdrop = LocalNexioDialogContentBackdrop.current ?: backdrop,
             )
         }
@@ -254,7 +249,7 @@ internal fun AgendaRepeatCustomDialog(
 // ── 参数：五种自定义规则（嵌在自定义弹窗里） ──
 
 @Composable
-private fun ColumnScope.DaysParam(
+private fun DaysParam(
     form: AgendaFormState,
     onDismiss: () -> Unit,
 ) {
@@ -268,15 +263,14 @@ private fun ColumnScope.DaysParam(
     )
     ParamButtons(
         onCancel = onDismiss,
-        onConfirm = {
-            form.repeat = AgendaRepeat(AgendaRepeat.DAILY, interval)
-            onDismiss()
-        },
-    )
+    ) {
+        form.repeat = AgendaRepeat(AgendaRepeat.DAILY, interval)
+        onDismiss()
+    }
 }
 
 @Composable
-private fun ColumnScope.WeeksParam(
+private fun WeeksParam(
     form: AgendaFormState,
     anchor: LocalDate,
     onDismiss: () -> Unit,
@@ -310,19 +304,18 @@ private fun ColumnScope.WeeksParam(
     )
     ParamButtons(
         onCancel = onDismiss,
-        onConfirm = {
-            form.repeat = AgendaRepeat(
-                AgendaRepeat.WEEKLY,
-                interval,
-                days = selected.sorted(),
-            )
-            onDismiss()
-        },
-    )
+    ) {
+        form.repeat = AgendaRepeat(
+            AgendaRepeat.WEEKLY,
+            interval,
+            days = selected.sorted(),
+        )
+        onDismiss()
+    }
 }
 
 @Composable
-private fun ColumnScope.MonthlyParam(
+private fun MonthlyParam(
     form: AgendaFormState,
     anchor: LocalDate,
     backdrop: GlassBackdrop?,
@@ -371,7 +364,7 @@ private fun ColumnScope.MonthlyParam(
             title = AgendaStr.repeatMonthMode(),
             entry = DropdownEntry(
                 items = listOf(false to AgendaStr.repeatOnDate(), true to AgendaStr.repeatOnWeekday())
-                    .map { (value, label) ->
+                    .map { [value, label] ->
                         DropdownItem(
                             text = label,
                             selected = weekdayMode == value,
@@ -382,7 +375,6 @@ private fun ColumnScope.MonthlyParam(
                         )
                     }
             ),
-            dropdownColors = repeatDropdownColors(),
             liquidGlassBackdrop = LocalNexioDialogContentBackdrop.current ?: backdrop,
         )
     }
@@ -439,20 +431,19 @@ private fun ColumnScope.MonthlyParam(
 
     ParamButtons(
         onCancel = onDismiss,
-        onConfirm = {
-            form.repeat = if (weekdayMode) {
-                AgendaRepeat(
-                    AgendaRepeat.MONTHLY_WEEKDAY,
-                    interval,
-                    days = agendaWeekdayOptions[weekdayIndex],
-                    ordinal = AGENDA_ORDINALS[ordinalIndex],
-                )
-            } else {
-                AgendaRepeat(AgendaRepeat.MONTHLY, interval, monthDays = listOf(day))
-            }
-            onDismiss()
-        },
-    )
+    ) {
+        form.repeat = if (weekdayMode) {
+            AgendaRepeat(
+                AgendaRepeat.MONTHLY_WEEKDAY,
+                interval,
+                days = agendaWeekdayOptions[weekdayIndex],
+                ordinal = AGENDA_ORDINALS[ordinalIndex],
+            )
+        } else {
+            AgendaRepeat(AgendaRepeat.MONTHLY, interval, monthDays = listOf(day))
+        }
+        onDismiss()
+    }
 }
 
 /** 「第几个星期」的四个值：1/2/3/最后。 */
@@ -487,7 +478,7 @@ private fun repeatCalendarStrings(): CalendarStrings = CalendarStrings(
 )
 
 @Composable
-private fun ColumnScope.YearsParam(
+private fun YearsParam(
     form: AgendaFormState,
     anchor: LocalDate,
     onDismiss: () -> Unit,
@@ -553,17 +544,16 @@ private fun ColumnScope.YearsParam(
 
     ParamButtons(
         onCancel = onDismiss,
-        onConfirm = {
-            val picked = months.sorted()
-            form.repeat = AgendaRepeat(
-                AgendaRepeat.YEARLY,
-                interval,
-                month = picked.first(),
-                months = picked,
-            )
-            onDismiss()
-        },
-    )
+    ) {
+        val picked = months.sorted()
+        form.repeat = AgendaRepeat(
+            AgendaRepeat.YEARLY,
+            interval,
+            month = picked.first(),
+            months = picked,
+        )
+        onDismiss()
+    }
 }
 
 /** 结束重复的三档，直接写进规则，不做本地常量表。 */
@@ -585,9 +575,8 @@ internal fun AgendaRepeatEndDialog(
     backdrop: GlassBackdrop?,
     onDismiss: () -> Unit,
 ) {
-    val repeat = form.repeat
+    val repeat = form.repeat ?: return
     // 不重复就没有终点：这里只是兜底，入口本身只在会重复时出现
-    if (repeat == null) return
 
     val anchor = form.dateValue()
     var mode by remember(show) {
@@ -620,7 +609,7 @@ internal fun AgendaRepeatEndDialog(
                         REPEAT_END_NEVER to AgendaStr.repeatEndNever(),
                         REPEAT_END_DATE to AgendaStr.repeatEndOnDate(),
                         REPEAT_END_COUNT to AgendaStr.repeatEndAfterCount(),
-                    ).map { (value, label) ->
+                    ).map { [value, label] ->
                         DropdownItem(
                             text = label,
                             selected = mode == value,
@@ -628,7 +617,6 @@ internal fun AgendaRepeatEndDialog(
                         )
                     }
                 ),
-                dropdownColors = repeatDropdownColors(),
                 liquidGlassBackdrop = LocalNexioDialogContentBackdrop.current ?: backdrop,
             )
         }
@@ -711,18 +699,18 @@ internal fun AgendaRepeatEndDialog(
 
         ParamButtons(
             onCancel = onDismiss,
-            onConfirm = {
-                form.repeat = when (mode) {
-                    REPEAT_END_DATE -> repeat.copy(
-                        until = LocalDate(year, monthIndex + 1, day).toString(),
-                        count = null,
-                    )
-                    REPEAT_END_COUNT -> repeat.copy(until = null, count = count)
-                    else -> repeat.copy(until = null, count = null)
-                }
-                onDismiss()
-            },
-        )
+        ) {
+            form.repeat = when (mode) {
+                REPEAT_END_DATE -> repeat.copy(
+                    until = LocalDate(year, monthIndex + 1, day).toString(),
+                    count = null,
+                )
+
+                REPEAT_END_COUNT -> repeat.copy(until = null, count = count)
+                else -> repeat.copy(until = null, count = null)
+            }
+            onDismiss()
+        }
     }
 }
 
@@ -758,7 +746,7 @@ private fun RepeatDialogSurface(
 
 /** 间隔滚轮：单位跟着数字一起放在滚轮里（「1 天」「2 周」），与上方下拉留 12dp。 */
 @Composable
-private fun ColumnScope.IntervalPicker(
+private fun IntervalPicker(
     value: Int,
     onValueChange: (Int) -> Unit,
     range: IntRange,
@@ -781,7 +769,7 @@ private fun ColumnScope.IntervalPicker(
 }
 
 @Composable
-private fun ColumnScope.ParamButtons(
+private fun ParamButtons(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -889,13 +877,6 @@ private fun RepeatChip(
         )
     }
 }
-
-/** 玻璃下拉：容器透明，否则每个选项都糊一块纯色底，玻璃等于白开。 */
-@Composable
-private fun repeatDropdownColors() = DropdownDefaults.dropdownColors(
-    containerColor = Color.Transparent,
-    selectedContainerColor = Color.Transparent,
-)
 
 @Composable
 private fun repeatCardColors() = CardDefaults.defaultColors(

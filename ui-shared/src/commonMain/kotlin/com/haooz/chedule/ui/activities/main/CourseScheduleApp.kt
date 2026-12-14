@@ -613,6 +613,7 @@ fun CourseScheduleApp(
         // morph 逐帧复用、跨组合存活的图层
         retainedMorphLayer = rememberGraphicsLayer()
         screenGraphicsLayer = rememberGraphicsLayer()
+        settingsButtonLayer = rememberGraphicsLayer()
         // 卡片转位图的临时小图层，避免整屏回读（12MB）
         retainedSwitchCardScratchLayer = rememberGraphicsLayer()
         scheduleScrollState = rememberScrollState()

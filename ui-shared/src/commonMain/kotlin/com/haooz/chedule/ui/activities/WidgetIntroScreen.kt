@@ -94,7 +94,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.scaffold.Scaffold
@@ -1092,10 +1091,6 @@ private fun WidgetPaddingSelector(
             ),
         )
     )
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = ComposeColor.Transparent,
-        selectedContainerColor = ComposeColor.Transparent,
-    )
     Card(
         modifier = Modifier
             .fillMaxWidth(),
@@ -1106,7 +1101,6 @@ private fun WidgetPaddingSelector(
             entry = entry,
             collapseOnSelection = true,
             liquidGlassBackdrop = liquidGlassBackdrop,
-            dropdownColors = liquidGlassDropdownColors,
         )
     }
 }

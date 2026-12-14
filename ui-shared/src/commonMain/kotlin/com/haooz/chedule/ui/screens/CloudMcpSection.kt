@@ -40,6 +40,7 @@ import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.theme.NexioTheme
+import kotlin.time.Duration.Companion.milliseconds
 
 /** 独立可选扩展；打开页面不会联网或上传，所有外发由明确按钮触发。 */
 @Composable
@@ -84,7 +85,7 @@ fun CloudMcpSection() {
         if (loading) return@LaunchedEffect
         val key = configKey(url, token, enabled)
         if (key == savedKey) return@LaunchedEffect
-        delay(SAVE_DEBOUNCE_MS)
+        delay(SAVE_DEBOUNCE_MS.milliseconds)
         runCatching { controller.save(CloudMcpConfig(url.trim(), token.trim(), enabled)) }
             .onSuccess { savedKey = key }
     }

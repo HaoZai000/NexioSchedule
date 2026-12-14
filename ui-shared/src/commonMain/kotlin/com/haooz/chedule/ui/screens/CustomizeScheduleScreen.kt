@@ -93,7 +93,6 @@ import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.nexioui.divider.VerticalDivider
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Album
 import com.haooz.nexioui.icon.extended.Background
@@ -266,10 +265,6 @@ fun CustomizeScheduleScreen(
     val glassBackdrop = com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop {
         drawRect(PageBackground)
     }
-    val dropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
 
     // ── 草稿状态 ──────────────────────────────────────────────────────────
     val draft = remember(currentCombinationIndex) { AppearanceDraft(appearance) }
@@ -581,7 +576,6 @@ fun CustomizeScheduleScreen(
                             onThemeModePreview(mode)
                         },
                         fallbackBackdrop = glassBackdrop,
-                        dropdownColors = dropdownColors,
                     )
                 }
 
@@ -596,11 +590,8 @@ fun CustomizeScheduleScreen(
                     CustomizeSheetContent(
                         draft = draft,
                         scheduleViewMode = scheduleViewMode,
-                        onScheduleViewModeChange = onScheduleViewModeChange,
                         todayViewMode = todayViewMode,
-                        onTodayViewModeChange = onTodayViewModeChange,
                         fallbackBackdrop = glassBackdrop,
-                        dropdownColors = dropdownColors,
                     )
                 }
             }

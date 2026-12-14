@@ -37,15 +37,15 @@
 
 | 层 | 版本 |
 |---|---|
-| Kotlin / AGP / Gradle | `2.4.21` / `9.4.0` / `9.9.2` |
-| Compose Multiplatform | `1.12.2` |
-| Android Compose BOM / Material3 | `2026.05.01` / `1.5.0-alpha19` |
-| NexioUI / SoftGlass | `0.1.5` / `0.1.6` |
+| Kotlin / AGP / Gradle | `2.5.0` / `9.4.0` / `9.9.2` |
+| Compose Multiplatform | `1.13.0` |
+| Android Compose BOM / Material3 | `2026.12.00` / `1.5.0` |
+| NexioUI / SoftGlass | `0.1.10` / `0.1.8` |
 | SQLDelight | `2.4.1` |
 | kotlinx-serialization / datetime / Gson | `1.13.0` / `0.8.0` / `2.15.0` |
 | OkHttp（仅 androidMain） | `5.5.1` |
 | Shizuku | `13.1.5` |
-| Android SDK compile / target / min | `37` / `37` / `26` |
+| Android SDK compile / target / min | `37.1` / `37` / `26` |
 
 ### 2.4 两条硬约束
 

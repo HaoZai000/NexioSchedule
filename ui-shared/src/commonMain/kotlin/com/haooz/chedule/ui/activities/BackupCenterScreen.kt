@@ -78,8 +78,6 @@ import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownColors
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.scaffold.Scaffold
@@ -648,11 +646,6 @@ fun BackupCenterScreen(
     LaunchedEffect(scheduleNames) {
         if (state.scheduleName !in scheduleNames) state.scheduleName = scheduleNames.firstOrNull().orEmpty()
     }
-
-    val dropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
     val latest = state.records.firstOrNull()
     val days = latest?.let { daysSince(it.stamp) }
     val headline = when {
@@ -757,7 +750,6 @@ fun BackupCenterScreen(
                             ),
                             collapseOnSelection = true,
                             liquidGlassBackdrop = liquidGlassBackdrop,
-                            dropdownColors = dropdownColors,
                         )
                         OptionDropdownMenu(
                             title = BackupStr.backupModeLabel(),
@@ -779,7 +771,6 @@ fun BackupCenterScreen(
                             enabled = state.target == BackupTarget.Local,
                             collapseOnSelection = true,
                             liquidGlassBackdrop = liquidGlassBackdrop,
-                            dropdownColors = dropdownColors,
                         )
                         OptionDropdownMenu(
                             title = BackupStr.selectSchedule(),
@@ -803,7 +794,6 @@ fun BackupCenterScreen(
                                 scheduleNames.isNotEmpty(),
                             collapseOnSelection = true,
                             liquidGlassBackdrop = liquidGlassBackdrop,
-                            dropdownColors = dropdownColors,
                         )
                     }
                 }
@@ -830,7 +820,6 @@ fun BackupCenterScreen(
                                 RecordRow(
                                     record = record,
                                     backdrop = liquidGlassBackdrop,
-                                    dropdownColors = dropdownColors,
                                     onRestore = { state.requestRestore(record) },
                                     onDelete = { state.pendingDelete = record },
                                 )
@@ -841,7 +830,6 @@ fun BackupCenterScreen(
                                     RecordRow(
                                         record = record,
                                         backdrop = liquidGlassBackdrop,
-                                        dropdownColors = dropdownColors,
                                         onRestore = { state.requestRestore(record) },
                                         onDelete = { state.pendingDelete = record },
                                     )
@@ -936,7 +924,6 @@ fun BackupCenterScreen(
 private fun RecordRow(
     record: BackupRecord,
     backdrop: com.haooz.softglass.backdrop.GlassBackdrop?,
-    dropdownColors: DropdownColors,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -951,7 +938,6 @@ private fun RecordRow(
         ),
         collapseOnSelection = true,
         liquidGlassBackdrop = backdrop,
-        dropdownColors = dropdownColors,
     )
 }
 

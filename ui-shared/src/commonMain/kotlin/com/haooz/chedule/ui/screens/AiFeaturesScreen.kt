@@ -23,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -53,7 +52,6 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import kotlinx.coroutines.launch
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
@@ -122,15 +120,6 @@ fun AiFeaturesScreen(
     var apiKey by remember { mutableStateOf(stored.apiKey) }
     val scope = rememberCoroutineScope()
     var testState by remember { mutableStateOf<AiTestState>(AiTestState.Idle) }
-
-    val dropdownColors = if (liquidGlassBackdrop != null) {
-        DropdownDefaults.dropdownColors(
-            containerColor = Color.Transparent,
-            selectedContainerColor = Color.Transparent,
-        )
-    } else {
-        DropdownDefaults.dropdownColors()
-    }
 
     /** 没有保存按钮：服务商、模型与 key 任意一项改动都立即落盘。 */
     fun persistByok(
@@ -306,7 +295,6 @@ fun AiFeaturesScreen(
                         collapseOnSelection = true,
                         maxHeight = 420.dp,
                         liquidGlassBackdrop = liquidGlassBackdrop,
-                        dropdownColors = dropdownColors,
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(start = 16.dp, end = 16.dp))
@@ -378,7 +366,6 @@ fun AiFeaturesScreen(
                                         collapseOnSelection = true,
                                         maxHeight = 360.dp,
                                         liquidGlassBackdrop = liquidGlassBackdrop,
-                                        dropdownColors = dropdownColors,
                                     )
                                     CardExpand(visible = modelCustom) {
                                         SettingInputRow(

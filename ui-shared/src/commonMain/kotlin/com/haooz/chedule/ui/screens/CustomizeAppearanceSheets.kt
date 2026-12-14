@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.appearance.AppearanceConfig
@@ -44,7 +43,6 @@ import com.haooz.nexioui.blurbottomsheet.LocalSheetContentBackdrop
 import com.haooz.nexioui.blurbottomsheet.LocalSheetTopBarMaterial
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
-import com.haooz.nexioui.dropdown.DropdownColors
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
@@ -116,7 +114,6 @@ private fun SheetDropdown(
     title: String,
     entry: DropdownEntry,
     fallbackBackdrop: GlassBackdrop,
-    dropdownColors: DropdownColors,
     enabled: Boolean = true,
 ) {
     OptionDropdownMenu(
@@ -124,7 +121,6 @@ private fun SheetDropdown(
         entry = entry,
         enabled = enabled,
         liquidGlassBackdrop = LocalSheetContentBackdrop.current ?: fallbackBackdrop,
-        dropdownColors = dropdownColors,
     )
 }
 
@@ -153,7 +149,6 @@ internal fun CustomizeSheetHost(
     }
     val body: @Composable () -> Unit = {
         val expanded = LocalBlurBottomSheetContentExpanded.current
-        val haptics = LocalHapticFeedback.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -234,7 +229,6 @@ internal fun EffectSheetContent(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     fallbackBackdrop: GlassBackdrop,
-    dropdownColors: DropdownColors,
 ) {
     val config = draft.config
     // 采样层指纹：滑杆、开关、下拉选择与壁纸/材质态都会改像素
@@ -270,7 +264,6 @@ internal fun EffectSheetContent(
             title = SchedStr.defaultTheme(),
             entry = themeEntry,
             fallbackBackdrop = fallbackBackdrop,
-            dropdownColors = dropdownColors,
             enabled = hasWallpaper,
         )
     }
@@ -386,11 +379,8 @@ internal fun EffectSheetContent(
 internal fun CustomizeSheetContent(
     draft: AppearanceDraft,
     scheduleViewMode: ScheduleViewMode,
-    onScheduleViewModeChange: (ScheduleViewMode) -> Unit,
     todayViewMode: TodayViewMode,
-    onTodayViewModeChange: (TodayViewMode) -> Unit,
     fallbackBackdrop: GlassBackdrop,
-    dropdownColors: DropdownColors,
 ) {
     val config = draft.config
     // 采样层指纹：卡片各项参数与视图模式都会改像素
@@ -443,7 +433,6 @@ internal fun CustomizeSheetContent(
                 title = SchedStr.cardContentAlignment(),
                 entry = alignmentEntry,
                 fallbackBackdrop = fallbackBackdrop,
-                dropdownColors = dropdownColors,
             )
             val textColorEntry = DropdownEntry(
                 items = CardTextColor.entries.map { textColor ->
@@ -458,7 +447,6 @@ internal fun CustomizeSheetContent(
                 title = SchedStr.cardTextColor(),
                 entry = textColorEntry,
                 fallbackBackdrop = fallbackBackdrop,
-                dropdownColors = dropdownColors,
             )
             SliderItem(
                 label = SchedStr.cardTextScale(),

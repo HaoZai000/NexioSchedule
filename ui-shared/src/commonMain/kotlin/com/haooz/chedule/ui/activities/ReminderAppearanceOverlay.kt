@@ -82,8 +82,6 @@ import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.button.FlatTextButton
-import com.haooz.nexioui.dropdown.DropdownColors
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
@@ -435,14 +433,6 @@ private fun ReminderAppearancePanel(
 
     // 无材质档不挂玻璃：采一个从未录过的层只会得到透明。
     val glass = glassBackdrop?.takeIf { !AppMaterialSettings.isNoneTier() }
-    val dropdownColors = if (glass != null) {
-        DropdownDefaults.dropdownColors(
-            containerColor = Color.Transparent,
-            selectedContainerColor = Color.Transparent,
-        )
-    } else {
-        DropdownDefaults.dropdownColors()
-    }
     // 卡片配色跟所有 bottom sheet 统一。
     val cardColors = CardDefaults.defaultColors(
         color = overlayCardColor(),
@@ -640,7 +630,6 @@ private fun ReminderAppearancePanel(
                         collapseOnSelection = true,
                         renderInRootScaffold = false,
                         liquidGlassBackdrop = glass,
-                        dropdownColors = dropdownColors,
                         onExpandedChange = onMenuExpanded,
                     )
                     if (effectiveStyle == REMINDER_STYLE_ISLAND) {
@@ -668,7 +657,6 @@ private fun ReminderAppearancePanel(
                         if (effectiveStyle == REMINDER_STYLE_ISLAND) {
                             SlotRow(
                                 backdrop = glass,
-                                colors = dropdownColors,
                                 onMenuExpanded = onMenuExpanded,
                                 title = if (isHyperIsland) {
                                     ReminderStr.superIslandLeft()
@@ -683,7 +671,6 @@ private fun ReminderAppearancePanel(
                             )
                             SlotRow(
                                 backdrop = glass,
-                                colors = dropdownColors,
                                 onMenuExpanded = onMenuExpanded,
                                 title = if (isHyperIsland) {
                                     ReminderStr.superIslandRight()
@@ -699,7 +686,6 @@ private fun ReminderAppearancePanel(
                             if (isHyperIsland) {
                                 SlotRow(
                                     backdrop = glass,
-                                    colors = dropdownColors,
                                     onMenuExpanded = onMenuExpanded,
                                     title = ReminderStr.islandAod(),
                                     summary = ReminderStr.islandAodSummary(),
@@ -712,7 +698,6 @@ private fun ReminderAppearancePanel(
                             } else {
                                 SlotRow(
                                     backdrop = glass,
-                                    colors = dropdownColors,
                                     onMenuExpanded = onMenuExpanded,
                                     title = ReminderStr.inClassDynamicIslandRight(),
                                     selected = islandInClassRightMode,
@@ -725,7 +710,6 @@ private fun ReminderAppearancePanel(
                         } else if (effectiveStyle == REMINDER_STYLE_LIVE) {
                             SlotRow(
                                 backdrop = glass,
-                                colors = dropdownColors,
                                 onMenuExpanded = onMenuExpanded,
                                 title = ReminderStr.liveRightSide(),
                                 selected = liveRightMode,
@@ -773,7 +757,6 @@ private fun ReminderAppearancePanel(
                         collapseOnSelection = true,
                         renderInRootScaffold = false,
                         liquidGlassBackdrop = glass,
-                        dropdownColors = dropdownColors,
                         onExpandedChange = onMenuExpanded,
                     )
                     CardExpand(visible = labelScope != ClassroomLabel.SCOPE_OFF) {
@@ -804,7 +787,6 @@ private fun ReminderAppearancePanel(
                             collapseOnSelection = true,
                             renderInRootScaffold = false,
                             liquidGlassBackdrop = glass,
-                            dropdownColors = dropdownColors,
                             onExpandedChange = onMenuExpanded,
                         )
                         ArrowPreference(
@@ -886,7 +868,6 @@ private fun SlotRow(
     title: String,
     selected: Int,
     backdrop: GlassBackdrop?,
-    colors: DropdownColors,
     onMenuExpanded: (Boolean) -> Unit,
     onSelect: (Int) -> Unit,
     summary: String? = null,
@@ -910,7 +891,6 @@ private fun SlotRow(
         collapseOnSelection = true,
         renderInRootScaffold = false,
         liquidGlassBackdrop = backdrop,
-        dropdownColors = colors,
         onExpandedChange = onMenuExpanded,
     )
 }

@@ -13,8 +13,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +77,10 @@ fun ScheduleBottomBar(
     /** 为 true 时冻结设置圆钮按压态，让 morph 快照拍静止按钮。 */
     pressFrozen: () -> Boolean = { false },
     liquidGlassBackdrop: GlassBackdrop? = null,
+    /** 设置圆钮自己的录制层：形变时直接拍这一层，按钮外的页面底色不会进快照。 */
+    settingsLayer: GraphicsLayer? = null,
+    /** 为 true 时把按钮内容录进 [settingsLayer]，只在进形变前的那一帧需要。 */
+    recordSettingsSnapshot: () -> Boolean = { false },
 ) {
     if (navBarStyle == "rail") return
 
@@ -85,6 +91,15 @@ fun ScheduleBottomBar(
     if (liquidGlassBackdrop == null) return
 
     val iconTint = NexioTheme.colorScheme.onSurfaceContainer.copy(alpha = 0.8f)
+
+    // 只在按冻结、还没进形变的那一帧才把按钮内容单独录一层
+    val captureSettings = recordSettingsSnapshot() && !hideSettingsButton
+    val settingsLayerModifier = settingsLayer?.let { layer ->
+        Modifier.drawWithContent {
+            if (captureSettings) layer.record { this@drawWithContent.drawContent() }
+            drawContent()
+        }
+    } ?: Modifier
 
     val tabsWidthFraction = TAB_WIDTH_FRACTION * tabCount
 
@@ -169,7 +184,8 @@ fun ScheduleBottomBar(
                 contentDescription = CommonStr.settings(),
                 modifier = Modifier
                     .offset(x = nodeLeft + pillWidth + BOTTOM_BAR_GAP)
-                    .size(BOTTOM_BAR_CIRCLE),
+                    .size(BOTTOM_BAR_CIRCLE)
+                    .then(settingsLayerModifier),
                 buttonHeight = BOTTOM_BAR_CIRCLE,
                 iconSize = 28.dp,
                 iconTint = iconTint,
@@ -216,7 +232,8 @@ fun ScheduleBottomBar(
                 contentDescription = CommonStr.settings(),
                 modifier = Modifier
                     .offset(x = nodeLeft + pillWidth + BOTTOM_BAR_GAP)
-                    .size(BOTTOM_BAR_CIRCLE),
+                    .size(BOTTOM_BAR_CIRCLE)
+                    .then(settingsLayerModifier),
                 buttonHeight = BOTTOM_BAR_CIRCLE,
                 iconSize = 28.dp,
                 iconTint = iconTint,

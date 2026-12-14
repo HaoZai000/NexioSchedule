@@ -338,6 +338,8 @@ fun CourseEditScreen(
                 .morphSnapshotBackground(
                     morph, cardSnapshot, cardColor.copy(alpha = cardAlpha).compositeOver(NexioTheme.colorScheme.surface),
                     sourceShape = ContinuousRoundedRectangle(16.dp),
+                    // 快照里垫的是页面底色（surface）：源底色与它一致，圆角边才不会合成出一圈色差
+                    sourceBackground = NexioTheme.colorScheme.surface,
                 )
         ) {
             Box(
@@ -468,7 +470,7 @@ fun CourseEditScreen(
                                     customStartTime = course.customStartTime,
                                     customEndTime = course.customEndTime
                                 )
-                            }.map { (key, groupCourses) ->
+                            }.map { [key, groupCourses] ->
                                 CourseGroup(key = key, courses = groupCourses)
                             }.sortedWith(
                                 compareBy(

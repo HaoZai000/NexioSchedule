@@ -61,7 +61,6 @@ import com.haooz.chedule.viewmodel.settingsViewModel
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.scaffold.Scaffold
@@ -178,11 +177,6 @@ fun PreferenceSettingsScreen(
 
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
-    // 液态玻璃效果的透明下拉颜色
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
 
     Scaffold(
         topBar = {}
@@ -364,7 +358,6 @@ fun PreferenceSettingsScreen(
                                     entry = appMaterialEntry,
                                     collapseOnSelection = true,
                                     liquidGlassBackdrop = liquidGlassBackdrop,
-                                    dropdownColors = liquidGlassDropdownColors,
                                 )
                             }
                             // 与「应用材质效果」同一张卡片：默认样式 / COUI 样式，无材质档（含能力锁定）时禁用
@@ -405,7 +398,6 @@ fun PreferenceSettingsScreen(
                                 entry = progressiveBlurEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                             CardExpand(visible = islandNotification) {
                                 SwitchPreference(
@@ -458,7 +450,6 @@ fun PreferenceSettingsScreen(
                                 entry = mainUiStyleEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                         }
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -489,7 +480,6 @@ fun PreferenceSettingsScreen(
                                 entry = homepageEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                         }
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -593,7 +583,6 @@ fun PreferenceSettingsScreen(
                                 entry = repoEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
 
                             val weatherSourceEntry = DropdownEntry(
@@ -621,7 +610,6 @@ fun PreferenceSettingsScreen(
                                 entry = weatherSourceEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
 
                             val holidaySourceEntry = DropdownEntry(
@@ -651,7 +639,6 @@ fun PreferenceSettingsScreen(
                                 entry = holidaySourceEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                         }
                     }

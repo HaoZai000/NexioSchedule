@@ -76,7 +76,6 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.isoDayNumber
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.textfield.TextField
@@ -140,11 +139,6 @@ fun BackupAndMigrationScreen(
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    // 液态玻璃效果的透明下拉颜色
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        selectedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-    )
 
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
@@ -426,7 +420,6 @@ fun BackupAndMigrationScreen(
                                     ),
                                     collapseOnSelection = true,
                                     liquidGlassBackdrop = liquidGlassBackdrop,
-                                    dropdownColors = liquidGlassDropdownColors,
                                 )
                             }
                             CardExpand(visible = scheduleNames.isEmpty()) {

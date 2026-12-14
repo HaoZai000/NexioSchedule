@@ -119,7 +119,6 @@ import kotlin.math.roundToInt
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.checkbox.Checkbox
 import com.haooz.nexioui.checkbox.CheckboxDefaults
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
@@ -805,11 +804,6 @@ private fun BasicSettingsCard(
     backdrop: GlassBackdrop,
 ) {
     val appPrefs = remember { AppStorage.store(PREFS_APP) }
-    // 与设置页同一套：容器透明，玻璃底交给采样层
-    val glassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
     val softTierAvailable = AppMaterialSettings.isGlassCapable()
     val materialLocked = !AppMaterialSettings.isMaterialSelectable()
     val effectiveMaterialLevel = when {
@@ -898,7 +892,6 @@ private fun BasicSettingsCard(
                     collapseOnSelection = true,
                     renderInRootScaffold = false,
                     liquidGlassBackdrop = backdrop,
-                    dropdownColors = glassDropdownColors,
                 )
             }
             OptionDropdownMenu(
@@ -921,7 +914,6 @@ private fun BasicSettingsCard(
                 collapseOnSelection = true,
                 renderInRootScaffold = false,
                 liquidGlassBackdrop = backdrop,
-                dropdownColors = glassDropdownColors,
             )
             OptionDropdownMenu(
                 title = PreferenceStr.defaultHomepage(),
@@ -943,7 +935,6 @@ private fun BasicSettingsCard(
                 collapseOnSelection = true,
                 renderInRootScaffold = false,
                 liquidGlassBackdrop = backdrop,
-                dropdownColors = glassDropdownColors,
             )
             // 只有 Android 有系统返回手势的进度源，其它宿主拨了也没有动画
             if (isAndroidPlatform) {

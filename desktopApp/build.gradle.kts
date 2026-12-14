@@ -71,7 +71,9 @@ kotlin {
             implementation(project(":ui-shared"))
             implementation(project(":core"))
             implementation(libs.softglass)
-            implementation(compose.desktop.currentOs)
+            implementation(libs.compose.ui)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
             implementation(libs.jna)
             // 桌面端没有 ViewModelStoreOwner，由宿主补齐。
             implementation(libs.jetbrains.lifecycle.viewmodel)

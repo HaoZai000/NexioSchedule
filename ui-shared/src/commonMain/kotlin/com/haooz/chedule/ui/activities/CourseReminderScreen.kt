@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -68,7 +67,6 @@ import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
@@ -431,11 +429,6 @@ fun CourseReminderScreen(
         reminderController.requestNotificationPermission(onNotificationPermissionResult)
         return false
     }
-
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
 
@@ -804,7 +797,6 @@ fun CourseReminderScreen(
                                             collapseOnSelection = true,
                                             enabled = masterEnabled,
                                             liquidGlassBackdrop = liquidGlassBackdrop,
-                                            dropdownColors = liquidGlassDropdownColors,
                                         )
 
                                         if (!dndPermissionGranted) {

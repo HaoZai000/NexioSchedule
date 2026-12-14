@@ -89,7 +89,6 @@ import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.daterangecalendar.CalendarStrings
 import com.haooz.nexioui.daterangecalendar.DateRangeCalendar
 import com.haooz.nexioui.daterangecalendar.DualDateCalendar
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
@@ -1728,10 +1727,6 @@ private fun DataManagementCard(
     liquidGlassBackdrop: GlassBackdrop?,
     onYearChange: (Int) -> Unit,
 ) {
-    val dropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
     Card(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(0.dp),
@@ -1749,7 +1744,6 @@ private fun DataManagementCard(
             title = HolidayStr.yearLabel(),
             collapseOnSelection = true,
             liquidGlassBackdrop = liquidGlassBackdrop,
-            dropdownColors = dropdownColors,
         )
     }
 }

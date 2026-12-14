@@ -90,7 +90,6 @@ import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.cardexpand.CardExpand
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
@@ -513,10 +512,6 @@ fun AboutScreen(
                                     entry = languageEntry,
                                     collapseOnSelection = true,
                                     liquidGlassBackdrop = dialogGlass,
-                                    dropdownColors = DropdownDefaults.dropdownColors(
-                                        containerColor = Color.Transparent,
-                                        selectedContainerColor = Color.Transparent,
-                                    ),
                                 )
                                 ArrowPreference(
                                     title = AboutStr.projectRepo(),

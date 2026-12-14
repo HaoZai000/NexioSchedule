@@ -683,6 +683,11 @@ internal fun CourseScheduleAppMainContent(
                                         hideSettingsButton = settingsButtonHidden,
                                         pressFrozen = { settingsPressFrozen },
                                         liquidGlassBackdrop = chromeBackdrop,
+                                        settingsLayer = settingsButtonLayer,
+                                        // 按冻结后、进形变前那一帧才录按钮本体
+                                        recordSettingsSnapshot = {
+                                            settingsPressFrozen && !settingsMorphActive && !settingsButtonHidden
+                                        },
                                     )
                                 }
                             }

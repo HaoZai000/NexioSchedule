@@ -73,7 +73,6 @@ import kotlinx.coroutines.delay
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
@@ -131,11 +130,6 @@ fun AiEduPreviewScreen(
     val currentScheduleName by scheduleViewModel.currentScheduleName.collectAsState()
     // 读目标课表已有课程数：课程流只反映当前课表，别的课表得直接问仓库
     val repository = remember { CourseRepository() }
-    // 液态玻璃下拉：容器透明，底色交给浮层玻璃自己画
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
 
     var showConfirmDialog by remember { mutableStateOf(false) }
     // 目标课表：默认当前课表；用户没选过或选中的表被删掉时回落到当前 / 第一张
@@ -327,7 +321,6 @@ fun AiEduPreviewScreen(
                         ),
                         collapseOnSelection = true,
                         liquidGlassBackdrop = liquidGlassBackdrop,
-                        dropdownColors = liquidGlassDropdownColors,
                     )
                 }
             }

@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -75,6 +74,7 @@ import com.haooz.chedule.ui.utils.TodayViewMode
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.captureScreenWithNativeChrome
 import com.haooz.nexioui.motion.freezeSource
+import com.haooz.nexioui.motion.recordShaped
 import com.haooz.chedule.ui.utils.loadScheduleViewMode
 import com.haooz.chedule.ui.utils.loadTodayViewMode
 import com.haooz.chedule.ui.utils.saveScheduleViewMode
@@ -92,6 +92,7 @@ import com.haooz.nexioui.overscroll.OverScrollState
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
+import com.haooz.softglass.shape.ContinuousCapsule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -185,6 +186,8 @@ class CourseScheduleAppState {
     lateinit var coroutineScope: CoroutineScope
     lateinit var screenGraphicsLayer: GraphicsLayer
     lateinit var retainedMorphLayer: GraphicsLayer
+    /** 设置圆钮自己的录制层：morph 只拍按钮本体，不带页面底色。 */
+    lateinit var settingsButtonLayer: GraphicsLayer
     lateinit var retainedSwitchCardScratchLayer: GraphicsLayer
     lateinit var scheduleScrollState: ScrollState
     lateinit var todayListState: LazyListState
@@ -1845,7 +1848,7 @@ class CourseScheduleAppState {
     /**
      * 设置页 morph：卡片 → 全屏的展开流程。
      *
-     * 1. 录一帧含设置圆钮的整屏，把圆钮那一块保留成卡片快照；
+     * 1. 拍圆钮自己的录制层当卡片快照（按钮外的页面底色不进快照）；
      * 2. 藏掉圆钮后再录一帧，得到不含源钮的整屏背景快照；
      * 3. 浮层先停在起点卡态，两帧后放行，背景同步缩小 + 模糊。
      */
@@ -1856,14 +1859,16 @@ class CourseScheduleAppState {
         // 冻结设置圆钮按压态：快照拍静止按钮，图标大小与退出末帧的真实按钮一致。
         settingsPressFrozen = true
         coroutineScope.launch {
-            // 源钮还在屏上：整屏录制里包含它，只截它那一块当卡片快照
+            // 整屏录制只用来等一帧（冻结按压态），卡片快照直接拍圆钮自己的层
             prepareMainContentLayer()
-            retainedMorphLayer.record(
+            retainedMorphLayer.recordShaped(
                 densityProvider,
                 morphLayerLayoutDirection,
                 IntSize(rect.width.toInt(), rect.height.toInt()),
+                // 圆钮按 G2 胶囊裁：钮外的页面底色不进快照，圆角只留一次抗锯齿
+                ContinuousCapsule(),
             ) {
-                translate(-rect.left, -rect.top) { drawLayer(screenGraphicsLayer) }
+                drawLayer(settingsButtonLayer)
             }
             val card = TransitionLayerSnapshot(retainedMorphLayer)
             runCatching { retainedMorphLayer.toImageBitmap() }.getOrNull()

@@ -1622,9 +1622,8 @@ private fun SettingsMorphOverlay(
         embedded = overlaidByRoute,
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
-        // 圆钮 → 整页：保持段锁成胶囊
-        openHold = 0.16f,
-        exitHold = 0.2f,
+        // 圆钮 → 整页：启用段锁胶囊
+        hold = true,
     )
 
     Box(

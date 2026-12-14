@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -63,7 +62,6 @@ import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.textfield.TextField
@@ -121,11 +119,6 @@ fun CourseTimeSettingsScreen(
         onDispose { routineLayers.values.forEach(graphicsContext::releaseGraphicsLayer) }
     }
     val routineBackground = NexioTheme.colorScheme.surfaceContainer
-    // 液态玻璃效果的透明下拉颜色（与项目其他页面保持一致）
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
 
     var config by remember {
         // 走「可写」入口：未绑定的课表会先补绑，否则下面 commit() 的 saveTimeConfig
@@ -494,7 +487,6 @@ fun CourseTimeSettingsScreen(
                             collapseOnSelection = true,
                             // 采样对话框自身内容层：面板内容 + 面板玻璃背后的页面一起采
                             liquidGlassBackdrop = LocalNexioDialogContentBackdrop.current ?: liquidGlassBackdrop,
-                            dropdownColors = liquidGlassDropdownColors,
                         )
                     }
                 }
