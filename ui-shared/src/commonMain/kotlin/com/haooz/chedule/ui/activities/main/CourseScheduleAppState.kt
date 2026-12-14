@@ -47,19 +47,19 @@ import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.UpdateController
 import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.todayLocalDate
+import com.haooz.chedule.ui.activities.classschedule.CourseCardInnerInset
+import com.haooz.chedule.ui.activities.classschedule.DropMaskBox
+import com.haooz.chedule.ui.activities.classschedule.MinuteDragTarget
 import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.classschedule.TimelineDragProbe
-import com.haooz.chedule.ui.activities.classschedule.CourseCardInnerInset
-import com.haooz.chedule.ui.activities.classschedule.DropMaskBox
+import com.haooz.chedule.ui.activities.classschedule.VirtualRowKind
 import com.haooz.chedule.ui.activities.classschedule.customTimeVerticalSpanDp
-import com.haooz.chedule.ui.activities.classschedule.MinuteDragTarget
 import com.haooz.chedule.ui.activities.classschedule.minuteAtSectionFraction
 import com.haooz.chedule.ui.activities.classschedule.minuteText
-import com.haooz.chedule.ui.activities.classschedule.sectionAtMinute
 import com.haooz.chedule.ui.activities.classschedule.sectionEndMinute
-import com.haooz.chedule.ui.activities.classschedule.sectionFractionAtMinute
 import com.haooz.chedule.ui.activities.classschedule.sectionForDropMinute
+import com.haooz.chedule.ui.activities.classschedule.sectionFractionAtMinute
 import com.haooz.chedule.ui.activities.classschedule.sectionStartMinute
 import com.haooz.chedule.ui.activities.classschedule.snapToFiveMinutes
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
@@ -71,10 +71,7 @@ import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.HostNavigationState
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.TodayViewMode
-import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.captureScreenWithNativeChrome
-import com.haooz.nexioui.motion.freezeSource
-import com.haooz.nexioui.motion.recordShaped
 import com.haooz.chedule.ui.utils.loadScheduleViewMode
 import com.haooz.chedule.ui.utils.loadTodayViewMode
 import com.haooz.chedule.ui.utils.saveScheduleViewMode
@@ -88,6 +85,9 @@ import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.freezeSource
+import com.haooz.nexioui.motion.recordShaped
 import com.haooz.nexioui.overscroll.OverScrollState
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.softglass.backdrop.GlassBackdrop
@@ -107,6 +107,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -645,7 +646,7 @@ class CourseScheduleAppState {
         val refW = AppearanceStore.getOffsetRefW()
         val refH = AppearanceStore.getOffsetRefH()
         // 有参考尺寸且与当前屏不一致时重映射；旧数据 ref=0 时原样加载
-        val (mappedOffset, mappedScale) =
+        val [mappedOffset, mappedScale] =
             if (refW > 0f && refH > 0f && (refW != curW || refH != curH)) {
                 remapWallpaperForScreen(comb.offset, comb.scale, comb.bitmap, refW, refH, curW, curH)
             } else {
@@ -1345,7 +1346,7 @@ class CourseScheduleAppState {
         val geom = gridGeometry ?: return null
         if (geom.sectionHeightPx <= 0f) return null
         if (geom.dayBounds.isEmpty()) return null
-        val day = geom.dayBounds.entries.firstOrNull { (columnDay, bounds) ->
+        val day = geom.dayBounds.entries.firstOrNull { [columnDay, bounds] ->
             // 教学周重组的休课日列永远渲染为空，落进去的课在本页与今日页都不可见，直接拦掉
             columnDay !in geom.blockedColumns &&
                     bounds.size >= 2 && centerX >= bounds[0] && centerX <= bounds[1]
@@ -1485,7 +1486,7 @@ class CourseScheduleAppState {
             draggedCardSize.y / 2f - with(densityProvider) { CourseCardInnerInset.toPx() }
         // 列判定与格子落点同口径：休课日列渲染为空，落进去等于课消失，直接不给落点
         val columnDay = geom.dayBounds.entries
-            .firstOrNull { (columnDay, b) ->
+            .firstOrNull { [columnDay, b] ->
                 columnDay !in geom.blockedColumns &&
                     b.size >= 3 && centerX >= b[0] && centerX <= b[1]
             }?.key
@@ -1498,7 +1499,7 @@ class CourseScheduleAppState {
             setMinuteDragTarget(null)
             return
         }
-        val (dataDay, dataWeek) = dataPositionForColumn(columnDay)
+        val [dataDay, dataWeek] = dataPositionForColumn(columnDay)
         setMinuteDragTarget(
             MinuteDragTarget(
                 columnDay = columnDay,
@@ -1510,40 +1511,78 @@ class CourseScheduleAppState {
         )
     }
 
-    /** 网格纵坐标 → 分钟：节内线性，空隙归后一节首（与 [sectionAtMinute] 同口径），晚于末节贴末节末。 */
+    /** 网格纵坐标 → 分钟：节内与虚拟行内线性，空隙按时间线性还原（与卡片绘制同口径）。 */
     private fun gridMinuteAt(geom: ScheduleGridGeometry, columnDay: Int, rootY: Float): Int? {
         val bounds = geom.dayBounds[columnDay] ?: return null
         if (bounds.size < 3 || geom.sectionHeightPx <= 0f) return null
         val localY = rootY - bounds[2]
         // 顶边跑到网格上方（拖到表头/导航栏）：不给落点，松手吸回原位
         if (localY < 0f) return null
+        // 虚拟行（表前-/午休/晚休/表后+）没有节次号，只有自定义时间课会走到这条分钟路径
+        for ((_, startMinute, endMinute, top, height) in geom.virtualRows) {
+            val top = with(densityProvider) { top.dp.toPx() }
+            val height = with(densityProvider) { height.dp.toPx() }
+            if (height > 0f && localY >= top && localY < top + height) {
+                val fraction = (localY - top) / height
+                return startMinute +
+                    ((endMinute - startMinute) * fraction).roundToInt()
+            }
+        }
         val divider = dividerPxFor(geom)
         var fallback: Int? = null
+        var prevEnd: Int? = null
+        var prevBottom = 0f
         for (section in 1..totalSections) {
             val start = sectionStartMinute(configuredSectionTimes, section) ?: continue
             val end = sectionEndMinute(configuredSectionTimes, section) ?: continue
             val top = sectionTopPx(geom, section, divider)
             if (localY <= top + geom.sectionHeightPx) {
+                // 上一节末到本节首的空隙（分界缝）：按时间线性，自定义课能落进还没有课的休段
+                val pe = prevEnd
+                if (pe != null && localY < top && top > prevBottom && start > pe) {
+                    val fraction = ((localY - prevBottom) / (top - prevBottom)).coerceIn(0f, 1f)
+                    return pe + ((start - pe) * fraction).roundToInt()
+                }
                 val fraction = ((localY - top) / geom.sectionHeightPx).coerceIn(0f, 1f)
                 return minuteAtSectionFraction(start, end, fraction)
             }
             fallback = end
+            prevEnd = end
+            prevBottom = top + geom.sectionHeightPx
         }
-        return fallback
+        // 拖到表后虚拟行下沿之外：贴行尾，不跳回末节末
+        val afterRow = geom.virtualRows.firstOrNull { it.kind == VirtualRowKind.AFTER }
+        return afterRow?.endMinute ?: fallback
     }
 
-    /** 分钟 → 网格内纵向位置：与卡片绘制同一口径（节内线性，超出末节贴到底）。 */
+    /** 分钟 → 网格内纵向位置：与卡片绘制同一口径（节内/虚拟行内线性，空隙按时间线性）。 */
     private fun gridYForMinute(geom: ScheduleGridGeometry, minute: Int): Float {
+        for ((_, startMinute, endMinute, top, height) in geom.virtualRows) {
+            if (height > 0f && minute >= startMinute && minute <= endMinute) {
+                val span = endMinute - startMinute
+                val fraction = if (span > 0) (minute - startMinute).toFloat() / span else 0f
+                return with(densityProvider) { (top + height * fraction).dp.toPx() }
+            }
+        }
         val divider = dividerPxFor(geom)
         var fallback = 0f
+        var prevEnd: Int? = null
+        var prevBottom = 0f
         for (section in 1..totalSections) {
             val start = sectionStartMinute(configuredSectionTimes, section) ?: continue
             val end = sectionEndMinute(configuredSectionTimes, section) ?: continue
             val top = sectionTopPx(geom, section, divider)
             if (minute <= end) {
+                val pe = prevEnd
+                if (pe != null && minute < start && top > prevBottom) {
+                    val fraction = (minute - pe).toFloat() / (start - pe)
+                    return prevBottom + (top - prevBottom) * fraction
+                }
                 return top + geom.sectionHeightPx * sectionFractionAtMinute(start, end, minute)
             }
             fallback = top + geom.sectionHeightPx
+            prevEnd = end
+            prevBottom = fallback
         }
         return fallback
     }
@@ -1624,6 +1663,7 @@ class CourseScheduleAppState {
             sectionTopDp = geom.sectionTopDp,
             cardHeightPerSection = with(density) { geom.sectionHeightPx.toDp().value },
             columnBottomDp = geom.contentBottomDp,
+            virtualRows = geom.virtualRows,
         ) ?: return null
         val top = bounds[2] + with(density) { span.first.dp.toPx() } + inset
         val height = (with(density) { span.second.dp.toPx() } - inset * 2f).coerceAtLeast(0f)

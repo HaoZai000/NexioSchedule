@@ -53,7 +53,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -140,7 +139,6 @@ import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import com.haooz.softglass.shape.addContinuousRoundRect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -170,6 +168,8 @@ data class ScheduleGridGeometry(
     val sectionTopDp: Map<Int, Float> = emptyMap(),
     /** 网格内容总高（dp）：自定义时间课的列底与落点遮罩都用它。 */
     val contentBottomDp: Float = 0f,
+    /** 本页虚拟行（午休/晚休/越界）：自定义时间课的分钟落点要按它反查。 */
+    val virtualRows: List<VirtualGridRow> = emptyList(),
 )
 
 @Composable
@@ -485,12 +485,12 @@ fun MainScheduleScreen(
     }
     // 日期索引复用提醒解析的同日/同类型优先级，只查询当前学期可见日期
     val holidayIndex: Map<String, HolidayEntry> = remember(holidayEntriesByDate) {
-        holidayEntriesByDate.mapNotNull { (date, entries) ->
+        holidayEntriesByDate.mapNotNull { [date, entries] ->
             entries.firstOrNull { it.type == HolidayManager.TYPE_HOLIDAY }?.let { date to it }
         }.toMap()
     }
     val workswapIndex: Map<String, HolidayEntry> = remember(holidayEntriesByDate) {
-        holidayEntriesByDate.mapNotNull { (date, entries) ->
+        holidayEntriesByDate.mapNotNull { [date, entries] ->
             entries.firstOrNull { it.type == HolidayManager.TYPE_WORKSWAP }?.let { date to it }
         }.toMap()
     }
@@ -781,7 +781,7 @@ fun MainScheduleScreen(
                             val ranges = mergeConsecutiveDays(selected)
                             val base = block.safeItems.filter { it.id != specialItemEditor.editingId }
                             val ids = nextSpecialItemIds(base, ranges.size)
-                            val newItems = ranges.mapIndexed { index, (start, end) ->
+                            val newItems = ranges.mapIndexed { index, [start, end] ->
                                 SpecialItem(id = ids[index], name = trimmedName, startDay = start, endDay = end)
                             }
                             val finalItems = (base + newItems).sortedBy { it.startDay }
@@ -1447,6 +1447,50 @@ private fun WeekGridPage(
     val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
 
+    // 虚拟行按页算：自定义时间课/日程压到休段或越出首末节、节次课整卡跨休段时撑开一行。
+    // 各周课程不同，不能复用页级 config.grid；邻页预组合同样带自己的行。
+    val virtualTimeRanges = remember(
+        weekData, week, dayRange, agendaIndex, dateForTeachingPosition, config.sectionTimes,
+    ) {
+        buildList {
+            dayRange.forEach { day ->
+                weekData.day(week, day)?.courses?.forEach { course ->
+                    if (course.hasValidCustomTime()) {
+                        val s = parseClockMinutes(course.customStartTime)
+                        val e = parseClockMinutes(course.customEndTime)
+                        if (s >= 0 && e >= 0 && s != e) add(s to if (e < s) 24 * 60 else e)
+                    } else {
+                        // 节次课跨午休/晚休：取整课起止节次的真实时间，与休段求交集撑行
+                        val s = sectionStartMinute(config.sectionTimes, course.startSection)
+                        val e = sectionEndMinute(config.sectionTimes, course.endSection)
+                        if (s != null && e != null && s != e) add(s to if (e < s) 24 * 60 else e)
+                    }
+                }
+                dateForTeachingPosition(week, day)?.let(agendaIndex::on)?.forEach { item ->
+                    item.minuteRange()?.let { add(it) }
+                }
+            }
+        }
+    }
+    val grid = remember(config, virtualTimeRanges) {
+        if (virtualTimeRanges.isEmpty()) {
+            config.grid
+        } else {
+            computeSpecialGridLayout(
+                morningSections = config.morningSections,
+                afternoonSections = config.afternoonSections,
+                eveningSections = config.eveningSections,
+                specialBlocks = config.specialBlocks,
+                sectionTimes = config.sectionTimes,
+                cardHeightPerSection = config.cardHeightPerSection,
+                dividerGap = if (config.showBreakDividers) 24 else 0,
+                timeRanges = virtualTimeRanges,
+            )
+        }
+    }
+    val lunchVirtualRow = grid.virtualRows.firstOrNull { it.kind == VirtualRowKind.LUNCH }
+    val dinnerVirtualRow = grid.virtualRows.firstOrNull { it.kind == VirtualRowKind.DINNER }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1497,8 +1541,9 @@ private fun WeekGridPage(
                     columnDataPosition = dataMap,
                     pageWeek = week,
                     blockedColumns = blocked,
-                    sectionTopDp = config.grid.sectionTop,
-                    contentBottomDp = config.grid.totalHeight,
+                    sectionTopDp = grid.sectionTop,
+                    contentBottomDp = grid.totalHeight,
+                    virtualRows = grid.virtualRows,
                 )
             }
 
@@ -1514,7 +1559,7 @@ private fun WeekGridPage(
                 scheduleSectionColumnWidth(config.isTablet)
             val bandEndPadding = if (config.isTablet) 24.dp else 2.dp
 
-            val bandPresence = rememberRevealPresence(config.grid.specialBands) {
+            val bandPresence = rememberRevealPresence(grid.specialBands) {
                 // 起止时间一起进 key：Gson 旁路可能让多个块 id 都落成 0
                 "${it.blockId}|${it.startTime}|${it.endTime}"
             }
@@ -1566,7 +1611,7 @@ private fun WeekGridPage(
                 dropHighlight = dropHighlight,
                 dropHighlightOrigin = dropHighlightOrigin,
                 pageDayRange = dayRange,
-                grid = config.grid,
+                grid = grid,
                 cardHeightPerSection = config.cardHeightPerSection,
                 cardCornerRadius = config.cardCornerRadius,
                 softGlassSurface = config.softGlassSurface,
@@ -1585,27 +1630,35 @@ private fun WeekGridPage(
                 with(density) { sectionWidthDp.toPx() }
             }
             val breakBandsPx: List<Pair<Float, Float>> = remember(
-                config.showBreakDividers, config.grid, density
+                config.showBreakDividers, grid, density
             ) {
                 if (config.showBreakDividers) {
                     val bandHeightPx = with(density) { 24.dp.toPx() }
-                    config.grid.dividerY.map { topDp ->
-                        val topPx = with(density) { topDp.dp.toPx() }
-                        topPx to topPx + bandHeightPx
-                    }
+                    // 被虚拟行撑开的休段没有分界缝，网格线照常穿过
+                    grid.dividerY
+                        .filter { it != lunchVirtualRow?.top && it != dinnerVirtualRow?.top }
+                        .map { topDp ->
+                            val topPx = with(density) { topDp.dp.toPx() }
+                            topPx to topPx + bandHeightPx
+                        }
                 } else {
                     emptyList()
                 }
             }
-            val gridRowYsPx = remember(config.grid, breakBandsPx, density, config.totalSections) {
+            val gridRowYsPx = remember(grid, breakBandsPx, density, config.totalSections) {
                 buildList {
                     for (section in 1..config.totalSections) {
-                        val yDp = config.grid.sectionTop[section] ?: continue
+                        val yDp = grid.sectionTop[section] ?: continue
                         add(with(density) { yDp.dp.toPx() })
                     }
-                    breakBandsPx.forEach { (top, bottom) ->
+                    breakBandsPx.forEach { [top, bottom] ->
                         add(top)
                         add(bottom)
+                    }
+                    // 虚拟行上下边也画横线，读起来才是一「行」
+                    grid.virtualRows.forEach { row ->
+                        add(with(density) { row.top.dp.toPx() })
+                        add(with(density) { (row.top + row.height).dp.toPx() })
                     }
                 }.sorted().toFloatArray()
             }
@@ -1669,7 +1722,7 @@ private fun WeekGridPage(
                                     sectionWidthPx + dayWidthPx * index
                                 }
                                 var segStart = 0f
-                                for ((bandTop, bandBottom) in breakBandsPx) {
+                                for ([bandTop, bandBottom] in breakBandsPx) {
                                     val segEnd = bandTop.coerceIn(0f, size.height).coerceAtLeast(segStart)
                                     if (segEnd > segStart) {
                                         drawLine(
@@ -1705,7 +1758,7 @@ private fun WeekGridPage(
                     sectionTimes = config.sectionTimes,
                     sectionNames = config.sectionNames,
                     specialBlocks = config.specialBlocks,
-                    grid = config.grid,
+                    grid = grid,
                     cardHeightPerSection = config.cardHeightPerSection,
                     showBreakDividers = config.showBreakDividers,
                     currentSectionProvider = currentSectionProvider,
@@ -1821,8 +1874,7 @@ private fun WeekGridPage(
                         afternoonSections = config.afternoonSections,
                         eveningSections = config.eveningSections,
                         sectionTimes = config.sectionTimes,
-                        specialBlocks = config.specialBlocks,
-                        grid = config.grid,
+                        grid = grid,
                         currentWeek = displayWeekForDay,
                         isHoliday = isHoliday,
                         holidayExemptCourseIds = holidayExemptCourseIds,
@@ -1836,7 +1888,6 @@ private fun WeekGridPage(
                         cardSurfaceAlpha = config.cardSurfaceAlpha,
                         cardHeightPerSection = config.cardHeightPerSection,
                         cardCornerRadius = config.cardCornerRadius,
-                        showBreakDividers = config.showBreakDividers,
                         isTablet = config.isTablet,
                         cardContentAlignment = config.cardContentAlignment,
                         cardTextColor = config.cardTextColor,
@@ -1872,7 +1923,7 @@ private fun WeekGridPage(
             }
 
             // 点击层必须在 Row 之上：空节次层会消费整列点击
-            config.grid.specialBands.forEach { band ->
+            grid.specialBands.forEach { band ->
                 val bandItems = remember(config.specialBlocks, band.blockId) {
                     config.specialBlocks.firstOrNull { it.id == band.blockId }?.safeItems
                         ?: emptyList()
@@ -1907,6 +1958,8 @@ private fun WeekGridPage(
             val prevAfternoon = remember { mutableIntStateOf(config.afternoonSections) }
             val prevEvening = remember { mutableIntStateOf(config.eveningSections) }
             val prevShowBreak = remember { mutableStateOf(config.showBreakDividers) }
+            // 虚拟行增减会改变节次顶与总高，几何必须跟着重推
+            val prevGrid = remember { mutableStateOf(grid) }
             SideEffect {
                 if (page == pageState.currentPage) {
                     val changed = prevBoundsVersion.intValue != lastDayBoundsVersion ||
@@ -1914,7 +1967,8 @@ private fun WeekGridPage(
                         prevMorning.intValue != config.morningSections ||
                         prevAfternoon.intValue != config.afternoonSections ||
                         prevEvening.intValue != config.eveningSections ||
-                        prevShowBreak.value != config.showBreakDividers
+                        prevShowBreak.value != config.showBreakDividers ||
+                        prevGrid.value !== grid
                     if (changed) {
                         prevBoundsVersion.intValue = lastDayBoundsVersion
                         prevSectionHeight.floatValue = sectionHeightPx
@@ -1922,6 +1976,7 @@ private fun WeekGridPage(
                         prevAfternoon.intValue = config.afternoonSections
                         prevEvening.intValue = config.eveningSections
                         prevShowBreak.value = config.showBreakDividers
+                        prevGrid.value = grid
                         onGridGeometryChange(buildGridGeometry())
                     }
                 }
@@ -1935,18 +1990,22 @@ private fun WeekGridPage(
                 }
             }
 
-            val morningHeight = config.grid.dividerY.getOrNull(0)?.toInt()
+            val morningHeight = grid.dividerY.getOrNull(0)?.toInt()
                 ?: (config.morningSections * config.cardHeightPerSection).toInt()
             val afternoonHeight = (config.afternoonSections * config.cardHeightPerSection).toInt()
             val dividerOffset = if (config.showBreakDividers) 24 else 0
-            val dinnerBreakY = config.grid.dividerY.getOrNull(1)?.toInt()
+            val dinnerBreakY = grid.dividerY.getOrNull(1)?.toInt()
                 ?: (morningHeight + dividerOffset + afternoonHeight)
 
-            // 两条分界带贴着节次几何画，直接显隐
+            // 分界带贴着节次几何画；休段被虚拟行撑开（有课）时该段分界线不显示
             if (config.showBreakDividers) {
                 Box(modifier = Modifier.matchParentSize()) {
-                    BreakDivider(offsetY = morningHeight, text = SchedStr.lunchBreak(), config = config)
-                    BreakDivider(offsetY = dinnerBreakY, text = SchedStr.dinnerBreak(), config = config)
+                    if (lunchVirtualRow == null) {
+                        BreakDivider(offsetY = morningHeight, text = SchedStr.lunchBreak(), config = config)
+                    }
+                    if (dinnerVirtualRow == null) {
+                        BreakDivider(offsetY = dinnerBreakY, text = SchedStr.dinnerBreak(), config = config)
+                    }
                 }
             }
         }

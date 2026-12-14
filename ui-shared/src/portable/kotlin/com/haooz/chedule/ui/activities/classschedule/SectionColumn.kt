@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.SpecialBlock
+import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.theme.scheduleAccentColor
@@ -102,6 +103,10 @@ fun SectionColumn(
                     sectionWidth = sectionWidth,
                 )
             }
+            // 虚拟行：午休/晚休被课程压到时显示休段名与交集起止，越界行用 -/+ 占位
+            effectiveGrid.virtualRows.forEach { row ->
+                VirtualRowLabel(row = row, sectionWidth = sectionWidth)
+            }
         }
     }
 }
@@ -115,7 +120,7 @@ private fun SectionItem(
     currentSection: Int,
     sectionNames: Map<Int, String>,
 ) {
-    val (startTime, endTime) = timePairs[section - 1]
+    val [startTime, endTime] = timePairs[section - 1]
     val isCurrent = section == currentSection
     val highlightColor = scheduleAccentColor()
     val onSurfaceColor = NexioTheme.colorScheme.onSurface
@@ -185,6 +190,48 @@ private fun SpecialTimeLabel(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(text = startTime, style = timeStyle, color = timeColor, textAlign = TextAlign.Center)
             Text(text = endTime, style = timeStyle, color = timeColor, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** 虚拟行标签：名称（午休/晚休/-/+）+ 按交集算出的起止时间；样式对齐自定义节次名。 */
+@Composable
+private fun VirtualRowLabel(row: VirtualGridRow, sectionWidth: Dp) {
+    val name = when (row.kind) {
+        VirtualRowKind.BEFORE -> "-"
+        VirtualRowKind.AFTER -> "+"
+        VirtualRowKind.LUNCH -> SchedStr.lunchBreak()
+        VirtualRowKind.DINNER -> SchedStr.dinnerBreak()
+    }
+    val baseBody2 = NexioTheme.textStyles.body2
+    val baseFootnote2 = NexioTheme.textStyles.footnote2
+    val nameStyle = remember(baseBody2) {
+        baseBody2.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+    val timeStyle = remember(baseFootnote2) { baseFootnote2.copy(fontSize = 10.sp) }
+    val nameColor = NexioTheme.colorScheme.onSurface
+    val timeColor = NexioTheme.colorScheme.onSurfaceVariantActions
+    Box(
+        modifier = Modifier
+            .width(sectionWidth)
+            .height(row.height.dp)
+            .offset(y = row.top.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = name, style = nameStyle, color = nameColor, textAlign = TextAlign.Center)
+            Text(
+                text = minuteText(row.startMinute),
+                style = timeStyle,
+                color = timeColor,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = minuteText(row.endMinute),
+                style = timeStyle,
+                color = timeColor,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

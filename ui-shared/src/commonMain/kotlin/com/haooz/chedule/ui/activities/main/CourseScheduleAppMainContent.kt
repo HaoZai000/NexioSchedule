@@ -285,7 +285,7 @@ internal fun CourseScheduleAppMainContent(
         /** 展开期间要藏起来的源卡 id */
         val sourceHideIds = expandedCardRequest
             ?.sourceAnchors
-            ?.filter { (_, rect) -> rect.width > 0f && rect.height > 0f }
+            ?.filter { [_, rect] -> rect.width > 0f && rect.height > 0f }
             ?.keys
             ?: emptySet()
         var lateHideIds by remember { mutableStateOf(emptySet<String>()) }
@@ -337,7 +337,7 @@ internal fun CourseScheduleAppMainContent(
                 geometryIsCurrent
             ) {
                 // 列→数据坐标：几何用列，写库用数据坐标
-                val (targetDay, targetWeek) = dataPositionForColumn(target.first)
+                val [targetDay, targetWeek] = dataPositionForColumn(target.first)
                 val sectionSpan = source.endSection - source.startSection
                 val targetStart = target.second
                 val targetEnd = targetStart + sectionSpan
@@ -1172,7 +1172,7 @@ internal fun CourseScheduleAppMainContent(
                                                                         setOf(course.id to currentWeek)
                                                                     draggedCardCourse = course
                                                                     draggedWeek = currentWeek
-                                                                    // 跨午休/晚修课以整课视觉几何为锚点，避免长按在分段卡片上时中心偏移
+                                                                    // 跨午休/晚修课整卡连续绘制，锚点取整课视觉几何（含分界缝与虚拟行高）
                                                                     val geom = gridGeometry
                                                                     val anchorCenter: Offset
                                                                     val anchorSize: Offset
@@ -1231,7 +1231,7 @@ internal fun CourseScheduleAppMainContent(
                                                                             ) ?: course.dayOfWeek
                                                                         } else {
                                                                             geom?.dayBounds?.entries
-                                                                                ?.firstOrNull { (_, b) ->
+                                                                                ?.firstOrNull { [_, b] ->
                                                                                     b.size >= 2 && left >= b[0] && left <= b[1]
                                                                                 }?.key ?: course.dayOfWeek
                                                                         }
