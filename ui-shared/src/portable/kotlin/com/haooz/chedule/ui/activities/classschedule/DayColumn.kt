@@ -551,6 +551,9 @@ private fun CourseCardsLayer(
         )
     }
 
+    // 课间贴顶卡按实测「一行课名」高显示，随文字缩放/密度变化，不硬编码
+    val oneLineHeightDp = courseCardOneLineHeightDp(style.cardTextScale)
+
     /**
      * 本列卡片的叠压序：由 DayColumn 顶层用 [cardLayerRanksOf] 算好（课程与日程同一份，
      * 规则见 CourseCardLayering）。这里只查表，不另起一套公式。
@@ -585,6 +588,7 @@ private fun CourseCardsLayer(
                         cardHeightPerSection = style.cardHeightPerSection,
                         sectionTimes = sectionTimes,
                         grid = grid,
+                        oneLineHeightDp = oneLineHeightDp,
                     )
                     if (layout != null) {
                         CourseSlotCard(
@@ -680,6 +684,7 @@ private fun CourseCardsLayer(
                     cardHeightPerSection = style.cardHeightPerSection,
                     sectionTimes = sectionTimes,
                     grid = grid,
+                    oneLineHeightDp = oneLineHeightDp,
                 )
                 if (layout != null) {
                     CourseSlotCard(
@@ -1086,6 +1091,8 @@ private fun computeCustomTimeLayout(
     cardHeightPerSection: Float,
     sectionTimes: Map<Int, String>,
     grid: SpecialGridLayout,
+    /** 课间贴顶卡的高度：课程卡传实测「一行课名」高，日程默认沿用最小卡高。 */
+    oneLineHeightDp: Float = MIN_CARD_HEIGHT_DP,
 ): CustomTimeLayout? {
     val start = parseClockMinutes(customStart)
     val end = parseClockMinutes(customEnd)
@@ -1100,7 +1107,7 @@ private fun computeCustomTimeLayout(
         sectionTimes = sectionTimes,
         grid = grid,
     )
-    if (breakTop != null) return CustomTimeLayout(breakTop, MIN_CARD_HEIGHT_DP)
+    if (breakTop != null) return CustomTimeLayout(breakTop, oneLineHeightDp)
     val span = customTimeVerticalSpanDp(
         startMinute = start,
         endMinute = end,

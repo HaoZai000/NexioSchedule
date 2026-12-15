@@ -165,6 +165,17 @@ private fun cardEdgePadding(isTablet: Boolean) =
 /** 课表课程卡：有玻璃采样源走分层表面，否则纯色；无材质档不挂玻璃节点。[CourseCardInnerInset] 是卡面相对布局框的 2dp 内缩，落点换算中心坐标时要扣。 */
 internal val CourseCardInnerInset = 2.dp
 
+/**
+ * 恰好容下一行课名的卡高：一行课名行高 + 上下留白 + 卡面内缩，随文字缩放与密度实测，
+ * 不硬编码。课间贴顶卡用它保证「真正一行」，地点/教师此时放不下整行自然不渲染。
+ */
+@Composable
+internal fun courseCardOneLineHeightDp(cardTextScale: Float): Float {
+    val scale = cardTextScale.coerceIn(0.5f, 2.0f)
+    val nameLineH = with(LocalDensity.current) { (CourseNameLineHeight * scale).toDp().value }
+    return nameLineH + ContentPaddingV.value * 2 + CourseCardInnerInset.value * 2
+}
+
 @Composable
 fun CourseCard(
     course: Course,
