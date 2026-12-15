@@ -50,6 +50,7 @@ internal fun CampusPageTransition(
     source: CampusSource?,
     pageKey: Any,
     onClosed: () -> Unit,
+    onBackgroundCaptured: () -> Unit = {},
     homeBackground: Color = NexioTheme.colorScheme.surface,
     home: @Composable () -> Unit,
     content: @Composable (CampusService, onBack: () -> Unit) -> Unit,
@@ -79,8 +80,14 @@ internal fun CampusPageTransition(
     LaunchedEffect(recorded) {
         recorded.await()
         val snapshot = TransitionLayerSnapshot(pageLayer)
-        snapshot.freezeSource()
-        background = snapshot
+        // 快照冻结后才解除源排除；等待录制期间若因 pageKey 变化被取消，排除保持，
+        // 下一次录制的整页背景仍不会把源卡录进去
+        try {
+            snapshot.freezeSource()
+            background = snapshot
+        } finally {
+            onBackgroundCaptured()
+        }
         withFrameNanos { }
         if (!closing) started = true
     }

@@ -1,8 +1,6 @@
 /** 课程时间设置页面 - 一级：管理本课表的节次骨架与作息方案 */
 package com.haooz.chedule.ui.activities
 
-import kotlinx.datetime.number
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -52,33 +49,33 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.i18n.TimeCfgStr
 import com.haooz.chedule.i18n.orDefaultName
-import com.haooz.nexioui.dropdown.OptionDropdownMenu
-import com.haooz.chedule.ui.components.pageTopExtra
-import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.components.overlayCardColors
-import com.haooz.nexioui.motion.TransitionLayerSnapshot
-import com.haooz.chedule.ui.utils.isAppDarkTheme
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.chedule.ui.components.pageTopExtra
+import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
-import com.haooz.nexioui.textfield.TextField
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.nexioui.numberpicker.NumberPicker
+import com.haooz.nexioui.overlaydialog.LocalNexioDialogContentBackdrop
+import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.scaffold.Scaffold
+import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.smalltitle.SmallTitle
-import com.haooz.nexioui.button.FlatTextButton
+import com.haooz.nexioui.textfield.TextField
+import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.nexioui.overlaydialog.LocalNexioDialogContentBackdrop
-import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.arrowpreference.ArrowPreference
-import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.scrolledge.scrollEdge
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.datetime.number
 
 data class TimeConfigCardBounds(
     val left: Float,
@@ -100,18 +97,11 @@ fun CourseTimeSettingsScreen(
     refreshTrigger: Int = 0,
     scrollBehavior: SharedScrollBehavior? = null,
     liquidGlassBackdrop: com.haooz.softglass.backdrop.GlassBackdrop? = null,
-    /**
-     * 二级编辑页是否打开。点作息行时页面**自己**立刻隐藏源行，宿主在退出动画播完后
-     * 把它置 false 才放开；传 null = 本入口没有二级页（桌面预览），不启用隐藏
-     */
-    morphActive: Boolean? = null,
     /** 由外壳持有，滚动中给采样层补录用 */
     listState: LazyListState = rememberLazyListState(),
 ) {
     val hapticFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val repository = remember { CourseRepository() }
-    // 谁被点开就藏谁，不依赖宿主回传 id；可见性由 morphActive 同帧门控，关页即恢复（无异步清状态的一帧空窗）。
-    var hiddenRoutineId by remember { mutableStateOf<Long?>(null) }
     // Rows may disappear while their editor is closing; the page owns their drawing layers.
     val graphicsContext = LocalGraphicsContext.current
     val routineLayers = remember(graphicsContext) { mutableMapOf<Long, GraphicsLayer>() }
@@ -134,7 +124,6 @@ fun CourseTimeSettingsScreen(
         if (refreshTrigger > 0) refreshList()
     }
 
-    val backgroundColor = NexioTheme.colorScheme.surface
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
 
@@ -196,17 +185,12 @@ fun CourseTimeSettingsScreen(
                                     val routineLayer = routineLayers.getOrPut(routine.id) {
                                         graphicsContext.createGraphicsLayer()
                                     }
-                                    // 只缓存布局坐标，点击时再换算：每次 placement 写一个新 Bounds
-                                    // 都是一次分配 + 一次快照写，滚动期间每帧都会发生
                                     val cardCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
                                     val isActive = config.effectiveRoutineId() == routine.id
-                                    val isMorphing = morphActive == true && hiddenRoutineId == routine.id
-                                    // 行内容变了才重录：逐帧离屏录制在滚动/形变期间会把每行多画一遍
                                     val recordDirty = remember { booleanArrayOf(true) }
                                     SideEffect { recordDirty[0] = true }
                                     ArrowPreference(
                                         title = routine.name.orDefaultName(TimeCfgStr.defaultRoutineName, TimeCfgStr.seededRoutineName, ImportStr.defaultRoutineName),
-                                        // 只有一套作息时没有切换对象，显示「始终生效」而不是日期
                                         summary = if (config.safeRoutines.size > 1) {
                                             TimeCfgStr.effectiveFrom(routine.effectiveLabel)
                                         } else TimeCfgStr.alwaysActive(),
@@ -240,8 +224,6 @@ fun CourseTimeSettingsScreen(
                                             hapticFeedback.performHapticFeedback(
                                                 HapticFeedbackType.Confirm
                                             )
-                                            // 先隐藏源行再交给宿主开二级页：同一帧生效，morph 首帧就干净。
-                                            if (morphActive != null) hiddenRoutineId = routine.id
                                             val coords = cardCoords[0]
                                             val bounds = if (coords != null && coords.isAttached) {
                                                 val pos = coords.positionInWindow()
@@ -260,10 +242,8 @@ fun CourseTimeSettingsScreen(
                                         },
                                         holdDownState = false,
                                         modifier = Modifier
-                                            .graphicsLayer { alpha = if (isMorphing) 0f else 1f }
+                                            .morphSourceExclusion(routine.id)
                                             .drawWithContent {
-                                                // 源行整笔不画（不只是 alpha=0）：连带 drawRect 底色都不留
-                                                if (isMorphing) return@drawWithContent
                                                 if (recordDirty[0]) {
                                                     routineLayer.record {
                                                         drawRect(routineBackground)
@@ -272,7 +252,6 @@ fun CourseTimeSettingsScreen(
                                                     recordDirty[0] = false
                                                     drawLayer(routineLayer)
                                                 } else {
-                                                    // 没变就直画：省掉一次整行离屏录制，像素等价
                                                     drawContent()
                                                 }
                                             }
@@ -414,7 +393,7 @@ fun CourseTimeSettingsScreen(
                             return@FlatTextButton
                         }
                         val name = newRoutineName.trim().ifEmpty { TimeCfgStr.defaultRoutineName() }
-                        val (updated, _) = config.withRoutineAdded(
+                        val [updated, _] = config.withRoutineAdded(
                             name, newRoutineMonth, newRoutineDay
                         )
                         config = updated

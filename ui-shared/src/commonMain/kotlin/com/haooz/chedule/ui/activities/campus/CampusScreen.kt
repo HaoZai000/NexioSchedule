@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -58,7 +59,10 @@ import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.morphSourceExclusion
+import com.haooz.nexioui.motion.rememberMorphSourceExclusions
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.icon.NexioIcons
@@ -99,44 +103,52 @@ internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
         remember(layer) { CampusSource(service, TransitionLayerSnapshot(layer)) }
     }
     val selected = pull.selectedService?.let(sources::getValue)
+    val morphExclusions = rememberMorphSourceExclusions()
     NavigationBackHandlerFor(enabled = pull.showingCampus && selected == null, onBackCompleted = onClose, onBackCancelled = {})
     val pageKey = Triple(exams, pull.selectedService, today)
-    Box(Modifier.fillMaxSize()) {
-        CampusPageTransition(
-            source = selected,
-            pageKey = pageKey,
-            onClosed = { pull.selectedService = null },
-            homeBackground = CampusColors.colorScheme.surface,
-            home = {
-                CampusHomeFrame(pull) {
-                    DocumentPageScaffold(
-                        title = CampusStr.title(),
-                        onBack = onClose,
-                        recordKey = pageKey,
-                        fixedTitleOnly = true,
-                    ) { behavior, _ ->
-                        CampusList(behavior, Modifier.closeAtEnd(onClose), extraBottom = CampusReturnHeight) {
-                            item {
-                                CampusEntries(
-                                    exams = exams,
-                                    today = today,
-                                    entryModifier = { service -> sources.getValue(service).entryModifier(selected) },
-                                    onOpen = { service ->
-                                        val source = sources.getValue(service)
-                                        if (pull.selectedService == null && !source.bounds.isEmpty) pull.selectedService = service
-                                    },
-                                )
+    CompositionLocalProvider(LocalMorphSourceExclusions provides morphExclusions) {
+        Box(Modifier.fillMaxSize()) {
+            CampusPageTransition(
+                source = selected,
+                pageKey = pageKey,
+                onClosed = { pull.selectedService = null },
+                onBackgroundCaptured = { morphExclusions.restoreSources() },
+                homeBackground = CampusColors.colorScheme.surface,
+                home = {
+                    CampusHomeFrame(pull) {
+                        DocumentPageScaffold(
+                            title = CampusStr.title(),
+                            onBack = onClose,
+                            recordKey = pageKey,
+                            fixedTitleOnly = true,
+                        ) { behavior, _ ->
+                            CampusList(behavior, Modifier.closeAtEnd(onClose), extraBottom = CampusReturnHeight) {
+                                item {
+                                    CampusEntries(
+                                        exams = exams,
+                                        today = today,
+                                        entryModifier = { service -> sources.getValue(service).entryModifier() },
+                                        onOpen = { service ->
+                                            val source = sources.getValue(service)
+                                            if (pull.selectedService == null && !source.bounds.isEmpty) {
+                                                // 帧外排除源卡：下一帧根绘制开头缓存图层重录时入口卡整笔跳过
+                                                morphExclusions.excludeSources(setOf(source.sourceId()))
+                                                pull.selectedService = service
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            },
-        ) { service, back ->
-            when (service) {
-                CampusService.Exams -> ExamScheduleScreen(viewModel, exams, today, onBack = back)
-                CampusService.Grades, CampusService.Update, CampusService.Credits -> {
-                    DocumentPageScaffold(title = service.title(), onBack = back) { behavior, _ ->
-                        CampusList(behavior) { campusEmptyState(service) }
+                },
+            ) { service, back ->
+                when (service) {
+                    CampusService.Exams -> ExamScheduleScreen(viewModel, exams, today, onBack = back)
+                    CampusService.Grades, CampusService.Update, CampusService.Credits -> {
+                        DocumentPageScaffold(title = service.title(), onBack = back) { behavior, _ ->
+                            CampusList(behavior) { campusEmptyState(service) }
+                        }
                     }
                 }
             }
@@ -144,13 +156,19 @@ internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
     }
 }
 
-internal fun CampusSource.entryModifier(selected: CampusSource?): Modifier =
-    Modifier.onGloballyPositioned {
-        bounds = Rect(it.positionInRoot(), it.size.toSize())
-    }.drawWithContent {
-        card.layer.record { this@drawWithContent.drawContent() }
-        if (this@entryModifier !== selected) drawLayer(card.layer)
-    }
+internal fun CampusSource.sourceId(): String = "campus-entry:${service.name}"
+
+@Composable
+internal fun CampusSource.entryModifier(): Modifier =
+    Modifier
+        .morphSourceExclusion(sourceId())
+        .onGloballyPositioned {
+            bounds = Rect(it.positionInRoot(), it.size.toSize())
+        }
+        .drawWithContent {
+            card.layer.record { this@drawWithContent.drawContent() }
+            drawLayer(card.layer)
+        }
 
 internal fun LazyListScope.campusEmptyState(service: CampusService) {
     item(key = "empty") {
@@ -162,7 +180,7 @@ internal fun LazyListScope.campusEmptyState(service: CampusService) {
 internal fun CampusEntries(
     exams: List<ExamSlot>,
     today: LocalDate,
-    entryModifier: (CampusService) -> Modifier,
+    entryModifier: @Composable (CampusService) -> Modifier,
     onOpen: (CampusService) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

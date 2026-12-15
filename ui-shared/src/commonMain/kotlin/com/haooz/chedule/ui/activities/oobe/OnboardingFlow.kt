@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
+import com.haooz.nexioui.motion.rememberMorphSourceExclusions
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
@@ -143,17 +145,29 @@ private fun OnboardingFlowContent(
     var pageRecordRequest by remember { mutableIntStateOf(0) }
     val pageLastRecorded = remember { intArrayOf(-1) }
     var bgSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
+    val morphExclusions = rememberMorphSourceExclusions()
     // 形变放行开关：先把起点卡态上屏、藏掉实时页、快照就位，再放开动画，首帧不会有空洞
     var morphStarted by remember { mutableStateOf(false) }
     var enteringSetup by remember { mutableStateOf(false) }
 
-    suspend fun capturePageSnapshot(): TransitionLayerSnapshot? {
-        pageRecordRequest++
-        while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
-        return if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
-            TransitionLayerSnapshot(pageLayer)
-        } else {
-            null
+    /**
+     * 录一帧整页并冻结成背景快照；[exclude] 非空时录制期间把这些形变源排除出页面。
+     * 排除与恢复在同一个 `try/finally` 里，取消也不会留下永久不可见的源元素。
+     */
+    suspend fun capturePageSnapshot(exclude: Set<Any> = emptySet()): TransitionLayerSnapshot? {
+        if (exclude.isNotEmpty()) morphExclusions.excludeSources(exclude)
+        try {
+            pageRecordRequest++
+            while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
+            val snapshot = if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
+                TransitionLayerSnapshot(pageLayer)
+            } else {
+                null
+            }
+            snapshot?.freezeSource()
+            return snapshot
+        } finally {
+            if (exclude.isNotEmpty()) morphExclusions.restoreSources()
         }
     }
 
@@ -232,33 +246,36 @@ private fun OnboardingFlowContent(
                         }
                     },
             ) {
-                HyperOSActivationScreen(
-                    onContinueBounds = { continueBounds.value = it },
-                    onContinue = { pref, source ->
-                        if (setupSource == null && !enteringSetup) {
-                            enteringSetup = true
-                            scope.launch {
-                                selectLanguage(pref)
-                                setupSource = source
-                                setupSession++
-                                morphStarted = false
-                                // 先切页：形变层以「起点卡态」上屏，画面不变，
-                                // 接着拍的整页快照里就是干净的语言页
-                                page = OobePage.Setup
-                                val snapshot = capturePageSnapshot()
-                                snapshot?.freezeSource()
-                                bgScale.snapTo(1f)
-                                bgBlur.snapTo(0f)
-                                bgSnapshot = snapshot
-                                // 快照层上屏（替换实时页）后再放行动画
-                                withFrameNanos { }
-                                withFrameNanos { }
-                                morphStarted = true
+                CompositionLocalProvider(LocalMorphSourceExclusions provides morphExclusions) {
+                    HyperOSActivationScreen(
+                        onContinueBounds = { continueBounds.value = it },
+                        onContinue = { pref, source ->
+                            if (setupSource == null && !enteringSetup) {
+                                enteringSetup = true
+                                scope.launch {
+                                    selectLanguage(pref)
+                                    setupSource = source
+                                    setupSession++
+                                    morphStarted = false
+                                    // 先切页：形变层以「起点卡态」上屏，画面不变，
+                                    // 接着拍的整页快照排除选中语言卡，背景里不留源卡
+                                    page = OobePage.Setup
+                                    val snapshot = capturePageSnapshot(
+                                        setOf<Any>(OOBE_LANGUAGE_CARD_SOURCE_ID),
+                                    )
+                                    bgScale.snapTo(1f)
+                                    bgBlur.snapTo(0f)
+                                    bgSnapshot = snapshot
+                                    // 快照层上屏（替换实时页）后再放行动画
+                                    withFrameNanos { }
+                                    withFrameNanos { }
+                                    morphStarted = true
+                                }
                             }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
 
             // 形变背景：整页快照缩放 + 模糊，露出部分用同一张图的镜像补齐，不缩放实时页

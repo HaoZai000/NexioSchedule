@@ -680,13 +680,12 @@ internal fun CourseScheduleAppMainContent(
                                         // 设置临时改为从圆钮 morph 进全屏页，不再走路由滑动
                                         onOpenSettings = { openSettingsMorph() },
                                         onSettingsBounds = { settingsButtonRect = it },
-                                        hideSettingsButton = settingsButtonHidden,
                                         pressFrozen = { settingsPressFrozen },
                                         liquidGlassBackdrop = chromeBackdrop,
                                         settingsLayer = settingsButtonLayer,
                                         // 按冻结后、进形变前那一帧才录按钮本体
                                         recordSettingsSnapshot = {
-                                            settingsPressFrozen && !settingsMorphActive && !settingsButtonHidden
+                                            settingsPressFrozen && !settingsMorphActive
                                         },
                                     )
                                 }

@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.L10n
@@ -234,6 +235,9 @@ data class LanguageCardSource(
     val cornerRadius: androidx.compose.ui.unit.Dp,
     val snapshot: TransitionLayerSnapshot?,
 )
+
+/** 选中的语言卡作为形变源时的排除 id：宿主拍语言页背景快照时整笔跳过这一行。 */
+internal const val OOBE_LANGUAGE_CARD_SOURCE_ID = "oobe-language-card"
 
 /**
  * 欢迎页 + 语言页（HyperOS 激活流）：圆形玻璃按钮形变长大成语言首项卡片，返回时原路收回。
@@ -695,7 +699,12 @@ fun HyperOSActivationScreen(
                                 val rowTop = (listTop + CardHeight + (CardHeight + CardGap) * (index - 1)).toPx()
                                 val entryTop = (screenH - 168.8.dp).toPx()
                                 translationY = (entryTop - rowTop) * (1f - moveT)
-                            },
+                            }
+                            // 选中卡是语言页 → 设置页形变的源：录背景快照期间整行跳过
+                            .then(
+                                if (isSelected) Modifier.morphSourceExclusion(OOBE_LANGUAGE_CARD_SOURCE_ID)
+                                else Modifier
+                            ),
                     )
                 }
             }

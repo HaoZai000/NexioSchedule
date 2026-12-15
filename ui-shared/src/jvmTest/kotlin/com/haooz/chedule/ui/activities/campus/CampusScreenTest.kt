@@ -111,7 +111,7 @@ class CampusScreenTest {
                         CampusPageTransition(selected, Unit, onClosed = { selected = null }, homeBackground = Color.Black, home = {
                             AppNexioTheme(CampusColors) {
                                 Box(Modifier.fillMaxSize().background(Color.Black).padding(12.dp)) {
-                                    Card(Modifier.size(129.dp, 87.dp).then(source.entryModifier(selected)),
+                                    Card(Modifier.size(129.dp, 87.dp).then(source.entryModifier()),
                                         cornerRadius = CampusEntryRadius) {}
                                 }
                             }
@@ -171,7 +171,7 @@ class CampusScreenTest {
                         CampusPageTransition(selected, Unit, onClosed = { selected = null }, home = {
                             Box(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
                                 CampusEntries(emptyList(), LocalDate(2026, 12, 12),
-                                    entryModifier = { sources.getValue(it).entryModifier(selected) }, onOpen = open)
+                                    entryModifier = { sources.getValue(it).entryModifier() }, onOpen = open)
                             }
                         }) { service, onBack ->
                             assertEquals(selected?.service, service)

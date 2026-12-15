@@ -64,6 +64,7 @@ import com.haooz.chedule.ui.activities.classschedule.sectionStartMinute
 import com.haooz.chedule.ui.activities.classschedule.snapToFiveMinutes
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
 import com.haooz.chedule.ui.components.PageSwitchState
+import com.haooz.chedule.ui.components.SETTINGS_BUTTON_SOURCE_ID
 import com.haooz.chedule.ui.components.SharedFileIntent
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.screens.CourseExpandRequest
@@ -81,6 +82,7 @@ import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.ShiftViewModel
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
+import com.haooz.nexioui.motion.MorphSourceExclusions
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
@@ -327,10 +329,10 @@ class CourseScheduleAppState {
     var settingsMorphActive by mutableStateOf(false)
     /** 底栏设置圆钮在根坐标系的矩形，morph 起点。 */
     var settingsButtonRect by mutableStateOf<Rect?>(null)
-    /** 是否已放行播放展开动画（先上屏卡态，再藏源钮拍背景快照）。 */
+    /** 是否已放行播放展开动画（先上屏卡态，再排除源钮拍背景快照）。 */
     var settingsMorphStarted by mutableStateOf(false)
-    /** 形变期间藏掉底栏设置圆钮，背景快照里才不会留下它。 */
-    var settingsButtonHidden by mutableStateOf(false)
+    /** 主界面形变源排除集合（设置圆钮等），由根节点提供给 LocalMorphSourceExclusions。 */
+    val morphSourceExclusions = MorphSourceExclusions()
     /** 拍卡片快照期间冻结设置圆钮按压态，让快照拍静止按钮（图标大小与末帧真实按钮一致）。 */
     var settingsPressFrozen by mutableStateOf(false)
     /** 设置圆钮的卡片快照（从整屏录制里裁出圆钮那一块）。 */
@@ -1889,7 +1891,7 @@ class CourseScheduleAppState {
      * 设置页 morph：卡片 → 全屏的展开流程。
      *
      * 1. 拍圆钮自己的录制层当卡片快照（按钮外的页面底色不进快照）；
-     * 2. 藏掉圆钮后再录一帧，得到不含源钮的整屏背景快照；
+     * 2. 排除圆钮后再录一帧，得到不含源钮（但保留外圈阴影）的整屏背景快照；
      * 3. 浮层先停在起点卡态，两帧后放行，背景同步缩小 + 模糊。
      */
     fun openSettingsMorph() {
@@ -1914,13 +1916,16 @@ class CourseScheduleAppState {
             runCatching { retainedMorphLayer.toImageBitmap() }.getOrNull()
                 ?.let { card.frozen = it }
             settingsCardSnapshot = card
-            // 浮层先按起点卡态上屏，替身卡接住圆钮位置后才藏源钮，看不出闪
+            // 浮层先按起点卡态上屏，替身卡接住圆钮位置后再排除源钮，看不出闪
             settingsMorphActive = true
-            settingsButtonHidden = true
-            // 藏源钮后再录背景，快照里不会留下它
-            prepareMainContentLayer()
-            val background = TransitionLayerSnapshot(screenGraphicsLayer)
-            background.freezeSource()
+            // 排除源钮后再录背景，快照里不会留下它；取消时 finally 也会恢复源钮绘制
+            val background = try {
+                morphSourceExclusions.excludeSources(setOf(SETTINGS_BUTTON_SOURCE_ID))
+                prepareMainContentLayer()
+                TransitionLayerSnapshot(screenGraphicsLayer).also { it.freezeSource() }
+            } finally {
+                morphSourceExclusions.restoreSources()
+            }
             settingsBackgroundSnapshot = background
             settingsBackgroundScale.snapTo(1f)
             settingsPageBlurRadius.snapTo(0f)
@@ -1943,8 +1948,6 @@ class CourseScheduleAppState {
         }
     }
 
-    // 顶栏「课表外观」与长按按钮共用；所有入口都直接调这个，延迟统一在这里
-    // （见 CUSTOMIZE_ENTRY_DELAY_MS），调用点不要再各自加 delay。
     val enterCustomizePage: () -> Unit = {
         FeatureLog.t("课表外观", "enter")
         coroutineScope.launch {
@@ -1981,14 +1984,10 @@ class CourseScheduleAppState {
             showCustomizePage = true
             isWindowCutoutActive = true
             pendingEnterCutout = true
-            // 快照盖住开洞过渡，与主内容缩放同步后淡出
             customizeCoverActive = true
             customizeCoverScale.snapTo(1f)
             customizeCoverAlpha.snapTo(1f)
-            // 丢弃未落盘的主题预览
             pendingScheduleThemeMode = null
-            // 快照的缩小/淡出动画**不在这里启动**：与主内容 cutoutMainScale 一起由
-            // `LaunchedEffect(isWindowCutoutActive)` 驱动，保证两者同帧起跑
             originalCombinationIndex = 0
             originalWallpaperBitmap = wallpaperBitmap
             originalWallpaperOffset = wallpaperOffset
@@ -2105,14 +2104,9 @@ class CourseScheduleAppState {
             switchPreparingLayer = true
             switchMainLayerJob = coroutineScope.launch {
                 prepareMainContentLayer()
-                // 截的是**课程表页面**这一屏（此刻切换页还没上屏，画面就是主界面）。
-                // 与课表外观页 `captureMainContentBitmap(includeNativeChrome = true)` 同一个函数：
-                // 从 window 渲染整屏，原生 UITabBar / 导航栏都在里面。
-                // Android/桌面恒为 null → morph 仍用 Compose 图层（零回归）。
                 val staleShot = mainScreenShot
                 mainScreenShot = runCatching { captureScreenWithNativeChrome() }.getOrNull()
                 recycleSnapshot(staleShot)
-                // 截图完成后再上屏，保证 overlay 第一帧就有主内容图
                 showSwitchSchedule = true
             }
         }

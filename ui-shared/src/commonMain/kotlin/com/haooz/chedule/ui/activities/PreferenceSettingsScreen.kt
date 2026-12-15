@@ -299,7 +299,7 @@ fun PreferenceSettingsScreen(
                                         listOf(
                                             DropdownItem(
                                                 text = AppMaterialSettings.labelOf(AppMaterialSettings.NONE),
-                                                selected = effectiveMaterialLevel == AppMaterialSettings.NONE,
+                                                selected = true,
                                                 onClick = { selectAppMaterial(AppMaterialSettings.NONE) },
                                             )
                                         )
@@ -591,7 +591,7 @@ fun PreferenceSettingsScreen(
                                     "xiaomi" to WeatherStr.sourceXiaomi(),
                                     "weathercn" to WeatherStr.sourceWeatherCn(),
                                     "openmeteo" to WeatherStr.sourceOpenMeteo(),
-                                ).map { (key, label) ->
+                                ).map { [key, label] ->
                                     DropdownItem(
                                         text = label,
                                         selected = weatherSource == key,

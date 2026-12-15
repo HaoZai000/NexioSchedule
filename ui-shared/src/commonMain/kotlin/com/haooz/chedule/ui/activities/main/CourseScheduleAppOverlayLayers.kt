@@ -1515,7 +1515,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                 fade.join()
                                 shrink.join()
                             }
-                            settingsButtonHidden = false
                             settingsPressFrozen = false
                             settingsMorphActive = false
                             settingsButtonRect = null

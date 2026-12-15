@@ -133,6 +133,7 @@ import com.haooz.nexioui.motion.ArcBendAxis
 import com.haooz.nexioui.motion.ArcBendShape
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
 import com.haooz.nexioui.motion.arcBend
+import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -263,6 +264,9 @@ private fun displayVersion(version: String): String {
     return if (first.isDigit()) "v$raw" else raw
 }
 
+/** 版本卡形变源 id：从版本卡翻进日志页拍背景快照时整块排除（含其下展开的日志卡）。 */
+internal const val UPDATE_CHANGELOG_SOURCE_ID = "update-changelog-entry"
+
 @Suppress("UnusedBoxWithConstraintsScope")
 @Composable
 fun UpdateSettingsScreen(
@@ -271,8 +275,6 @@ fun UpdateSettingsScreen(
     updateController: UpdateController = NoopUpdateController,
     /** 从版本卡翻进完整更新日志，由路由层在卡片位置展开整页。 */
     onOpenChangelog: (UpdateChangelogOrigin) -> Unit = {},
-    /** 日志页已接管屏幕：列表卡保留占位但不绘制。 */
-    heroHidden: Boolean = false,
     /** 页面级模糊进度（dp）。 */
     pageBlur: Animatable<Float, AnimationVector1D>? = null,
 ) {
@@ -342,7 +344,7 @@ fun UpdateSettingsScreen(
             val today = todayIsoDate()
             if (lastCheckDate != today) {
                 isChecking = true
-                val (update, release) = withContext(ioDispatcher) {
+                val [update, release] = withContext(ioDispatcher) {
                     updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
                 }
                 hasUpdate = update
@@ -391,7 +393,7 @@ fun UpdateSettingsScreen(
         hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
         isChecking = true
         coroutineScope.launch {
-            val (update, release) = withContext(ioDispatcher) {
+            val [update, release] = withContext(ioDispatcher) {
                 updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
             }
             hasUpdate = update
@@ -604,7 +606,11 @@ fun UpdateSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(key = "hero") {
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .morphSourceExclusion(UPDATE_CHANGELOG_SOURCE_ID)
+                            ) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth(),
                                     contentAlignment = Alignment.TopCenter
@@ -614,7 +620,6 @@ fun UpdateSettingsScreen(
                                     entry = heroEntry,
                                     hasUpdate = heroHasUpdate,
                                     checking = isChecking,
-                                    hidden = heroHidden,
                                     onBoundsChanged = { heroRectRef.rect = it },
                                     onOpenChangelog = {
                                         val rect = heroRectRef.rect
@@ -635,7 +640,7 @@ fun UpdateSettingsScreen(
                                 }
 
                                 // 检查到新版本后，更新日志紧跟在版本卡下面展开，复用 CardExpand（高度 spring + 模糊散尽）。
-                                CardExpand(visible = heroHasUpdate && changelogCard != null && !heroHidden) {
+                                CardExpand(visible = heroHasUpdate && changelogCard != null) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         Spacer(modifier = Modifier.height(12.dp))
                                         changelogCard?.let { content -> ChangelogCard(content = content) }
@@ -872,18 +877,13 @@ private fun UpdateActionButton(
     }
 }
 
-/**
- * 列表中的版本卡：只画正面并接收点击。
- *
- * [hidden] 时保留占位不绘制（日志页接管期间用）。
- */
+/** 列表中的版本卡：只画正面并接收点击。 */
 @Composable
 private fun HeroCardPlaceholder(
     version: String,
     entry: ChangelogEntry?,
     hasUpdate: Boolean,
     checking: Boolean,
-    hidden: Boolean,
     onBoundsChanged: (Rect) -> Unit,
     onOpenChangelog: () -> Unit,
 ) {
@@ -899,8 +899,7 @@ private fun HeroCardPlaceholder(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                // 整页日志接管期间保留占位但不绘制：退场不会错位，也不会重影。
-                .then(if (hidden) Modifier.graphicsLayer { alpha = 0f } else Modifier.cardEnterLayer(enter.value))
+                .cardEnterLayer(enter.value)
         ) {
             HeroCardFace(sheenOnEnter = true, highlighted = hasUpdate) { glass ->
                 HeroCardFront(
@@ -1098,7 +1097,6 @@ internal fun UpdateChangelogMorphLayer(
     settled: Boolean,
     pageReady: Boolean = true,
     onPageLaidOut: () -> Unit = {},
-    onCardReady: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val cardRect = origin.rect
@@ -1228,9 +1226,6 @@ internal fun UpdateChangelogMorphLayer(
                 modifier = Modifier
                     .offset { IntOffset((startLeft - flipBleedPx).roundToInt(), startTop.roundToInt()) }
                     .size(flipLayerWidthDp, cardHeightDp)
-                    .onGloballyPositioned {
-                        onCardReady()
-                    }
                     .graphicsLayer {
                         val p = flip()
                         // 同上：正面 0°→90° 同样经过侧立区间。

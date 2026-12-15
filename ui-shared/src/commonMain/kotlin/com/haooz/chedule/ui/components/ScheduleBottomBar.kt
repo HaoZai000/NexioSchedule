@@ -63,6 +63,9 @@ fun scheduleBottomBarHeight(): Dp = BOTTOM_BAR_CIRCLE + bottomFloatingPadding()
  * tab 胶囊与右侧圆按钮由 [BottomBar] 绘制，两块独立玻璃，中间只有间距、不再融合。
  * 宿主接管底部导航（鸿蒙 ArkUI）时这里根本不会被组合，语义发布见 [PublishNativeBottomBar]。
  */
+/** 底栏设置圆钮作为形变源时的排除 id：拍设置页背景快照时整笔跳过按钮本体（外圈阴影保留）。 */
+const val SETTINGS_BUTTON_SOURCE_ID = "settings-button"
+
 @Composable
 fun ScheduleBottomBar(
     navBarStyle: String,
@@ -72,8 +75,6 @@ fun ScheduleBottomBar(
     onOpenSettings: () -> Unit = {},
     /** 设置圆钮在根坐标系的矩形：进入设置页的 morph 从这里长出来。 */
     onSettingsBounds: (Rect) -> Unit = {},
-    /** 形变期间藏掉设置圆钮（背景快照里不能留下源）。 */
-    hideSettingsButton: Boolean = false,
     /** 为 true 时冻结设置圆钮按压态，让 morph 快照拍静止按钮。 */
     pressFrozen: () -> Boolean = { false },
     liquidGlassBackdrop: GlassBackdrop? = null,
@@ -91,9 +92,8 @@ fun ScheduleBottomBar(
     if (liquidGlassBackdrop == null) return
 
     val iconTint = NexioTheme.colorScheme.onSurfaceContainer.copy(alpha = 0.8f)
-
     // 只在按冻结、还没进形变的那一帧才把按钮内容单独录一层
-    val captureSettings = recordSettingsSnapshot() && !hideSettingsButton
+    val captureSettings = recordSettingsSnapshot()
     val settingsLayerModifier = settingsLayer?.let { layer ->
         Modifier.drawWithContent {
             if (captureSettings) layer.record { this@drawWithContent.drawContent() }
@@ -105,7 +105,6 @@ fun ScheduleBottomBar(
 
     val openSettings = remember(onOpenSettings) { onOpenSettings }
     val density = LocalDensity.current
-    // 液态玻璃档整条换成参考库的底栏（原库没有右侧圆钮，设置按钮单独用一颗玻璃圆按钮）
     val liquidTier = AppMaterialSettings.isLiquidTier()
 
     BoxWithConstraints(
@@ -113,8 +112,6 @@ fun ScheduleBottomBar(
             .fillMaxWidth()
             .padding(bottom = bottomPadding)
             .height(BOTTOM_BAR_CIRCLE)
-            // 设置圆钮的几何与库内布局一致：居中的「胶囊 + 间距 + 圆钮」组最右一格。
-            // 两套底栏都是同一套几何，这里一次算出根坐标矩形即可。
             .onGloballyPositioned { coords ->
                 val bar = coords.boundsInRoot()
                 val circlePx = with(density) { BOTTOM_BAR_CIRCLE.toPx() }
@@ -189,9 +186,9 @@ fun ScheduleBottomBar(
                 buttonHeight = BOTTOM_BAR_CIRCLE,
                 iconSize = 28.dp,
                 iconTint = iconTint,
-                // 截图只藏按钮本体，外圈阴影保留；morph 退出末帧才不会阴影突现。
-                contentAlpha = if (hideSettingsButton) 0f else 1f,
                 pressFrozen = pressFrozen,
+                // 形变源：拍背景快照时整笔跳过按钮本体（玻璃/高光/图标），外圈阴影保留
+                morphSourceExclusionId = SETTINGS_BUTTON_SOURCE_ID,
             )
         } else {
             val items = if (isShiftMode) {
@@ -213,8 +210,6 @@ fun ScheduleBottomBar(
                     ),
                 )
             }
-            // 与液态档一致：胶囊只画 tab，设置圆钮单独用 IconButton 叠在右侧。
-            // BottomBar 没有 action 时会把胶囊居中，常驻左移把它放回 nodeLeft。
             BottomBar(
                 items = items,
                 selectedIndex = selectedTab,
@@ -237,9 +232,9 @@ fun ScheduleBottomBar(
                 buttonHeight = BOTTOM_BAR_CIRCLE,
                 iconSize = 28.dp,
                 iconTint = iconTint,
-                // 截图只藏按钮本体，外圈阴影保留；morph 退出末帧才不会阴影突现。
-                contentAlpha = if (hideSettingsButton) 0f else 1f,
                 pressFrozen = pressFrozen,
+                // 形变源：拍背景快照时整笔跳过按钮本体（玻璃/高光/图标），外圈阴影保留
+                morphSourceExclusionId = SETTINGS_BUTTON_SOURCE_ID,
             )
         }
     }
@@ -261,8 +256,6 @@ internal fun PublishNativeBottomBar(
     onOpenSettings: (() -> Unit)?,
 ) {
     val tabsCount = if (isShiftMode) 1 else 2
-    // 二级页在宿主那边是独立的一层，压在底栏上面，底栏不需要为它让位；
-    // 只有 Compose 内部的全屏层（外观页 / 切换课表页 / 详情页）盖不住它，才整条收起。
     if (host.suppressed) {
         SideEffect {
             host.state = null
