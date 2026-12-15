@@ -820,12 +820,30 @@ private fun BoxScope.CardContent(
     }
 
     val textScale = cardTextScale.coerceIn(0.5f, 2.0f)
-    // 两端胶囊只留到卡边的间距，内侧间距由文字区提供。短考试先保住票签和一行科目。
-    val showTimes = !isExam || with(LocalDensity.current) {
+    val hasTopTime = !topTimeText.isNullOrBlank()
+    val hasBottomTime = !bottomTimeText.isNullOrBlank()
+    val hasClassroom = showClassroom && course.classroom.isNotEmpty()
+    val hasTeacher = showTeacher && course.teacher.isNotEmpty()
+    // 两端胶囊只留到卡边的间距，内侧间距由文字区提供。
+    val showTimes = with(LocalDensity.current) {
         val capsuleHeight = cardEdgePadding(isTablet) + CapsulePaddingV * 2 +
             capsuleLineHeight(timeCapsuleFontSizeSp).toDp()
-        val examHeader = CompactExamTicketHeight + ContentInfoGap + (CourseNameLineHeight * textScale).toDp()
-        contentHeight >= (capsuleHeight + ExamTextPaddingV) * 2 + examHeader
+        if (isExam) {
+            // 短考试先保住票签和一行科目
+            val examHeader = CompactExamTicketHeight + ContentInfoGap + (CourseNameLineHeight * textScale).toDp()
+            contentHeight >= (capsuleHeight + ExamTextPaddingV) * 2 + examHeader
+        } else {
+            // 徽标占位后课名/地点/教师仍须各容得下一行，否则收起徽标，避免挤掉正文
+            val capsuleCount = (if (hasTopTime) 1 else 0) + (if (hasBottomTime) 1 else 0)
+            val topPad = if (hasTopTime) CapsuleTextGap else ContentPaddingV
+            val bottomPad = if (hasBottomTime) CapsuleTextGap else ContentPaddingV
+            val nameLineH = (CourseNameLineHeight * textScale).toDp()
+            val infoLineH = (12.sp * textScale).toDp()
+            val needed = nameLineH +
+                (if (hasClassroom) ContentInfoGap + infoLineH else 0.dp) +
+                (if (hasTeacher) ContentInfoGap + infoLineH else 0.dp)
+            contentHeight - capsuleHeight * capsuleCount - topPad - bottomPad >= needed
+        }
     }
     val topCapsule = topTimeText?.takeIf { showTimes && it.isNotBlank() }
     val bottomCapsule = bottomTimeText?.takeIf { showTimes && it.isNotBlank() }
@@ -969,9 +987,9 @@ private fun CardTextColumn(
         val ticketInline = examTint != null && !ticketAbove && textHeight >= CompactExamTicketHeight &&
             textWidth >= InlineTicketMaxWidth + ContentPaddingH + with(density) { courseNameFontSize.toDp() * 3 }
         val availableHeightDp = textHeight.value - if (ticketAbove) ticketRowHeight.value else 0f
-        // 考试先留一行科目，再按整行依次容纳考场和座位，避免露出半行字。
+        // 先保课名一行，再按整行依次容纳地点/教师：放得下才渲染，避免空间够却提前省略、
+        // 或空间不够仍硬塞导致末行被截半。考试与自定义课同一口径。
         val infoCount = when {
-            examTint == null -> requestedInfoCount
             ticketInline -> 0
             else -> ((availableHeightDp - courseNameLineH) / (infoLineH + infoGapDp))
                 .toInt().coerceIn(0, requestedInfoCount)
