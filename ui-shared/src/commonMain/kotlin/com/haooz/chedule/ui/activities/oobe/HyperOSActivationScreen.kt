@@ -243,6 +243,8 @@ data class LanguageCardSource(
 @Composable
 fun HyperOSActivationScreen(
     onContinue: (LanguagePref, LanguageCardSource) -> Unit,
+    /** 「继续」按钮的根坐标矩形（形变续开时按它判定「点回入口」）。 */
+    onContinueBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
     onImmersiveChange: (Boolean) -> Unit = {},
 ) {
@@ -801,6 +803,7 @@ fun HyperOSActivationScreen(
                             .navigationBarsPadding()
                             .padding(bottom = 38.dp)
                             .width(listWidth)
+                            .onGloballyPositioned { onContinueBounds(it.boundsInRoot()) }
                             .graphicsLayer {
                                 alpha = barAlphaNow()
                                 translationY = if (reversing) {

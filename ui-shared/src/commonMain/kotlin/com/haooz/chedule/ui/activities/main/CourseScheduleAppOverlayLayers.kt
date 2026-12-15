@@ -1,6 +1,8 @@
 package com.haooz.chedule.ui.activities.main
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -24,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +93,7 @@ import com.haooz.chedule.ui.utils.HostedOverlay
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
+import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
@@ -112,6 +116,7 @@ import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.motion.CustomizePageEasing
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
 import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
@@ -1482,23 +1487,9 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     started = settingsMorphStarted,
                     settingsPane = settingsPane,
                     showUpdateSettings = showUpdateSettings,
-                    onBackStart = {
-                        coroutineScope.launch {
-                            settingsPageBlurRadius.animateTo(
-                                0f,
-                                animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing),
-                            )
-                        }
-                        coroutineScope.launch {
-                            settingsBackgroundScale.animateTo(
-                                1f,
-                                animationSpec = tween(
-                                    MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
-                                    easing = OobeCubicOutEasing,
-                                ),
-                            )
-                        }
-                    },
+                    // 背景模糊/缩放由 morph 统一驱动，这里只把当前值转进这两个还被主界面共用的 Animatable
+                    backgroundScale = settingsBackgroundScale,
+                    backgroundBlur = settingsPageBlurRadius,
                     onClosed = {
                         // 源圆钮还在：交给 morph 反向缩回；已经没了（设置页里切了沉浸模式）：
                         // 不缩回任何位置，按 OOBE 收尾淡出
@@ -1596,7 +1587,8 @@ private fun SettingsMorphOverlay(
     started: Boolean,
     settingsPane: (@Composable (SettingsPaneArgs) -> Unit)?,
     showUpdateSettings: Boolean,
-    onBackStart: () -> Unit,
+    backgroundScale: Animatable<Float, AnimationVector1D>,
+    backgroundBlur: Animatable<Float, AnimationVector1D>,
     onClosed: () -> Unit,
 ) {
     val router = LocalAppRouter.current
@@ -1617,7 +1609,7 @@ private fun SettingsMorphOverlay(
         screenHeight = screenHeight,
         screenCornerRadius = screenCorners,
         startCornerRadiusDp = 28f,
-        onBackStart = onBackStart,
+        onBackStart = {},
         onBack = onClosed,
         embedded = overlaidByRoute,
         autoStart = started,
@@ -1626,9 +1618,20 @@ private fun SettingsMorphOverlay(
         hold = true,
     )
 
+    // morph 是背景模糊/缩放的唯一驱动，宿主那两个 Animatable 只做转接（主界面模糊也读它们）。
+    LaunchedEffect(morph) {
+        snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
+            .collect { (scale, blur) ->
+                backgroundScale.snapTo(scale)
+                backgroundBlur.snapTo(blur * 12f)
+            }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // 收起途中点源卡片可触控区域：退出倒着走回全屏
+            .morphReopenOnCardTap(morph)
             .drawBehind {
                 drawRect(
                     if (isDark) Color(0xFF2C2C2C).copy(alpha = morph.state.value.bgAlpha)

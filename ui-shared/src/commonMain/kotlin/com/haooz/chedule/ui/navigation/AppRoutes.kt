@@ -124,7 +124,6 @@ import com.haooz.chedule.ui.activities.PreferenceSettingsScreen
 import com.haooz.chedule.ui.activities.PrivacyPolicyScreen
 import com.haooz.chedule.ui.activities.ReminderAppearanceHost
 import com.haooz.chedule.ui.activities.ReminderAppearanceLayer
-import com.haooz.chedule.ui.activities.REMINDER_APPEARANCE_MORPH_SPEED
 import com.haooz.chedule.ui.activities.ReminderPermissionRow
 import com.haooz.chedule.ui.activities.ScheduleDataManageMode
 import com.haooz.chedule.ui.activities.TimeConfigCardBounds
@@ -207,11 +206,7 @@ import com.haooz.nexioui.icon.extended.Play
 import com.haooz.nexioui.icon.extended.Refresh
 import com.haooz.nexioui.icon.extended.Update
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
-import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.resumeTween
@@ -1573,14 +1568,11 @@ fun CourseReminderRoute(
 ) {
     // 浮层状态：浮层本体画在根 Box 里（顶栏之上），与上课时间页的二级编辑页同构
     val appearance = remember { ReminderAppearanceHost() }
-    val appearanceScope = rememberCoroutineScope()
     val appearanceDensity = LocalDensity.current
     // 与「卡片 → 整页」同一档：12dp 的整屏模糊，缩放 0.9
     val appearanceBlurPx = remember(appearanceDensity) {
         with(appearanceDensity) { 12.dp.toPx() }
     }
-    // 背景快照跟面板用同一速率，否则面板到位了背景还在缩。
-    fun appearanceMillis(base: Int) = (base / REMINDER_APPEARANCE_MORPH_SPEED).roundToInt()
 
     // 形变背景：整页按需录制一帧，缩放与模糊作用于快照而非实时页面，四周由镜像补齐。
     val pageLayer = rememberGraphicsLayer()
@@ -1615,23 +1607,6 @@ fun CourseReminderRoute(
         pageSnapshot = snapshot
         withFrameNanos { }
         appearance.start()
-        coroutineScope {
-            launch {
-                backdropScale.animateTo(
-                    MORPH_BACKGROUND_SHRINK,
-                    tween(
-                        appearanceMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS),
-                        easing = OobeQuartOutEasing,
-                    ),
-                )
-            }
-            launch {
-                backdropBlur.animateTo(
-                    appearanceBlurPx,
-                    tween(appearanceMillis(MORPH_OPEN_MILLIS), easing = OobeQuartOutEasing),
-                )
-            }
-        }
     }
 
     // 浮层弹窗的采样层：录制「页面快照 + 压暗 + 面板」，只排除弹窗本身；
@@ -1723,31 +1698,10 @@ fun CourseReminderRoute(
                 ReminderAppearanceLayer(
                     host = appearance,
                     glassBackdrop = if (glassAvailable) reminderGlass else null,
-                    // 收起一开始就让背景回位；形变落点之后再撤层，衔接不上会闪
-                    onExitStart = {
-                        appearanceScope.launch {
-                            coroutineScope {
-                                launch {
-                                    backdropScale.animateTo(
-                                        1f,
-                                        tween(
-                                            appearanceMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS),
-                                            easing = OobeCubicOutEasing,
-                                        ),
-                                    )
-                                }
-                                launch {
-                                    backdropBlur.animateTo(
-                                        0f,
-                                        tween(
-                                            appearanceMillis(MORPH_EXIT_BLUR_MILLIS),
-                                            easing = OobeCubicOutEasing,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    },
+                    // 背景模糊/缩放由 morph 统一驱动（含续开、打断）
+                    backgroundScale = backdropScale,
+                    backgroundBlur = backdropBlur,
+                    backgroundBlurTarget = appearanceBlurPx,
                     onClosed = {
                         pageSnapshot = null
                         appearance.entrySnapshot = null
@@ -2054,21 +2008,6 @@ fun CourseTimeSettingsRoute(
                             withFrameNanos { }
                             withFrameNanos { }
                             editMorphStarted = true
-                            launch {
-                                managePageBlurRadius.animateTo(
-                                    targetValue = 12f,
-                                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
-                                )
-                            }
-                            launch {
-                                editBackgroundScale.animateTo(
-                                    targetValue = MORPH_BACKGROUND_SHRINK,
-                                    animationSpec = tween(
-                                        MORPH_BACKGROUND_SCALE_OPEN_MILLIS,
-                                        easing = OobeQuartOutEasing,
-                                    )
-                                )
-                            }
                         }
                     },
                     refreshTrigger = listRefreshTrigger,
@@ -2104,26 +2043,9 @@ fun CourseTimeSettingsRoute(
                     TimeConfigEditScreen(
                         timeConfig = config,
                         routineId = editingRoutineId ?: 0L,
-                        onBackStart = {
-                            editingExitStarted = true
-                            coroutineScope.launch {
-                                launch {
-                                    managePageBlurRadius.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing)
-                                    )
-                                }
-                                launch {
-                                    editBackgroundScale.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = tween(
-                                            MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
-                                            easing = OobeCubicOutEasing,
-                                        )
-                                    )
-                                }
-                            }
-                        },
+                        onBackStart = { editingExitStarted = true },
+                        backgroundScale = editBackgroundScale,
+                        backgroundBlur = managePageBlurRadius,
                         onBack = {
                             currentPage = "select"
                             editingConfig = null
@@ -2401,21 +2323,6 @@ fun CourseManageRoute(
                             withFrameNanos { }
                             withFrameNanos { }
                             editMorphStarted = true
-                            launch {
-                                managePageBlurRadius.animateTo(
-                                    targetValue = 12f,
-                                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
-                                )
-                            }
-                            launch {
-                                editBackgroundScale.animateTo(
-                                    targetValue = MORPH_BACKGROUND_SHRINK,
-                                    animationSpec = tween(
-                                        MORPH_BACKGROUND_SCALE_OPEN_MILLIS,
-                                        easing = OobeQuartOutEasing,
-                                    )
-                                )
-                            }
                         }
                     },
                     liquidGlassBackdrop = liquidGlassBackdrop,
@@ -2449,25 +2356,9 @@ fun CourseManageRoute(
                 cardColor = cardColor,
                 cardAlpha = cardAlpha,
                 morphStarted = editMorphStarted,
-                onBackStart = {
-                    coroutineScope.launch {
-                        launch {
-                            managePageBlurRadius.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing)
-                            )
-                        }
-                        launch {
-                            editBackgroundScale.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(
-                                    MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
-                                    easing = OobeCubicOutEasing,
-                                )
-                            )
-                        }
-                    }
-                },
+                onBackStart = {},
+                backgroundScale = editBackgroundScale,
+                backgroundBlur = managePageBlurRadius,
                 onBack = {
                     // 编辑页缩回时源卡片要重新出现，morph 才落得回去
                     hiddenCourseIds = emptySet()

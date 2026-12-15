@@ -34,6 +34,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.Icon
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +77,7 @@ import com.haooz.chedule.ui.utils.NativeDocumentEditorChrome
 import com.haooz.chedule.ui.utils.NativeDocumentEditorEffect
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
+import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
@@ -170,6 +173,9 @@ fun CourseEditScreen(
     cardAlpha: Float = 0.12f,
     onBackStart: () -> Unit,
     onBack: () -> Unit,
+    /** 非空时把 morph 算好的背景缩放/模糊转进宿主的这两个值（主界面模糊也读它们）。 */
+    backgroundScale: Animatable<Float, AnimationVector1D>? = null,
+    backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
     onCourseUpdated: (Course) -> Unit = { _ -> },
     onCourseAdded: (Course) -> Unit = { _ -> },
     onDeleteCourse: (String) -> Unit = { _ -> },
@@ -209,6 +215,9 @@ fun CourseEditScreen(
 
     val hapticFeedback = LocalHapticFeedback.current
 
+    // 退出意图：收起开始置 true（隐藏原生栏、挡住重复关闭）；收起途中被点回续开时由 morph 回调撤回。
+    var exiting by remember { mutableStateOf(false) }
+
     val morph = rememberMorphTransition(
         cardLeft = cardLeft,
         cardTop = cardTop,
@@ -220,10 +229,22 @@ fun CourseEditScreen(
         startCornerRadiusDp = 16f,
         onBackStart = onBackStart,
         onBack = onBack,
+        onReopen = { exiting = false },
         embedded = embedded,
         autoStart = morphStarted,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
     )
+
+    // 背景模糊/缩放由 morph 统一驱动，这里只做转接。
+    if (backgroundScale != null && backgroundBlur != null) {
+        LaunchedEffect(morph) {
+            snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
+                .collect { (scale, blur) ->
+                    backgroundScale.snapTo(scale)
+                    backgroundBlur.snapTo(blur * 12f)
+                }
+        }
+    }
 
     // ---- UI State ----
     val isDark = isAppDarkTheme()
@@ -239,7 +260,6 @@ fun CourseEditScreen(
     var showEditCourseSheet by remember { mutableStateOf(false) }
     val nativeChrome = if (embedded) null else LocalNativeDocumentChrome.current
     val nativeBarInset = (nativeChrome?.barInset ?: 0.0).dp
-    var exiting by remember { mutableStateOf(false) }
 
     fun closeEditor() {
         if (exiting) return
@@ -312,6 +332,8 @@ fun CourseEditScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // 收起途中点源卡片可触控区域：退出倒着走回全屏
+            .morphReopenOnCardTap(morph)
             .drawBehind {
                 val alpha = morph.state.value.bgAlpha
                 drawRect(

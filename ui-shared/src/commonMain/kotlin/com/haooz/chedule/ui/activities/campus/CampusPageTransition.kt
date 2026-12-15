@@ -1,6 +1,5 @@
 package com.haooz.chedule.ui.activities.campus
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.activities.main.CampusColors
@@ -33,13 +33,6 @@ import com.haooz.nexioui.motion.freezeSource
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
-import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
-import com.haooz.nexioui.motion.OobeCubicOutEasing
-import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.theme.NexioTheme
@@ -91,25 +84,7 @@ internal fun CampusPageTransition(
         withFrameNanos { }
         if (!closing) started = true
     }
-    val expanded = started && !closing
-    val shrink by animateFloatAsState(
-        if (expanded) MORPH_BACKGROUND_SHRINK else 1f,
-        if (expanded) tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing)
-        else tween(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, easing = OobeCubicOutEasing),
-    )
-    val blur by animateFloatAsState(
-        if (expanded) with(LocalDensity.current) { 12.dp.toPx() } else 0f,
-        if (expanded) tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
-        else tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing),
-    )
-    background?.let {
-        MirroredSnapshotBackdrop(
-            snapshot = it,
-            shrink = { shrink },
-            backgroundColor = homeBackground,
-            blurRadiusPx = { blur },
-        )
-    }
+    val blurTarget = with(LocalDensity.current) { 12.dp.toPx() }
     val rect = source.bounds
     val morph = rememberMorphTransition(
         cardLeft = rect.left,
@@ -122,11 +97,21 @@ internal fun CampusPageTransition(
         startCornerRadiusDp = CampusEntryRadius.value,
         onBackStart = { closing = true },
         onBack = onClosed,
+        onReopen = { closing = false },
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
     )
+    // 背景缩放/模糊由 morph 自己驱动（含续开、打断），这里只取当前值。
+    background?.let {
+        MirroredSnapshotBackdrop(
+            snapshot = it,
+            shrink = { morph.backgroundScale.value },
+            backgroundColor = homeBackground,
+            blurRadiusPx = { morph.backgroundBlur.value * blurTarget },
+        )
+    }
     val dim = if (isAppDarkTheme()) Color(0xFF2C2C2C) else Color.Black
-    Box(Modifier.fillMaxSize().blockTouchPassThrough().drawBehind {
+    Box(Modifier.fillMaxSize().morphReopenOnCardTap(morph).blockTouchPassThrough().drawBehind {
         drawRect(dim, alpha = morph.state.value.bgAlpha)
     }) {
         Box(

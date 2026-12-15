@@ -5,6 +5,7 @@
 package com.haooz.chedule.ui.activities.oobe
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -24,11 +25,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
@@ -47,6 +51,7 @@ import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.motion.freezeSource
+import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
@@ -119,6 +124,8 @@ private fun OnboardingFlowContent(
     var page by remember { mutableStateOf(OobePage.Activation) }
     var setupSession by remember { mutableIntStateOf(0) }
     var setupSource by remember { mutableStateOf<LanguageCardSource?>(null) }
+    // 语言页底部「继续」也是形变入口，续开时按它判定命中（跟页面布局走，不写死坐标）
+    val continueBounds = remember { mutableStateOf(Rect.Zero) }
     var activationCovered by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
@@ -226,6 +233,7 @@ private fun OnboardingFlowContent(
                     },
             ) {
                 HyperOSActivationScreen(
+                    onContinueBounds = { continueBounds.value = it },
                     onContinue = { pref, source ->
                         if (setupSource == null && !enteringSetup) {
                             enteringSetup = true
@@ -246,21 +254,6 @@ private fun OnboardingFlowContent(
                                 withFrameNanos { }
                                 withFrameNanos { }
                                 morphStarted = true
-                                launch {
-                                    bgScale.animateTo(
-                                        targetValue = MORPH_BACKGROUND_SHRINK,
-                                        animationSpec = tween(
-                                            MORPH_BACKGROUND_SCALE_OPEN_MILLIS,
-                                            easing = OobeQuartOutEasing,
-                                        ),
-                                    )
-                                }
-                                launch {
-                                    bgBlur.animateTo(
-                                        targetValue = bgBlurTarget,
-                                        animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing),
-                                    )
-                                }
                             }
                         }
                     },
@@ -291,25 +284,11 @@ private fun OnboardingFlowContent(
                         screenHeight = screenHeight,
                         screenCornerRadius = screenCornerRadius,
                         onSettled = { activationCovered = it },
-                        onExitStart = {
-                            scope.launch {
-                                launch {
-                                    bgScale.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = tween(
-                                            MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
-                                            easing = OobeCubicOutEasing,
-                                        ),
-                                    )
-                                }
-                                launch {
-                                    bgBlur.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing),
-                                    )
-                                }
-                            }
-                        },
+                        onExitStart = {},
+                        continueBounds = continueBounds,
+                        backgroundScale = bgScale,
+                        backgroundBlur = bgBlur,
+                        backgroundBlurTarget = bgBlurTarget,
                         onClosed = {
                             // 实时页恢复绘制与快照撤下在同一帧完成，不会露出空底
                             bgSnapshot = null
@@ -364,7 +343,13 @@ private fun OobeSetupMorphLayer(
     screenCornerRadius: ScreenCornerRadiiPx,
     onSettled: (Boolean) -> Unit,
     onExitStart: () -> Unit,
+    /** 语言页底部「继续」的矩形：收起途中点它也算点回入口。 */
+    continueBounds: State<Rect>,
     onClosed: () -> Unit,
+    /** 背景缩放/模糊由 morph 统一驱动，这里只做转接。 */
+    backgroundScale: Animatable<Float, AnimationVector1D>,
+    backgroundBlur: Animatable<Float, AnimationVector1D>,
+    backgroundBlurTarget: Float,
     content: @Composable (close: () -> Unit, settled: Boolean, lottieReady: Boolean) -> Unit,
 ) {
     val morph = rememberMorphTransition(
@@ -381,6 +366,15 @@ private fun OobeSetupMorphLayer(
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
     )
+    // 背景缩放/模糊由 morph 统一驱动（含续开、打断），这里只做转接。
+    LaunchedEffect(morph) {
+        snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
+            .collect { (scale, blur) ->
+                backgroundScale.snapTo(scale)
+                backgroundBlur.snapTo(blur * backgroundBlurTarget)
+            }
+    }
+
     // 落定后才录玻璃层、出底部按钮；derivedStateOf 只在布尔翻转时重组，不随每帧 progress 走。
     val settled by remember { derivedStateOf { morph.state.value.progress >= 1f } }
     // 插图在 1/3 行程（源卡快照已淡完、内容淡入一半）即开播，跟着页面露脸。
@@ -393,6 +387,10 @@ private fun OobeSetupMorphLayer(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // 收起途中点回入口（源卡或底部「继续」）→ 从当前位置续播展开
+            .morphReopenOnCardTap(morph) { p ->
+                continueBounds.value.contains(p) || morph.cardBounds.contains(p)
+            }
             // 独占触摸：形变没铺满时，下面语言页的「继续」也点不到
             .pointerInput(Unit) {
                 awaitEachGesture {
