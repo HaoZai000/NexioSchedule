@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -97,6 +98,7 @@ import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.i18n.TodayStr
+import com.haooz.chedule.ui.activities.classschedule.LocalCardTextMeasurer
 import com.haooz.chedule.ui.activities.classschedule.MinuteHeight
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.classschedule.millisUntilNextMinute
@@ -989,11 +991,14 @@ fun TodayScreen(
                 } else Modifier
             )
     ) {
+    // 页面级共享：本页所有课程卡共用一份排版缓存
+    val cardTextMeasurer = rememberTextMeasurer()
     CompositionLocalProvider(
         LocalSoftGlassSurface provides softGlassSurface,
         LocalOverScrollState provides overScrollState,
         LocalGlassRedrawSignal provides baseGlassSignal,
         LocalCourseCardCaptures provides captureRegistry,
+        LocalCardTextMeasurer provides cardTextMeasurer,
         LocalNestedHorizontalPagerBounds provides nestedPagerBounds,
     ) {
     Scaffold(

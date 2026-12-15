@@ -66,6 +66,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -1183,10 +1184,13 @@ private fun ScheduleWeekPage(
                 if (abs(physicalPage - pageState.currentPage) <= 1) glassRedrawSignal()
             }
         }
+        // 页面级共享：本页所有课程卡共用一份排版缓存
+        val cardTextMeasurer = rememberTextMeasurer()
         Box(modifier = Modifier.fillMaxSize().then(LocalPageStartPadding.current)) {
             CompositionLocalProvider(
                 LocalSoftGlassSurface provides config.softGlassSurface,
                 LocalGlassRedrawSignal provides pageGlassRedraw,
+                LocalCardTextMeasurer provides cardTextMeasurer,
                 LocalOverScrollState provides overScrollState,
                 // 只有当前周这一页发光
                 LocalOngoingCourseIds provides if (week == currentWeek) {
