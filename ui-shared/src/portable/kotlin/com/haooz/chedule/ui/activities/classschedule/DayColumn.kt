@@ -1047,6 +1047,35 @@ internal fun customTimeVerticalSpanDp(
     return top to (bottom - top).coerceAtLeast(0f)
 }
 
+/**
+ * 课程整段落在普通课间（非午/晚休分界）时，返回下一节的顶部 y；否则 null。
+ * 课间两节在网格上紧贴（无缝），分钟→Y 会塌成零高，故贴下一节顶、按一行课名最小高显示。
+ */
+private fun normalBreakSnapTopDp(
+    startMinute: Int,
+    endMinute: Int,
+    totalSections: Int,
+    morningSections: Int,
+    afternoonSections: Int,
+    sectionTimes: Map<Int, String>,
+    grid: SpecialGridLayout,
+): Float? {
+    if (endMinute <= startMinute) return null
+    val lunchAfter = morningSections
+    val dinnerAfter = morningSections + afternoonSections
+    for (section in 1 until totalSections) {
+        // 午/晚休分界交给虚拟行，不在这里贴顶
+        if (section == lunchAfter || section == dinnerAfter) continue
+        val gapStart = sectionEndMinute(sectionTimes, section) ?: continue
+        val gapEnd = sectionStartMinute(sectionTimes, section + 1) ?: continue
+        if (gapEnd <= gapStart) continue
+        if (startMinute >= gapStart && endMinute <= gapEnd) {
+            return grid.sectionTop[section + 1]
+        }
+    }
+    return null
+}
+
 /** 自定义时间课按时间比例插值定位；跨午/晚休用统一分钟→Y，超范围钳到列顶/底。 */
 private fun computeCustomTimeLayout(
     customStart: String?,
@@ -1061,6 +1090,17 @@ private fun computeCustomTimeLayout(
     val start = parseClockMinutes(customStart)
     val end = parseClockMinutes(customEnd)
     if (start < 0 || end < 0) return null
+    // 整段落进普通课间（午/晚休除外）：课间在网格上没有厚度，贴下一节顶显示，高度只留一行课名
+    val breakTop = normalBreakSnapTopDp(
+        startMinute = start,
+        endMinute = end,
+        totalSections = morningSections + afternoonSections + eveningSections,
+        morningSections = morningSections,
+        afternoonSections = afternoonSections,
+        sectionTimes = sectionTimes,
+        grid = grid,
+    )
+    if (breakTop != null) return CustomTimeLayout(breakTop, MIN_CARD_HEIGHT_DP)
     val span = customTimeVerticalSpanDp(
         startMinute = start,
         endMinute = end,
