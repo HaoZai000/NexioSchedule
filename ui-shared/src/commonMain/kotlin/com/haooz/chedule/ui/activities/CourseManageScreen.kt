@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -109,6 +111,38 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 /** 课程卡的形变源 id：同名课程聚合卡里的每个课程 id 都要在快照里排除。 */
 fun courseMorphSourceId(id: String): String = "course-manage:$id"
 
+/**
+ * 课程管理页卡片的当前命中区（页面坐标）。
+ *
+ * 编辑页退出途中主页面展示的是缩放后的背景快照，实时列表不再接收点击；宿主按当前快照
+ * 缩放把屏幕点击换算回页面坐标后，经由这里触发目标卡片原有的点击回调（仍带其卡片快照），
+ * 这样 A 还在缩回时点 B 卡片可以立即开始 B 的形变，两段动画并行。
+ */
+class CourseCardHitRegistry {
+    private class Entry(var bounds: Rect = Rect.Zero, var onClick: () -> Unit = {})
+
+    private val entries = mutableMapOf<Any, Entry>()
+
+    fun register(key: Any, onClick: () -> Unit) {
+        entries.getOrPut(key) { Entry() }.onClick = onClick
+    }
+
+    fun updateBounds(key: Any, bounds: Rect) {
+        entries[key]?.bounds = bounds
+    }
+
+    fun unregister(key: Any) {
+        entries.remove(key)
+    }
+
+    /** 触发覆盖 [point] 的卡片点击；没有命中返回 false。 */
+    fun clickAt(point: Offset): Boolean {
+        val target = entries.values.lastOrNull { it.bounds.contains(point) } ?: return false
+        target.onClick()
+        return true
+    }
+}
+
 @Composable
 fun CourseManageScreen(
     scrollBehavior: SharedScrollBehavior? = null,
@@ -148,6 +182,8 @@ fun CourseManageScreen(
     onDialogVisibilityChanged: (Boolean) -> Unit = {},
     /** 由外壳持有，滚动中给采样层补录用 */
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    /** 形变退出途中供宿主按页面坐标触发卡片点击（携带卡片快照） */
+    cardHitRegistry: CourseCardHitRegistry? = null,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val courses by viewModel.courses.collectAsState()
@@ -342,6 +378,8 @@ fun CourseManageScreen(
                                     }
                             ) {
                                 CourseManageCard(
+                                    hitKey = courseName,
+                                    cardHitRegistry = cardHitRegistry,
                                     sourceIds = courseList.map { courseMorphSourceId(it.id) }.toSet(),
                                     cardLayer = cardLayers.getOrPut(courseName) { graphicsContext.createGraphicsLayer() },
                                     courseName = courseName,
@@ -769,7 +807,10 @@ private fun CourseManageCard(
     sectionCount: Int = 1,
     isSelected: Boolean = false,
     onClick: (left: Float, top: Float, width: Float, height: Float, snapshot: TransitionLayerSnapshot?) -> Unit,
-    onLongPress: (left: Float, top: Float, width: Float, height: Float, snapshot: TransitionLayerSnapshot) -> Unit = { _, _, _, _, _ -> }
+    onLongPress: (left: Float, top: Float, width: Float, height: Float, snapshot: TransitionLayerSnapshot) -> Unit = { _, _, _, _, _ -> },
+    /** 可选：登记当前卡片命中区与点击，供形变退出途中由宿主流转点击 */
+    hitKey: Any? = null,
+    cardHitRegistry: CourseCardHitRegistry? = null,
 ) {
     var cardLeft by remember { mutableFloatStateOf(0f) }
     var cardTop by remember { mutableFloatStateOf(0f) }
@@ -781,6 +822,18 @@ private fun CourseManageCard(
     // 卡内容只随参数与主题变，组合跑过一轮就说明像素可能变了
     val recordDirty = remember { booleanArrayOf(true) }
     SideEffect { recordDirty[0] = true }
+    // 退出途中经宿主命中时复用同一份「卡片快照 + 点击回调」，回调里的卡片参数始终取最新值
+    val latestHitClick = rememberUpdatedState<() -> Unit> {
+        onClick(cardLeft, cardTop, cardWidth, cardHeight, TransitionLayerSnapshot(cardLayer))
+    }
+    DisposableEffect(hitKey, cardHitRegistry) {
+        if (hitKey != null && cardHitRegistry != null) {
+            cardHitRegistry.register(hitKey) { latestHitClick.value() }
+        }
+        onDispose {
+            if (hitKey != null && cardHitRegistry != null) cardHitRegistry.unregister(hitKey)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -793,6 +846,12 @@ private fun CourseManageCard(
                 cardTop = position.y
                 cardWidth = size.width.toFloat()
                 cardHeight = size.height.toFloat()
+                if (hitKey != null) {
+                    cardHitRegistry?.updateBounds(
+                        hitKey,
+                        Rect(position.x, position.y, position.x + cardWidth, position.y + cardHeight),
+                    )
+                }
             }
             .combinedClickable(
                 interactionSource = interactionSource,

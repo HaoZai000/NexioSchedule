@@ -241,8 +241,7 @@ fun CourseTimeSettingsScreen(
                                             ))
                                         },
                                         holdDownState = false,
-                                        modifier = Modifier
-                                            .morphSourceExclusion(routine.id)
+                                        modifier = morphSourceExclusion(routine.id)
                                             .drawWithContent {
                                                 if (recordDirty[0]) {
                                                     routineLayer.record {

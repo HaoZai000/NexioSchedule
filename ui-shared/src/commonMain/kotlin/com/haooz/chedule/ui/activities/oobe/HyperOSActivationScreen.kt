@@ -702,7 +702,7 @@ fun HyperOSActivationScreen(
                             }
                             // 选中卡是语言页 → 设置页形变的源：录背景快照期间整行跳过
                             .then(
-                                if (isSelected) Modifier.morphSourceExclusion(OOBE_LANGUAGE_CARD_SOURCE_ID)
+                                if (isSelected) morphSourceExclusion(OOBE_LANGUAGE_CARD_SOURCE_ID)
                                 else Modifier
                             ),
                     )

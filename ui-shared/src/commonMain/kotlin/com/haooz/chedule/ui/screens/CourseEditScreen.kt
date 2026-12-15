@@ -38,6 +38,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -48,9 +49,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -67,8 +71,6 @@ import com.haooz.chedule.data.repo.CourseConflictHint
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
 import com.haooz.chedule.i18n.NoteStr
-import com.haooz.chedule.ui.components.cardRevealLayer
-import com.haooz.chedule.ui.components.rememberCardRevealState
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.utils.CourseSorting
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
@@ -78,6 +80,7 @@ import com.haooz.chedule.ui.utils.NativeDocumentEditorEffect
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.MorphTransition
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
@@ -111,6 +114,7 @@ import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.continuousBorder
 import com.haooz.softglass.shape.continuousClip
@@ -191,8 +195,20 @@ fun CourseEditScreen(
     contentTopPadding: androidx.compose.ui.unit.Dp? = null,
     /** false = 先停在起点卡态，等宿主持源卡藏掉、整页快照上屏后再放行展开 */
     morphStarted: Boolean = true,
+    /** 可选的一次性放行信号（如 `{ session.started }`）：非空时在协程里收集，放行不触发本页重组 */
+    morphStartSignal: (() -> Boolean)? = null,
     /** 学期总周数，传给课程编辑弹窗生成周次格子 */
     totalWeeks: Int = 20,
+    /** 形变控制器创建后回传宿主：用于把多个并行形变的背景进度合成一份（缩放取更高、模糊取更高）。 */
+    onMorph: (MorphTransition) -> Unit = {},
+    /** 退出途中点回源卡、动画由收转开时回调宿主（与 [onBackStart] 的退出意图对应）。 */
+    onReopen: () -> Unit = {},
+    /** 退出途中点击落在源卡外且未拖动时回调（屏幕坐标），宿主可借此点开下层页面里的另一张卡。 */
+    onExitTapOutsideCard: ((Offset) -> Unit)? = null,
+    /** 并行形变时源卡在共享背景里的显示缩放（1 为原始页面坐标），让起点/落点对齐背景里的源卡。 */
+    cardSourceScale: () -> Float = { 1f },
+    /** 退出中的覆盖层叠一层与其他会话共享的背景模糊（px，绘制期读取），让落回背景的卡片清晰度连续。 */
+    overlayBlurRadiusPx: () -> Float = { 0f },
 ) {
     // 弹窗默认跟随自身玻璃层；内嵌时由外层指定全屏层
     val dialogGlass: GlassBackdrop? = dialogBackdrop ?: liquidGlassBackdrop
@@ -229,11 +245,19 @@ fun CourseEditScreen(
         startCornerRadiusDp = 16f,
         onBackStart = onBackStart,
         onBack = onBack,
-        onReopen = { exiting = false },
+        onReopen = {
+            exiting = false
+            onReopen()
+        },
         embedded = embedded,
-        autoStart = morphStarted,
+        autoStart = if (morphStartSignal == null) morphStarted else true,
+        autoStartSignal = morphStartSignal,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
+        sourceScale = cardSourceScale,
     )
+
+    // 把控制器交给宿主做并行背景合成；控制器每帧新建包装实例，但内部 state 稳定
+    SideEffect { onMorph(morph) }
 
     // 背景模糊/缩放由 morph 统一驱动，这里只做转接。
     if (backgroundScale != null && backgroundBlur != null) {
@@ -268,15 +292,16 @@ fun CourseEditScreen(
     }
 
     if (!embedded) {
-        NativeDocumentEditorEffect(
-            if (exiting) null else NativeDocumentEditorChrome(
-                title = courseName,
-                cancel = NativeDocumentAction("chevron.backward", CommonStr.back(), enabled = !showAddCourseSheet && !showEditCourseSheet) { closeEditor() },
-                save = NativeDocumentAction("plus", CourseEditStr.addCourse(), enabled = !showAddCourseSheet && !showEditCourseSheet) {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    showAddCourseSheet = true
-                },
-            )
+        // 原生栏单独成组读 exiting：收起/续开切换只重组这一小块，不重走整张编辑页（列表/颜色/弹窗）
+        CourseEditNativeChrome(
+            exiting = { exiting },
+            title = courseName,
+            actionEnabled = !showAddCourseSheet && !showEditCourseSheet,
+            onCancel = { closeEditor() },
+            onSave = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                showAddCourseSheet = true
+            },
         )
     }
     var editingGroup by remember { mutableStateOf<CourseGroup?>(null) }
@@ -332,8 +357,16 @@ fun CourseEditScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            // 收起途中点源卡片可触控区域：退出倒着走回全屏
-            .morphReopenOnCardTap(morph)
+            // 并行时退出中的旧页正在落成背景列表里的一张卡：叠上层共享模糊，落回后清晰度连续。
+            // 半径在绘制期读，只给正在退出的覆盖层加效果，不触发重组。
+            .graphicsLayer {
+                val radius = overlayBlurRadiusPx()
+                renderEffect = if (radius > 0.01f && isRenderEffectSupported()) {
+                    BlurEffect(null, radius, radius, TileMode.Clamp)
+                } else null
+            }
+            // 收起途中点源卡片可触控区域：退出倒着走回全屏；点区外交给宿主尝试点开下层卡片
+            .morphReopenOnCardTap(morph, onMiss = onExitTapOutsideCard)
             .drawBehind {
                 val alpha = morph.state.value.bgAlpha
                 drawRect(
@@ -693,20 +726,13 @@ fun CourseEditScreen(
                                     val groupKey = group.key.uniqueKey()
                                     val isDeleting = deletingGroupId == groupKey
 
-                                    // 入场由 CardReveal 负责，这里只管删除时的收拢（同一条 spring）
                                     AnimatedVisibility(
                                         visible = !isDeleting,
                                         enter = EnterTransition.None,
                                         exit = shrinkVertically(CardExpandDefaults.HeightSpring) +
                                             fadeOut(tween(CardExpandDefaults.FadeMillis)),
                                     ) {
-                                        // 入场统一走 CardRevealSpec；收拢退场仍由外面的 AnimatedVisibility 负责
-                                        val cardReveal = rememberCardRevealState()
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .cardRevealLayer(cardReveal)
-                                        ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
                                             CourseGroupCard(
                                                 group = group,
                                                 onEdit = { g ->
@@ -1094,3 +1120,30 @@ private fun CourseGroupCard(
 // ===================== Course Group Card + Delete (Tablet) =====================
 
 
+
+
+/** 编辑页原生栏：把对 [exiting] 状态的读取隔离在此处，避免每次收起/续开都重组整张编辑页。 */
+@Composable
+private fun CourseEditNativeChrome(
+    exiting: () -> Boolean,
+    title: String,
+    actionEnabled: Boolean,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+) {
+    NativeDocumentEditorEffect(
+        if (exiting()) {
+            null
+        } else {
+            NativeDocumentEditorChrome(
+                title = title,
+                cancel = NativeDocumentAction("chevron.backward", CommonStr.back(), enabled = actionEnabled) {
+                    onCancel()
+                },
+                save = NativeDocumentAction("plus", CourseEditStr.addCourse(), enabled = actionEnabled) {
+                    onSave()
+                },
+            )
+        }
+    )
+}
