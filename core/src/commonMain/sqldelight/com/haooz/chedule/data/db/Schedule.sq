@@ -94,6 +94,9 @@ CREATE TABLE course_week_note (
 
 -- ══ 查询 ═══════════════════════════════════════════════════════════════════
 
+importCourseOwner:
+SELECT schedule_id FROM course WHERE id = ?;
+
 selectCoursesOf:
 SELECT * FROM course WHERE schedule_id = ? ORDER BY day_of_week, start_section;
 
