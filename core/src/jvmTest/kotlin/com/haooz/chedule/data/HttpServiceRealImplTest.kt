@@ -110,6 +110,30 @@ class HttpServiceRealImplTest {
 
     private fun bodyOf(size: Int) = ByteArray(size) { (it % 251).toByte() }
 
+    @Test
+    fun noRedirectRequestStopsBeforeSecondHop() = runBlocking {
+        val destination = java.util.concurrent.atomic.AtomicInteger()
+        val target = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        target.createContext("/") { exchange ->
+            destination.incrementAndGet()
+            exchange.sendResponseHeaders(204, -1)
+            exchange.close()
+        }
+        target.start()
+        try {
+            val targetUrl = "http://127.0.0.1:${target.address.port}/"
+            TinyHttpServer(302, mapOf("Location" to targetUrl, "Content-Length" to "0"), byteArrayOf(), false).use { redirect ->
+                val url = "http://127.0.0.1:${redirect.port}/"
+                assertEquals(302, service().requestWithoutRedirects("GET", url).code)
+                assertEquals(0, destination.get())
+                assertEquals(204, service().request("GET", url).code)
+                assertEquals(1, destination.get())
+            }
+        } finally {
+            target.stop(0)
+        }
+    }
+
     // ─────────────── 声明长度已知 ───────────────
 
     @Test

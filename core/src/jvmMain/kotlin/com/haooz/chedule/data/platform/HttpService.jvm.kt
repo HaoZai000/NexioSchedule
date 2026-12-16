@@ -35,6 +35,14 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
         headers: Map<String, String>,
     ): HttpResult = execute(method, url, body, contentType, headers)
 
+    override suspend fun requestWithoutRedirects(
+        method: String,
+        url: String,
+        body: String?,
+        contentType: String?,
+        headers: Map<String, String>,
+    ): HttpResult = execute(method, url, body, contentType, headers, followRedirects = false)
+
     /** 真流式（桌面调试用）：`HttpURLConnection` 直接给 InputStream，逐行读即可。 */
     override suspend fun streamPost(
         url: String,
@@ -75,6 +83,7 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
         contentType: String?,
         headers: Map<String, String>,
         maxBytes: Long = -1,
+        followRedirects: Boolean = true,
     ): HttpResult = withContext(Dispatchers.IO) {
         val conn = (URI(url).toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -83,8 +92,7 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
             // [HttpTimeouts.callSeconds] 在 HttpURLConnection 上无法表达，此处忽略；不能拿它覆盖 readSeconds。
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (contentType != null) setRequestProperty("Content-Type", contentType)
-            // 与 OkHttp 默认一致
-            instanceFollowRedirects = true
+            instanceFollowRedirects = followRedirects
         }
 
         try {

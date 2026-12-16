@@ -36,6 +36,10 @@ actual fun createPlatformHttpService(timeouts: HttpTimeouts): HttpService = OkHt
 
 private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpService {
 
+    private val noRedirectClient by lazy {
+        clientFor(timeouts).newBuilder().followRedirects(false).followSslRedirects(false).build()
+    }
+
     override suspend fun get(
         url: String,
         headers: Map<String, String>,
@@ -58,6 +62,14 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         contentType: String?,
         headers: Map<String, String>,
     ): HttpResult = execute(method, url, body, contentType, headers)
+
+    override suspend fun requestWithoutRedirects(
+        method: String,
+        url: String,
+        body: String?,
+        contentType: String?,
+        headers: Map<String, String>,
+    ): HttpResult = execute(method, url, body, contentType, headers, followRedirects = false)
 
     /**
      * 真流式：逐行把 SSE 交出去。
@@ -107,6 +119,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         contentType: String?,
         headers: Map<String, String>,
         maxBytes: Long = -1,
+        followRedirects: Boolean = true,
     ): HttpResult = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url)
         headers.forEach { (k, v) -> builder.header(k, v) }
@@ -118,7 +131,8 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         }
         builder.method(method, requestBody)
 
-        val response = clientFor(timeouts).newCall(builder.build()).execute()
+        val client = if (followRedirects) clientFor(timeouts) else noRedirectClient
+        val response = client.newCall(builder.build()).execute()
         try {
             val responseBody = response.body
             val bytes: ByteArray
