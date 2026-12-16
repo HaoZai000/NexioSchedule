@@ -1,6 +1,7 @@
 package com.haooz.chedule.ui.activities.campus
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,11 +10,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,10 +38,12 @@ import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.ChevronForward
+import com.haooz.nexioui.icon.extended.Refresh
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.continuousBorder
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
 @Composable
@@ -50,24 +55,57 @@ internal fun ExamScheduleScreen(
 ) {
     var editing by remember { mutableStateOf<AgendaItem?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     fun edit(item: AgendaItem?) {
         editing = item
         showEditor = true
+    }
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        refreshError = null
+        scope.launch {
+            try {
+                syncExamsFromPacks(viewModel)
+            } catch (e: Exception) {
+                refreshError = CampusStr.refreshFailed(e.message ?: e.toString())
+            } finally {
+                refreshing = false
+            }
+        }
     }
 
     DocumentPageScaffold(
         title = CampusStr.exams(),
         onBack = onBack,
-        recordKey = exams to today,
+        recordKey = Triple(exams, today, refreshError),
         endAction = { alpha, shadow, backdrop ->
-            IconButton(
-                onClick = { edit(null) },
-                backdrop = backdrop,
-                icon = NexioIcons.Add,
-                contentDescription = CampusStr.addExam(),
-                backdropAlpha = alpha,
-                shadowAlpha = shadow,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (refreshing) {
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                } else {
+                    IconButton(
+                        onClick = ::refresh,
+                        backdrop = backdrop,
+                        icon = NexioIcons.Normal.Refresh,
+                        contentDescription = CampusStr.refreshExams(),
+                        backdropAlpha = alpha,
+                        shadowAlpha = shadow,
+                    )
+                }
+                IconButton(
+                    onClick = { edit(null) },
+                    backdrop = backdrop,
+                    icon = NexioIcons.Add,
+                    contentDescription = CampusStr.addExam(),
+                    backdropAlpha = alpha,
+                    shadowAlpha = shadow,
+                )
+            }
         },
         overlay = { backdrop ->
             AddCourseDialog(
@@ -87,6 +125,19 @@ internal fun ExamScheduleScreen(
     ) { behavior, _ ->
         val sections = remember(exams, today) { campusSections(exams, today, ExamSlot::date) }
         CampusList(behavior) {
+            refreshError?.let { message ->
+                item(key = "refresh-error") {
+                    Card(
+                        onClick = {},
+                        showIndication = false,
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(16.dp),
+                    ) {
+                        Text(message, style = NexioTheme.textStyles.body2,
+                            color = NexioTheme.colorScheme.error)
+                    }
+                }
+            }
             if (exams.isEmpty()) {
                 campusEmptyState(CampusService.Exams)
             } else {

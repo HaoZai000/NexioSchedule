@@ -1,0 +1,498 @@
+package com.haooz.chedule.data.campus
+
+import com.haooz.chedule.data.platform.DisplayLang
+import com.haooz.chedule.data.util.optBoolean
+import com.haooz.chedule.data.util.optInt
+import com.haooz.chedule.data.util.optJsonArray
+import com.haooz.chedule.data.util.optJsonObject
+import com.haooz.chedule.data.util.optString
+import com.haooz.chedule.data.util.parseJsonObject
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * 校园功能包（协议 v2）：应用本地只保留通用接口与求值/执行引擎，
+ * 具体某套教务系统（青果、正方、强智……）的字段、接口地址、签名算法、响应映射
+ * 全部写在云端下发的包清单里，由应用下载到本地后读取执行。
+ *
+ * 包清单字段：
+ * - id / name / description / version / maintainer：基本信息（文案支持多语言）
+ * - fields：账号配置项（key、标签、类型、是否必填、默认值）
+ * - prepare：预请求步骤（如登录取 token、取当前学期），响应体绑定为 `body`
+ * - defs：包内函数定义（[CampusExpr] 表达式），供请求与映射复用
+ * - capabilities：能力列表，每项声明 kind（timetable / records）与执行规格
+ */
+
+/** 多语言文本：键为 BCP-47 标签（zh-CN / zh-TW / zh-HK / ja / en），缺省回退。 */
+data class CampusLocalizedText(val values: Map<String, String>) {
+    fun resolve(tag: String = DisplayLang.tag): String {
+        values[tag]?.takeIf { it.isNotBlank() }?.let { return it }
+        val lang = tag.substringBefore('-').lowercase()
+        values.entries.firstOrNull { it.key.substringBefore('-').lowercase() == lang && it.value.isNotBlank() }
+            ?.let { return it.value }
+        values["zh-CN"]?.takeIf { it.isNotBlank() }?.let { return it }
+        values["en"]?.takeIf { it.isNotBlank() }?.let { return it }
+        return values.values.firstOrNull { it.isNotBlank() }.orEmpty()
+    }
+}
+
+object CampusCapabilities {
+    const val TIMETABLE = "timetable"
+    const val GRADES = "grades"
+    const val EXAMS = "exams"
+}
+
+/** 应用认识的通用能力类型：周期课表接口、行记录列表接口。 */
+object CampusCapabilityKind {
+    const val TIMETABLE = "timetable"
+    const val RECORDS = "records"
+}
+
+/** 功能包分类：学校专属（教务系统）或通用工具。 */
+object CampusPackCategory {
+    const val SCHOOL = "school"
+    const val TOOL = "tool"
+
+    fun isValid(value: String): Boolean = value == SCHOOL || value == TOOL
+}
+
+enum class CampusFieldKind { TEXT, SECRET, URL }
+
+data class CampusPackField(
+    val key: String,
+    val label: CampusLocalizedText,
+    val kind: CampusFieldKind = CampusFieldKind.TEXT,
+    val required: Boolean = true,
+    val defaultValue: String = "",
+)
+
+/** 通用 HTTP 请求描述，url / vars / body / headers 都是表达式。 */
+data class CampusRequestSpec(
+    val method: String,
+    val url: CampusExpr,
+    val contentType: String,
+    val vars: List<Pair<String, CampusExpr>>,
+    val body: List<Pair<String, CampusExpr>>,
+    val headers: List<Pair<String, CampusExpr>>,
+    /** 为 true 时响应按纯文本返回（不解析 JSON），供抓取 HTML 页面再用 regexFirst 等提取 */
+    val raw: Boolean = false,
+    /** 可选字符集（如 gbk）；为空时自动从响应 HTML 的 meta/Content-Type 片段识别，默认 UTF-8。 */
+    val charset: String = "",
+    /** 为 true 时响应按原始字节返回（如验证码图片），不做文本解码。 */
+    val binary: Boolean = false,
+)
+
+/**
+ * 预请求步骤：每次同步前按顺序执行一次。
+ * - 响应体绑定为 `body`；
+ * - [check] 为假时中断并抛出 [errorText]（或用 [message] 从响应里取服务端错误文案）；
+ * - [outputs] 求值后写入后续请求环境（如 `token`、`termId`）。
+ */
+data class CampusPrepareStep(
+    val request: CampusRequestSpec,
+    val outputs: List<Pair<String, CampusExpr>>,
+    val check: CampusExpr? = null,
+    val message: CampusExpr? = null,
+    val errorText: CampusLocalizedText? = null,
+)
+
+/**
+ * 自动登录配置（每次同步前执行，可多次尝试）：
+ * 典型流程是「打开登录页取隐藏字段/会话路径 -> 下载验证码并识别 -> POST 登录」，
+ * [success] 在最后一步响应上求值，为假且还有次数时清空会话重试；次数用尽抛 [errorText]。
+ */
+data class CampusLoginSpec(
+    val attempts: Int,
+    val steps: List<CampusPrepareStep>,
+    val success: CampusExpr,
+    val errorText: CampusLocalizedText? = null,
+)
+
+/** 课表行映射：每天桶里的一条记录（或平铺模式下的每一行）如何抽成统一字段。 */
+data class CampusTimetableRowSpec(
+    val name: CampusExpr,
+    val code: CampusExpr,
+    val group: CampusExpr,
+    val teacher: CampusExpr,
+    val room: CampusExpr,
+    val sections: CampusExpr,
+    val note: CampusExpr,
+    /** 平铺模式必填：行内星期几（1=周一 … 7=周日）。 */
+    val day: CampusExpr? = null,
+    /** 整学期单次返回模式必填：行内周次数组（如 `weekRanges(row['zcd'])`）。 */
+    val weeks: CampusExpr? = null,
+)
+
+data class CampusTimetableSpec(
+    override val id: String,
+    override val title: CampusLocalizedText,
+    override val action: CampusLocalizedText,
+    val request: CampusRequestSpec,
+    /** 整学期一次返回（行内自带周次）：只请求一次，按每行的 `row.weeks` 展开 */
+    val once: Boolean,
+    /** 按单节返回的接口（如超星）把同一天连续节次合并成一段 */
+    val mergeAdjacent: Boolean = false,
+    /** 先不带 week 调一次探测接口拿总周数 */
+    val probe: Boolean,
+    val totalWeeks: CampusExpr,
+    /** 响应回显的周次校验，可省略表示响应不带周次信息 */
+    val weekNumber: CampusExpr?,
+    val term: CampusExpr,
+    val maxSections: CampusExpr,
+    /** 7 个天桶在响应里的键名（周一到周日）；与 [rows] 二选一 */
+    val days: List<String>,
+    /** 平铺模式：响应体 -> 行数组（行内自带星期），与 [days] 二选一 */
+    val rows: CampusExpr?,
+    val row: CampusTimetableRowSpec,
+) : CampusCapabilitySpec {
+    override val kind: String get() = CampusCapabilityKind.TIMETABLE
+}
+
+data class CampusRecordColumn(
+    val label: CampusLocalizedText?,
+    val expr: CampusExpr,
+    /** 可选语义键（如 time/location/seat/score/credits）：供应用把记录映射成日程或汇总，不参与展示文案。 */
+    val key: String = "",
+)
+
+data class CampusRecordsSpec(
+    override val id: String,
+    override val title: CampusLocalizedText,
+    override val action: CampusLocalizedText,
+    val request: CampusRequestSpec,
+    /** 响应 -> 原始行数组 */
+    val rows: CampusExpr,
+    /** 行 -> 标题 */
+    val rowTitle: CampusExpr,
+    val columns: List<CampusRecordColumn>,
+) : CampusCapabilitySpec {
+    override val kind: String get() = CampusCapabilityKind.RECORDS
+}
+
+sealed interface CampusCapabilitySpec {
+    val id: String
+    val title: CampusLocalizedText
+    val action: CampusLocalizedText
+    val kind: String
+}
+
+data class CampusCapabilitySummary(val id: String, val title: CampusLocalizedText)
+
+data class CampusPackSummary(
+    val id: String,
+    val name: CampusLocalizedText,
+    val description: CampusLocalizedText,
+    val version: String,
+    val maintainer: String,
+    val capabilities: List<CampusCapabilitySummary>,
+    /** 包清单在仓库里的相对路径，约定为 `packs/<id>.json`。 */
+    val path: String,
+    val category: String = CampusPackCategory.SCHOOL,
+)
+
+data class CampusPackCatalogue(val protocolVersion: Int, val packs: List<CampusPackSummary>)
+
+data class CampusPack(
+    val id: String,
+    val name: CampusLocalizedText,
+    val description: CampusLocalizedText,
+    val version: String,
+    val maintainer: String,
+    val fields: List<CampusPackField>,
+    val login: CampusLoginSpec? = null,
+    val prepare: List<CampusPrepareStep> = emptyList(),
+    val defs: Map<String, CampusExpr>,
+    val capabilities: List<CampusCapabilitySpec>,
+    val category: String = CampusPackCategory.SCHOOL,
+) {
+    fun capability(id: String): CampusCapabilitySpec? = capabilities.firstOrNull { it.id == id }
+
+    fun timetableCapability(): CampusTimetableSpec? = capabilities.filterIsInstance<CampusTimetableSpec>().firstOrNull()
+
+    fun recordsCapabilities(): List<CampusRecordsSpec> = capabilities.filterIsInstance<CampusRecordsSpec>()
+}
+
+object CampusPackParser {
+    const val PROTOCOL_VERSION = 2
+
+    private val ID_PATTERN = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
+    private val FIELD_KEY_PATTERN = Regex("^[A-Za-z_][A-Za-z0-9_]{0,31}$")
+    private val DEF_NAME_PATTERN = Regex("^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+
+    fun isValidId(id: String): Boolean = ID_PATTERN.matches(id)
+
+    fun expectedPath(id: String): String = "packs/$id.json"
+
+    /** 解析目录索引：单条非法跳过；协议版本过高不返回任何包，避免按旧语义解释新格式。 */
+    fun parseCatalogue(text: String): CampusPackCatalogue {
+        val root = parseJsonObject(text)
+        val protocolVersion = root.optInt("protocol_version", PROTOCOL_VERSION)
+        if (protocolVersion > PROTOCOL_VERSION) return CampusPackCatalogue(protocolVersion, emptyList())
+        val packs = root.optJsonArray("packs")?.mapNotNull { element ->
+            runCatching { element.asSummary() }.getOrNull()
+        }.orEmpty().distinctBy { it.id }
+        return CampusPackCatalogue(protocolVersion, packs)
+    }
+
+    /** 解析下载下来的功能包清单；字段缺失、表达式非法都会抛异常，保证落盘的都是可执行包。 */
+    fun parsePack(text: String): CampusPack {
+        val root = parseJsonObject(text)
+        val protocolVersion = root.optInt("protocol_version", PROTOCOL_VERSION)
+        require(protocolVersion <= PROTOCOL_VERSION) { "功能包协议版本过高：$protocolVersion" }
+        val id = root.optString("id").trim()
+        require(isValidId(id)) { "功能包 id 不合法" }
+        val version = root.optString("version").trim()
+        require(version.isNotBlank()) { "功能包缺少版本号" }
+        val fields = root.optJsonArray("fields")?.map { it.asField() }.orEmpty()
+        require(fields.map { it.key }.toSet().size == fields.size) { "功能包字段 key 重复" }
+        val defs = parseDefs(root.optJsonObject("defs"))
+        val login = parseLogin(root.optJsonObject("login"))
+        val prepare = parsePrepare(root.optJsonArray("prepare"))
+        val category = root.optString("category").trim().lowercase().ifBlank { CampusPackCategory.SCHOOL }
+        require(CampusPackCategory.isValid(category)) { "功能包分类不合法" }
+        val capabilities = root.optJsonArray("capabilities")?.map { element ->
+            parseCapability(element as? JsonObject ?: throw IllegalArgumentException("能力描述必须是对象"))
+        }.orEmpty()
+        require(capabilities.isNotEmpty()) { "功能包未声明能力" }
+        require(capabilities.map { it.id }.toSet().size == capabilities.size) { "功能包能力 id 重复" }
+        return CampusPack(
+            id = id,
+            name = root.text("name") ?: CampusLocalizedText(mapOf("zh-CN" to id)),
+            description = root.text("description") ?: CampusLocalizedText(emptyMap()),
+            version = version,
+            maintainer = root.optString("maintainer").trim(),
+            fields = fields,
+            login = login,
+            prepare = prepare,
+            defs = defs,
+            capabilities = capabilities,
+            category = category,
+        )
+    }
+
+    private fun parsePrepare(array: kotlinx.serialization.json.JsonArray?): List<CampusPrepareStep> {
+        if (array == null) return emptyList()
+        return array.map { element -> parsePrepareStep(element, requireEffect = true, owner = "prepare") }
+    }
+
+    private fun parseLogin(obj: JsonObject?): CampusLoginSpec? {
+        if (obj == null) return null
+        val stepsArray = obj.optJsonArray("steps") ?: error("login 缺少 steps")
+        val steps = stepsArray.map { element -> parsePrepareStep(element, requireEffect = false, owner = "login") }
+        require(steps.isNotEmpty()) { "login 步骤不能为空" }
+        val attempts = obj.optInt("attempts", 3).coerceIn(1, 6)
+        val successText = obj.optString("success").trim()
+        require(successText.isNotEmpty()) { "login 缺少 success" }
+        return CampusLoginSpec(
+            attempts = attempts,
+            steps = steps,
+            success = CampusExpr.parse(successText),
+            errorText = obj.text("error"),
+        )
+    }
+
+    private fun parsePrepareStep(element: JsonElement, requireEffect: Boolean, owner: String): CampusPrepareStep {
+        val obj = element as? JsonObject ?: error("$owner 步骤必须是对象")
+        val request = parseRequest(obj.optJsonObject("request") ?: error("$owner 缺少 request"))
+        val outputs = parsePairs(obj, "outputs")
+        val check = obj.optString("check").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
+        val message = obj.optString("message").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
+        require(!requireEffect || check != null || outputs.isNotEmpty()) { "$owner 步骤没有输出也没有校验" }
+        return CampusPrepareStep(request, outputs, check, message, obj.text("error"))
+    }
+
+    private fun parseDefs(obj: JsonObject?): Map<String, CampusExpr> {
+        if (obj == null) return emptyMap()
+        return obj.mapNotNull { (name, value) ->
+            val exprText = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
+            if (!DEF_NAME_PATTERN.matches(name)) return@mapNotNull null
+            name to CampusExpr.parse(exprText)
+        }.toMap()
+    }
+
+    private fun JsonElement.asSummary(): CampusPackSummary {
+        val obj = this as? JsonObject ?: error("索引条目必须是对象")
+        val id = obj.optString("id").trim()
+        require(isValidId(id)) { "id 不合法" }
+        val path = obj.optString("path").trim()
+        require(path == expectedPath(id)) { "路径不合法" }
+        val version = obj.optString("version").trim()
+        require(version.isNotBlank()) { "缺少版本号" }
+        val category = obj.optString("category").trim().lowercase().ifBlank { CampusPackCategory.SCHOOL }
+        require(CampusPackCategory.isValid(category)) { "分类不合法" }
+        val capabilities = obj.optJsonArray("capabilities")?.mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val capId = item.optString("id").trim()
+            if (capId.isBlank()) return@mapNotNull null
+            CampusCapabilitySummary(capId, item.text("title") ?: CampusLocalizedText(mapOf("zh-CN" to capId)))
+        }.orEmpty()
+        require(capabilities.isNotEmpty()) { "未声明能力" }
+        return CampusPackSummary(
+            id = id,
+            name = obj.text("name") ?: CampusLocalizedText(mapOf("zh-CN" to id)),
+            description = obj.text("description") ?: CampusLocalizedText(emptyMap()),
+            version = version,
+            maintainer = obj.optString("maintainer").trim(),
+            capabilities = capabilities.distinctBy { it.id },
+            path = path,
+            category = category,
+        )
+    }
+
+    private fun JsonElement.asField(): CampusPackField {
+        val obj = this as? JsonObject ?: error("字段描述必须是对象")
+        val key = obj.optString("key").trim()
+        require(FIELD_KEY_PATTERN.matches(key)) { "字段 key 不合法：$key" }
+        val kind = when (obj.optString("kind").trim().lowercase()) {
+            "secret" -> CampusFieldKind.SECRET
+            "url" -> CampusFieldKind.URL
+            else -> CampusFieldKind.TEXT
+        }
+        return CampusPackField(
+            key = key,
+            label = obj.text("label") ?: CampusLocalizedText(mapOf("zh-CN" to key)),
+            kind = kind,
+            required = obj.optBoolean("required", true),
+            defaultValue = obj.optString("default").trim(),
+        )
+    }
+
+    private fun parseCapability(obj: JsonObject): CampusCapabilitySpec {
+        val id = obj.optString("id").trim()
+        require(id.isNotBlank()) { "能力缺少 id" }
+        val kind = obj.optString("kind").trim()
+        // 历史包里 records 的 title 是「行标题表达式」字符串；此时展示标题回退到 action，避免界面露出表达式
+        val localizedTitle = obj["title"]?.let { element ->
+            if (element is JsonObject) obj.text("title") else null
+        }
+        val action = obj.text("action")
+        val title = localizedTitle ?: action ?: CampusLocalizedText(mapOf("zh-CN" to id))
+        val resolvedAction = action ?: title
+        return when (kind) {
+            CampusCapabilityKind.TIMETABLE -> parseTimetable(id, title, resolvedAction, obj)
+            CampusCapabilityKind.RECORDS -> parseRecords(id, title, resolvedAction, obj)
+            else -> throw IllegalArgumentException("不支持的能力类型：$kind")
+        }
+    }
+
+    private fun parseTimetable(
+        id: String, title: CampusLocalizedText, action: CampusLocalizedText, obj: JsonObject,
+    ): CampusTimetableSpec {
+        val days = obj.optJsonArray("days")?.mapNotNull { element ->
+            (element as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+        }.orEmpty()
+        require(days.size <= 14) { "days 不能超过 14 项" }
+        val rowsExpr = obj.optString("rows").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
+        require((days.isNotEmpty() && rowsExpr == null) || (days.isEmpty() && rowsExpr != null)) {
+            "timetable 需要 days（按天分桶）或 rows（平铺行）之一"
+        }
+        val row = obj.optJsonObject("row") ?: error("timetable 缺少 row")
+        val rowDay = row.optString("day").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
+        require(rowsExpr == null || rowDay != null) { "平铺模式需要 row.day" }
+        val once = obj.optBoolean("once", false)
+        val rowWeeks = row.optString("weeks").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
+        require(!once || (rowsExpr != null && rowWeeks != null)) { "once 模式需要 rows 与 row.weeks" }
+        val weekNumber = obj.optString("weekNumber").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
+        return CampusTimetableSpec(
+            id = id, title = title, action = action,
+            request = parseRequest(obj.optJsonObject("request") ?: error("timetable 缺少 request")),
+            once = once,
+            mergeAdjacent = obj.optBoolean("mergeAdjacent", false),
+            probe = obj.optBoolean("probe", true),
+            totalWeeks = expr(obj.optString("totalWeeks"), "totalWeeks"),
+            weekNumber = weekNumber,
+            term = expr(obj.optString("term"), "term"),
+            maxSections = expr(obj.optString("maxSections"), "maxSections"),
+            days = days,
+            rows = rowsExpr,
+            row = CampusTimetableRowSpec(
+                name = expr(row.optString("name"), "row.name"),
+                code = expr(row.optString("code"), "row.code"),
+                group = expr(row.optString("group", "\"\""), "row.group"),
+                teacher = expr(row.optString("teacher", "\"\""), "row.teacher"),
+                room = expr(row.optString("room", "\"\""), "row.room"),
+                sections = expr(row.optString("sections"), "row.sections"),
+                note = expr(row.optString("note", "\"\""), "row.note"),
+                day = rowDay,
+                weeks = rowWeeks,
+            ),
+        )
+    }
+
+    private fun parseRecords(
+        id: String, title: CampusLocalizedText, action: CampusLocalizedText, obj: JsonObject,
+    ): CampusRecordsSpec {
+        val columns = obj.optJsonArray("columns")?.mapNotNull { element ->
+            val column = element as? JsonObject ?: return@mapNotNull null
+            val exprText = column.optString("expr").trim()
+            if (exprText.isEmpty()) return@mapNotNull null
+            CampusRecordColumn(column.text("label"), CampusExpr.parse(exprText), column.optString("key").trim())
+        }.orEmpty()
+        val rowTitleText = obj.optString("rowTitle").trim().ifEmpty { obj.optString("title").trim() }
+        return CampusRecordsSpec(
+            id = id, title = title, action = obj.text("action") ?: title,
+            request = parseRequest(obj.optJsonObject("request") ?: error("records 缺少 request")),
+            rows = expr(obj.optString("rows"), "rows"),
+            rowTitle = expr(rowTitleText, "rowTitle"),
+            columns = columns,
+        )
+    }
+
+    private fun parseRequest(obj: JsonObject): CampusRequestSpec {
+        val method = obj.optString("method", "GET").trim().uppercase().ifBlank { "GET" }
+        require(method in setOf("GET", "POST", "PUT", "DELETE")) { "不支持的请求方法：$method" }
+        return CampusRequestSpec(
+            method = method,
+            url = expr(obj.optString("url"), "request.url"),
+            contentType = obj.optString("contentType").trim().ifBlank { "application/x-www-form-urlencoded" },
+            vars = parsePairs(obj, "vars"),
+            body = parsePairs(obj, "body"),
+            headers = parsePairs(obj, "headers"),
+            raw = obj.optBoolean("raw", false),
+            charset = obj.optString("charset").trim(),
+            binary = obj.optBoolean("binary", false),
+        )
+    }
+
+    /** [`["名字", "表达式"], ...] 或 {"名字": "表达式"} 两种写法都接受。 */
+    private fun parsePairs(obj: JsonObject, key: String): List<Pair<String, CampusExpr>> {
+        val array = obj.optJsonArray(key)
+        if (array != null) {
+            return array.mapNotNull { element ->
+                val pair = element as? kotlinx.serialization.json.JsonArray ?: return@mapNotNull null
+                val name = (pair.getOrNull(0) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+                    ?: return@mapNotNull null
+                val exprText = (pair.getOrNull(1) as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: return@mapNotNull null
+                name to CampusExpr.parse(exprText)
+            }
+        }
+        val map = obj.optJsonObject(key) ?: return emptyList()
+        return map.mapNotNull { (name, value) ->
+            val exprText = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
+            name to CampusExpr.parse(exprText)
+        }
+    }
+
+    private fun expr(text: String, field: String): CampusExpr {
+        val trimmed = text.trim()
+        require(trimmed.isNotEmpty()) { "缺少表达式：$field" }
+        return CampusExpr.parse(trimmed)
+    }
+
+    private fun JsonObject.text(key: String): CampusLocalizedText? {
+        val element = this[key] ?: return null
+        return when (element) {
+            is JsonPrimitive -> if (element.isString) CampusLocalizedText(mapOf("zh-CN" to element.content)) else null
+            is JsonObject -> {
+                val map = element.mapNotNull { (lang, value) ->
+                    val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
+                    lang to text
+                }.toMap()
+                if (map.isEmpty()) null else CampusLocalizedText(map)
+            }
+            else -> null
+        }
+    }
+}

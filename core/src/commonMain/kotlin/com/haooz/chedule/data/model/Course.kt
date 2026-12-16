@@ -5,6 +5,8 @@ import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.data.util.parseHmMinutes
 import kotlin.time.Clock
 
+// 只读模型：属性全 val，selectedWeeks / weekNotes 等集合不原地修改（只随 copy 换新）。
+// ui-shared/compose-stability.conf 按稳定类型对待它，破坏这个约定会让课程卡跳过重组后不刷新。
 data class Course(
     val id: String,
     val name: String,

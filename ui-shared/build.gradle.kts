@@ -15,6 +15,13 @@ compose.resources {
     publicResClass = true
 }
 
+// 课程模型含 List/Map，默认会被判成不稳定，卡片在自身动画期间无法跳过重组。
+composeCompiler {
+    stabilityConfigurationFiles.set(
+        listOf(project.layout.projectDirectory.file("compose-stability.conf"))
+    )
+}
+
 // iOS 默认关闭（-Pnexio.ios=true 开启）。
 val enableIos = (project.findProperty("nexio.ios") as? String)?.toBoolean() ?: false
 

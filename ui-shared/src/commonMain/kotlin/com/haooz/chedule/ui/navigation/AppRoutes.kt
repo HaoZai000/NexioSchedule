@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,13 +63,17 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
@@ -92,6 +97,7 @@ import com.haooz.chedule.data.platform.createHttpService
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.CourseConflictHint
 import com.haooz.chedule.data.util.suspendRunCatching
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.BackupStr
@@ -112,6 +118,7 @@ import com.haooz.chedule.ui.activities.BackupCenterScreen
 import com.haooz.chedule.ui.activities.CalendarSyncResult
 import com.haooz.chedule.ui.activities.ChangelogScreen
 import com.haooz.chedule.ui.activities.CommunicationScreen
+import com.haooz.chedule.ui.activities.CourseCardHitRegistry
 import com.haooz.chedule.ui.activities.CourseManageScreen
 import com.haooz.chedule.ui.activities.CourseReminderScreen
 import com.haooz.chedule.ui.activities.CourseTimeSettingsScreen
@@ -123,12 +130,13 @@ import com.haooz.chedule.ui.activities.LicenseScreen
 import com.haooz.chedule.ui.activities.PreferenceSettingsScreen
 import com.haooz.chedule.ui.activities.PrivacyPolicyScreen
 import com.haooz.chedule.ui.activities.ReminderAppearanceHost
+import com.haooz.chedule.ui.activities.REMINDER_ENTRY_SOURCE_ID
 import com.haooz.chedule.ui.activities.ReminderAppearanceLayer
-import com.haooz.chedule.ui.activities.REMINDER_APPEARANCE_MORPH_SPEED
 import com.haooz.chedule.ui.activities.ReminderPermissionRow
 import com.haooz.chedule.ui.activities.ScheduleDataManageMode
 import com.haooz.chedule.ui.activities.TimeConfigCardBounds
 import com.haooz.chedule.ui.activities.UpdateChangelogMorphLayer
+import com.haooz.chedule.ui.activities.UPDATE_CHANGELOG_SOURCE_ID
 import com.haooz.chedule.ui.activities.UpdateChangelogOrigin
 import com.haooz.chedule.ui.activities.UpdatePreferencesScreen
 import com.haooz.chedule.ui.activities.UpdateSettingsScreen
@@ -165,6 +173,7 @@ import com.haooz.chedule.ui.components.WatchSyncController
 import com.haooz.chedule.ui.components.rememberPageSwitchState
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.screens.AiFeaturesScreen
+import com.haooz.chedule.ui.activities.courseMorphSourceId
 import com.haooz.chedule.ui.screens.CourseEditScreen
 import com.haooz.chedule.ui.screens.McpServiceScreen
 import com.haooz.chedule.ui.screens.ScheduleSettingsScreen
@@ -175,6 +184,10 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
+import com.haooz.nexioui.motion.HalfResBlurBox
+import com.haooz.nexioui.motion.ParallelMorphCoordinator
+import com.haooz.nexioui.motion.ParallelMorphSession
+import com.haooz.nexioui.motion.rememberParallelMorphCoordinator
 import com.haooz.chedule.ui.utils.NativeDocumentAction
 import com.haooz.chedule.ui.utils.NativeDocumentActionEffect
 import com.haooz.chedule.ui.utils.NativeDocumentOverlayEffect
@@ -183,11 +196,14 @@ import com.haooz.chedule.ui.utils.ShareCodeFetchResult
 import com.haooz.chedule.ui.utils.ShiftModeRequest
 import com.haooz.chedule.ui.utils.ThirdPartySharePayload
 import com.haooz.chedule.ui.utils.ThirdPartyShareSource
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
 import com.haooz.nexioui.motion.TransitionLayerImage
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.motion.freezeSource
+import com.haooz.nexioui.motion.rememberMorphSourceExclusions
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.isIosPlatform
+import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.web.WebHost
 import com.haooz.chedule.ui.web.WebHostConfig
@@ -207,11 +223,7 @@ import com.haooz.nexioui.icon.extended.Play
 import com.haooz.nexioui.icon.extended.Refresh
 import com.haooz.nexioui.icon.extended.Update
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
-import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.resumeTween
@@ -228,6 +240,7 @@ import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.LocalTopBarMaterial
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.platform.isRenderEffectSupported
@@ -847,8 +860,7 @@ fun UpdateSettingsRoute(
     var changelogMounted by remember { mutableStateOf(false) }
     // 展开是否真正播完：由 grow 动画的完成回调置位，不用 grow 进度阈值近似。
     var changelogSettled by remember { mutableStateOf(false) }
-    // 翻出的卡片已在本层出图后才隐藏列表中的卡，避免首帧闪烁
-    var changelogCardReady by remember { mutableStateOf(false) }
+    val morphExclusions = rememberMorphSourceExclusions()
     // 整页内容等翻转开始后再挂载，点击当帧只画卡片与遮罩，避免停顿
     var changelogPageReady by remember { mutableStateOf(false) }
     // 整页完成首帧布局后才放行动画，避免动画跑在空白帧上
@@ -867,13 +879,20 @@ fun UpdateSettingsRoute(
     val routeScope = rememberCoroutineScope()
     val routeDensity = LocalDensity.current
 
-    suspend fun capturePageSnapshot(): TransitionLayerSnapshot? {
-        changelogRecordRequest++
-        while (changelogLastRecorded[0] != changelogRecordRequest) withFrameNanos { }
-        return if (changelogPageLayer.size.width > 0 && changelogPageLayer.size.height > 0) {
-            TransitionLayerSnapshot(changelogPageLayer)
-        } else {
-            null
+    suspend fun capturePageSnapshot(exclude: Set<Any> = emptySet()): TransitionLayerSnapshot? {
+        if (exclude.isNotEmpty()) morphExclusions.excludeSources(exclude)
+        try {
+            changelogRecordRequest++
+            while (changelogLastRecorded[0] != changelogRecordRequest) withFrameNanos { }
+            val snapshot = if (changelogPageLayer.size.width > 0 && changelogPageLayer.size.height > 0) {
+                TransitionLayerSnapshot(changelogPageLayer)
+            } else {
+                null
+            }
+            snapshot?.freezeSource()
+            return snapshot
+        } finally {
+            if (exclude.isNotEmpty()) morphExclusions.restoreSources()
         }
     }
     LaunchedEffect(changelogOpen) {
@@ -950,8 +969,6 @@ fun UpdateSettingsRoute(
             changelogPageReady = false
             // 快照撤掉，实时页面重新开始画
             changelogBackdrop = null
-            // 层卸载后恢复列表中的卡片显示
-            changelogCardReady = false
             // 下次打开是新挂的整页，等它重新布局（关闭途中又点开时则沿用上一次的结果）
             changelogPageLaidOut = false
         }
@@ -1115,8 +1132,6 @@ fun UpdateSettingsRoute(
                                 fraction = moreFraction,
                                 onDismiss = { moreOpen = false },
                                 onExpand = {
-                                    // 更新日志卡片展开期间，更多按钮位于顶栏之上，顶栏拦截覆盖不到；
-                                    // 此处直接转为退出卡片，与点遮罩等价
                                     if (changelogMounted && changelogOpen) {
                                         changelogOpen = false
                                     } else {
@@ -1139,30 +1154,26 @@ fun UpdateSettingsRoute(
                         }
                     }
                 },
-            ) { scrollBehavior, backdrop ->
-                UpdateSettingsScreen(
-                    scrollBehavior = scrollBehavior,
-                    updateController = updateController,
-                    pageBlur = pageBlur,
-                    heroHidden = changelogCardReady,
-                    onOpenChangelog = { origin ->
-                        changelogOrigin = origin
-                        // 点击当帧挂载层与整页，布局完成后再启动动画
-                        changelogPageReady = true
-                        changelogMounted = true
-                        routeScope.launch {
-                            // 与课程卡、作息编辑一致：先让浮层卡片以相同位置和外观上屏，再隐藏列表中的卡，
-                            // 使随后拍摄的整页快照不含原卡片
-                            snapshotFlow { changelogCardReady }.first { it }
-                            changelogBackdropScale.snapTo(1f)
-                            changelogBackdropBlur.snapTo(0f)
-                            val background = capturePageSnapshot()
-                            background?.freezeSource()
-                            changelogBackdrop = background
-                            changelogOpen = true
-                        }
-                    },
-                )
+            ) { scrollBehavior, _ ->
+                CompositionLocalProvider(LocalMorphSourceExclusions provides morphExclusions) {
+                    UpdateSettingsScreen(
+                        scrollBehavior = scrollBehavior,
+                        updateController = updateController,
+                        pageBlur = pageBlur,
+                        onOpenChangelog = { origin ->
+                            changelogOrigin = origin
+                            changelogPageReady = true
+                            changelogMounted = true
+                            routeScope.launch {
+                                changelogBackdropScale.snapTo(1f)
+                                changelogBackdropBlur.snapTo(0f)
+                                val background = capturePageSnapshot(setOf<Any>(UPDATE_CHANGELOG_SOURCE_ID))
+                                changelogBackdrop = background
+                                changelogOpen = true
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -1186,7 +1197,6 @@ fun UpdateSettingsRoute(
                 settled = changelogSettled,
                 pageReady = changelogPageReady,
                 onPageLaidOut = { changelogPageLaidOut = true },
-                onCardReady = { changelogCardReady = true },
                 onClose = { changelogOpen = false },
             )
         }
@@ -1299,8 +1309,6 @@ fun HolidaySettingsRoute(
         loading = true
         scope.launch {
             try {
-                // 拉取路径不能用会吞错的 parseSourceResponse：空列表既可能表示今年无节假日，
-                // 也可能表示响应损坏。
                 val result = suspendRunCatching {
                     withContext(ioDispatcher) {
                         val response = http.get(HolidayManager.sourceUrlFor(targetYear))
@@ -1575,14 +1583,11 @@ fun CourseReminderRoute(
 ) {
     // 浮层状态：浮层本体画在根 Box 里（顶栏之上），与上课时间页的二级编辑页同构
     val appearance = remember { ReminderAppearanceHost() }
-    val appearanceScope = rememberCoroutineScope()
     val appearanceDensity = LocalDensity.current
     // 与「卡片 → 整页」同一档：12dp 的整屏模糊，缩放 0.9
     val appearanceBlurPx = remember(appearanceDensity) {
         with(appearanceDensity) { 12.dp.toPx() }
     }
-    // 背景快照跟面板用同一速率，否则面板到位了背景还在缩。
-    fun appearanceMillis(base: Int) = (base / REMINDER_APPEARANCE_MORPH_SPEED).roundToInt()
 
     // 形变背景：整页按需录制一帧，缩放与模糊作用于快照而非实时页面，四周由镜像补齐。
     val pageLayer = rememberGraphicsLayer()
@@ -1591,49 +1596,40 @@ fun CourseReminderRoute(
     var pageSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
     val backdropScale = remember { Animatable(1f) }
     val backdropBlur = remember { Animatable(0f) }
+    val morphExclusions = rememberMorphSourceExclusions()
 
-    suspend fun capturePageSnapshot(): TransitionLayerSnapshot? {
-        pageRecordRequest++
-        while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
-        return if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
-            TransitionLayerSnapshot(pageLayer)
-        } else {
-            null
+    /** 录一帧整页并冻结成背景快照 */
+    suspend fun capturePageSnapshot(exclude: Set<Any> = emptySet()): TransitionLayerSnapshot? {
+        if (exclude.isNotEmpty()) morphExclusions.excludeSources(exclude)
+        try {
+            pageRecordRequest++
+            while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
+            val snapshot = if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
+                TransitionLayerSnapshot(pageLayer)
+            } else {
+                null
+            }
+            snapshot?.freezeSource()
+            return snapshot
+        } finally {
+            if (exclude.isNotEmpty()) morphExclusions.restoreSources()
         }
     }
 
-    // 打开：待面板以行大小压到源行上（此时页面隐藏源行）后再拍快照，快照上屏后才放行形变。
+    // 打开：待面板以行大小压到源行上后再拍快照（拍的时候把入口行排除出快照），快照上屏后才放行形变。
     LaunchedEffect(appearance.session) {
         if (appearance.session == 0) return@LaunchedEffect
         // 中途已收起则不再展开
         snapshotFlow { appearance.panelSettled to appearance.mounted }
-            .first { (settled, mounted) -> settled || !mounted }
+            .first { [settled, mounted] -> settled || !mounted }
         if (!appearance.mounted) return@LaunchedEffect
         withFrameNanos { }
-        val snapshot = capturePageSnapshot()
-        snapshot?.freezeSource()
+        val snapshot = capturePageSnapshot(setOf<Any>(REMINDER_ENTRY_SOURCE_ID))
         backdropScale.snapTo(1f)
         backdropBlur.snapTo(0f)
         pageSnapshot = snapshot
         withFrameNanos { }
         appearance.start()
-        coroutineScope {
-            launch {
-                backdropScale.animateTo(
-                    MORPH_BACKGROUND_SHRINK,
-                    tween(
-                        appearanceMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS),
-                        easing = OobeQuartOutEasing,
-                    ),
-                )
-            }
-            launch {
-                backdropBlur.animateTo(
-                    appearanceBlurPx,
-                    tween(appearanceMillis(MORPH_OPEN_MILLIS), easing = OobeQuartOutEasing),
-                )
-            }
-        }
     }
 
     // 浮层弹窗的采样层：录制「页面快照 + 压暗 + 面板」，只排除弹窗本身；
@@ -1700,13 +1696,15 @@ fun CourseReminderRoute(
                         }
                     },
                 ) { scrollBehavior, backdrop ->
-                    CourseReminderScreen(
-                        scrollBehavior = scrollBehavior,
-                        liquidGlassBackdrop = backdrop,
-                        reminderController = reminderController,
-                        hiddenPermissionRows = hiddenPermissionRows,
-                        appearanceHost = appearance,
-                    )
+                    CompositionLocalProvider(LocalMorphSourceExclusions provides morphExclusions) {
+                        CourseReminderScreen(
+                            scrollBehavior = scrollBehavior,
+                            liquidGlassBackdrop = backdrop,
+                            reminderController = reminderController,
+                            hiddenPermissionRows = hiddenPermissionRows,
+                            appearanceHost = appearance,
+                        )
+                    }
                 }
             }
 
@@ -1725,31 +1723,10 @@ fun CourseReminderRoute(
                 ReminderAppearanceLayer(
                     host = appearance,
                     glassBackdrop = if (glassAvailable) reminderGlass else null,
-                    // 收起一开始就让背景回位；形变落点之后再撤层，衔接不上会闪
-                    onExitStart = {
-                        appearanceScope.launch {
-                            coroutineScope {
-                                launch {
-                                    backdropScale.animateTo(
-                                        1f,
-                                        tween(
-                                            appearanceMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS),
-                                            easing = OobeCubicOutEasing,
-                                        ),
-                                    )
-                                }
-                                launch {
-                                    backdropBlur.animateTo(
-                                        0f,
-                                        tween(
-                                            appearanceMillis(MORPH_EXIT_BLUR_MILLIS),
-                                            easing = OobeCubicOutEasing,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    },
+                    // 背景模糊/缩放由 morph 统一驱动（含续开、打断）
+                    backgroundScale = backdropScale,
+                    backgroundBlur = backdropBlur,
+                    backgroundBlurTarget = appearanceBlurPx,
                     onClosed = {
                         pageSnapshot = null
                         appearance.entrySnapshot = null
@@ -1962,7 +1939,7 @@ fun CourseTimeSettingsRoute(
     var editingConfig by remember { mutableStateOf<TimeConfig?>(null) }
     var editingRoutineId by remember { mutableStateOf<Long?>(null) }
     var editingCardBounds by remember { mutableStateOf<TimeConfigCardBounds?>(null) }
-    /** 编辑页是否已放行展开动画（上屏卡态、隐藏源行、拍摄快照之后） */
+    /** 编辑页是否已放行展开动画（上屏卡态、排除源行拍完快照之后） */
     var editMorphStarted by remember { mutableStateOf(false) }
     var listRefreshTrigger by remember { mutableIntStateOf(0) }
     // 列表页持有卡片本体，这里只留快照完成转场
@@ -1974,24 +1951,28 @@ fun CourseTimeSettingsRoute(
     val pageLastRecorded = remember { intArrayOf(-1) }
     var editBackgroundSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
     val editBackgroundScale = remember { Animatable(1f) }
+    val morphExclusions = rememberMorphSourceExclusions()
 
-    suspend fun capturePageSnapshot(): TransitionLayerSnapshot? {
-        pageRecordRequest++
-        while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
-        return if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
-            TransitionLayerSnapshot(pageLayer)
-        } else {
-            null
+    /** 录一帧整页并冻结成背景快照 */
+    suspend fun capturePageSnapshot(exclude: Set<Any> = emptySet()): TransitionLayerSnapshot? {
+        if (exclude.isNotEmpty()) morphExclusions.excludeSources(exclude)
+        try {
+            pageRecordRequest++
+            while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
+            val snapshot = if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
+                TransitionLayerSnapshot(pageLayer)
+            } else {
+                null
+            }
+            snapshot?.freezeSource()
+            return snapshot
+        } finally {
+            if (exclude.isNotEmpty()) morphExclusions.restoreSources()
         }
     }
 
-    // 页面级背景模糊
     val managePageBlurRadius = remember { Animatable(0f) }
-    // 二级编辑页的玻璃层是独立的（与一级页不共享采样源）
     val editLiquidGlassBackdrop = rememberLayerBackdrop()
-
-    // 形变坐标基准须为本页在窗口中的实际矩形：平板右栏只占一栏，
-    // 用窗口尺寸或窗口坐标会让起落点整体偏出一栏。
     var pageBoundsInWindow by remember { mutableStateOf(Rect.Zero) }
 
     Box(
@@ -2016,7 +1997,6 @@ fun CourseTimeSettingsRoute(
                 }
                 .background(NexioTheme.colorScheme.surface)
                 .drawWithContent {
-                    // 只在被请求时录一帧整页（形变背景用）；快照覆盖期间实时页面整块不画
                     if (pageLastRecorded[0] != pageRecordRequest) {
                         pageLayer.record { this@drawWithContent.drawContent() }
                         pageLastRecorded[0] = pageRecordRequest
@@ -2029,12 +2009,12 @@ fun CourseTimeSettingsRoute(
             DocumentPageScaffold(
                 title = ChromeStr.classTimeSettings(),
                 onBack = { router.popBack() },
-                // 作息配置、编辑态变化才重录（recordKey 为 null 会每帧重录整页）
                 recordKey = remember(listRefreshTrigger, currentPage, editingRoutineId) {
                     listOf(listRefreshTrigger, currentPage, editingRoutineId)
                 },
                 mustRecord = remember(timeListState) { { timeListState.isScrollInProgress } },
             ) { scrollBehavior, liquidGlassBackdrop ->
+                CompositionLocalProvider(LocalMorphSourceExclusions provides morphExclusions) {
                 CourseTimeSettingsScreen(
                     onEditRoutine = { routine, baseConfig, bounds ->
                         editingExitStarted = false
@@ -2045,40 +2025,21 @@ fun CourseTimeSettingsRoute(
                         editMorphStarted = false
                         coroutineScope.launch {
                             if (editingExitStarted || currentPage == "edit") return@launch
-                            // 先切页：编辑页以起点卡态上屏并绘制同一张卡，morphActive 隐藏实时页源行，
-                            // 随后拍摄的整页快照不含源行。
                             currentPage = "edit"
-                            val background = capturePageSnapshot()
-                            background?.freezeSource()
+                            val background = capturePageSnapshot(setOf<Any>(routine.id))
                             editBackgroundScale.snapTo(1f)
                             editBackgroundSnapshot = background
-                            // 快照层上屏（替换实时页面）后再放行动画
-                            withFrameNanos { }
+                            // 快照层写入后下一帧组合即上屏（替换实时页面）
                             withFrameNanos { }
                             editMorphStarted = true
-                            launch {
-                                managePageBlurRadius.animateTo(
-                                    targetValue = 12f,
-                                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
-                                )
-                            }
-                            launch {
-                                editBackgroundScale.animateTo(
-                                    targetValue = MORPH_BACKGROUND_SHRINK,
-                                    animationSpec = tween(
-                                        MORPH_BACKGROUND_SCALE_OPEN_MILLIS,
-                                        easing = OobeQuartOutEasing,
-                                    )
-                                )
-                            }
                         }
                     },
                     refreshTrigger = listRefreshTrigger,
                     scrollBehavior = scrollBehavior,
                     liquidGlassBackdrop = liquidGlassBackdrop,
-                    morphActive = currentPage == "edit",
                     listState = timeListState,
                 )
+                }
             }
         }
 
@@ -2106,26 +2067,9 @@ fun CourseTimeSettingsRoute(
                     TimeConfigEditScreen(
                         timeConfig = config,
                         routineId = editingRoutineId ?: 0L,
-                        onBackStart = {
-                            editingExitStarted = true
-                            coroutineScope.launch {
-                                launch {
-                                    managePageBlurRadius.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing)
-                                    )
-                                }
-                                launch {
-                                    editBackgroundScale.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = tween(
-                                            MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
-                                            easing = OobeCubicOutEasing,
-                                        )
-                                    )
-                                }
-                            }
-                        },
+                        onBackStart = { editingExitStarted = true },
+                        backgroundScale = editBackgroundScale,
+                        backgroundBlur = managePageBlurRadius,
                         onBack = {
                             currentPage = "select"
                             editingConfig = null
@@ -2135,18 +2079,14 @@ fun CourseTimeSettingsRoute(
                             editBackgroundSnapshot = null
                         },
                         onSave = { savedConfig ->
-                            // 只替换这一个作息；节次骨架由一级页面管理，这里不碰。
-                            // 顶层 name 是用户在这一页改的作息名，要带回去。
                             val saved = editingRoutineId?.let { routineId ->
                                 repository.saveRoutine(routineId, savedConfig, savedConfig.name)
                             } ?: false
                             if (!saved) {
-                                // 保存被丢弃时须提示用户，避免看起来已保存
                                 showToast(ChromeStr.saveFailedRetry())
                             }
                             listRefreshTrigger++
                         },
-                        // 卡片给的是窗口坐标，换算到本页左上角再交给形变
                         cardLeft = (bounds?.left ?: 0f) - pageBoundsInWindow.left,
                         cardTop = (bounds?.top ?: 0f) - pageBoundsInWindow.top - pageTopInsetPx,
                         cardWidth = bounds?.width ?: pageWidthPx,
@@ -2156,10 +2096,8 @@ fun CourseTimeSettingsRoute(
                         screenCornerRadius = screenCornerRadius,
                         cardStartCornerRadius = 20f,
                         cardSnapshot = cardSnapshot,
-                        // 二级页仅从列表卡片展开
                         isFabCreation = false,
                         onDeleteRoutine = { routineId ->
-                            // 删除会换掉生效作息，重排提醒等由 repository 一并完成
                             repository.deleteRoutine(routineId)
                             listRefreshTrigger++
                         },
@@ -2169,6 +2107,170 @@ fun CourseTimeSettingsRoute(
                 }
             }
         }
+    }
+}
+
+/** 一次课程编辑会话的业务数据：卡片几何/快照、可编辑课程与自动删除标记；生命周期由 NexioUI 协调器管理。 */
+private class CourseEditPayload(
+    initialCourses: List<Course>,
+    val cardLeft: Float,
+    val cardTop: Float,
+    val cardWidth: Float,
+    val cardHeight: Float,
+    val cardSnapshot: TransitionLayerSnapshot?,
+    initialCardColor: Color,
+    val cardAlpha: Float,
+) {
+    var courses by mutableStateOf(initialCourses)
+    var cardColor by mutableStateOf(initialCardColor)
+    var pendingAutoExitDeleteIds by mutableStateOf<Set<String>>(emptySet())
+}
+
+/** 并行形变的共享背景层：在独立组合作用域里订阅快照，快照切换不重组整张课程管理页。 */
+@Composable
+private fun CourseEditMorphBackdrop(
+    morph: ParallelMorphCoordinator<CourseEditPayload>,
+) {
+    val density = LocalDensity.current
+    morph.backgroundSnapshot?.let { background ->
+        MirroredSnapshotBackdrop(
+            snapshot = background,
+            shrink = { morph.backdropScale() },
+            modifier = Modifier.fillMaxSize(),
+            backgroundColor = NexioTheme.colorScheme.surface,
+            blurRadiusPx = { morph.backdropBlur() * 12f * density.density },
+        )
+    }
+}
+
+/**
+ * 并行会话列表宿主：订阅会话列表的增删并逐个挂载覆盖层。
+ * 列表变化只重组这里，不再连带重组整条课程管理路由和背后列表。
+ */
+@Composable
+private fun CourseEditSessionHost(
+    editMorph: ParallelMorphCoordinator<CourseEditPayload>,
+    windowInfo: WindowInfo,
+    screenCornerRadius: ScreenCornerRadiiPx,
+    sectionTimes: Map<Int, String>,
+    totalWeeks: Int,
+    density: Density,
+    onClickBackgroundCard: (Offset) -> Unit,
+    onUpdateCourse: (Course) -> Unit,
+    onAddCourse: (Course) -> Unit,
+    onDeleteCourse: (String) -> Unit,
+    getConflictHints: (
+        dayOfWeek: Int,
+        startSection: Int,
+        endSection: Int,
+        weeks: Set<Int>,
+        excludeIds: Set<String>,
+        startTime: String?,
+        endTime: String?,
+    ) -> List<CourseConflictHint>,
+) {
+    val sessions = editMorph.sessions
+    // 退出中的旧会话继续播完；点开的新会话在上层并行展开，新会话打开即以起点卡态上屏
+    sessions.forEach { session ->
+        key(session.id) {
+            CourseEditSessionOverlay(
+                session = session,
+                editMorph = editMorph,
+                windowInfo = windowInfo,
+                screenCornerRadius = screenCornerRadius,
+                sectionTimes = sectionTimes,
+                totalWeeks = totalWeeks,
+                density = density,
+                onClickBackgroundCard = onClickBackgroundCard,
+                onUpdateCourse = onUpdateCourse,
+                onAddCourse = onAddCourse,
+                onDeleteCourse = onDeleteCourse,
+                getConflictHints = getConflictHints,
+            )
+        }
+    }
+}
+
+/**
+ * 单个编辑会话的覆盖层：把 `session.started` 等会话状态的读取限制在自身重组作用域内，
+ * 新会话放行动画或状态切换时不会让路由和背后的课程管理列表跟着重组。
+ */
+@Composable
+private fun CourseEditSessionOverlay(
+    session: ParallelMorphSession<CourseEditPayload>,
+    editMorph: ParallelMorphCoordinator<CourseEditPayload>,
+    windowInfo: WindowInfo,
+    screenCornerRadius: ScreenCornerRadiiPx,
+    sectionTimes: Map<Int, String>,
+    totalWeeks: Int,
+    density: Density,
+    onClickBackgroundCard: (Offset) -> Unit,
+    onUpdateCourse: (Course) -> Unit,
+    onAddCourse: (Course) -> Unit,
+    onDeleteCourse: (String) -> Unit,
+    getConflictHints: (
+        dayOfWeek: Int,
+        startSection: Int,
+        endSection: Int,
+        weeks: Set<Int>,
+        excludeIds: Set<String>,
+        startTime: String?,
+        endTime: String?,
+    ) -> List<CourseConflictHint>,
+) {
+    val data = session.payload
+    val liquidGlassBackdrop = rememberLayerBackdrop()
+    HalfResBlurBox(
+        blurRadiusPx = {
+            if (session.exiting) editMorph.otherBackdropBlur(session) * 12f * density.density else 0f
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+    CourseEditScreen(
+        courses = data.courses,
+        cardLeft = data.cardLeft,
+        cardTop = data.cardTop,
+        cardWidth = data.cardWidth,
+        cardHeight = data.cardHeight,
+        screenWidth = windowInfo.containerSize.width.toFloat(),
+        screenHeight = windowInfo.containerSize.height.toFloat(),
+        screenCornerRadius = screenCornerRadius,
+        cardSnapshot = data.cardSnapshot,
+        cardColor = data.cardColor,
+        cardAlpha = data.cardAlpha,
+        morphStartSignal = { session.started },
+        onMorph = { morph -> session.attachMorph(morph) },
+        onBackStart = { editMorph.onExitStart(session) },
+        onReopen = { editMorph.onReopen(session) },
+        onBack = { editMorph.onExitFinished(session) },
+        onExitTapOutsideCard = { tap ->
+            if (session.exiting) onClickBackgroundCard(tap)
+        },
+        cardSourceScale = { editMorph.otherBackdropScale(session) },
+        onCourseUpdated = { course ->
+            onUpdateCourse(course)
+            data.courses = data.courses.map { if (it.id == course.id) course else it }
+        },
+        onCourseAdded = { course ->
+            onAddCourse(course)
+            data.courses += course
+        },
+        onDeleteCourse = { courseId ->
+            if (data.courses.size > 1) {
+                onDeleteCourse(courseId)
+            } else {
+                data.pendingAutoExitDeleteIds = setOf(courseId)
+            }
+            data.courses = data.courses.filter { it.id != courseId }
+        },
+        onColorChanged = { colorRes ->
+            data.cardColor = Color(colorRes)
+        },
+        getConflictHints = getConflictHints,
+        liquidGlassBackdrop = liquidGlassBackdrop,
+        sectionTimes = sectionTimes,
+        totalWeeks = totalWeeks,
+    )
     }
 }
 
@@ -2198,38 +2300,97 @@ fun CourseManageRoute(
     // 列表状态提到外壳：滚动中需为顶栏采样层补录，静止后停止录制
     val manageGridState = rememberLazyStaggeredGridState()
 
-    var showEditScreen by remember { mutableStateOf(false) }
-    var selectedCourses by remember { mutableStateOf<List<Course>>(emptyList()) }
-    var cardLeft by remember { mutableFloatStateOf(0f) }
-    var cardTop by remember { mutableFloatStateOf(0f) }
-    var cardWidth by remember { mutableFloatStateOf(0f) }
-    var cardHeight by remember { mutableFloatStateOf(0f) }
-    var cardSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
+    val cardHitRegistry = remember { CourseCardHitRegistry() }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
 
     // 形变背景：整页按需录制一层，缩放作用于快照而非实时页面，露出部分由镜像补齐。
     val pageLayer = rememberGraphicsLayer()
     var pageRecordRequest by remember { mutableIntStateOf(0) }
     val pageLastRecorded = remember { intArrayOf(-1) }
-    var editBackgroundSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
-    val editBackgroundScale = remember { Animatable(1f) }
+    val morphExclusions = rememberMorphSourceExclusions()
 
-    suspend fun capturePageSnapshot(): TransitionLayerSnapshot? {
-        pageRecordRequest++
-        while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
-        return if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
-            TransitionLayerSnapshot(pageLayer)
-        } else {
-            null
+    var shrinkingCourseIds by remember { mutableStateOf(setOf<String>()) }
+    // 本次新建的课程 id，退出本页时清理；打开过编辑的课程 id，避免误删已修改的
+    var createdCourseIds by remember { mutableStateOf(setOf<String>()) }
+    var editedCourseIds by remember { mutableStateOf(setOf<String>()) }
+
+    /** 录一帧整页并冻结成背景快照；排除与恢复包在同一个 try/finally 里，取消也会恢复源绘制。 */
+    suspend fun capturePageSnapshot(exclude: Set<Any> = emptySet()): TransitionLayerSnapshot? {
+        if (exclude.isNotEmpty()) morphExclusions.excludeSources(exclude)
+        try {
+            pageRecordRequest++
+            while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
+            val snapshot = if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
+                TransitionLayerSnapshot(pageLayer)
+            } else {
+                null
+            }
+            snapshot?.freezeSource()
+            return snapshot
+        } finally {
+            if (exclude.isNotEmpty()) morphExclusions.restoreSources()
         }
     }
-    var cardColor by remember { mutableStateOf(Color(0xFF4CAF50)) }
-    var cardAlpha by remember { mutableFloatStateOf(0.12f) }
-    var shrinkingCourseIds by remember { mutableStateOf(setOf<String>()) }
-    var pendingAutoExitDeleteIds by remember { mutableStateOf(setOf<String>()) }
-    /** 进编辑形变前藏掉的源卡片：先藏再截整页，快照里才不会留下它 */
-    var hiddenCourseIds by remember { mutableStateOf(setOf<String>()) }
-    /** 编辑页是否已放行展开动画（上屏卡态、隐藏源卡、拍摄快照之后） */
-    var editMorphStarted by remember { mutableStateOf(false) }
+
+    // 并行形变会话与共享背景快照的通用协调交给 NexioUI；宿主只管录制、页面内容和点击穿透。
+    val editMorph = rememberParallelMorphCoordinator<CourseEditPayload>(
+        captureBackdrop = { exclude -> capturePageSnapshot(exclude) },
+        onSessionRemoved = { session ->
+            val deleteIds = session.payload.pendingAutoExitDeleteIds
+            if (deleteIds.isNotEmpty()) {
+                shrinkingCourseIds = shrinkingCourseIds + deleteIds
+                coroutineScope.launch {
+                    delay(300.milliseconds)
+                    deleteIds.forEach { id -> courseViewModel.deleteCourse(id) }
+                    shrinkingCourseIds = shrinkingCourseIds - deleteIds
+                }
+            }
+        },
+    )
+    val hasEditScreen = editMorph.hasSessions
+
+    /** 新建一次课程编辑：当前有未退出（挡满全屏）的会话时忽略；退出中的会话不影响。 */
+    fun openEditSession(
+        courses: List<Course>,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        snapshot: TransitionLayerSnapshot?,
+        color: Color,
+        alpha: Float,
+    ) {
+        if (editMorph.hasBlockingSession) return
+        // 打开即视为已编辑
+        editedCourseIds = editedCourseIds + courses.map { it.id }
+        editMorph.open(
+            sourceIds = courses.map { courseMorphSourceId(it.id) }.toSet(),
+            payload = CourseEditPayload(
+                initialCourses = courses,
+                cardLeft = left,
+                cardTop = top,
+                cardWidth = width,
+                cardHeight = height,
+                cardSnapshot = snapshot,
+                initialCardColor = color,
+                cardAlpha = alpha,
+            ),
+        )
+    }
+
+    /** 退出中点击被旧页面的遮罩接住：把屏幕坐标按当前背景缩放换回页面坐标，命中下层卡片就打开它。 */
+    fun clickBackgroundCardAt(tap: Offset) {
+        if (rootSize.width <= 0 || rootSize.height <= 0) return
+        val scale = editMorph.backdropScale().coerceIn(0.01f, 1f)
+        val centerX = rootSize.width * 0.5f
+        val centerY = rootSize.height * 0.5f
+        val page = Offset(
+            centerX + (tap.x - centerX) / scale,
+            centerY + (tap.y - centerY) / scale,
+        )
+        if (page.x !in 0f..rootSize.width.toFloat() || page.y !in 0f..rootSize.height.toFloat()) return
+        cardHitRegistry.clickAt(page)
+    }
 
     var showShortcutMenu by remember { mutableStateOf(false) }
     var shortcutMenuPosition by remember { mutableStateOf(Offset.Zero) }
@@ -2247,12 +2408,7 @@ fun CourseManageRoute(
     var pendingDeleteCourses by remember { mutableStateOf<List<Course>>(emptyList()) }
 
     var courseDialogVisible by remember { mutableStateOf(false) }
-    NativeDocumentOverlayEffect(showEditScreen || showShortcutMenu || showDeleteConfirmDialog || courseDialogVisible)
-
-    // 本次新建的课程 id，退出本页时清理
-    var createdCourseIds by remember { mutableStateOf(setOf<String>()) }
-    // 打开过编辑的课程 id，避免误删已修改的
-    var editedCourseIds by remember { mutableStateOf(setOf<String>()) }
+    NativeDocumentOverlayEffect(hasEditScreen || showShortcutMenu || showDeleteConfirmDialog || courseDialogVisible)
 
     DisposableEffect(Unit) {
         onDispose {
@@ -2282,28 +2438,22 @@ fun CourseManageRoute(
         onBackCancelled = {},
     )
 
-    val managePageBlurRadius = remember { Animatable(0f) }
-
     // 圆角：统一从屏幕圆角入口取值，读不到时四角兜底 20dp
     val screenCornerRadius = rememberScreenCornerRadiiPx()
 
-    // 二级编辑页独立采样源；快捷菜单采课程管理页的内容层（空层渲染不出材质）
-    val editLiquidGlassBackdrop = rememberLayerBackdrop()
+    // 快捷菜单采课程管理页的内容层（空层渲染不出材质）
     val shortcutMenuBackdrop = rememberLayerBackdrop()
     var managePageBackdrop by remember { mutableStateOf<GlassBackdrop?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 主内容（模糊 + 快捷菜单页面缩放）
+    Box(modifier = Modifier.fillMaxSize().onSizeChanged { rootSize = it }) {
+        // 主内容（快捷菜单模糊 + 页面缩放）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     // renderEffect 在绘制阶段赋半径，避免动画每帧重组整页；
-                    // 背景快照就位后编辑形变的模糊交给快照层，快捷菜单模糊仍走实时页
-                    val blurAnim =
-                        if (shortcutMenuBlurRadius.value > 0.01f) shortcutMenuBlurRadius.value
-                        else if (editBackgroundSnapshot == null) managePageBlurRadius.value
-                        else 0f
+                    // 编辑形变的缩放/模糊作用于背景快照，实时页面这里只处理快捷菜单
+                    val blurAnim = if (shortcutMenuBlurRadius.value > 0.01f) shortcutMenuBlurRadius.value else 0f
                     renderEffect = if (blurAnim > 0.01f && isRenderEffectSupported()) {
                         val blurPx = blurAnim.dp.toPx()
                         BlurEffect(null, blurPx, blurPx, TileMode.Clamp)
@@ -2313,12 +2463,13 @@ fun CourseManageRoute(
                 }
                 .background(NexioTheme.colorScheme.surface)
                 .drawWithContent {
-                    // 只在被请求时录一帧整页（形变背景用）；快照覆盖期间实时页面整块不画
+                    // 只在被请求时录一帧整页（形变背景用）；快照覆盖期间实时页面整块不画，
+                    // 但换背景快照（排除集合变了）时仍要按最新排除重录一帧。
                     if (pageLastRecorded[0] != pageRecordRequest) {
                         pageLayer.record { this@drawWithContent.drawContent() }
                         pageLastRecorded[0] = pageRecordRequest
                         drawLayer(pageLayer)
-                    } else if (editBackgroundSnapshot == null) {
+                    } else if (editMorph.backgroundSnapshot == null) {
                         drawContent()
                     }
                 }
@@ -2327,200 +2478,88 @@ fun CourseManageRoute(
                 title = ChromeStr.courseManage(),
                 onBack = { router.popBack() },
                 recordKey = remember(
-                    coursesVersion, hiddenCourseIds, shrinkingCourseIds,
-                    showEditScreen, showShortcutMenu, showDeleteConfirmDialog,
+                    coursesVersion, shrinkingCourseIds,
+                    hasEditScreen, showShortcutMenu, showDeleteConfirmDialog,
                     courseDialogVisible, editingCourse?.id,
                 ) {
                     listOf(
-                        coursesVersion, hiddenCourseIds, shrinkingCourseIds,
-                        showEditScreen, showShortcutMenu, showDeleteConfirmDialog,
+                        coursesVersion, shrinkingCourseIds,
+                        hasEditScreen, showShortcutMenu, showDeleteConfirmDialog,
                         courseDialogVisible, editingCourse?.id,
                     )
                 },
                 mustRecord = remember(manageGridState) { { manageGridState.isScrollInProgress } },
             ) { scrollBehavior, liquidGlassBackdrop ->
                 SideEffect { managePageBackdrop = liquidGlassBackdrop }
-                CourseManageScreen(
-                    scrollBehavior = scrollBehavior,
-                    gridState = manageGridState,
-                    hiddenCourseIds = hiddenCourseIds,
-                    shrinkingCourseIds = shrinkingCourseIds,
-                    sectionTimes = sectionTimes,
-                    onDialogVisibilityChanged = { courseDialogVisible = it },
-                    onNewCourseCreated = { course ->
-                        courseViewModel.addCourse(course)
-                        createdCourseIds = createdCourseIds + course.id
-                    },
-                    onCourseUpdated = { oldName, course ->
-                        courseViewModel.updateCoursesByName(oldName, course)
-                    },
-                    onEditDismiss = {
-                        editingCourse = null
-                    },
-                    pendingEditCourse = editingCourse,
-                    onCourseLongPressLayer = { courses, left, top, width, height, snapshot ->
-                        shortcutMenuCourses = courses
-                        shortcutMenuPosition = Offset(left, top)
-                        shortcutMenuCardWidth = width
-                        shortcutMenuCardHeight = height
-                        shortcutMenuSnapshot = snapshot
-                        showShortcutMenu = true
-                    },
-                    onDeleteCourses = { courses ->
-                        coroutineScope.launch {
-                            courses.forEach { course ->
-                                courseViewModel.deleteCourse(course.id)
+                CompositionLocalProvider(LocalMorphSourceExclusions provides morphExclusions) {
+                    CourseManageScreen(
+                        scrollBehavior = scrollBehavior,
+                        gridState = manageGridState,
+                        cardHitRegistry = cardHitRegistry,
+                        shrinkingCourseIds = shrinkingCourseIds,
+                        sectionTimes = sectionTimes,
+                        onDialogVisibilityChanged = { courseDialogVisible = it },
+                        onNewCourseCreated = { course ->
+                            courseViewModel.addCourse(course)
+                            createdCourseIds = createdCourseIds + course.id
+                        },
+                        onCourseUpdated = { oldName, course ->
+                            courseViewModel.updateCoursesByName(oldName, course)
+                        },
+                        onEditDismiss = {
+                            editingCourse = null
+                        },
+                        pendingEditCourse = editingCourse,
+                        onCourseLongPressLayer = { courses, left, top, width, height, snapshot ->
+                            shortcutMenuCourses = courses
+                            shortcutMenuPosition = Offset(left, top)
+                            shortcutMenuCardWidth = width
+                            shortcutMenuCardHeight = height
+                            shortcutMenuSnapshot = snapshot
+                            showShortcutMenu = true
+                        },
+                        onDeleteCourses = { courses ->
+                            coroutineScope.launch {
+                                courses.forEach { course ->
+                                    courseViewModel.deleteCourse(course.id)
+                                }
                             }
-                        }
-                    },
-                    deleteConfirmShow = showDeleteConfirmDialog,
-                    deleteConfirmCourses = pendingDeleteCourses,
-                    onDeleteConfirmDismiss = { showDeleteConfirmDialog = false },
-                    onCourseClick = { courses, left, top, width, height, snapshot, color, alpha ->
-                        coroutineScope.launch {
-                            if (showEditScreen) return@launch
-                            selectedCourses = courses
-                            cardLeft = left
-                            cardTop = top
-                            cardWidth = width
-                            cardHeight = height
-                            cardColor = color
-                            cardAlpha = alpha
-                            cardSnapshot = snapshot
-                            // 打开即视为已编辑
-                            editedCourseIds = editedCourseIds + courses.map { it.id }
-                            editMorphStarted = false
-                            // 先让编辑页以起点卡态上屏并绘制同一批卡，同帧隐藏源卡，
-                            // 随后拍摄的整页快照不含源卡。
-                            showEditScreen = true
-                            hiddenCourseIds = courses.map { it.id }.toSet()
-                            val background = capturePageSnapshot()
-                            // 同作息编辑：先光栅化，形变期间只画位图，避免每帧重放整页
-                            background?.freezeSource()
-                            editBackgroundScale.snapTo(1f)
-                            editBackgroundSnapshot = background
-                            // 快照层上屏（替换实时页面）后再放行动画
-                            withFrameNanos { }
-                            withFrameNanos { }
-                            editMorphStarted = true
-                            launch {
-                                managePageBlurRadius.animateTo(
-                                    targetValue = 12f,
-                                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing)
-                                )
-                            }
-                            launch {
-                                editBackgroundScale.animateTo(
-                                    targetValue = MORPH_BACKGROUND_SHRINK,
-                                    animationSpec = tween(
-                                        MORPH_BACKGROUND_SCALE_OPEN_MILLIS,
-                                        easing = OobeQuartOutEasing,
-                                    )
-                                )
-                            }
-                        }
-                    },
-                    liquidGlassBackdrop = liquidGlassBackdrop,
-                )
+                        },
+                        deleteConfirmShow = showDeleteConfirmDialog,
+                        deleteConfirmCourses = pendingDeleteCourses,
+                        onDeleteConfirmDismiss = { showDeleteConfirmDialog = false },
+                        onCourseClick = { courses, left, top, width, height, snapshot, color, alpha ->
+                            openEditSession(courses, left, top, width, height, snapshot, color, alpha)
+                        },
+                        liquidGlassBackdrop = liquidGlassBackdrop,
+                    )
+                }
             }
         }
 
-        // 编辑页背景：整页快照缩放，露出部分用同一张图的镜像补齐，不缩放实时页面
-        editBackgroundSnapshot?.let { background ->
-            MirroredSnapshotBackdrop(
-                snapshot = background,
-                shrink = { editBackgroundScale.value },
-                modifier = Modifier.fillMaxSize(),
-                backgroundColor = NexioTheme.colorScheme.surface,
-                blurRadiusPx = { managePageBlurRadius.value * density.density },
-            )
-        }
+        // 编辑页背景：整页快照缩放，露出部分用同一张图的镜像补齐，不缩放实时页面。
+        // 多个并行会话时缩放取更小、模糊取更大：A 退出中 B 展开，B 的进度追上后由 B 接管继续缩小/模糊。
+        CourseEditMorphBackdrop(morph = editMorph)
 
-        // 编辑页在模糊层之上
-        if (showEditScreen) {
-            CourseEditScreen(
-                courses = selectedCourses,
-                cardLeft = cardLeft,
-                cardTop = cardTop,
-                cardWidth = cardWidth,
-                cardHeight = cardHeight,
-                screenWidth = windowInfo.containerSize.width.toFloat(),
-                screenHeight = windowInfo.containerSize.height.toFloat(),
-                screenCornerRadius = screenCornerRadius,
-                cardSnapshot = cardSnapshot,
-                cardColor = cardColor,
-                cardAlpha = cardAlpha,
-                morphStarted = editMorphStarted,
-                onBackStart = {
-                    coroutineScope.launch {
-                        launch {
-                            managePageBlurRadius.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing)
-                            )
-                        }
-                        launch {
-                            editBackgroundScale.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(
-                                    MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
-                                    easing = OobeCubicOutEasing,
-                                )
-                            )
-                        }
-                    }
-                },
-                onBack = {
-                    // 编辑页缩回时源卡片要重新出现，morph 才落得回去
-                    hiddenCourseIds = emptySet()
-                    if (pendingAutoExitDeleteIds.isNotEmpty()) {
-                        showEditScreen = false
-                        cardSnapshot = null
-                        editBackgroundSnapshot = null
-                        shrinkingCourseIds = pendingAutoExitDeleteIds
-                        coroutineScope.launch {
-                            delay(300.milliseconds)
-                            pendingAutoExitDeleteIds.forEach { id ->
-                                courseViewModel.deleteCourse(id)
-                            }
-                            shrinkingCourseIds = emptySet()
-                            pendingAutoExitDeleteIds = emptySet()
-                        }
-                    } else {
-                        showEditScreen = false
-                        cardSnapshot = null
-                        editBackgroundSnapshot = null
-                    }
-                },
-                onCourseUpdated = { course ->
-                    courseViewModel.updateCourse(course)
-                    selectedCourses = selectedCourses.map { if (it.id == course.id) course else it }
-                },
-                onCourseAdded = { course ->
-                    courseViewModel.addCourse(course)
-                    selectedCourses = selectedCourses + course
-                },
-                onDeleteCourse = { courseId ->
-                    if (selectedCourses.size > 1) {
-                        courseViewModel.deleteCourse(courseId)
-                    } else {
-                        pendingAutoExitDeleteIds = setOf(courseId)
-                    }
-                    selectedCourses = selectedCourses.filter { it.id != courseId }
-                },
-                onColorChanged = { colorRes ->
-                    cardColor = Color(colorRes)
-                },
-                getConflictHints = { dayOfWeek, startSection, endSection, weeks, excludeIds, startTime, endTime ->
-                    courseViewModel.getConflictHints(
-                        dayOfWeek, startSection, endSection, weeks, excludeIds.toSet(), startTime, endTime
-                    )
-                },
-                liquidGlassBackdrop = editLiquidGlassBackdrop,
-                sectionTimes = sectionTimes,
-                totalWeeks = totalWeeks,
-            )
-        }
+        // 编辑页在模糊层之上：退出中的旧会话继续播完；点开的新会话在上层并行展开。
+        // 会话列表增删只重组宿主，不牵动整条路由与背后管理列表。
+        CourseEditSessionHost(
+            editMorph = editMorph,
+            windowInfo = windowInfo,
+            screenCornerRadius = screenCornerRadius,
+            sectionTimes = sectionTimes,
+            totalWeeks = totalWeeks,
+            density = density,
+            onClickBackgroundCard = { tap -> clickBackgroundCardAt(tap) },
+            onUpdateCourse = { course -> courseViewModel.updateCourse(course) },
+            onAddCourse = { course -> courseViewModel.addCourse(course) },
+            onDeleteCourse = { courseId -> courseViewModel.deleteCourse(courseId) },
+            getConflictHints = { dayOfWeek, startSection, endSection, weeks, excludeIds, startTime, endTime ->
+                courseViewModel.getConflictHints(
+                    dayOfWeek, startSection, endSection, weeks, excludeIds, startTime, endTime
+                )
+            },
+        )
 
         // Shortcut 菜单遮罩 + 卡片快照
         if (showShortcutMenu || shortcutMenuBlurRadius.value > 0.01f) {

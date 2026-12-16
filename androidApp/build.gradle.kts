@@ -96,9 +96,6 @@ android {
     }
 }
 
-composeCompiler {
-    stabilityConfigurationFiles.set(listOf(project.layout.projectDirectory.file("compose-stability.conf")))
-}
 
 // miuix 已由 NexioUI 替代；排除传递依赖，避免 R8 重复定义。
 configurations.all {

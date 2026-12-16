@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -74,6 +76,7 @@ import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.theme.rememberCourseColors
 import com.haooz.chedule.ui.utils.CourseSorting
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.morphSourceExclusions
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.courseViewModel
@@ -105,11 +108,45 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 
+/** 课程卡的形变源 id：同名课程聚合卡里的每个课程 id 都要在快照里排除。 */
+fun courseMorphSourceId(id: String): String = "course-manage:$id"
+
+/**
+ * 课程管理页卡片的当前命中区（页面坐标）。
+ *
+ * 编辑页退出途中主页面展示的是缩放后的背景快照，实时列表不再接收点击；宿主按当前快照
+ * 缩放把屏幕点击换算回页面坐标后，经由这里触发目标卡片原有的点击回调（仍带其卡片快照），
+ * 这样 A 还在缩回时点 B 卡片可以立即开始 B 的形变，两段动画并行。
+ */
+class CourseCardHitRegistry {
+    private class Entry(var bounds: Rect = Rect.Zero, var onClick: () -> Unit = {})
+
+    private val entries = mutableMapOf<Any, Entry>()
+
+    fun register(key: Any, onClick: () -> Unit) {
+        entries.getOrPut(key) { Entry() }.onClick = onClick
+    }
+
+    fun updateBounds(key: Any, bounds: Rect) {
+        entries[key]?.bounds = bounds
+    }
+
+    fun unregister(key: Any) {
+        entries.remove(key)
+    }
+
+    /** 触发覆盖 [point] 的卡片点击；没有命中返回 false。 */
+    fun clickAt(point: Offset): Boolean {
+        val target = entries.values.lastOrNull { it.bounds.contains(point) } ?: return false
+        target.onClick()
+        return true
+    }
+}
+
 @Composable
 fun CourseManageScreen(
     scrollBehavior: SharedScrollBehavior? = null,
     viewModel: CourseViewModel = courseViewModel(),
-    hiddenCourseIds: Set<String> = emptySet(),
     shrinkingCourseIds: Set<String> = emptySet(),
     onCourseClick: (
         courses: List<Course>,
@@ -145,6 +182,8 @@ fun CourseManageScreen(
     onDialogVisibilityChanged: (Boolean) -> Unit = {},
     /** 由外壳持有，滚动中给采样层补录用 */
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    /** 形变退出途中供宿主按页面坐标触发卡片点击（携带卡片快照） */
+    cardHitRegistry: CourseCardHitRegistry? = null,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val courses by viewModel.courses.collectAsState()
@@ -229,7 +268,7 @@ fun CourseManageScreen(
                 // 组内按时段排，保证「代表性课程」（取 first）与卡片上的时段摘要稳定
                 val groupedCourses = remember(courses, sectionTimes) {
                     courses.groupBy { it.name }
-                        .map { (name, list) ->
+                        .map { [name, list] ->
                             name to list.sortedWith(
                                 compareBy(
                                     { if (CourseSorting.hasScheduledTime(it)) 0 else 1 },
@@ -281,7 +320,7 @@ fun CourseManageScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalItemSpacing = 12.dp
                     ) {
-                        items(groupedCourses, key = { it.first }) { (courseName, courseList) ->
+                        items(groupedCourses, key = { it.first }) { [courseName, courseList] ->
                             val isNew = courseName in newlyAddedCourseNames
                             val isShrinking = courseList.any { it.id in shrinkingCourseIds }
                             val scale = remember { Animatable(0.8f) }
@@ -339,6 +378,9 @@ fun CourseManageScreen(
                                     }
                             ) {
                                 CourseManageCard(
+                                    hitKey = courseName,
+                                    cardHitRegistry = cardHitRegistry,
+                                    sourceIds = courseList.map { courseMorphSourceId(it.id) }.toSet(),
                                     cardLayer = cardLayers.getOrPut(courseName) { graphicsContext.createGraphicsLayer() },
                                     courseName = courseName,
                                     teacher = teachers,
@@ -346,7 +388,6 @@ fun CourseManageScreen(
                                     color = courseColors.tint,
                                     daySections = daySections,
                                     sectionCount = courseList.size,
-                                    isHidden = courseList.any { it.id in hiddenCourseIds },
                                     isSelected = courseName == selectedCourseName,
                                     onClick = { left, top, width, height, snapshot ->
                                         onCourseClick(courseList, left, top, width, height, snapshot, courseColors.tint, 0.12f)
@@ -754,6 +795,7 @@ private fun SectionChip(
 
 @Composable
 private fun CourseManageCard(
+    sourceIds: Set<Any> = emptySet(),
     cardLayer: GraphicsLayer,
     courseName: String,
     teacher: String,
@@ -763,10 +805,12 @@ private fun CourseManageCard(
     daySections: List<String>,
     /** 同名课程聚合出的记录条数，>1 时在标题行末尾给一枚「N 节」标记 */
     sectionCount: Int = 1,
-    isHidden: Boolean = false,
     isSelected: Boolean = false,
     onClick: (left: Float, top: Float, width: Float, height: Float, snapshot: TransitionLayerSnapshot?) -> Unit,
-    onLongPress: (left: Float, top: Float, width: Float, height: Float, snapshot: TransitionLayerSnapshot) -> Unit = { _, _, _, _, _ -> }
+    onLongPress: (left: Float, top: Float, width: Float, height: Float, snapshot: TransitionLayerSnapshot) -> Unit = { _, _, _, _, _ -> },
+    /** 可选：登记当前卡片命中区与点击，供形变退出途中由宿主流转点击 */
+    hitKey: Any? = null,
+    cardHitRegistry: CourseCardHitRegistry? = null,
 ) {
     var cardLeft by remember { mutableFloatStateOf(0f) }
     var cardTop by remember { mutableFloatStateOf(0f) }
@@ -778,10 +822,23 @@ private fun CourseManageCard(
     // 卡内容只随参数与主题变，组合跑过一轮就说明像素可能变了
     val recordDirty = remember { booleanArrayOf(true) }
     SideEffect { recordDirty[0] = true }
+    // 退出途中经宿主命中时复用同一份「卡片快照 + 点击回调」，回调里的卡片参数始终取最新值
+    val latestHitClick = rememberUpdatedState<() -> Unit> {
+        onClick(cardLeft, cardTop, cardWidth, cardHeight, TransitionLayerSnapshot(cardLayer))
+    }
+    DisposableEffect(hitKey, cardHitRegistry) {
+        if (hitKey != null && cardHitRegistry != null) {
+            cardHitRegistry.register(hitKey) { latestHitClick.value() }
+        }
+        onDispose {
+            if (hitKey != null && cardHitRegistry != null) cardHitRegistry.unregister(hitKey)
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .morphSourceExclusions(sourceIds)
             .onGloballyPositioned { coordinates ->
                 val position = coordinates.localToRoot(androidx.compose.ui.geometry.Offset.Zero)
                 val size = coordinates.size
@@ -789,6 +846,12 @@ private fun CourseManageCard(
                 cardTop = position.y
                 cardWidth = size.width.toFloat()
                 cardHeight = size.height.toFloat()
+                if (hitKey != null) {
+                    cardHitRegistry?.updateBounds(
+                        hitKey,
+                        Rect(position.x, position.y, position.x + cardWidth, position.y + cardHeight),
+                    )
+                }
             }
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -800,8 +863,6 @@ private fun CourseManageCard(
                     onLongPress(cardLeft, cardTop, cardWidth, cardHeight, TransitionLayerSnapshot(cardLayer))
                 }
             )
-            // 隐藏只乘透明度、且留在录制之外：编辑页要重放这张卡的图层，内容不能被抹掉
-            .graphicsLayer { alpha = if (isHidden) 0f else 1f }
             .drawWithContent {
                 if (recordDirty[0]) {
                     cardLayer.record {

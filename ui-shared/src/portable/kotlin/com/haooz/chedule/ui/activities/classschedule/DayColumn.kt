@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -32,7 +34,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -41,17 +42,16 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
-import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.SpecialItem
 import com.haooz.chedule.data.model.pickNonCurrentWeekCourse
 import com.haooz.chedule.data.util.CourseTimeSpan
@@ -65,7 +65,7 @@ import com.haooz.chedule.ui.components.rememberRevealPresence
 import com.haooz.chedule.ui.components.rememberScheduleRevealReplay
 import com.haooz.chedule.ui.components.rememberScheduleRevealState
 import com.haooz.chedule.ui.components.scheduleRevealLayer
-import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.utils.CardLayerItem
 import com.haooz.chedule.ui.utils.CourseCardSource
@@ -73,32 +73,19 @@ import com.haooz.chedule.ui.utils.cardLayerComparatorBy
 import com.haooz.chedule.ui.utils.cardLayerItem
 import com.haooz.chedule.ui.utils.cardLayerRanksOf
 import com.haooz.chedule.ui.utils.pickCardRepresentative
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import com.haooz.softglass.shape.addContinuousRoundRect
-import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
-import androidx.compose.material3.Icon
+import com.haooz.nexioui.card.PressFeedbackType
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.card.PressFeedbackType
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.addContinuousRoundRect
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
-/** 一门课在本列的一帧渲染数据；包在 remember 里避免每次重组重跑分组。 */
-private data class CourseRenderData(
-    val course: Course,
-    val isCurrentWeekCourse: Boolean,
-    val hasHiddenCourses: Boolean,
-    /** 与这张卡起止完全重合的本周课程数（含自己）：>=2 表示真冲突（不是「只是别的周也有课」） */
-    val conflictCount: Int,
-    val segments: List<Pair<Int, Int>>,
-    /**
-     * 同格被折叠掉、没有画出来的课。布局上只显示一张代表卡，但展开浮层要按卡取
-     * 像素，所以这些课会在原位渲染一份不可见的录制副本（见 DayColumn 的渲染循环）。
-     */
-    val hiddenCourses: List<Course> = emptyList(),
-)
+// ── 状态容器 ────────────────────────────────────────────────────────────────
 
 /** 待添加槽位的稳定容器：周页只持有不变对象，值变化只让本列重组。 */
 @Stable
@@ -119,6 +106,25 @@ class DraggingSlotsState {
     }
 }
 
+// ── 列内数据模型 ────────────────────────────────────────────────────────────
+
+/** 一门课在本列的一帧渲染数据；包在 remember 里避免每次重组重跑分组。 */
+private data class CourseRenderData(
+    val course: Course,
+    val isCurrentWeekCourse: Boolean,
+    val hasHiddenCourses: Boolean,
+    /** 与这张卡起止完全重合的本周课程数（含自己）：>=2 表示真冲突（不是「只是别的周也有课」） */
+    val conflictCount: Int,
+    /**
+     * 同格被折叠掉、没有画出来的课。布局上只显示一张代表卡，但展开浮层要按卡取
+     * 像素，所以这些课会在原位渲染一份不可见的录制副本（见 CourseCardsLayer 的渲染循环）。
+     */
+    val hiddenCourses: List<Course> = emptyList(),
+)
+
+/** 一张卡在列内的纵向几何（dp）：顶部位置与整卡高度。 */
+private data class CustomTimeLayout(val topDp: Float, val heightDp: Float)
+
 /** 课程卡在网格里的共享视觉参数，避免两层调用各传十几份。 */
 @Stable
 private data class ColumnCardStyle(
@@ -137,6 +143,14 @@ private data class ColumnCardStyle(
     val softGlassSurface: SoftGlassSurface?,
 )
 
+/** 仅出像素的录制副本用：空回调是单例，不随重组换实例。 */
+private val NoOpClick: (Rect) -> Unit = {}
+
+private val NoOpLongPress: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> }
+
+// ── 列组件 ──────────────────────────────────────────────────────────────────
+
+@Suppress("UseOfNonLambdaOffsetOverload")
 @Composable
 fun DayColumn(
     dayOfWeek: Int,
@@ -152,7 +166,6 @@ fun DayColumn(
     afternoonSections: Int = 4,
     eveningSections: Int = 3,
     sectionTimes: Map<Int, String> = Course.defaultSectionTimes,
-    specialBlocks: List<SpecialBlock> = emptyList(),
     grid: SpecialGridLayout,
     currentWeek: Int = 1,
     isHoliday: Boolean = false,
@@ -167,7 +180,6 @@ fun DayColumn(
     cardSurfaceAlpha: Float = 0.34f,
     cardHeightPerSection: Float = 54f,
     cardCornerRadius: Float = 10f,
-    showBreakDividers: Boolean = true,
     isTablet: Boolean = false,
     cardContentAlignment: CardContentAlignment = CardContentAlignment.CENTER_CENTER,
     cardTextColor: CardTextColor = CardTextColor.COLORFUL,
@@ -178,7 +190,7 @@ fun DayColumn(
     onCourseLongPress: (course: Course, cardLeft: Float, cardTop: Float, width: Float, height: Float, currentWeek: Int) -> Unit = { _, _, _, _, _, _ -> },
     touchState: ScheduleTouchState? = null,
     isDark: Boolean = false,
-    modifier: Modifier = Modifier,
+    @Suppress("ModifierParameter") modifier: Modifier = Modifier,
 ) {
     val totalSections = morningSections + afternoonSections + eveningSections
     val hapticFeedback = LocalHapticFeedback.current
@@ -188,29 +200,16 @@ fun DayColumn(
     val pendingSection by remember(dayOfWeek, pendingSlot) {
         derivedStateOf { pendingSlot?.slot?.takeIf { it.first == dayOfWeek }?.second ?: -1 }
     }
-    val activeDraggingSlots = draggingSlotsState?.slots.orEmpty()
 
     val parsedSectionTimes = remember(sectionTimes, totalSections) {
-        List(totalSections) { index ->
-            val parts = sectionTimes[index + 1]?.split("-").orEmpty()
-            if (parts.size == 2) {
-                parseClockMinutes(parts[0]) to parseClockMinutes(parts[1])
-            } else {
-                -1 to -1
-            }
-        }
+        parseSectionTimes(sectionTimes, totalSections)
     }
-    val occupiedSections = remember(courses, parsedSectionTimes, totalSections) {
-        computeOccupiedSections(courses, parsedSectionTimes, totalSections)
+    val occupiedSections = remember(courses, parsedSectionTimes) {
+        computeOccupiedSections(courses, parsedSectionTimes)
     }
     // 日程占住的节次也不算空白，否则会在日程卡底下立一张加号卡
     val agendaSections = remember(agenda, parsedSectionTimes) {
-        buildSet {
-            agenda.forEach { item ->
-                val range = item.minuteRange() ?: return@forEach
-                addAll(sectionsOverlapping(range.first, range.second, parsedSectionTimes))
-            }
-        }
+        computeAgendaSections(agenda, parsedSectionTimes)
     }
     val blockedSections = remember(occupiedSections, agendaSections) {
         occupiedSections + agendaSections
@@ -225,23 +224,43 @@ fun DayColumn(
 
     val emptyLayerBounds = remember { FloatArray(4) }
     val emptyLayerCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val refreshEmptyLayerBounds = {
-        val coords = emptyLayerCoords[0]
-        if (coords != null && coords.isAttached) {
-            val position = coords.localToRoot(Offset.Zero)
-            emptyLayerBounds[0] = position.x
-            emptyLayerBounds[1] = position.y
-            emptyLayerBounds[2] = coords.size.width.toFloat()
-            emptyLayerBounds[3] = coords.size.height.toFloat()
+    val refreshEmptyLayerBounds = remember {
+        {
+            val coords = emptyLayerCoords[0]
+            if (coords != null && coords.isAttached) {
+                val position = coords.localToRoot(Offset.Zero)
+                emptyLayerBounds[0] = position.x
+                emptyLayerBounds[1] = position.y
+                emptyLayerBounds[2] = coords.size.width.toFloat()
+                emptyLayerBounds[3] = coords.size.height.toFloat()
+            }
         }
     }
 
-    fun sectionAt(y: Float): Int {
-        for (section in 1..totalSections) {
-            val top = sectionTopPx[section]
-            if (y >= top && y < top + perSectionPx) return section
+    // 手势协程常驻：动态数据走 updatedState 取最新值，数据变化不重启 pointerInput 打断手势
+    val latestTouchState by rememberUpdatedState(touchState)
+    val latestHaptic by rememberUpdatedState(hapticFeedback)
+    val latestBlockedSections by rememberUpdatedState(blockedSections)
+    val latestOnPendingChange by rememberUpdatedState(onPendingChange)
+    val latestOnEmptyLongPress by rememberUpdatedState(onEmptyLongPress)
+    val latestSectionAt by rememberUpdatedState(
+        { y: Float -> sectionAt(y, sectionTopPx, perSectionPx, totalSections) }
+    )
+    val latestSectionTopPx by rememberUpdatedState(sectionTopPx)
+    val latestPerSectionPx by rememberUpdatedState(perSectionPx)
+
+    // 几何只读不写状态：滑动中跳过 root 换算，长按落点前再按需刷新
+    val onEmptyLayerPositioned = remember {
+        { coordinates: LayoutCoordinates ->
+            emptyLayerCoords[0] = coordinates
+            if (latestTouchState?.scrolling != true) {
+                val position = coordinates.localToRoot(Offset.Zero)
+                emptyLayerBounds[0] = position.x
+                emptyLayerBounds[1] = position.y
+                emptyLayerBounds[2] = coordinates.size.width.toFloat()
+                emptyLayerBounds[3] = coordinates.size.height.toFloat()
+            }
         }
-        return -1
     }
 
     val cardStyle = ColumnCardStyle(
@@ -260,46 +279,31 @@ fun DayColumn(
         softGlassSurface = softGlassSurface,
     )
 
-    Box(modifier = modifier.height(grid.totalHeight.toInt().dp)) {
+    Box(modifier = modifier.height(grid.totalHeight.dp)) {
         // 单节点承载所有空节次点击/长按；落点高亮由页面层遮罩负责
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .onGloballyPositioned { coordinates ->
-                    emptyLayerCoords[0] = coordinates
-                    if (touchState?.scrolling != true) {
-                        val position = coordinates.localToRoot(Offset.Zero)
-                        emptyLayerBounds[0] = position.x
-                        emptyLayerBounds[1] = position.y
-                        emptyLayerBounds[2] = coordinates.size.width.toFloat()
-                        emptyLayerBounds[3] = coordinates.size.height.toFloat()
-                    }
-                }
-                .pointerInput(
-                    dayOfWeek,
-                    blockedSections,
-                    perSectionPx,
-                    sectionTopPx,
-                    density,
-                ) {
+                .onGloballyPositioned(onEmptyLayerPositioned)
+                .pointerInput(dayOfWeek) {
                     detectTapGestures(
                         onTap = { offset ->
-                            val section = sectionAt(offset.y)
-                            if (section != -1 && section !in blockedSections) {
-                                onPendingChange(dayOfWeek, section)
+                            val section = latestSectionAt(offset.y)
+                            if (section != -1 && section !in latestBlockedSections) {
+                                latestOnPendingChange(dayOfWeek, section)
                             }
                         },
                         onLongPress = { offset ->
-                            val section = sectionAt(offset.y)
-                            if (section != -1 && section !in blockedSections) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val section = latestSectionAt(offset.y)
+                            if (section != -1 && section !in latestBlockedSections) {
+                                latestHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 refreshEmptyLayerBounds()
-                                onEmptyLongPress(
+                                latestOnEmptyLongPress(
                                     section,
                                     emptyLayerBounds[0] + emptyLayerBounds[2] / 2f,
-                                    emptyLayerBounds[1] + sectionTopPx[section],
+                                    emptyLayerBounds[1] + latestSectionTopPx[section],
                                     emptyLayerBounds[2],
-                                    perSectionPx,
+                                    latestPerSectionPx,
                                 )
                             }
                         },
@@ -344,14 +348,13 @@ fun DayColumn(
                 holidayExemptCourseIds = holidayExemptCourseIds,
                 holidayCancelledCourseIds = holidayCancelledCourseIds,
                 isWorkSwap = isWorkSwap,
-                showBreakDividers = showBreakDividers,
                 morningSections = morningSections,
                 afternoonSections = afternoonSections,
                 eveningSections = eveningSections,
                 sectionTimes = sectionTimes,
                 grid = grid,
                 style = cardStyle,
-                draggingCourseSlots = activeDraggingSlots,
+                draggingSlotsState = draggingSlotsState,
                 expandedCourseIds = expandedCourseIds,
                 touchState = touchState,
                 onCourseClick = onCourseClick,
@@ -376,61 +379,21 @@ fun DayColumn(
     }
 }
 
-/**
- * 课卡层分批挂载：新页入窗时按列错开，躲开整页同帧组合的尖刺。
- *
- * 本页已在窗口内（[LocalPageMountStage] 为 null）时直接放出；读时钟的作用域只在本函数，
- * 展开后本列不再因时钟重组。
- */
+/** 课卡层分批挂载：新页入窗时按列错开，躲开整页同帧组合的尖刺。 */
 @Composable
 private fun StagedCourseCards(threshold: Int, content: @Composable () -> Unit) {
     val stage = LocalPageMountStage.current
-    if (stage != null && stage.value < threshold) return
+    if (stage != null) {
+        // 只在「是否放行」翻转时重组本列，不随挂载时钟每档都重来
+        val released by remember(stage, threshold) {
+            derivedStateOf { stage.value >= threshold }
+        }
+        if (!released) return
+    }
     content()
 }
 
-/** 普通课按节次范围占格；自定义时间课按时间区间反查覆盖的节次。 */
-private fun computeOccupiedSections(
-    courses: List<Course>,
-    parsedSectionTimes: List<Pair<Int, Int>>,
-    totalSections: Int,
-): Set<Int> = buildSet {
-    courses.forEach { course ->
-        if (!course.hasValidCustomTime()) {
-            for (section in course.startSection..course.endSection) add(section)
-            return@forEach
-        }
-        val start = parseClockMinutes(course.customStartTime)
-        val end = parseClockMinutes(course.customEndTime)
-        if (start < 0 || end < 0 || start == end) return@forEach
-        parsedSectionTimes.forEachIndexed { index, time ->
-            val (sectionStart, sectionEnd) = time
-            if (sectionStart >= 0 && sectionEnd >= 0 && start < sectionEnd && end > sectionStart) {
-                add(index + 1)
-            }
-        }
-        // 跨午夜（end < start）：00:00 之前的节次仍属于这门课
-        if (end < start) {
-            parsedSectionTimes.forEachIndexed { index, time ->
-                if (time.first >= start) add(index + 1)
-            }
-        }
-    }
-}
-
-/** [start, end) 这一分钟区间压到了哪些节次（半开区间，首尾相接不算占用）。 */
-private fun sectionsOverlapping(
-    start: Int,
-    end: Int,
-    parsedSectionTimes: List<Pair<Int, Int>>,
-): Set<Int> = buildSet {
-    parsedSectionTimes.forEachIndexed { index, time ->
-        val (sectionStart, sectionEnd) = time
-        if (sectionStart >= 0 && sectionEnd >= 0 && start < sectionEnd && end > sectionStart) {
-            add(index + 1)
-        }
-    }
-}
+// ── 日程卡层 ────────────────────────────────────────────────────────────────
 
 /** 本列日程卡层：位置与自定义时间课同一套（按真实起止折算高度），叠压取 DayColumn 算好的层序。 */
 @Composable
@@ -456,7 +419,7 @@ private fun AgendaCardsLayer(
         agenda
             .mapNotNull { item -> item.minuteRange()?.let { range -> item to range } }
             .sortedWith(
-                cardLayerComparatorBy { (item, range) ->
+                cardLayerComparatorBy { [item, range] ->
                     CardLayerItem(item.id, range.first, range.second, isActive = true)
                 }
             )
@@ -472,7 +435,7 @@ private fun AgendaCardsLayer(
         sectionTimes,
         grid,
     ) {
-        items.associate { (item, _) ->
+        items.associate { [item, _] ->
             item.id to computeCustomTimeLayout(
                 customStart = item.startTime,
                 customEnd = item.endTime,
@@ -486,10 +449,23 @@ private fun AgendaCardsLayer(
         }
     }
 
-    items.forEach { (item, range) ->
+    items.forEach { [item, range] ->
         val layout = layouts[item.id]
         if (layout != null) {
             key(item.id) {
+                // 回调与 Modifier 按项记忆：本层因叠压/显隐重组时，未变的日程卡仍可跳过
+                val onClick = remember(item, onAgendaClick) {
+                    { anchor: Rect -> onAgendaClick(item, anchor) }
+                }
+                val hidden = item.id in hiddenIds
+                val rank = layerRanks[item.id] ?: 0
+                val cardModifier = remember(layout.topDp, rank, hidden) {
+                    Modifier
+                        .offset(y = layout.topDp.dp)
+                        // 与课程卡同一份层序：日程不永远压住课
+                        .zIndex(rank.toFloat())
+                        .alpha(if (hidden) 0f else 1f)
+                }
                 AgendaTimelineCard(
                     item = item,
                     startMinute = range.first,
@@ -508,17 +484,15 @@ private fun AgendaCardsLayer(
                     showLocation = style.showClassroom,
                     showNote = style.showTeacher,
                     captureSource = CourseCardSource.Schedule,
-                    modifier = Modifier
-                        .offset(y = layout.topDp.dp)
-                        // 与课程卡同一份层序：日程不永远压住课
-                        .zIndex((layerRanks[item.id] ?: 0).toFloat())
-                        .alpha(if (item.id in hiddenIds) 0f else 1f),
-                    onClick = { anchor -> onAgendaClick(item, anchor) },
+                    modifier = cardModifier,
+                    onClick = onClick,
                 )
             }
         }
     }
 }
+
+// ── 课程卡层 ────────────────────────────────────────────────────────────────
 
 @Composable
 private fun CourseCardsLayer(
@@ -529,37 +503,59 @@ private fun CourseCardsLayer(
     holidayExemptCourseIds: Set<String>,
     holidayCancelledCourseIds: Set<String>,
     isWorkSwap: Boolean,
-    showBreakDividers: Boolean,
     morningSections: Int,
     afternoonSections: Int,
     eveningSections: Int,
     sectionTimes: Map<Int, String>,
     grid: SpecialGridLayout,
     style: ColumnCardStyle,
-    draggingCourseSlots: Set<Pair<String, Int>>,
+    draggingSlotsState: DraggingSlotsState?,
     expandedCourseIds: Set<String>,
     touchState: ScheduleTouchState?,
     onCourseClick: (Course, Rect) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onPendingChange: (Int, Int) -> Unit,
 ) {
+    // 拖拽状态只在本层读取：开始/结束拖拽时不必让 DayColumn 顶层整列重组
+    val draggingCourseSlots = draggingSlotsState?.slots.orEmpty()
+
     val renderDataList = remember(
         courses,
         currentWeek,
         holidayCancelledCourseIds,
-        showBreakDividers,
-        morningSections,
-        afternoonSections,
         sectionTimes,
     ) {
         buildCourseRenderData(
             courses = courses,
             currentWeek = currentWeek,
             cancelledIds = holidayCancelledCourseIds,
-            showBreakDividers = showBreakDividers,
-            morningSections = morningSections,
-            dinnerBreak = morningSections + afternoonSections,
             sectionTimes = sectionTimes,
+        )
+    }
+
+    // 课间贴顶卡按实测「一行课名」高显示，随文字缩放/密度变化，不硬编码
+    val oneLineHeightDp = courseCardOneLineHeightDp(style.cardTextScale)
+
+    // 本列每张卡（含折叠副本）的纵向几何一次算好：数据与网格几何不变时不随重组重算
+    val cardLayouts = remember(
+        renderDataList,
+        grid,
+        sectionTimes,
+        style.cardHeightPerSection,
+        morningSections,
+        afternoonSections,
+        eveningSections,
+        oneLineHeightDp,
+    ) {
+        buildCardLayouts(
+            renderDataList = renderDataList,
+            morningSections = morningSections,
+            afternoonSections = afternoonSections,
+            eveningSections = eveningSections,
+            cardHeightPerSection = style.cardHeightPerSection,
+            sectionTimes = sectionTimes,
+            grid = grid,
+            oneLineHeightDp = oneLineHeightDp,
         )
     }
 
@@ -575,7 +571,8 @@ private fun CourseCardsLayer(
     val cardPresence = rememberRevealPresence(
         renderDataList,
         silentRemoval = { it.course.id in draggedIds },
-    ) { it.course.id }
+        keyOf = { it.course.id },
+    )
     if (draggingCourseSlots.isNotEmpty()) {
         draggedIds.clear()
         draggedIds.addAll(draggingCourseSlots.map { it.first })
@@ -586,64 +583,28 @@ private fun CourseCardsLayer(
     // 被折叠的同槽课：原位补一份不可见的录制副本，展开浮层才能截到这张课
     renderDataList.forEach { renderData ->
         renderData.hiddenCourses.forEach { hidden ->
-            key("capture-${hidden.id}") {
-                if (hidden.hasValidCustomTime()) {
-                    val layout = computeCustomTimeLayout(
-                        customStart = hidden.customStartTime,
-                        customEnd = hidden.customEndTime,
-                        morningSections = morningSections,
-                        afternoonSections = afternoonSections,
-                        eveningSections = eveningSections,
-                        cardHeightPerSection = style.cardHeightPerSection,
-                        sectionTimes = sectionTimes,
-                        grid = grid,
+            val layout = cardLayouts[hidden.id]
+            if (layout != null) {
+                key("capture", hidden.id) {
+                    CourseSlotCard(
+                        course = hidden,
+                        style = style,
+                        geometry = layout,
+                        hasMultipleCourses = true,
+                        conflictCourseCount = renderData.conflictCount,
+                        isCurrentWeekCourse = true,
+                        isDragging = false,
+                        isHoliday = isHoliday && hidden.id !in holidayExemptCourseIds,
+                        isCourseCancelled = hidden.id in holidayCancelledCourseIds,
+                        isWorkSwap = isWorkSwap,
+                        touchState = touchState,
+                        revealModifier = Modifier,
+                        onClick = NoOpClick,
+                        onLongPressStart = NoOpLongPress,
+                        captureOnly = true,
+                        // 副本只出像素：zIndex 压底，否则会抢走上层卡的点击
+                        zIndex = -1f,
                     )
-                    if (layout != null) {
-                        CourseSlotCard(
-                            course = hidden,
-                            style = style,
-                            topDp = layout.topDp,
-                            customCardHeightDp = layout.heightDp,
-                            hasMultipleCourses = true,
-                            conflictCourseCount = renderData.conflictCount,
-                            isCurrentWeekCourse = true,
-                            isDragging = false,
-                            isHoliday = isHoliday && hidden.id !in holidayExemptCourseIds,
-                            isCourseCancelled = hidden.id in holidayCancelledCourseIds,
-                            isWorkSwap = isWorkSwap,
-                            touchState = touchState,
-                            revealModifier = Modifier,
-                            onClick = {},
-                            onLongPressStart = { _, _, _, _ -> },
-                            captureOnly = true,
-                            zIndex = -1f,
-                        )
-                    }
-                } else {
-                    courseSegments(
-                        hidden, showBreakDividers, morningSections, morningSections + afternoonSections,
-                    ).forEach { (segmentStart, _) ->
-                        CourseSlotCard(
-                            course = hidden,
-                            style = style,
-                            topDp = grid.sectionTop[segmentStart] ?: 0f,
-                            customCardHeightDp = null,
-                            hasMultipleCourses = true,
-                            conflictCourseCount = renderData.conflictCount,
-                            isCurrentWeekCourse = true,
-                            isDragging = false,
-                            isHoliday = isHoliday && hidden.id !in holidayExemptCourseIds,
-                            isCourseCancelled = hidden.id in holidayCancelledCourseIds,
-                            isWorkSwap = isWorkSwap,
-                            touchState = touchState,
-                            revealModifier = Modifier,
-                            onClick = {},
-                            onLongPressStart = { _, _, _, _ -> },
-                            captureOnly = true,
-                            // 副本只出像素：zIndex 压底，否则会抢走上层卡的点击
-                            zIndex = -1f,
-                        )
-                    }
                 }
             }
         }
@@ -663,85 +624,59 @@ private fun CourseCardsLayer(
                 epoch = currentWeek,
                 state = isCurrentWeekCourse,
             )
-            val revealModifier = when {
-                cardReveal.isAnimating -> Modifier.scheduleRevealLayer(cardReveal)
-                stateReveal.isAnimating -> Modifier.scheduleRevealLayer(stateReveal)
-                else -> Modifier
+            val cardRevealAnimating = cardReveal.isAnimating
+            val stateRevealAnimating = stateReveal.isAnimating
+            // 显隐层 Modifier 按动画状态复用：卡片参数不变时才能跳过重组
+            val revealModifier = remember(
+                cardReveal,
+                cardRevealAnimating,
+                stateReveal,
+                stateRevealAnimating,
+            ) {
+                when {
+                    cardRevealAnimating -> Modifier.scheduleRevealLayer(cardReveal)
+                    stateRevealAnimating -> Modifier.scheduleRevealLayer(stateReveal)
+                    else -> Modifier
+                }
             }
             val isDragging = course.id in expandedCourseIds ||
-                    ((course.id to currentWeek) in draggingCourseSlots && isCurrentWeekCourse)
+                ((course.id to currentWeek) in draggingCourseSlots && isCurrentWeekCourse)
             val cardHoliday = isHoliday && course.id !in holidayExemptCourseIds
             val isCancelled = course.id in holidayCancelledCourseIds
-            val openDetail = { anchor: Rect ->
-                onPendingChange(-1, -1)
-                onCourseClick(course, anchor)
-            }
-            val longPress = { left: Float, top: Float, width: Float, height: Float ->
-                if (isCurrentWeekCourse) {
-                    onCourseLongPress(course, left, top, width, height, currentWeek)
+            // 回调按课程记忆：本层因叠压/拖拽重组时，未变的卡仍可跳过
+            val openDetail = remember(course, onCourseClick, onPendingChange) {
+                { anchor: Rect ->
+                    onPendingChange(-1, -1)
+                    onCourseClick(course, anchor)
                 }
             }
-            // 同一张课的各分段共用一个叠压序：它们本来就该在同一层
-            val rank = layerRank(course)
-
-            if (course.hasValidCustomTime()) {
-                val layout = computeCustomTimeLayout(
-                    customStart = course.customStartTime,
-                    customEnd = course.customEndTime,
-                    morningSections = morningSections,
-                    afternoonSections = afternoonSections,
-                    eveningSections = eveningSections,
-                    cardHeightPerSection = style.cardHeightPerSection,
-                    sectionTimes = sectionTimes,
-                    grid = grid,
-                )
-                if (layout != null) {
-                    CourseSlotCard(
-                        course = course,
-                        style = style,
-                        topDp = layout.topDp,
-                        customCardHeightDp = layout.heightDp,
-                        hasMultipleCourses = renderData.hasHiddenCourses,
-                        conflictCourseCount = renderData.conflictCount,
-                        isCurrentWeekCourse = isCurrentWeekCourse,
-                        isDragging = isDragging,
-                        isHoliday = cardHoliday,
-                        isCourseCancelled = isCancelled,
-                        isWorkSwap = isWorkSwap,
-                        touchState = touchState,
-                        revealModifier = revealModifier,
-                        onClick = openDetail,
-                        onLongPressStart = longPress,
-                        zIndex = rank.toFloat(),
-                    )
-                }
-            } else {
-                renderData.segments.forEachIndexed { index, (segmentStart, segmentEnd) ->
-                    key(segmentStart, segmentEnd) {
-                        // 分段副本要带 course 本身，改颜色/名称后才会刷新
-                        val displayCourse = remember(course, segmentStart, segmentEnd) {
-                            course.copy(startSection = segmentStart, endSection = segmentEnd)
-                        }
-                        CourseSlotCard(
-                            course = displayCourse,
-                            style = style,
-                            topDp = grid.sectionTop[segmentStart] ?: 0f,
-                            customCardHeightDp = null,
-                            hasMultipleCourses = index == 0 && renderData.hasHiddenCourses,
-                            conflictCourseCount = if (index == 0) renderData.conflictCount else 0,
-                            isCurrentWeekCourse = isCurrentWeekCourse,
-                            isDragging = isDragging,
-                            isHoliday = cardHoliday,
-                            isCourseCancelled = isCancelled,
-                            isWorkSwap = isWorkSwap,
-                            touchState = touchState,
-                            revealModifier = revealModifier,
-                            onClick = openDetail,
-                            onLongPressStart = longPress,
-                            zIndex = rank.toFloat(),
-                        )
+            val longPress = remember(course, currentWeek, isCurrentWeekCourse, onCourseLongPress) {
+                { left: Float, top: Float, width: Float, height: Float ->
+                    if (isCurrentWeekCourse) {
+                        onCourseLongPress(course, left, top, width, height, currentWeek)
                     }
                 }
+            }
+            val layout = cardLayouts[course.id]
+            if (layout != null) {
+                // 同一张课的各分段共用一个叠压序：它们本来就该在同一层
+                CourseSlotCard(
+                    course = course,
+                    style = style,
+                    geometry = layout,
+                    hasMultipleCourses = renderData.hasHiddenCourses,
+                    conflictCourseCount = renderData.conflictCount,
+                    isCurrentWeekCourse = isCurrentWeekCourse,
+                    isDragging = isDragging,
+                    isHoliday = cardHoliday,
+                    isCourseCancelled = isCancelled,
+                    isWorkSwap = isWorkSwap,
+                    touchState = touchState,
+                    revealModifier = revealModifier,
+                    onClick = openDetail,
+                    onLongPressStart = longPress,
+                    zIndex = layerRank(course).toFloat(),
+                )
             }
         }
     }
@@ -751,8 +686,7 @@ private fun CourseCardsLayer(
 private fun CourseSlotCard(
     course: Course,
     style: ColumnCardStyle,
-    topDp: Float,
-    customCardHeightDp: Float?,
+    geometry: CustomTimeLayout,
     hasMultipleCourses: Boolean,
     conflictCourseCount: Int,
     isCurrentWeekCourse: Boolean,
@@ -761,21 +695,22 @@ private fun CourseSlotCard(
     isCourseCancelled: Boolean,
     isWorkSwap: Boolean,
     touchState: ScheduleTouchState?,
-    revealModifier: Modifier,
+    @Suppress("ModifierParameter") revealModifier: Modifier,
     onClick: (Rect) -> Unit,
     onLongPressStart: (Float, Float, Float, Float) -> Unit,
-    /** 只为逐卡截图存在的副本：画出来但不可见，也不吃点击。 */
     captureOnly: Boolean = false,
-    /** 本列叠压序（见 CourseCardsLayer 的 layerRank）：本周压非本周，开始越早越在上 */
     zIndex: Float = 0f,
 ) {
-    CourseCard(
-        modifier = Modifier
-            .offset(y = topDp.dp)
+    // 位置/层序/副本透明按几何记忆：Modifier 结构相等，卡片参数不变时可跳过重组
+    val slotModifier = remember(geometry.topDp, zIndex, captureOnly) {
+        Modifier
+            .offset(y = geometry.topDp.dp)
             .zIndex(zIndex)
-            .then(revealModifier)
             // 画在代表卡下面，视觉上完全不可见，但逐卡录制能拿到这张课自己的像素
-            .then(if (captureOnly) Modifier.alpha(0.002f) else Modifier),
+            .then(if (captureOnly) Modifier.alpha(0.002f) else Modifier)
+    }
+    CourseCard(
+        modifier = slotModifier.then(revealModifier),
         course = course,
         isDark = style.isDark,
         isCurrentWeek = isCurrentWeekCourse,
@@ -789,7 +724,7 @@ private fun CourseSlotCard(
         cardSurfaceAlpha = style.cardSurfaceAlpha,
         solidBackingColor = style.solidBackingColor,
         cardHeightPerSection = style.cardHeightPerSection,
-        customCardHeightDp = customCardHeightDp,
+        customCardHeightDp = geometry.heightDp,
         cardCornerRadius = style.cardCornerRadius,
         isTablet = style.isTablet,
         cardContentAlignment = style.cardContentAlignment,
@@ -800,9 +735,91 @@ private fun CourseSlotCard(
         isDragging = isDragging,
         // 能拖的只有本周真卡：截图副本要出像素，非本周卡没有落点（拖了也只是吞掉手势）
         touchState = if (captureOnly || !isCurrentWeekCourse) null else touchState,
-        onClick = if (captureOnly) ({}) else onClick,
-        onLongPressStart = if (captureOnly) { _, _, _, _ -> } else onLongPressStart,
+        onClick = if (captureOnly) NoOpClick else onClick,
+        onLongPressStart = if (captureOnly) NoOpLongPress else onLongPressStart,
     )
+}
+
+// ── 列几何与分组（纯函数） ──────────────────────────────────────────────────
+
+/** 节次表 → 每节的起止分钟；缺失或写坏的节次记 (-1, -1)。 */
+private fun parseSectionTimes(
+    sectionTimes: Map<Int, String>,
+    totalSections: Int,
+): List<Pair<Int, Int>> = List(totalSections) { index ->
+    val parts = sectionTimes[index + 1]?.split("-").orEmpty()
+    if (parts.size == 2) {
+        parseClockMinutes(parts[0]) to parseClockMinutes(parts[1])
+    } else {
+        -1 to -1
+    }
+}
+
+/** 普通课按节次范围占格；自定义时间课按时间区间反查覆盖的节次。 */
+private fun computeOccupiedSections(
+    courses: List<Course>,
+    parsedSectionTimes: List<Pair<Int, Int>>,
+): Set<Int> = buildSet {
+    courses.forEach { course ->
+        if (!course.hasValidCustomTime()) {
+            for (section in course.startSection..course.endSection) add(section)
+            return@forEach
+        }
+        val start = parseClockMinutes(course.customStartTime)
+        val end = parseClockMinutes(course.customEndTime)
+        if (start < 0 || end < 0 || start == end) return@forEach
+        parsedSectionTimes.forEachIndexed { index, time ->
+            val [sectionStart, sectionEnd] = time
+            if (sectionStart >= 0 && sectionEnd >= 0 && start < sectionEnd && end > sectionStart) {
+                add(index + 1)
+            }
+        }
+        // 跨午夜（end < start）：00:00 之前的节次仍属于这门课
+        if (end < start) {
+            parsedSectionTimes.forEachIndexed { index, time ->
+                if (time.first >= start) add(index + 1)
+            }
+        }
+    }
+}
+
+/** 日程占住的节次：按分钟区间与节次区间求交。 */
+private fun computeAgendaSections(
+    agenda: List<AgendaItem>,
+    parsedSectionTimes: List<Pair<Int, Int>>,
+): Set<Int> = buildSet {
+    agenda.forEach { item ->
+        val range = item.minuteRange() ?: return@forEach
+        addAll(sectionsOverlapping(range.first, range.second, parsedSectionTimes))
+    }
+}
+
+/** [start, end) 这一分钟区间压到了哪些节次（半开区间，首尾相接不算占用）。 */
+private fun sectionsOverlapping(
+    start: Int,
+    end: Int,
+    parsedSectionTimes: List<Pair<Int, Int>>,
+): Set<Int> = buildSet {
+    parsedSectionTimes.forEachIndexed { index, time ->
+        val [sectionStart, sectionEnd] = time
+        if (sectionStart >= 0 && sectionEnd >= 0 && start < sectionEnd && end > sectionStart) {
+            add(index + 1)
+        }
+    }
+}
+
+/** 节次 → y 反查：落在哪一节，空白缝里返回 -1。 */
+private fun sectionAt(
+    y: Float,
+    sectionTopPx: FloatArray,
+    perSectionPx: Float,
+    totalSections: Int,
+): Int {
+    for (section in 1..totalSections) {
+        val top = sectionTopPx[section]
+        if (y >= top && y < top + perSectionPx) return section
+    }
+    return -1
 }
 
 /**
@@ -819,71 +836,241 @@ private fun buildCourseRenderData(
     courses: List<Course>,
     currentWeek: Int,
     cancelledIds: Set<String>,
-    showBreakDividers: Boolean,
-    morningSections: Int,
-    dinnerBreak: Int,
     sectionTimes: Map<Int, String>,
 ): List<CourseRenderData> {
-    val displayed = mutableListOf<Course>()
-    val hiddenKeys = HashSet<String>()
-    val hiddenBySlot = HashMap<String, List<Course>>()
-    val conflictCounts = HashMap<String, Int>()
-
-    courses.groupBy { courseSlotKey(it, sectionTimes) }.forEach { (slotKey, slotCourses) ->
-        val (currentWeekCourses, otherCourses) = slotCourses.partition { it.isActiveInWeek(currentWeek) }
-        if (currentWeekCourses.isNotEmpty()) {
-            // 露出的那张 = 这一摞的顶层（见 pickCardRepresentative）：课表里看到的就是摊开后最前面那张
-            val representative = pickCardRepresentative(
-                currentWeekCourses, currentWeek, cancelledIds, sectionTimes,
-            )
-            val hidden = currentWeekCourses.filter { it.id != representative.id }
-            displayed.add(representative)
-            if (hidden.isNotEmpty() || otherCourses.isNotEmpty()) hiddenKeys.add(slotKey)
-            conflictCounts[slotKey] = currentWeekCourses.size
-            // 只给「本周被折叠」的课补录制副本：它们此刻就在屏幕上这一格里，
-            // 位置和样式都对；别的周的课本来就不在这屏，补了也只会挪到看不见的地方。
-            hiddenBySlot[slotKey] = hidden
-        } else {
-            val representative = pickNonCurrentWeekCourse(otherCourses, currentWeek) ?: return@forEach
-            displayed.add(representative)
-            if (otherCourses.size > 1) hiddenKeys.add(slotKey)
+    val result = mutableListOf<CourseRenderData>()
+    courses
+        .map { courseSlotKey(it, sectionTimes) to it }
+        .groupBy({ it.first }, { it.second })
+        .forEach { [slotKey, slotCourses] ->
+            val [currentWeekCourses, otherCourses] = slotCourses.partition { it.isActiveInWeek(currentWeek) }
+            if (currentWeekCourses.isNotEmpty()) {
+                // 露出的那张 = 这一摞的顶层（见 pickCardRepresentative）：课表里看到的就是摊开后最前面那张
+                val representative = pickCardRepresentative(
+                    currentWeekCourses, currentWeek, cancelledIds, sectionTimes,
+                )
+                val hidden = currentWeekCourses.filter { it.id != representative.id }
+                result.add(
+                    CourseRenderData(
+                        course = representative,
+                        isCurrentWeekCourse = true,
+                        hasHiddenCourses = hidden.isNotEmpty() || otherCourses.isNotEmpty(),
+                        // 同格本周课程数（含被折叠的）：>=2 即真冲突
+                        conflictCount = currentWeekCourses.size,
+                        // 只给「本周被折叠」的课补录制副本：它们此刻就在屏幕上这一格里，
+                        // 位置和样式都对；别的周的课本来就不在这屏，补了也只会挪到看不见的地方。
+                        hiddenCourses = hidden,
+                    )
+                )
+            } else {
+                val representative = pickNonCurrentWeekCourse(otherCourses, currentWeek) ?: return@forEach
+                result.add(
+                    CourseRenderData(
+                        course = representative,
+                        isCurrentWeekCourse = false,
+                        hasHiddenCourses = otherCourses.size > 1,
+                        conflictCount = 0,
+                    )
+                )
+            }
         }
-    }
-
-    return displayed
-        .map { course ->
-            val slotKey = courseSlotKey(course, sectionTimes)
-            CourseRenderData(
-                course = course,
-                isCurrentWeekCourse = course.isActiveInWeek(currentWeek),
-                hasHiddenCourses = slotKey in hiddenKeys,
-                conflictCount = conflictCounts[slotKey] ?: 0,
-                segments = courseSegments(course, showBreakDividers, morningSections, dinnerBreak),
-                hiddenCourses = hiddenBySlot[slotKey].orEmpty(),
-            )
-        }
-        .sortedWith(cardLayerComparatorBy { it.course.cardLayerItem(currentWeek, sectionTimes) })
+    return result.sortedWith(cardLayerComparatorBy { it.course.cardLayerItem(currentWeek, sectionTimes) })
 }
 
-/** 一节多段的课按午休/晚休切开，与网格分段绘制同一口径。 */
-private fun courseSegments(
-    course: Course,
-    showBreakDividers: Boolean,
+/**
+ * 本列所有卡（可见卡 + 折叠录制副本）的纵向几何表：按课程 id 索引。
+ * 自定义时间课按分钟→y 插值（课间贴顶用同一份一行高），节次课按网格几何整卡连续绘制。
+ */
+private fun buildCardLayouts(
+    renderDataList: List<CourseRenderData>,
     morningSections: Int,
-    dinnerBreak: Int,
-): List<Pair<Int, Int>> {
-    if (!showBreakDividers) return listOf(course.startSection to course.endSection)
-    return buildList {
-        var start = course.startSection
-        while (start <= course.endSection) {
-            var end = course.endSection
-            if (morningSections in start until end) end = morningSections
-            if (dinnerBreak in start until end) end = dinnerBreak
-            add(start to end)
-            start = end + 1
+    afternoonSections: Int,
+    eveningSections: Int,
+    cardHeightPerSection: Float,
+    sectionTimes: Map<Int, String>,
+    grid: SpecialGridLayout,
+    oneLineHeightDp: Float,
+): Map<String, CustomTimeLayout> {
+    val layouts = HashMap<String, CustomTimeLayout>()
+    fun putLayout(course: Course) {
+        if (course.hasValidCustomTime()) {
+            val layout = computeCustomTimeLayout(
+                customStart = course.customStartTime,
+                customEnd = course.customEndTime,
+                morningSections = morningSections,
+                afternoonSections = afternoonSections,
+                eveningSections = eveningSections,
+                cardHeightPerSection = cardHeightPerSection,
+                sectionTimes = sectionTimes,
+                grid = grid,
+                oneLineHeightDp = oneLineHeightDp,
+            )
+            if (layout != null) layouts[course.id] = layout
+        } else {
+            layouts[course.id] = CustomTimeLayout(
+                topDp = grid.sectionTop[course.startSection] ?: 0f,
+                heightDp = sectionSpanHeightDp(
+                    grid, course.startSection, course.endSection, cardHeightPerSection,
+                ),
+            )
         }
     }
+    renderDataList.forEach { renderData ->
+        putLayout(renderData.course)
+        renderData.hiddenCourses.forEach(::putLayout)
+    }
+    return layouts
 }
+
+/** 节次课的整卡视觉高度：按网格节次顶差值算，跨午休/晚休时把分界缝与虚拟行高一并计入。 */
+private fun sectionSpanHeightDp(
+    grid: SpecialGridLayout,
+    startSection: Int,
+    endSection: Int,
+    cardHeightPerSection: Float,
+): Float {
+    val top = grid.sectionTop[startSection] ?: 0f
+    val bottom = (grid.sectionTop[endSection] ?: top) + cardHeightPerSection
+    return (bottom - top).coerceAtLeast(cardHeightPerSection)
+}
+
+/** 自定义时间课在列内的纵向区间（dp）：`topDp to heightDp` */
+internal fun customTimeVerticalSpanDp(
+    startMinute: Int,
+    endMinute: Int,
+    totalSections: Int,
+    sectionTimes: Map<Int, String>,
+    sectionTopDp: Map<Int, Float>,
+    cardHeightPerSection: Float,
+    columnBottomDp: Float,
+    virtualRows: List<VirtualGridRow> = emptyList(),
+): Pair<Float, Float>? {
+    if (startMinute < 0 || endMinute < 0 || startMinute == endMinute) return null
+
+    // 分钟→y 锚点 = 节次起止 + 虚拟行起止，分段线性插值。
+    // 休段/越界段在虚拟行内按真实时长展开；没有虚拟行的空隙也按时间线性，
+    // 与调课落点的 y→分钟 反查（gridMinuteAt）保持同一口径。
+    val anchors = buildList {
+        for (section in 1..totalSections) {
+            val parts = sectionTimes[section]?.split("-").orEmpty()
+            if (parts.size != 2) continue
+            val sectionStart = parseClockMinutes(parts[0])
+            val sectionEnd = parseClockMinutes(parts[1])
+            if (sectionStart < 0 || sectionEnd < 0) continue
+            val top = sectionTopDp[section] ?: 0f
+            add(sectionStart to top)
+            add(sectionEnd to top + cardHeightPerSection)
+        }
+        virtualRows.forEach { row ->
+            add(row.startMinute to row.top)
+            add(row.endMinute to row.top + row.height)
+        }
+    }.sortedBy { it.first }.fold(mutableListOf<Pair<Int, Float>>()) { unique, anchor ->
+        // 连续节次 end == 下节 start、虚拟行边界 == 节次边界：去重避免零宽插值区间
+        if (unique.isNotEmpty() && unique.last().first == anchor.first) {
+            unique[unique.lastIndex] = anchor
+        } else {
+            unique.add(anchor)
+        }
+        unique
+    }
+    if (anchors.isEmpty()) return null
+
+    fun timeToY(minutes: Int): Float {
+        if (minutes <= anchors.first().first) return anchors.first().second.coerceIn(0f, columnBottomDp)
+        if (minutes >= anchors.last().first) return columnBottomDp
+        for (i in 1..anchors.lastIndex) {
+            if (minutes <= anchors[i].first) {
+                val a0 = anchors[i - 1]
+                val a1 = anchors[i]
+                val span = a1.first - a0.first
+                val t = if (span > 0) (minutes - a0.first).toFloat() / span else 0f
+                return (a0.second + (a1.second - a0.second) * t).coerceIn(0f, columnBottomDp)
+            }
+        }
+        return columnBottomDp
+    }
+
+    val top = timeToY(startMinute)
+    // 跨午夜（结束早于开始，或落点越过 24 点）：当天没有「次日」格，画到列底
+    val bottom = if (endMinute < startMinute || endMinute >= 24 * 60) {
+        columnBottomDp
+    } else {
+        timeToY(endMinute)
+    }
+    return top to (bottom - top).coerceAtLeast(0f)
+}
+
+/**
+ * 课程整段落在普通课间（非午/晚休分界）时，返回下一节的顶部 y；否则 null。
+ * 课间两节在网格上紧贴（无缝），分钟→Y 会塌成零高，故贴下一节顶、按一行课名最小高显示。
+ */
+private fun normalBreakSnapTopDp(
+    startMinute: Int,
+    endMinute: Int,
+    totalSections: Int,
+    morningSections: Int,
+    afternoonSections: Int,
+    sectionTimes: Map<Int, String>,
+    grid: SpecialGridLayout,
+): Float? {
+    if (endMinute <= startMinute) return null
+    val lunchAfter = morningSections
+    val dinnerAfter = morningSections + afternoonSections
+    for (section in 1 until totalSections) {
+        // 午/晚休分界交给虚拟行，不在这里贴顶
+        if (section == lunchAfter || section == dinnerAfter) continue
+        val gapStart = sectionEndMinute(sectionTimes, section) ?: continue
+        val gapEnd = sectionStartMinute(sectionTimes, section + 1) ?: continue
+        if (gapEnd <= gapStart) continue
+        if (startMinute >= gapStart && endMinute <= gapEnd) {
+            return grid.sectionTop[section + 1]
+        }
+    }
+    return null
+}
+
+/** 自定义时间课按时间比例插值定位；跨午/晚休用统一分钟→Y，超范围钳到列顶/底。 */
+private fun computeCustomTimeLayout(
+    customStart: String?,
+    customEnd: String?,
+    morningSections: Int,
+    afternoonSections: Int,
+    eveningSections: Int,
+    cardHeightPerSection: Float,
+    sectionTimes: Map<Int, String>,
+    grid: SpecialGridLayout,
+    /** 课间贴顶卡的高度：课程卡传实测「一行课名」高，日程默认沿用最小卡高。 */
+    oneLineHeightDp: Float = MIN_CARD_HEIGHT_DP,
+): CustomTimeLayout? {
+    val start = parseClockMinutes(customStart)
+    val end = parseClockMinutes(customEnd)
+    if (start < 0 || end < 0) return null
+    // 整段落进普通课间（午/晚休除外）：课间在网格上没有厚度，贴下一节顶显示，高度只留一行课名
+    val breakTop = normalBreakSnapTopDp(
+        startMinute = start,
+        endMinute = end,
+        totalSections = morningSections + afternoonSections + eveningSections,
+        morningSections = morningSections,
+        afternoonSections = afternoonSections,
+        sectionTimes = sectionTimes,
+        grid = grid,
+    )
+    if (breakTop != null) return CustomTimeLayout(breakTop, oneLineHeightDp)
+    val span = customTimeVerticalSpanDp(
+        startMinute = start,
+        endMinute = end,
+        totalSections = morningSections + afternoonSections + eveningSections,
+        sectionTimes = sectionTimes,
+        sectionTopDp = grid.sectionTop,
+        cardHeightPerSection = cardHeightPerSection,
+        columnBottomDp = grid.totalHeight,
+        virtualRows = grid.virtualRows,
+    ) ?: return null
+    return CustomTimeLayout(span.first, span.second)
+}
+
+// ── 加号卡与玻璃面板 ────────────────────────────────────────────────────────
 
 /** 加号卡：网格空槽与时间轴空白点击共用同一张，外观只在这里改。 */
 @Composable
@@ -891,7 +1078,7 @@ internal fun PendingAddCard(
     isDark: Boolean,
     cardCornerRadius: Float,
     softGlassSurface: SoftGlassSurface? = null,
-    modifier: Modifier = Modifier,
+    @Suppress("ModifierParameter") modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val pendingColor =
@@ -979,6 +1166,7 @@ private fun AddIcon() {
 }
 
 /** 带柔光玻璃的面板 modifier；没有采样源或平台不支持时返回 null，调用方退回纯色。 */
+@Suppress("ModifierFactoryExtensionFunction")
 @Composable
 internal fun rememberPanelGlassModifier(
     softGlassSurface: SoftGlassSurface?,
@@ -998,98 +1186,11 @@ internal fun rememberPanelGlassModifier(
     }
 }
 
-/**
- * 槽位键：网格与时间轴共用的「同一张牌」判据 —— **起止分钟完全重合**才算同一格。
- *
- * 自定义时间与节次课只要起止一致就同键（导入常带真实时间，手动的走节次表，
- * 两者视觉上完全叠住时必须合并出角标）；只相交不重合的不算，各画各的卡。
- * 时间解析不出来时退回起止节次，宁可少合并也不要合并错。
- */
+// ── 特殊横带 ────────────────────────────────────────────────────────────────
+
+/** 槽位键：网格与时间轴共用的「同一张牌」判据 —— **起止分钟完全重合**才算同一格。 */
 internal fun courseSlotKey(course: Course, sectionTimes: Map<Int, String>): String =
     CourseTimeResolver.spanKey(course, sectionTimes)
-
-private data class CustomTimeLayout(val topDp: Float, val heightDp: Float)
-
-/** 自定义时间课在列内的纵向区间（dp）：`topDp to heightDp` */
-internal fun customTimeVerticalSpanDp(
-    startMinute: Int,
-    endMinute: Int,
-    totalSections: Int,
-    sectionTimes: Map<Int, String>,
-    sectionTopDp: Map<Int, Float>,
-    cardHeightPerSection: Float,
-    columnBottomDp: Float,
-): Pair<Float, Float>? {
-    if (startMinute < 0 || endMinute < 0 || startMinute == endMinute) return null
-    data class SectionInfo(val start: Int, val end: Int, val index: Int)
-
-    val sections = buildList {
-        for (section in 1..totalSections) {
-            val parts = sectionTimes[section]?.split("-").orEmpty()
-            if (parts.size != 2) continue
-            val sectionStart = parseClockMinutes(parts[0])
-            val sectionEnd = parseClockMinutes(parts[1])
-            if (sectionStart >= 0 && sectionEnd >= 0) {
-                add(SectionInfo(sectionStart, sectionEnd, section))
-            }
-        }
-    }
-    if (sections.isEmpty()) return null
-
-    fun timeToY(minutes: Int): Float {
-        for (info in sections) {
-            if (minutes <= info.end) {
-                val fraction = if (info.end > info.start) {
-                    ((minutes - info.start).toFloat() / (info.end - info.start)).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                return (sectionTopDp[info.index] ?: 0f) + cardHeightPerSection * fraction
-            }
-        }
-        return columnBottomDp
-    }
-
-    fun timeToYClamped(minutes: Int): Float {
-        if (minutes <= sections.first().start) return 0f
-        return timeToY(minutes).coerceIn(0f, columnBottomDp)
-    }
-
-    val top = timeToYClamped(startMinute)
-    // 跨午夜（结束早于开始，或落点越过 24 点）：当天没有「次日」格，画到列底
-    val bottom = if (endMinute < startMinute || endMinute >= 24 * 60) {
-        columnBottomDp
-    } else {
-        timeToYClamped(endMinute)
-    }
-    return top to (bottom - top).coerceAtLeast(0f)
-}
-
-/** 自定义时间课按时间比例插值定位；跨午/晚休用统一分钟→Y，超范围钳到列顶/底。 */
-private fun computeCustomTimeLayout(
-    customStart: String?,
-    customEnd: String?,
-    morningSections: Int,
-    afternoonSections: Int,
-    eveningSections: Int,
-    cardHeightPerSection: Float,
-    sectionTimes: Map<Int, String>,
-    grid: SpecialGridLayout,
-): CustomTimeLayout? {
-    val start = parseClockMinutes(customStart)
-    val end = parseClockMinutes(customEnd)
-    if (start < 0 || end < 0) return null
-    val span = customTimeVerticalSpanDp(
-        startMinute = start,
-        endMinute = end,
-        totalSections = morningSections + afternoonSections + eveningSections,
-        sectionTimes = sectionTimes,
-        sectionTopDp = grid.sectionTop,
-        cardHeightPerSection = cardHeightPerSection,
-        columnBottomDp = grid.totalHeight,
-    ) ?: return null
-    return CustomTimeLayout(span.first, span.second)
-}
 
 /** 当前时刻是否落在 [startTime]~[endTime] 内；自带 30 秒节拍，只让横带重组。 */
 @Composable
@@ -1101,12 +1202,8 @@ internal fun rememberIsOngoing(startTime: String, endTime: String): Boolean {
             val nowMinutes = now.hour * 60 + now.minute
             val start = parseClockMinutes(startTime)
             val end = parseClockMinutes(endTime)
-            ongoing = if (start >= 0 && end >= 0) {
-                CourseTimeSpan.isActiveAt(start, end, nowMinutes)
-            } else {
-                false
-            }
-            delay(30_000L)
+            ongoing = start >= 0 && end >= 0 && CourseTimeSpan.isActiveAt(start, end, nowMinutes)
+            delay(30_000L.milliseconds)
         }
     }
     return ongoing
@@ -1244,28 +1341,30 @@ private fun SpecialBandBody(
         modifier = Modifier.fillMaxSize(),
         content = {
             drawn.forEach { segment ->
-                val item = segment.item ?: return@forEach
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        // 首/尾卡外侧 +2，与内侧相邻间距 4dp 均衡
-                        .padding(
-                            start = if (segment.startIndex == 0) 4.dp else 2.dp,
-                            end = if (segment.endIndex == dayCount - 1) 4.dp else 2.dp,
-                            top = 4.dp,
-                            bottom = 4.dp,
+                val item = segment.item
+                if (item != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            // 首/尾卡外侧 +2，与内侧相邻间距 4dp 均衡
+                            .padding(
+                                start = if (segment.startIndex == 0) 4.dp else 2.dp,
+                                end = if (segment.endIndex == dayCount - 1) 4.dp else 2.dp,
+                                top = 4.dp,
+                                bottom = 4.dp,
+                            )
+                            .clip(itemShape)
+                            .background(itemBackground),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = item.name.ifBlank { SchedStr.unnamed() },
+                            style = NexioTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
+                            color = itemTextColor,
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
                         )
-                        .clip(itemShape)
-                        .background(itemBackground),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = item.name.ifBlank { SchedStr.unnamed() },
-                        style = NexioTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
-                        color = itemTextColor,
-                        maxLines = 2,
-                        textAlign = TextAlign.Center,
-                    )
+                    }
                 }
             }
         },
@@ -1309,15 +1408,17 @@ fun SpecialBandClickLayer(
         modifier = Modifier.fillMaxSize(),
         content = {
             filled.forEach { segment ->
-                val item = segment.item ?: return@forEach
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onItemClick(item) }
-                )
+                val item = segment.item
+                if (item != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onItemClick(item) }
+                    )
+                }
             }
             blankDays.forEach { index ->
                 val day = dayRange[index]

@@ -93,3 +93,9 @@ actual fun showToast(message: String, longDuration: Boolean) {
 }
 
 private const val TAG = "Toast"
+
+actual fun decodeBytesWithCharset(bytes: ByteArray, charset: String): String =
+    runCatching { String(bytes, charset(charset)) }.getOrElse { bytes.decodeToString() }
+
+actual fun encodeStringWithCharset(text: String, charset: String): ByteArray =
+    runCatching { text.toByteArray(charset(charset)) }.getOrElse { text.encodeToByteArray() }

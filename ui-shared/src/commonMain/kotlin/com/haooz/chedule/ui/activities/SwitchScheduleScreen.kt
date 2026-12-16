@@ -303,7 +303,7 @@ fun SwitchScheduleScreen(
         }
     }
     var scheduleSummaries by remember {
-        mutableStateOf<MutableMap<String, String>>(
+        mutableStateOf(
             initialScheduleSummaries?.toMutableMap() ?: mutableMapOf()
         )
     }

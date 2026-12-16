@@ -47,23 +47,24 @@ import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.UpdateController
 import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.todayLocalDate
+import com.haooz.chedule.ui.activities.classschedule.CourseCardInnerInset
+import com.haooz.chedule.ui.activities.classschedule.DropMaskBox
+import com.haooz.chedule.ui.activities.classschedule.MinuteDragTarget
 import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.classschedule.TimelineDragProbe
-import com.haooz.chedule.ui.activities.classschedule.CourseCardInnerInset
-import com.haooz.chedule.ui.activities.classschedule.DropMaskBox
+import com.haooz.chedule.ui.activities.classschedule.VirtualRowKind
 import com.haooz.chedule.ui.activities.classschedule.customTimeVerticalSpanDp
-import com.haooz.chedule.ui.activities.classschedule.MinuteDragTarget
 import com.haooz.chedule.ui.activities.classschedule.minuteAtSectionFraction
 import com.haooz.chedule.ui.activities.classschedule.minuteText
-import com.haooz.chedule.ui.activities.classschedule.sectionAtMinute
 import com.haooz.chedule.ui.activities.classschedule.sectionEndMinute
-import com.haooz.chedule.ui.activities.classschedule.sectionFractionAtMinute
 import com.haooz.chedule.ui.activities.classschedule.sectionForDropMinute
+import com.haooz.chedule.ui.activities.classschedule.sectionFractionAtMinute
 import com.haooz.chedule.ui.activities.classschedule.sectionStartMinute
 import com.haooz.chedule.ui.activities.classschedule.snapToFiveMinutes
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
 import com.haooz.chedule.ui.components.PageSwitchState
+import com.haooz.chedule.ui.components.SETTINGS_BUTTON_SOURCE_ID
 import com.haooz.chedule.ui.components.SharedFileIntent
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.screens.CourseExpandRequest
@@ -71,10 +72,7 @@ import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.HostNavigationState
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.TodayViewMode
-import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.captureScreenWithNativeChrome
-import com.haooz.nexioui.motion.freezeSource
-import com.haooz.nexioui.motion.recordShaped
 import com.haooz.chedule.ui.utils.loadScheduleViewMode
 import com.haooz.chedule.ui.utils.loadTodayViewMode
 import com.haooz.chedule.ui.utils.saveScheduleViewMode
@@ -84,10 +82,14 @@ import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.ShiftViewModel
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
+import com.haooz.nexioui.motion.MorphSourceExclusions
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.freezeSource
+import com.haooz.nexioui.motion.recordShaped
 import com.haooz.nexioui.overscroll.OverScrollState
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.softglass.backdrop.GlassBackdrop
@@ -107,6 +109,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -326,10 +329,10 @@ class CourseScheduleAppState {
     var settingsMorphActive by mutableStateOf(false)
     /** 底栏设置圆钮在根坐标系的矩形，morph 起点。 */
     var settingsButtonRect by mutableStateOf<Rect?>(null)
-    /** 是否已放行播放展开动画（先上屏卡态，再藏源钮拍背景快照）。 */
+    /** 是否已放行播放展开动画（先上屏卡态，再排除源钮拍背景快照）。 */
     var settingsMorphStarted by mutableStateOf(false)
-    /** 形变期间藏掉底栏设置圆钮，背景快照里才不会留下它。 */
-    var settingsButtonHidden by mutableStateOf(false)
+    /** 主界面形变源排除集合（设置圆钮等），由根节点提供给 LocalMorphSourceExclusions。 */
+    val morphSourceExclusions = MorphSourceExclusions()
     /** 拍卡片快照期间冻结设置圆钮按压态，让快照拍静止按钮（图标大小与末帧真实按钮一致）。 */
     var settingsPressFrozen by mutableStateOf(false)
     /** 设置圆钮的卡片快照（从整屏录制里裁出圆钮那一块）。 */
@@ -645,7 +648,7 @@ class CourseScheduleAppState {
         val refW = AppearanceStore.getOffsetRefW()
         val refH = AppearanceStore.getOffsetRefH()
         // 有参考尺寸且与当前屏不一致时重映射；旧数据 ref=0 时原样加载
-        val (mappedOffset, mappedScale) =
+        val [mappedOffset, mappedScale] =
             if (refW > 0f && refH > 0f && (refW != curW || refH != curH)) {
                 remapWallpaperForScreen(comb.offset, comb.scale, comb.bitmap, refW, refH, curW, curH)
             } else {
@@ -1345,7 +1348,7 @@ class CourseScheduleAppState {
         val geom = gridGeometry ?: return null
         if (geom.sectionHeightPx <= 0f) return null
         if (geom.dayBounds.isEmpty()) return null
-        val day = geom.dayBounds.entries.firstOrNull { (columnDay, bounds) ->
+        val day = geom.dayBounds.entries.firstOrNull { [columnDay, bounds] ->
             // 教学周重组的休课日列永远渲染为空，落进去的课在本页与今日页都不可见，直接拦掉
             columnDay !in geom.blockedColumns &&
                     bounds.size >= 2 && centerX >= bounds[0] && centerX <= bounds[1]
@@ -1485,7 +1488,7 @@ class CourseScheduleAppState {
             draggedCardSize.y / 2f - with(densityProvider) { CourseCardInnerInset.toPx() }
         // 列判定与格子落点同口径：休课日列渲染为空，落进去等于课消失，直接不给落点
         val columnDay = geom.dayBounds.entries
-            .firstOrNull { (columnDay, b) ->
+            .firstOrNull { [columnDay, b] ->
                 columnDay !in geom.blockedColumns &&
                     b.size >= 3 && centerX >= b[0] && centerX <= b[1]
             }?.key
@@ -1498,7 +1501,7 @@ class CourseScheduleAppState {
             setMinuteDragTarget(null)
             return
         }
-        val (dataDay, dataWeek) = dataPositionForColumn(columnDay)
+        val [dataDay, dataWeek] = dataPositionForColumn(columnDay)
         setMinuteDragTarget(
             MinuteDragTarget(
                 columnDay = columnDay,
@@ -1510,40 +1513,78 @@ class CourseScheduleAppState {
         )
     }
 
-    /** 网格纵坐标 → 分钟：节内线性，空隙归后一节首（与 [sectionAtMinute] 同口径），晚于末节贴末节末。 */
+    /** 网格纵坐标 → 分钟：节内与虚拟行内线性，空隙按时间线性还原（与卡片绘制同口径）。 */
     private fun gridMinuteAt(geom: ScheduleGridGeometry, columnDay: Int, rootY: Float): Int? {
         val bounds = geom.dayBounds[columnDay] ?: return null
         if (bounds.size < 3 || geom.sectionHeightPx <= 0f) return null
         val localY = rootY - bounds[2]
         // 顶边跑到网格上方（拖到表头/导航栏）：不给落点，松手吸回原位
         if (localY < 0f) return null
+        // 虚拟行（表前-/午休/晚休/表后+）没有节次号，只有自定义时间课会走到这条分钟路径
+        for ((_, startMinute, endMinute, top, height) in geom.virtualRows) {
+            val top = with(densityProvider) { top.dp.toPx() }
+            val height = with(densityProvider) { height.dp.toPx() }
+            if (height > 0f && localY >= top && localY < top + height) {
+                val fraction = (localY - top) / height
+                return startMinute +
+                    ((endMinute - startMinute) * fraction).roundToInt()
+            }
+        }
         val divider = dividerPxFor(geom)
         var fallback: Int? = null
+        var prevEnd: Int? = null
+        var prevBottom = 0f
         for (section in 1..totalSections) {
             val start = sectionStartMinute(configuredSectionTimes, section) ?: continue
             val end = sectionEndMinute(configuredSectionTimes, section) ?: continue
             val top = sectionTopPx(geom, section, divider)
             if (localY <= top + geom.sectionHeightPx) {
+                // 上一节末到本节首的空隙（分界缝）：按时间线性，自定义课能落进还没有课的休段
+                val pe = prevEnd
+                if (pe != null && localY < top && top > prevBottom && start > pe) {
+                    val fraction = ((localY - prevBottom) / (top - prevBottom)).coerceIn(0f, 1f)
+                    return pe + ((start - pe) * fraction).roundToInt()
+                }
                 val fraction = ((localY - top) / geom.sectionHeightPx).coerceIn(0f, 1f)
                 return minuteAtSectionFraction(start, end, fraction)
             }
             fallback = end
+            prevEnd = end
+            prevBottom = top + geom.sectionHeightPx
         }
-        return fallback
+        // 拖到表后虚拟行下沿之外：贴行尾，不跳回末节末
+        val afterRow = geom.virtualRows.firstOrNull { it.kind == VirtualRowKind.AFTER }
+        return afterRow?.endMinute ?: fallback
     }
 
-    /** 分钟 → 网格内纵向位置：与卡片绘制同一口径（节内线性，超出末节贴到底）。 */
+    /** 分钟 → 网格内纵向位置：与卡片绘制同一口径（节内/虚拟行内线性，空隙按时间线性）。 */
     private fun gridYForMinute(geom: ScheduleGridGeometry, minute: Int): Float {
+        for ((_, startMinute, endMinute, top, height) in geom.virtualRows) {
+            if (height > 0f && minute >= startMinute && minute <= endMinute) {
+                val span = endMinute - startMinute
+                val fraction = if (span > 0) (minute - startMinute).toFloat() / span else 0f
+                return with(densityProvider) { (top + height * fraction).dp.toPx() }
+            }
+        }
         val divider = dividerPxFor(geom)
         var fallback = 0f
+        var prevEnd: Int? = null
+        var prevBottom = 0f
         for (section in 1..totalSections) {
             val start = sectionStartMinute(configuredSectionTimes, section) ?: continue
             val end = sectionEndMinute(configuredSectionTimes, section) ?: continue
             val top = sectionTopPx(geom, section, divider)
             if (minute <= end) {
+                val pe = prevEnd
+                if (pe != null && minute < start && top > prevBottom) {
+                    val fraction = (minute - pe).toFloat() / (start - pe)
+                    return prevBottom + (top - prevBottom) * fraction
+                }
                 return top + geom.sectionHeightPx * sectionFractionAtMinute(start, end, minute)
             }
             fallback = top + geom.sectionHeightPx
+            prevEnd = end
+            prevBottom = fallback
         }
         return fallback
     }
@@ -1624,6 +1665,7 @@ class CourseScheduleAppState {
             sectionTopDp = geom.sectionTopDp,
             cardHeightPerSection = with(density) { geom.sectionHeightPx.toDp().value },
             columnBottomDp = geom.contentBottomDp,
+            virtualRows = geom.virtualRows,
         ) ?: return null
         val top = bounds[2] + with(density) { span.first.dp.toPx() } + inset
         val height = (with(density) { span.second.dp.toPx() } - inset * 2f).coerceAtLeast(0f)
@@ -1849,7 +1891,7 @@ class CourseScheduleAppState {
      * 设置页 morph：卡片 → 全屏的展开流程。
      *
      * 1. 拍圆钮自己的录制层当卡片快照（按钮外的页面底色不进快照）；
-     * 2. 藏掉圆钮后再录一帧，得到不含源钮的整屏背景快照；
+     * 2. 排除圆钮后再录一帧，得到不含源钮（但保留外圈阴影）的整屏背景快照；
      * 3. 浮层先停在起点卡态，两帧后放行，背景同步缩小 + 模糊。
      */
     fun openSettingsMorph() {
@@ -1874,13 +1916,16 @@ class CourseScheduleAppState {
             runCatching { retainedMorphLayer.toImageBitmap() }.getOrNull()
                 ?.let { card.frozen = it }
             settingsCardSnapshot = card
-            // 浮层先按起点卡态上屏，替身卡接住圆钮位置后才藏源钮，看不出闪
+            // 浮层先按起点卡态上屏，替身卡接住圆钮位置后再排除源钮，看不出闪
             settingsMorphActive = true
-            settingsButtonHidden = true
-            // 藏源钮后再录背景，快照里不会留下它
-            prepareMainContentLayer()
-            val background = TransitionLayerSnapshot(screenGraphicsLayer)
-            background.freezeSource()
+            // 排除源钮后再录背景，快照里不会留下它；取消时 finally 也会恢复源钮绘制
+            val background = try {
+                morphSourceExclusions.excludeSources(setOf(SETTINGS_BUTTON_SOURCE_ID))
+                prepareMainContentLayer()
+                TransitionLayerSnapshot(screenGraphicsLayer).also { it.freezeSource() }
+            } finally {
+                morphSourceExclusions.restoreSources()
+            }
             settingsBackgroundSnapshot = background
             settingsBackgroundScale.snapTo(1f)
             settingsPageBlurRadius.snapTo(0f)
@@ -1903,8 +1948,6 @@ class CourseScheduleAppState {
         }
     }
 
-    // 顶栏「课表外观」与长按按钮共用；所有入口都直接调这个，延迟统一在这里
-    // （见 CUSTOMIZE_ENTRY_DELAY_MS），调用点不要再各自加 delay。
     val enterCustomizePage: () -> Unit = {
         FeatureLog.t("课表外观", "enter")
         coroutineScope.launch {
@@ -1941,14 +1984,10 @@ class CourseScheduleAppState {
             showCustomizePage = true
             isWindowCutoutActive = true
             pendingEnterCutout = true
-            // 快照盖住开洞过渡，与主内容缩放同步后淡出
             customizeCoverActive = true
             customizeCoverScale.snapTo(1f)
             customizeCoverAlpha.snapTo(1f)
-            // 丢弃未落盘的主题预览
             pendingScheduleThemeMode = null
-            // 快照的缩小/淡出动画**不在这里启动**：与主内容 cutoutMainScale 一起由
-            // `LaunchedEffect(isWindowCutoutActive)` 驱动，保证两者同帧起跑
             originalCombinationIndex = 0
             originalWallpaperBitmap = wallpaperBitmap
             originalWallpaperOffset = wallpaperOffset
@@ -2065,14 +2104,9 @@ class CourseScheduleAppState {
             switchPreparingLayer = true
             switchMainLayerJob = coroutineScope.launch {
                 prepareMainContentLayer()
-                // 截的是**课程表页面**这一屏（此刻切换页还没上屏，画面就是主界面）。
-                // 与课表外观页 `captureMainContentBitmap(includeNativeChrome = true)` 同一个函数：
-                // 从 window 渲染整屏，原生 UITabBar / 导航栏都在里面。
-                // Android/桌面恒为 null → morph 仍用 Compose 图层（零回归）。
                 val staleShot = mainScreenShot
                 mainScreenShot = runCatching { captureScreenWithNativeChrome() }.getOrNull()
                 recycleSnapshot(staleShot)
-                // 截图完成后再上屏，保证 overlay 第一帧就有主内容图
                 showSwitchSchedule = true
             }
         }

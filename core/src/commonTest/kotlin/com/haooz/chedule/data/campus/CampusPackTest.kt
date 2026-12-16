@@ -1,0 +1,774 @@
+package com.haooz.chedule.data.campus
+
+import com.haooz.chedule.data.InMemoryAppFile
+import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.platform.AppFiles
+import com.haooz.chedule.data.platform.HttpResult
+import com.haooz.chedule.data.platform.HttpService
+import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.storage.InMemoryKeyValueStore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+
+class CampusPackTest {
+    private val encodeParamExpr =
+        """fn(plain, key) { let shift = int(((len(plain) + 2) / 3 * 6) % len(key)); let digits = join(map(range(len(plain)), fn(i) { padStart(str((charCodeAt(plain, i) + charCodeAt(key, i % len(key)) + shift) % 1000), 3, "0") }), ""); join(map(chunk(digits, 9), fn(piece) { takeLast(padStart(base36(piece), 6, "0"), 6) }), "") }"""
+    private val encodeParam2Expr =
+        """fn(plain) { let h = md5(plain); let filtered = join(map(range(len(h)), fn(i) { (i == 2 || i == 9 || i == 16 || i == 24) ? "" : charAt(h, i) }), ""); md5(filtered) }"""
+
+    private val catalogueJson = """
+        {"protocol_version":2,"packs":[
+          {"id":"demo","name":{"zh-CN":"示例教务","en":"Demo"},"description":"直连","version":"2.0.0",
+           "maintainer":"Nexio","capabilities":[{"id":"timetable","title":{"zh-CN":"学期课表"}}],
+           "path":"packs/demo.json"},
+          {"id":"bad","name":"越界","version":"2.0.0","capabilities":[{"id":"timetable"}],
+           "path":"../evil.json"},
+          {"id":"nofile","name":"缺路径","version":"2.0.0","capabilities":[{"id":"timetable"}]}
+        ]}
+    """.trimIndent()
+
+    private val packJson: String
+        get() = """
+        {"protocol_version":2,"id":"demo","name":{"zh-CN":"示例教务","en":"Demo"},"version":"2.0.0",
+         "maintainer":"Nexio",
+         "fields":[
+           {"key":"baseUrl","kind":"url","label":{"zh-CN":"教务地址"}},
+           {"key":"userId","label":{"zh-CN":"学号"}},
+           {"key":"key","kind":"secret","label":{"zh-CN":"密钥"}}
+         ],
+         "defs":{"encodeParam":${jsonString(encodeParamExpr)},"encodeParam2":${jsonString(encodeParam2Expr)}},
+         "capabilities":[
+           {"id":"timetable","kind":"timetable","title":{"zh-CN":"学期课表"},"action":{"zh-CN":"同步课表"},
+            "request":{"method":"GET","url":"trim(baseUrl) + \"/plan\"",
+              "body":{"uid":"trim(userId)","week":"week != null ? str(week) : \"\""}},
+            "probe":true,"totalWeeks":"int(body[\"total\"])","weekNumber":"int(body[\"week\"])",
+            "term":"str(body[\"term\"])","maxSections":"int(body[\"maxjc\"])",
+            "days":["mon","tue"],
+            "row":{"name":"trim(str(row[\"n\"]))","code":"trim(str(row[\"c\"]))","group":"str(row[\"g\"])",
+              "teacher":"str(row[\"t\"])","room":"str(row[\"r\"])",
+              "sections":"sections(str(row[\"jcdm\"]), str(row[\"jcxx\"]))","note":"str(row[\"bz\"])"}},
+           {"id":"grades","kind":"records","title":{"zh-CN":"学期成绩"},"action":{"zh-CN":"查询成绩"},
+            "request":{"method":"GET","url":"trim(baseUrl) + \"/grades\"","body":{"uid":"trim(userId)"}},
+            "rows":"largestRows(body)","title":"pick(row, [\"kcmc\"])",
+            "columns":[{"label":{"zh-CN":"成绩"},"expr":"pick(row, [\"cj\"])"}]}
+         ]}
+        """.trimIndent()
+
+    private fun jsonString(text: String): String = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+    @Test
+    fun catalogueSkipsInvalidPacksAndRejectsFutureProtocol() {
+        val catalogue = CampusPackParser.parseCatalogue(catalogueJson)
+        assertEquals(2, catalogue.protocolVersion)
+        assertEquals(listOf("demo"), catalogue.packs.map { it.id })
+        val summary = catalogue.packs.single()
+        assertEquals("示例教务", summary.name.resolve("zh-CN"))
+        assertEquals("Demo", summary.name.resolve("en"))
+        assertEquals(listOf("timetable"), summary.capabilities.map { it.id })
+
+        val future = CampusPackParser.parseCatalogue("""{"protocol_version":9,"packs":[]}""")
+        assertTrue(future.packs.isEmpty())
+    }
+
+    @Test
+    fun packParserValidatesFieldsExpressionsAndCapabilities() {
+        val pack = CampusPackParser.parsePack(packJson)
+        assertEquals("demo", pack.id)
+        assertEquals(listOf("baseUrl", "userId", "key"), pack.fields.map { it.key })
+        assertEquals(CampusFieldKind.SECRET, pack.fields.last().kind)
+        assertNotNull(pack.timetableCapability())
+        assertEquals(listOf("timetable", "grades"), pack.capabilities.map { it.id })
+        assertEquals("查询成绩", pack.recordsCapabilities().single().action.resolve("zh-CN"))
+
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(packJson.replace("\"id\":\"demo\"", "\"id\":\"../x\""))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(packJson.replace("\"protocol_version\":2", "\"protocol_version\":9"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(packJson.replace("\"kind\":\"records\"", "\"kind\":\"weird\""))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(packJson.replace("\"totalWeeks\":\"int(body[\\\"total\\\"])\"", "\"totalWeeks\":\"\""))
+        }
+    }
+
+    @Test
+    fun expressionsComputeBasicsAndGuardAgainstRunawayLoops() {
+        fun eval(src: String) = CampusExpr.parse(src).eval(emptyMap())
+        assertEquals(7L, eval("1 + 2 * 3"))
+        assertEquals("ab-3", eval("let a = \"ab\"; a + \"-\" + str(3)"))
+        assertEquals(listOf(1L, 4L, 9L), eval("map(range(1, 4), fn(x) { x * x })"))
+        assertEquals("000a", eval("padStart(base36(\"10\"), 4, \"0\")"))
+        assertEquals(2L, eval("3 > 2 ? 2 : 0"))
+        assertEquals("a,b", eval("join([\"a\", \"b\"], \",\")"))
+        assertEquals("d41d8cd98f00b204e9800998ecf8427e", eval("md5(\"\")"))
+        assertEquals(true, eval("has([1, 3, 5], 3)"))
+        assertEquals(false, eval("has([1, 3], 2)"))
+        assertEquals(20L, eval("max(12, 20)"))
+        assertEquals(5L, eval("min(5, 9)"))
+        assertEquals(listOf(1L, 2L, 3L), eval("weekRanges(\"1-3周\")"))
+        assertEquals(listOf(1L, 3L, 5L), eval("weekRanges(\"1-5周(单)\")"))
+        assertEquals(listOf(2L, 4L), eval("weekRanges(\"1-4（双）\")"))
+        assertEquals(listOf(1L, 2L, 4L), eval("weekRanges(\"1-2,4（周）\")"))
+        assertEquals(emptyList<Long>(), eval("weekRanges(\"待定\")"))
+        assertEquals(listOf(1L, 4L), eval("sections(\"1,4\", \"\")"))
+        assertEquals(listOf(3L, 5L), eval("sections(\"\", \"3-5\")"))
+        assertNull(eval("sections(\"x\", \"\")"))
+        assertEquals(2L, eval("indexOf(\"abcd\", \"c\")"))
+        assertEquals(-1L, eval("indexOf(\"abcd\", \"z\")"))
+        assertEquals("a-b-c", eval("regexReplace(\"a12b3c\", \"\\\\d+\", \"-\")"))
+        val grid = eval("map(htmlGrid(\"<table><tr><td rowspan=2>A</td><td>B</td></tr><tr><td>C</td></tr></table>\"), fn(c) { c['row'] + ':' + c['col'] + ':' + c['text'] })")
+        assertEquals(listOf("0:0:A", "0:1:B", "1:1:C"), grid)
+        assertFailsWith<CampusEvalException> { eval("range(1000000)") }
+        assertFailsWith<CampusEvalException> { CampusExpr.parse("1 +") }
+    }
+
+    @Test
+    fun kingosoftCodecExpressionsMatchPr119Vector() {
+        val pack = CampusPackParser.parsePack(packJson)
+        val plain = "userid=demo&usertype=STU&week=2"
+        val param = CampusExpr.parse("encodeParam(\"$plain\", \"test-key\")").eval(emptyMap(), pack.defs)
+        val param2 = CampusExpr.parse("encodeParam2(\"$plain\")").eval(emptyMap(), pack.defs)
+        assertEquals("3w1jje3u7tsh2prvg33icsak2prw7g3x8r3k3sgylg36f8lk2l0du23mh8fu000049", param)
+        assertEquals("b1ed72579c1aeb42f564550e655fe84d", param2)
+    }
+
+    private class FakeHttp(private val handler: (method: String, url: String, body: String?) -> String) : HttpService {
+        val requests = mutableListOf<Triple<String, String, String?>>()
+
+        override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+            respond("GET", url, null)
+
+        override suspend fun post(
+            url: String, body: String, contentType: String, headers: Map<String, String>,
+        ): HttpResult = respond("POST", url, body)
+
+        override suspend fun request(
+            method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>,
+        ): HttpResult = respond(method, url, body)
+
+        private fun respond(method: String, url: String, body: String?): HttpResult {
+            synchronized(requests) { requests += Triple(method, url, body) }
+            val text = handler(method, url, body)
+            return if (text == "404") HttpResult(404, ByteArray(0)) else HttpResult(200, text.encodeToByteArray())
+        }
+    }
+
+    @Test
+    fun repositoryDownloadsToLocalCacheThenAppReadsIt() = runTest {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        val base = "https://packs.example/campus-packs"
+        val http = FakeHttp { _, url, _ ->
+            when (url) {
+                "$base/index.json" -> catalogueJson
+                "$base/packs/demo.json" -> packJson
+                else -> "404"
+            }
+        }
+        val repository = CampusPackRepository(remotes = listOf(base), http = http)
+        assertNull(repository.cachedCatalogue())
+
+        val catalogue = repository.refreshCatalogue()
+        assertEquals("demo", catalogue.packs.single().id)
+        assertEquals(1, repository.cachedCatalogue()?.packs?.size)
+
+        assertNull(repository.installedPack("demo"))
+        val downloaded = repository.downloadPack(catalogue.packs.single())
+        assertEquals("demo", downloaded.id)
+        assertTrue(CampusPackRepository.packFile("demo").exists())
+
+        // 重新建一个仓库实例（不联网）也能从本地读到已下载的包
+        val local = CampusPackRepository(remotes = listOf("https://offline.example"), http = FakeHttp { _, _, _ -> "404" })
+        assertEquals("demo", local.installedPack("demo")?.id)
+        assertEquals(listOf("demo"), local.installedPacks().map { it.id })
+
+        val pack = local.installedPack("demo")!!
+        val saved = CampusPackStore.resolve(pack, emptyMap(), mapOf("baseUrl" to "https://jw.example/", "userId" to "2024001", "key" to "k"))
+        assertEquals("https://jw.example/", saved["baseUrl"])
+        CampusPackStore.save("demo", saved)
+        // 密钥留空沿用已保存值，其余字段更新
+        val updated = CampusPackStore.resolve(pack, CampusPackStore.get("demo"), mapOf("baseUrl" to "https://jw.example", "userId" to "2024002", "key" to ""))
+        assertEquals("k", updated["key"])
+        assertEquals("2024002", updated["userId"])
+
+        local.uninstall("demo")
+        assertNull(local.installedPack("demo"))
+        assertTrue(CampusPackStore.get("demo").isEmpty())
+    }
+
+    @Test
+    fun configValidationRequiresFieldsAndValidUrl() {
+        val pack = CampusPackParser.parsePack(packJson)
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackStore.resolve(pack, emptyMap(), mapOf("baseUrl" to "ftp://jw.example", "userId" to "1", "key" to "k"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackStore.resolve(pack, emptyMap(), mapOf("baseUrl" to "https://jw.example", "userId" to "", "key" to "k"))
+        }
+        assertNotNull(CampusPackStore.resolve(pack, mapOf("key" to "old"), mapOf("baseUrl" to "https://jw.example", "userId" to "1", "key" to "")))
+    }
+
+    @Test
+    fun downloadRejectsMismatchedPackId() = runTest {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        val base = "https://packs.example/campus-packs"
+        val http = FakeHttp { _, url, _ ->
+            if (url == "$base/packs/demo.json") packJson.replace("\"id\":\"demo\"", "\"id\":\"other\"") else "404"
+        }
+        val repository = CampusPackRepository(remotes = listOf(base), http = http)
+        val summary = CampusPackSummary(
+            "demo", CampusLocalizedText(mapOf("zh-CN" to "示例")), CampusLocalizedText(emptyMap()), "2.0.0", "", emptyList(), "packs/demo.json",
+        )
+        assertFailsWith<IllegalStateException> { repository.downloadPack(summary) }
+        assertNull(repository.installedPack("demo"))
+    }
+
+    @Test
+    fun runtimeSyncsTimetableFromDeclarativePack() = runTest {
+        val pack = CampusPackParser.parsePack(packJson)
+        val http = FakeHttp { _, url, _ ->
+            when {
+                url.endsWith("/grades?uid=2024001") ->
+                    """{"data":[{"kcmc":"高等数学","cj":"95","zzz":"x"},{"kcmc":"","cj":"1"}]}"""
+                url.contains("week=1") -> weekJson(week = 1, withSports = false)
+                url.contains("week=2") -> weekJson(week = 2, withSports = true)
+                url.endsWith("/plan") && !url.contains("week=") -> weekJson(week = 0, withSports = false)
+                url.endsWith("week=") -> weekJson(week = 0, withSports = false)
+                else -> "404"
+            }
+        }
+        val runtime = CampusPackRuntime(http)
+        val creds = mapOf("baseUrl" to "https://jw.example", "userId" to "2024001", "key" to "k")
+
+        val manual = Course(
+            id = "manual_1", name = "手工课", classroom = "", teacher = "", dayOfWeek = 3,
+            startSection = 5, endSection = 6, startWeek = 1, endWeek = 16, weekType = 0, colorRes = 1L,
+        )
+        val (first, result) = runtime.syncTimetable(pack, creds, listOf(manual))
+        assertEquals(2, result.totalWeeks)
+        assertEquals("2026-1", result.term)
+        assertEquals(2, result.courseCount)
+        assertEquals(3, first.size)
+        assertTrue(first.any { it.id == "manual_1" })
+
+        val math = first.single { it.name == "高等数学" }
+        assertEquals(1, math.dayOfWeek)
+        assertEquals(1, math.startSection)
+        assertEquals(2, math.endSection)
+        assertEquals("A101", math.classroom)
+        assertEquals("张老师", math.teacher)
+        assertEquals(listOf(1, 2), math.selectedWeeks)
+        assertEquals(1, math.startWeek)
+        assertEquals(2, math.endWeek)
+        assertTrue(math.id.startsWith("cp_demo_"))
+
+        val sports = first.single { it.name == "体育" }
+        assertEquals(2, sports.dayOfWeek)
+        assertEquals(listOf(2), sports.selectedWeeks)
+
+        // 探测一次 + 按周拉取，周次来自包内的表达式
+        val planUrls = http.requests.map { it.second }.filter { it.contains("/plan?") }
+        assertEquals(3, planUrls.size)
+        assertTrue(planUrls.any { it.endsWith("week=1") })
+        assertTrue(planUrls.any { it.endsWith("week=2") })
+        assertTrue(planUrls.any { it.endsWith("week=") })
+
+        // 用户在同步课程上补的备注，下次同步保留
+        val annotated = first.map {
+            if (it.id == math.id) it.copy(note = "带课本", customStartTime = "08:00") else it
+        }
+        val (second, _) = runtime.syncTimetable(pack, creds, annotated)
+        val mathAgain = second.single { it.name == "高等数学" }
+        assertEquals("带课本", mathAgain.note)
+        assertEquals("08:00", mathAgain.customStartTime)
+
+        val records = runtime.loadRecords(pack, pack.recordsCapabilities().single(), creds)
+        assertEquals(listOf(CampusRecord("高等数学", listOf("成绩 95"))), records)
+    }
+
+    private class RecordingHttp(private val handler: (method: String, url: String, body: String?) -> String) : HttpService {
+        val requests = mutableListOf<Triple<String, String, String?>>()
+        val headers = mutableListOf<Map<String, String>>()
+
+        override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+            respond("GET", url, null, headers)
+
+        override suspend fun post(
+            url: String, body: String, contentType: String, headers: Map<String, String>,
+        ): HttpResult = respond("POST", url, body, headers)
+
+        override suspend fun request(
+            method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>,
+        ): HttpResult = respond(method, url, body, headers)
+
+        private fun respond(method: String, url: String, body: String?, headers: Map<String, String>): HttpResult {
+            synchronized(requests) {
+                requests += Triple(method, url, body)
+                this.headers += headers
+            }
+            val text = handler(method, url, body)
+            return if (text == "404") HttpResult(404, ByteArray(0)) else HttpResult(200, text.encodeToByteArray())
+        }
+    }
+
+    private val qiangzhiStylePackJson = """
+        {"protocol_version":2,"id":"qz","name":"强智示例","version":"1.0.0",
+         "fields":[{"key":"baseUrl","kind":"url","label":"接口"},{"key":"xh","label":"学号"},{"key":"pwd","kind":"secret","label":"密码"}],
+         "prepare":[
+           {"request":{"method":"GET","url":"trim(baseUrl)","body":[["method","'authUser'"],["xh","trim(xh)"],["pwd","trim(pwd)"]]},
+            "check":"str(body['token']) != ''","message":"str(body['msg'])",
+            "error":"登录失败","outputs":[["token","str(body['token'])"]]},
+           {"request":{"method":"GET","url":"trim(baseUrl)","headers":{"token":"str(token)"},"body":[["method","'getCurrentTime'"],["currDate","today()"]]},
+            "outputs":[["termId","str(body['xnxqh'])"],["currentWeek","str(body['zc'])"]]}
+         ],
+         "capabilities":[
+           {"id":"timetable","kind":"timetable","title":"课表","action":"同步课表",
+            "request":{"method":"GET","url":"trim(baseUrl)","headers":{"token":"str(token)"},
+              "body":[["method","'getKbcxAzc'"],["xh","trim(xh)"],["xnxqid","str(termId)"],["zc","str(week)"]]},
+            "probe":false,
+            "totalWeeks":"let cw = str(currentWeek); cw == '' ? 2 : (int(cw) > 2 ? int(cw) : 2)",
+            "term":"str(termId)","maxSections":"12","rows":"body",
+            "row":{
+              "day":"let t = trim(str(row['kcsj'])); len(t) >= 5 ? int(substring(t, 0, 1)) : 0",
+              "name":"trim(str(row['kcmc']))","code":"str(row['kcbh'])","group":"''",
+              "teacher":"str(row['jsxm'])","room":"str(row['jsmc'])",
+              "sections":"let t = trim(str(row['kcsj'])); len(t) >= 5 ? [int(substring(t, 1, 3)), int(substring(t, 3, 5))] : null",
+              "note":"''"}},
+           {"id":"grades","kind":"records","title":"成绩","action":"查询成绩",
+            "request":{"method":"GET","url":"trim(baseUrl)","headers":{"token":"str(token)"},"body":[["method","'getCjcx'"]]},
+            "rows":"largestRows(body)","title":"pick(row, ['kcmc'])",
+            "columns":[{"label":"成绩","expr":"pick(row, ['zcj'])"}]}
+         ]}
+    """.trimIndent()
+
+    @Test
+    fun prepareAuthAndFlatRowsSyncLikeQiangzhi() = runTest {
+        val pack = CampusPackParser.parsePack(qiangzhiStylePackJson)
+        assertEquals(2, pack.prepare.size)
+        assertNull(pack.timetableCapability()?.weekNumber)
+        assertNotNull(pack.timetableCapability()?.rows)
+
+        val http = RecordingHttp { _, url, _ ->
+            when {
+                url.contains("method=authUser") -> """{"flag":"1","token":"TK123"}"""
+                url.contains("method=getCurrentTime") -> """{"xnxqh":"2025-2026-1","zc":"3"}"""
+                url.contains("method=getKbcxAzc") && url.contains("zc=1") ->
+                    """[{"kcmc":"数据结构","kcbh":"CS201","jsxm":"王老师","jsmc":"教1-203","kcsj":"50304","sjbz":""}]"""
+                url.contains("method=getKbcxAzc") -> "null"
+                url.contains("method=getCjcx") -> """[{"kcmc":"数据结构","zcj":"92","xf":"4"}]"""
+                else -> "404"
+            }
+        }
+        val runtime = CampusPackRuntime(http)
+        val creds = mapOf("baseUrl" to "https://jw.example/app.do", "xh" to "2024001", "pwd" to "secret")
+
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("2025-2026-1", result.term)
+        assertEquals(3, result.totalWeeks)
+        val course = courses.single()
+        assertEquals("数据结构", course.name)
+        assertEquals(5, course.dayOfWeek)
+        assertEquals(3, course.startSection)
+        assertEquals(4, course.endSection)
+        assertEquals(listOf(1), course.selectedWeeks)
+        assertEquals("教1-203", course.classroom)
+        assertEquals("王老师", course.teacher)
+        assertTrue(course.id.startsWith("cp_qz_"))
+
+        // 预请求顺序 + 后续请求带上 token
+        assertTrue(http.requests[0].second.contains("method=authUser"))
+        assertTrue(http.requests[1].second.contains("method=getCurrentTime"))
+        assertTrue(http.requests[1].second.contains("currDate="))
+        val timetableHeaders = http.requests.indices
+            .filter { http.requests[it].second.contains("method=getKbcxAzc") }
+            .map { http.headers[it]["token"] }
+        assertEquals(listOf("TK123", "TK123", "TK123"), timetableHeaders)
+
+        // 记录能力同样先走预请求取 token
+        val records = runtime.loadRecords(pack, pack.recordsCapabilities().single(), creds)
+        assertEquals(listOf(CampusRecord("数据结构", listOf("成绩 92"))), records)
+        assertEquals("TK123", http.headers.last()["token"])
+    }
+
+    @Test
+    fun prepareCheckFailureSurfacesServerMessage() = runTest {
+        val pack = CampusPackParser.parsePack(qiangzhiStylePackJson)
+        val http = RecordingHttp { _, url, _ ->
+            if (url.contains("method=authUser")) """{"flag":"0","msg":"用户名或密码有误"}""" else "404"
+        }
+        val error = assertFailsWith<IllegalStateException> {
+            CampusPackRuntime(http).syncTimetable(
+                pack, mapOf("baseUrl" to "https://jw.example/app.do", "xh" to "1", "pwd" to "bad"), emptyList(),
+            )
+        }
+        assertEquals("用户名或密码有误", error.message)
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
+    fun flatRowsTimetableRequiresRowDayAndEitherDaysOrRows() {
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(
+                qiangzhiStylePackJson.replace("\"probe\":false,", "\"probe\":false,\"days\":[\"mon\"],")
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(
+                qiangzhiStylePackJson.replace(
+                    "\"day\":\"let t = trim(str(row['kcsj'])); len(t) >= 5 ? int(substring(t, 0, 1)) : 0\",",
+                    "",
+                )
+            )
+        }
+    }
+
+    @Test
+    fun largestRowsPrefersFlatRowsOnTie() {
+        val body = mapOf(
+            "data" to listOf(
+                mapOf(
+                    "jxl" to "一教",
+                    "jsList" to listOf(mapOf("jsmc" to "A101", "jzwmc" to "一教", "yxzws" to "60")),
+                )
+            )
+        )
+        val rows = CampusExpr.parse("largestRows(body)").eval(mapOf("body" to body)) as List<*>
+        assertEquals(1, rows.size)
+        assertEquals("A101", (rows[0] as Map<*, *>)["jsmc"])
+    }
+
+    @Test
+    fun weekRangesSupportsFullWidthAndParity() {
+        assertEquals(listOf(1L, 2L, 3L, 4L), CampusExpr.parse("weekRanges('1-4（周）')").eval(emptyMap()))
+        assertEquals(listOf(1L, 3L, 5L, 2L, 4L, 6L), CampusExpr.parse("weekRanges('1-5单,2-6双')").eval(emptyMap()))
+        assertEquals(5L, CampusExpr.parse("has([1, 3, 5], 3) ? max(3, 5) : min(3, 5)").eval(emptyMap()))
+    }
+
+    @Test
+    fun onceModeTimetableExpandsRowWeeksAndSendsCookie() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"zfstyle","version":"1.0.0",
+             "fields":[{"key":"baseUrl","kind":"url","label":"URL"},{"key":"xh","label":"xh"},{"key":"cookie","kind":"secret","label":"cookie"},{"key":"weeks","label":"weeks","default":"20"}],
+             "defs":{"termName":"'2026-3'"},
+             "prepare":[{"request":{"method":"GET","url":"baseUrl + '/login'"},"outputs":[["sid","pick(body, ['sid'])"]]}],
+             "capabilities":[
+               {"id":"timetable","kind":"timetable","title":{"zh-CN":"课表"},"action":"同步",
+                "request":{"method":"POST","url":"baseUrl + '/kb?su=' + xh","headers":{"Cookie":"trim(cookie)"},"body":{"xnm":"'2026'"}},
+                "once":true,"probe":false,"totalWeeks":"int(weeks)","term":"termName","maxSections":"14",
+                "rows":"largestRows(body)",
+                "row":{"name":"pick(row, ['kcmc'])","code":"pick(row, ['kcbh'])","teacher":"pick(row, ['xm'])",
+                       "room":"pick(row, ['cdmc'])","sections":"sections(pick(row, ['jcs']), '')",
+                       "day":"int(pick(row, ['xqj']))","weeks":"weekRanges(pick(row, ['zcd']))"}}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        assertEquals("课表", pack.timetableCapability()!!.title.resolve("zh-CN"))
+        var kbCalls = 0
+        var kbBody = ""
+        var kbCookie: String? = null
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+                HttpResult(200, """{"rows":[{"kcmc":"高数","d":1}]}""".encodeToByteArray())
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult =
+                HttpResult(200, ByteArray(0))
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                if (url.endsWith("/login")) {
+                    HttpResult(200, """{"sid":"s1"}""".encodeToByteArray(), setCookies = listOf("JSESSIONID=abc; Path=/; HttpOnly", "lang=zh; Expires=Wed, 21 Oct 2026 07:28:00 GMT"))
+                } else {
+                    kbCalls++
+                    kbBody = body.orEmpty()
+                    kbCookie = headers["Cookie"]
+                    HttpResult(200, """{"kbList":[{"kcmc":"操作系统","kcbh":"CS301","xm":"李老师","cdmc":"B-101","xqj":"1","jcs":"1-2","zcd":"1-16(周)"},{"kcmc":"体育","kcbh":"PE100","xm":"赵老师","cdmc":"操场","xqj":"3","jcs":"5-6","zcd":"1-15周(单)"}]}""".encodeToByteArray())
+                }
+        }
+        val creds = mapOf("baseUrl" to "https://jw.example", "xh" to "2024001", "cookie" to "JSESSIONID=ABC", "weeks" to "20")
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        assertEquals(1, kbCalls)
+        assertTrue(kbBody.contains("xnm=2026"))
+        assertEquals("JSESSIONID=ABC", kbCookie)
+        assertEquals(20, result.totalWeeks)
+        val os = courses.single { it.name == "操作系统" }
+        assertEquals((1..16).toList(), os.selectedWeeks)
+        assertEquals(1, os.dayOfWeek)
+        assertEquals(1, os.startSection)
+        assertEquals(2, os.endSection)
+        val pe = courses.single { it.name == "体育" }
+        assertEquals(listOf(1, 3, 5, 7, 9, 11, 13, 15), pe.selectedWeeks)
+        assertEquals(3, pe.dayOfWeek)
+        assertEquals(5, pe.startSection)
+    }
+
+    @Test
+    fun mergeAdjacentJoinsConsecutivePeriods() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"cxstyle","version":"1.0.0",
+             "fields":[{"key":"baseUrl","kind":"url"},{"key":"term","label":"t"}],
+             "capabilities":[
+               {"id":"timetable","kind":"timetable","title":{"zh-CN":"课表"},
+                "request":{"method":"GET","url":"baseUrl + '/kb'"},"once":true,"mergeAdjacent":true,"probe":false,
+                "totalWeeks":"2","term":"'2025-2026-1'","maxSections":"12","rows":"largestRows(body)",
+                "row":{"name":"stripTags(pick(row, ['n']))","code":"pick(row, ['id'])","teacher":"pick(row, ['t'])","room":"pick(row, ['r'])",
+                       "sections":"[int(pick(row, ['p'])), int(pick(row, ['p']))]","day":"int(pick(row, ['d']))","weeks":"weekRanges(pick(row, ['w']))"}},
+               {"id":"grades","kind":"records","title":{"zh-CN":"成绩"},"action":{"zh-CN":"查询"},
+                "request":{"method":"GET","url":"baseUrl + '/grades'"},
+                "rows":"filter(largestRows(body), fn(r) { str(r['term']) == '2025-2026-1' })",
+                "rowTitle":"pick(row, ['n'])","columns":[{"label":{"zh-CN":"成绩"},"expr":"pick(row, ['s'])"}]}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+                HttpResult(200, (if (url.endsWith("/kb"))
+                    """{"data":[{"n":"<font>高数</font>","id":"1","t":"张","r":"A1","d":1,"p":1,"w":"1-2周"},{"n":"高数","id":"1","t":"张","r":"A1","d":1,"p":2,"w":"1-2周"},{"n":"高数","id":"1","t":"张","r":"A1","d":1,"p":5,"w":"1-2周"}]}"""
+                else
+                    """{"data":[{"n":"高数","s":"90","term":"2025-2026-1"},{"n":"旧课","s":"80","term":"2024-2025-2"}]}""").encodeToByteArray())
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult = get(url, headers, 0)
+        }
+        val runtime = CampusPackRuntime(http)
+        val creds = mapOf("baseUrl" to "https://x.edu", "term" to "")
+        val (courses, _) = runtime.syncTimetable(pack, creds, emptyList())
+        assertTrue(courses.any { it.name == "高数" && it.startSection == 1 && it.endSection == 2 }, "merged: ${courses.map { it.name + " " + it.startSection + "-" + it.endSection }}")
+        assertTrue(courses.none { it.name.contains("<") }, "tags stripped")
+        // 第 1-2 节与第 5 节不相邻，不合并
+        assertEquals(2, courses.count { it.name == "高数" })
+        val grades = runtime.loadRecords(pack, pack.recordsCapabilities().first(), creds)
+        assertEquals(listOf("高数"), grades.map { it.title })
+    }
+
+    @Test
+    fun rawHtmlPrepareAndRegexBuiltins() = runTest {
+        assertEquals("202520", CampusExpr.parse("regexFirst('<option value=\"202520\" selected=\"selected\">x</option>', '(?is)<option[^>]*value=\"([^\"]+)\"[^>]*selected')").eval(emptyMap()))
+        assertEquals(listOf("1", "2"), CampusExpr.parse("regexAll('a1b2', '(\\d)')").eval(emptyMap()))
+        assertEquals(listOf("a", "b"), CampusExpr.parse("split('a,b', ',')").eval(emptyMap()))
+        assertEquals(true, CampusExpr.parse("contains('<select id=\"xnxqdm\">', 'xnxqdm')").eval(emptyMap()))
+        val json = """
+            {"protocol_version":2,"id":"rawtest","version":"1.0.0",
+             "fields":[{"key":"baseUrl","kind":"url"}],
+             "prepare":[{"request":{"method":"GET","url":"baseUrl + '/week.page'","raw":true},
+                         "check":"contains(body, 'xnxqdm')","error":"未登录",
+                         "outputs":[["pageTerm","regexFirst(body, '(?is)<option[^>]*value=\"([^\"]+)\"[^>]*selected')"]]}],
+             "capabilities":[
+               {"id":"timetable","kind":"timetable","title":{"zh-CN":"课表"},
+                "request":{"method":"GET","url":"baseUrl + '/kb?term=' + str(pageTerm)"},
+                "once":true,"probe":false,"totalWeeks":"1","term":"str(pageTerm)","maxSections":"12",
+                "rows":"largestRows(body)",
+                "row":{"name":"pick(row, ['n'])","code":"''","sections":"[1, 2]","day":"pick(row, ['d'])","weeks":"[1]"}}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        var kbUrl = ""
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+                HttpResult(200, """<select id="xnxqdm"><option value="202420">旧</option><option value="202520" selected="selected">新</option></select>""".encodeToByteArray())
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult {
+                if (url.contains("/kb")) {
+                    kbUrl = url
+                    return HttpResult(200, """{"rows":[{"n":"高数","d":1}]}""".encodeToByteArray())
+                }
+                return get(url, headers, 0)
+            }
+        }
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"), emptyList())
+        assertEquals("202520", result.term)
+        assertTrue(kbUrl.endsWith("/kb?term=202520"))
+        assertEquals(listOf("高数"), courses.map { it.name })
+    }
+
+    @Test
+    fun objectLiteralsFlatMapAndIndexParam() {
+        val eval = { src: String -> CampusExpr.parse(src).eval(emptyMap()) }
+        assertEquals(mapOf("a" to 1L, "b" to "x"), eval("{ a: 1, 'b': 'x' }"))
+        assertEquals(listOf(10L, 11L, 20L, 21L), eval("flatMap([10, 20], fn(x) { [x, x + 1] })"))
+        assertEquals(listOf(5L, 7L), eval("filter([5, 6, 7], fn(x, i) { i != 1 })"))
+        assertEquals(listOf(mapOf("n" to "a", "i" to 0L), mapOf("n" to "b", "i" to 1L)), eval("[{n: 'a', i: 0}, {n: 'b', i: 1}]"))
+    }
+
+    @Test
+    fun sectionsSupportsDashAndComma() {
+        assertEquals(listOf(1L, 2L), CampusExpr.parse("sections('1,2', '')").eval(emptyMap()))
+        assertEquals(listOf(1L, 2L), CampusExpr.parse("sections('1-2', '')").eval(emptyMap()))
+        assertEquals(listOf(3L, 4L), CampusExpr.parse("sections('', '3-4')").eval(emptyMap()))
+    }
+
+    @Test
+    fun todayBuiltinReturnsIsoDate() {
+        val today = CampusExpr.parse("today()").eval(emptyMap()) as String
+        assertTrue(Regex("""\d{4}-\d{2}-\d{2}""").matches(today))
+    }
+
+    @Test
+    fun recordColumnsExposeSemanticFieldsAndExamSyncMapsToAgenda() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"demo_exam","name":"考试","version":"1","fields":[{"key":"baseUrl","label":"地址"}],
+             "capabilities":[{"id":"exams","kind":"records","title":"考试","request":{"url":"baseUrl + '/exam'"},
+              "rows":"body['rows']","rowTitle":"row['name']",
+              "columns":[
+                {"key":"time","label":{"zh-CN":"时间"},"expr":"row['time']"},
+                {"key":"location","label":{"zh-CN":"地点"},"expr":"row['room']"},
+                {"key":"seat","label":{"zh-CN":"座位号"},"expr":"row['seat']"}
+              ]}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+                HttpResult(200, "".encodeToByteArray())
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, """{"rows":[{"name":"高等数学","time":"2026年1月10日 09:00-11:00","room":"A101","seat":"12"}]}""".encodeToByteArray())
+        }
+        val records = CampusPackRuntime(http).loadRecords(pack, pack.recordsCapabilities().first(), mapOf("baseUrl" to "https://x.edu"))
+        assertEquals("2026年1月10日 09:00-11:00", records.single().fields["time"])
+        assertEquals("A101", records.single().fields["location"])
+        val items = CampusExamSync.toAgendaItems(pack.id, records, now = 123L)
+        val item = items.single()
+        assertEquals("高等数学", item.title)
+        assertEquals("2026-01-10", item.date)
+        assertEquals("09:00", item.startTime)
+        assertEquals("11:00", item.endTime)
+        assertEquals("A101", item.location)
+        assertEquals("12", item.exam?.seat)
+        assertTrue(item.id.startsWith("cp_exam_demo_exam_"))
+        assertEquals("2026-01-05", CampusExamSync.parseExamTime("2026/1/5 9:00")?.date)
+        assertEquals("09:00", CampusExamSync.parseExamTime("2026/1/5 9:00")?.start)
+        assertNull(CampusExamSync.parseExamTime("暂未安排"))
+    }
+
+    @Test
+    fun creditsSummaryReadsFieldsAndFallsBackToDetails() {
+        val records = listOf(
+            CampusRecord("高数", listOf("成绩 95", "学分 4"), fields = mapOf("score" to "95", "credits" to "4")),
+            CampusRecord("英语", listOf("成绩 80", "学分 3"), fields = mapOf("score" to "80", "credits" to "3")),
+            CampusRecord("物理", listOf("成绩 50", "学分 5"), fields = mapOf("score" to "50", "credits" to "5")),
+            CampusRecord("选修", listOf("成绩 合格", "学分 1")),
+        )
+        val summary = CampusCredits.summarize(records)
+        assertEquals(8.0, summary.earned)
+        assertEquals(13.0, summary.total)
+        assertEquals(3, summary.passedCount)
+        assertEquals(1, summary.failedCount)
+        assertEquals("8", CampusCredits.formatCredit(summary.earned))
+    }
+
+    @Test
+    fun gbkHtmlDecodedAndSecondTableSelectedByHtmlGrids() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"gbk_demo","name":"GBK","version":"1","fields":[{"key":"baseUrl","label":"地址"}],
+             "capabilities":[{"id":"grades","kind":"records","title":"成绩","request":{"url":"baseUrl + '/score'","raw":true},
+              "rows":"flatMap(htmlGrids(body), fn(g) { let cells = g['cells']; let h = filter(cells, fn(c) { c['row'] == 0 && contains(c['text'], '课程名称') }); let r = filter(cells, fn(c) { c['row'] == 1 }); len(h) > 0 && len(r) > 0 ? [{ v: r[0]['text'], s: r[1]['text'] }] : [] })",
+              "rowTitle":"row['v']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val html = "<html><head><meta charset=\"gb2312\"></head><body><table><tr><td>布局</td></tr></table><table><tr><td>课程名称</td><td>成绩</td></tr><tr><td>高等数学</td><td>92</td></tr></table></body></html>"
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = HttpResult(200, java.nio.charset.Charset.forName("GBK").let { html.toByteArray(it) })
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, java.nio.charset.Charset.forName("GBK").let { html.toByteArray(it) })
+        }
+        val records = CampusPackRuntime(http).loadRecords(pack, pack.recordsCapabilities().first(), mapOf("baseUrl" to "https://x.edu"))
+        assertEquals(1, records.size)
+        assertEquals("高等数学", records.single().title)
+        assertEquals("92", records.single().fields["score"])
+    }
+
+
+    @Test
+    fun zfCaptchaRecognizesLegacyGifWithEmbeddedModel() {
+        val gif = java.util.Base64.getDecoder().decode(
+            "R0lGODlhSAAbAPcAAAAAAAAAMwAAZgAAmQAAzAAA/wArAAArMwArZgArmQArzAAr/wBVAABVMwBVZgBVmQBVzABV/wCAAACAMwCAZgCAmQCAzACA/wCqAACqMwCqZgCqmQCqzACq/wDVAADVMwDVZgDVmQDVzADV/wD/AAD/MwD/ZgD/mQD/zAD//zMAADMAMzMAZjMAmTMAzDMA/zMrADMrMzMrZjMrmTMrzDMr/zNVADNVMzNVZjNVmTNVzDNV/zOAADOAMzOAZjOAmTOAzDOA/zOqADOqMzOqZjOqmTOqzDOq/zPVADPVMzPVZjPVmTPVzDPV/zP/ADP/MzP/ZjP/mTP/zDP//2YAAGYAM2YAZmYAmWYAzGYA/2YrAGYrM2YrZmYrmWYrzGYr/2ZVAGZVM2ZVZmZVmWZVzGZV/2aAAGaAM2aAZmaAmWaAzGaA/2aqAGaqM2aqZmaqmWaqzGaq/2bVAGbVM2bVZmbVmWbVzGbV/2b/AGb/M2b/Zmb/mWb/zGb//5kAAJkAM5kAZpkAmZkAzJkA/5krAJkrM5krZpkrmZkrzJkr/5lVAJlVM5lVZplVmZlVzJlV/5mAAJmAM5mAZpmAmZmAzJmA/5mqAJmqM5mqZpmqmZmqzJmq/5nVAJnVM5nVZpnVmZnVzJnV/5n/AJn/M5n/Zpn/mZn/zJn//8wAAMwAM8wAZswAmcwAzMwA/8wrAMwrM8wrZswrmcwrzMwr/8xVAMxVM8xVZsxVmcxVzMxV/8yAAMyAM8yAZsyAmcyAzMyA/8yqAMyqM8yqZsyqmcyqzMyq/8zVAMzVM8zVZszVmczVzMzV/8z/AMz/M8z/Zsz/mcz/zMz///8AAP8AM/8AZv8Amf8AzP8A//8rAP8rM/8rZv8rmf8rzP8r//9VAP9VM/9VZv9Vmf9VzP9V//+AAP+AM/+AZv+Amf+AzP+A//+qAP+qM/+qZv+qmf+qzP+q///VAP/VM//VZv/Vmf/VzP/V////AP//M///Zv//mf//zP///wAAAAAAAAAAAAAAACH5BAEAAPwALAAAAABIABsAAAj/AIkpE0hwoMGCCA8qTMhwocOGDZXtm0ixIsUwFjNqpBdNo8ePHmFQJJYJ5D59jQYQOGVyor4WA2LGZNmypgRL+8BQVCbRZMoBHSeKw5mRHkyZMQUE3ddII7CJd2pSopiJGEUIGvVdURkt1b5hA45QTEYRbNiJKQnYqMnWIk+KE7JuJXBgotk4GW/FDMoiJt6JhwaEqrhnooCMREwSG5axnUyxWyEEdTwgasUAACg+TRvUxN2JLyzyoNhkYiGLQXb2pNgL6YAHkSke/XvyitiyMmnvcxfTCEWtMW97dJORmKaKvIPvozxAQVCzNJnKvCM2MNeK+mJeoEg5wMcGSiji/1JdsfVZuzGxTtQr+OTPAZlrI/Xtcuth+e33hc+4RAtFW3YxRtFPg02UnAX7sLGPTIP9RMBSFTE4oEosmSecOm29Vd91E9ETUwSsceUghBVRJhx7oRjFlU4TsYNFTcRYtSFQE+3x0gAITtQaAWlI+Nsm+7TyVUypTUTZKT/pRlEX+0zyEScaohVTgfucE1OO+7AnU3RmYWkdlcmNceU+V7RVkXETgbJceh0BNwCI+yDgGpUTbeXaAEr9dtSUZrqlzBsV2XmncOblt08VHe4Z04MTlbIPC4LG4coo+zTQ5z6aCEiRAIpqAhN9iUa3jxhLFmqZRT9JNtFaGdFhUpQaybfBFiFmqjiAdxkN0dYwVjEDEieXenTOEcxhaWY5FcG6jxke1TJRJR7N0FKhHGrUwkR6VCRPcTIG+1EWFBlSnkyMUhQDRcGAtIGfjHhL0SLeNqORCjU5i2m3FWHibkX57AuSHaohWpNwfR6jES1AsNAWKRoNcxxIxvb5iL8aEUUeW0JkBC5FlloERZ9w5AVSpgZVNdAnAg0zkMoxDpRMysqwrBCvApFs88sHJaPJyjsbhzOvA7VsckAAOw0KPCFET0NUWVBFIEhUTUwgUFVCTElDICItLy9XM0MvL0RURCBIVE1MIDQuMCBUcmFuc2l0aW9uYWwvL0VOIj4NCjxIVE1MPg0KCTxIRUFEPg0KCQk8dGl0bGU+Q2hlY2tDb2RlPC90aXRsZT48bWV0YSBodHRwLWVxdWl2PSJYLVVBLUNvbXBhdGlibGUiIGNvbnRlbnQ9IklFPUVtdWxhdGVJRTciPg0KCQk8bWV0YSBuYW1lPSJHRU5FUkFUT1IiIGNvbnRlbnQ9Ik1pY3Jvc29mdCBWaXN1YWwgU3R1ZGlvIC5ORVQgNy4xIj4NCgkJPG1ldGEgbmFtZT0iQ09ERV9MQU5HVUFHRSIgY29udGVudD0iVmlzdWFsIEJhc2ljIC5ORVQgNy4xIj4NCgkJPG1ldGEgbmFtZT0idnNfZGVmYXVsdENsaWVudFNjcmlwdCIgY29udGVudD0iSmF2YVNjcmlwdCI+DQoJCTxtZXRhIG5hbWU9InZzX3RhcmdldFNjaGVtYSIgY29udGVudD0iaHR0cDovL3NjaGVtYXMubWljcm9zb2Z0LmNvbS9pbnRlbGxpc2Vuc2UvaWU1Ij4NCgk8L0hFQUQ+DQoJPGJvZHkgTVNfUE9TSVRJT05JTkc9IkdyaWRMYXlvdXQiPg0KCQk8Zm9ybSBuYW1lPSJGb3JtMSIgbWV0aG9kPSJwb3N0IiBhY3Rpb249IkNoZWNrQ29kZS5hc3B4IiBpZD0iRm9ybTEiPg0KPGlucHV0IHR5cGU9ImhpZGRlbiIgbmFtZT0iX19WSUVXU1RBVEUiIHZhbHVlPSJkRHd0TmpVME16Y3lNVGsxT3pzK0ZsWE1veFNSS3N1eDJBeVpVaDYzVEFDRFBIOD0iIC8+DQoNCgkJCTxGT05UIGZhY2U9IsvOzOUiPjwvRk9OVD4NCgkJPC9mb3JtPg0KCTwvYm9keT4NCjwvSFRNTD4NCg=="
+        )
+        assertEquals("dv3y", LegacyCaptchaRecognizer.recognize(gif))
+        assertEquals("", LegacyCaptchaRecognizer.recognize(byteArrayOf(1, 2, 3)))
+    }
+
+    @Test
+    fun loginBlockRetriesCaptchaKeepsSessionAndRunsPrepareAndCapability() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"login_demo","name":"登录示例","version":"2.0.0",
+             "fields":[{"key":"baseUrl","label":"地址"},{"key":"username","label":"学号"},{"key":"password","kind":"secret","label":"密码"}],
+             "defs":{"xmParam":"contains(xm, '%') ? xm : urlEncode(xm, 'gbk')"},
+             "login":{"attempts":2,
+              "steps":[
+               {"request":{"method":"GET","url":"trim(baseUrl) + '/default2.aspx'","raw":true,"charset":"utf-8"},
+                "outputs":[["sBase","let m = regexFirst(finalUrl, '^(https?://[^/]+/\\([^)]+\\))', 1); len(m) > 0 ? m : trim(baseUrl)"],["vs","regexFirst(body, 'name=\"__VIEWSTATE\" value=\"([^\"]+)\"', 1)"]]},
+               {"request":{"method":"GET","url":"sBase + '/CheckCode.aspx'","binary":true},
+                "check":"len(body) == 2","outputs":[["code","'abcd'"]]},
+               {"request":{"method":"POST","url":"sBase + '/default2.aspx'","raw":true,"charset":"gbk",
+                "body":{"__VIEWSTATE":"vs","txtUserName":"trim(username)","TextBox2":"trim(password)","txtSecretCode":"code","RadioButtonList1":"'学生'"}},
+                "outputs":[["sBase","let m = regexFirst(finalUrl, '^(https?://[^/]+/\\([^)]+\\))', 1); len(m) > 0 ? m : sBase"]]}
+              ],
+              "success":"(contains(finalUrl, 'xs_main.aspx') || contains(body, 'xs_main.aspx')) && !contains(body, 'txtSecretCode')",
+              "error":"login failed"},
+             "prepare":[{"request":{"method":"GET","url":"sBase + '/xs_main.aspx?xh=' + trim(username)","raw":true},
+               "check":"!contains(body, 'txtSecretCode')",
+               "outputs":[["xm","regexFirst(body, 'xm=([^&\"\\s>]+)', 1)"]]}],
+             "capabilities":[{"id":"grades","kind":"records","title":"成绩",
+               "request":{"method":"GET","url":"sBase + '/grades?xh=' + trim(username) + '&xm=' + xmParam"},
+               "rows":"body['items']","rowTitle":"row['n']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        var loginPageCalls = 0
+        var postCalls = 0
+        val requested = mutableListOf<String>()
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult {
+                requested += "$method $url"
+                when {
+                    url.endsWith("/default2.aspx") && method == "GET" -> {
+                        loginPageCalls++
+                        val token = if (loginPageCalls == 1) "tok1" else "tok2"
+                        val html = "<input type=\"hidden\" name=\"__VIEWSTATE\" value=\"VS$loginPageCalls\" />"
+                        return HttpResult(200, html.encodeToByteArray(), finalUrl = "http://x.edu/($token)/default2.aspx")
+                    }
+                    url.endsWith("/CheckCode.aspx") -> return HttpResult(200, byteArrayOf(1, 2), finalUrl = url)
+                    url.endsWith("/default2.aspx") && method == "POST" -> {
+                        postCalls++
+                        if (postCalls == 1) {
+                            return HttpResult(200, "<input name=\"txtSecretCode\" value=\"\" />".encodeToByteArray(), finalUrl = url)
+                        }
+                        return HttpResult(200, "<html>xs_main.aspx 欢迎</html>".encodeToByteArray(), finalUrl = "http://x.edu/(tok2)/xs_main.aspx?xh=123")
+                    }
+                    url.contains("/xs_main.aspx?xh=") -> {
+                        val html = "<a href=\"xskbcx.aspx?xh=123&xm=%D5%C5%C8%FD&gnmkdm=N121603\">课表</a>"
+                        return HttpResult(200, html.encodeToByteArray(), finalUrl = url)
+                    }
+                    url.contains("/grades?") -> return HttpResult(200, "{\"items\":[{\"n\":\"高数\",\"s\":\"95\"}]}".encodeToByteArray(), finalUrl = url)
+                }
+                error("unexpected request $method $url body=$body")
+            }
+        }
+        val records = CampusPackRuntime(http).loadRecords(
+            pack, pack.recordsCapabilities().first(),
+            mapOf("baseUrl" to "http://x.edu", "username" to "123", "password" to "pw"),
+        )
+        assertEquals(1, records.size)
+        assertEquals("高数", records.single().title)
+        assertEquals("95", records.single().fields["score"])
+        assertEquals(2, loginPageCalls)
+        assertEquals(2, postCalls)
+        assertTrue(requested.any { it.contains("/(tok2)/xs_main.aspx?xh=123") })
+        assertTrue(requested.any { it.contains("/(tok2)/grades?xh=123&xm=%D5%C5%C8%FD") }, requested.joinToString("\n"))
+        assertTrue(requested.any { it.startsWith("POST") && it.contains("/(tok2)/default2.aspx") })
+    }
+
+    private fun weekJson(week: Int, withSports: Boolean): String {
+        val math = """{"n":"高等数学","c":"C1","g":"1班","t":"张老师","r":"A101","jcdm":"1,2","jcxx":"","bz":""}"""
+        val sports = """{"n":"体育","c":"C2","g":"2班","t":"李老师","r":"操场","jcdm":"","jcxx":"3-4","bz":"跑鞋"}"""
+        val mon = """[$math]"""
+        val tue = if (withSports) """[$sports]""" else "[]"
+        return """{"total":2,"week":$week,"term":"2026-1","maxjc":10,"mon":$mon,"tue":$tue}"""
+    }
+}

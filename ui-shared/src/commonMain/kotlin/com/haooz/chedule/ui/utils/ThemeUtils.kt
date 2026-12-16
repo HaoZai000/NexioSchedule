@@ -24,22 +24,16 @@ fun schedulePageBackgroundColor(isDark: Boolean): Color =
     if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.background
     else if (isDark) Color(0xFF000000) else Color(0xFFF7F7F7)
 
-/** 无壁纸时课程卡垫底色的不透明度（浮层与网格卡片共用，保持两者观感一致） */
-private const val COURSE_CARD_BACKING_ALPHA = 0.92f
-
 /**
- * 课程卡片在**无壁纸**时的垫底色：页底色 @COURSE_CARD_BACKING_ALPHA；有壁纸返回 null。
- * 无壁纸时课程色自身只有 0.1~0.4 透明度，不垫一层近不透明的页底色会透出网格线。
+ * 课程卡片在**无壁纸**时的垫底色：页底色实色；有壁纸返回 null
  */
 @Composable
 fun courseCardSolidBacking(isDark: Boolean, hasWallpaper: Boolean): Color? =
-    if (hasWallpaper) null
-    else schedulePageBackgroundColor(isDark).copy(alpha = COURSE_CARD_BACKING_ALPHA)
+    if (hasWallpaper) null else schedulePageBackgroundColor(isDark)
 
 /** 无材质档的卡片垫底色，与 [courseCardSolidBacking] 同值以保证浓淡一致。 */
 @Composable
-fun courseCardNoneTierBacking(isDark: Boolean): Color =
-    schedulePageBackgroundColor(isDark).copy(alpha = COURSE_CARD_BACKING_ALPHA)
+fun courseCardNoneTierBacking(isDark: Boolean): Color = schedulePageBackgroundColor(isDark)
 
 /**
  * 当前作用域生效的深浅色：页面按壁纸强制的口径优先，否则读应用主题 / 系统。

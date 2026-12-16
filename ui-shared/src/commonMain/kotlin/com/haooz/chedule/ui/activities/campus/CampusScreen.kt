@@ -16,10 +16,16 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -32,16 +38,18 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -58,7 +66,13 @@ import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
+import com.haooz.nexioui.motion.ParallelMorphCoordinator
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.freezeSource
+import com.haooz.nexioui.motion.morphSourceExclusion
+import com.haooz.nexioui.motion.rememberMorphSourceExclusions
+import com.haooz.nexioui.motion.rememberParallelMorphCoordinator
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.icon.NexioIcons
@@ -80,10 +94,18 @@ internal enum class CampusService(
     val emptyHint: L10n,
     val emptyTitle: L10n = CampusStr.unavailable,
 ) {
+    /** 学校登录：入口卡单独渲染在服务网格上方，不在网格里重复出现。 */
+    Login(CampusStr.school, NexioIcons.ContactsCircle, CampusStr.loginMethods),
     Exams(CampusStr.exams, CampusIcons.exams, CampusStr.examsHint, CampusStr.empty),
     Grades(CampusStr.grades, CampusIcons.grades, CampusStr.gradesHint),
     Update(CampusStr.update, CampusIcons.update, CampusStr.updateHint),
     Credits(CampusStr.credits, CampusIcons.credits, CampusStr.creditsHint),
+    ;
+
+    companion object {
+        /** 两列网格里的服务卡片。 */
+        val gridEntries = listOf(Exams, Grades, Update, Credits)
+    }
 }
 
 @Composable
@@ -98,16 +120,103 @@ internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
         val layer = rememberGraphicsLayer()
         remember(layer) { CampusSource(service, TransitionLayerSnapshot(layer)) }
     }
-    val selected = pull.selectedService?.let(sources::getValue)
-    NavigationBackHandlerFor(enabled = pull.showingCampus && selected == null, onBackCompleted = onClose, onBackCancelled = {})
-    val pageKey = Triple(exams, pull.selectedService, today)
-    Box(Modifier.fillMaxSize()) {
-        CampusPageTransition(
-            source = selected,
-            pageKey = pageKey,
-            onClosed = { pull.selectedService = null },
-            homeBackground = CampusColors.colorScheme.surface,
-            home = {
+    val morphExclusions = rememberMorphSourceExclusions()
+    val pageLayer = rememberGraphicsLayer()
+    var pageRecordRequest by remember { mutableIntStateOf(0) }
+    val pageLastRecorded = remember { intArrayOf(-1) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    val windowSize = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val blurTarget = with(density) { 12.dp.toPx() }
+
+    /** 录一帧首页并冻结成共享背景快照；排除与恢复在同一个 try/finally 里，取消也会恢复源卡。 */
+    suspend fun capturePageSnapshot(exclude: Set<Any> = emptySet()): TransitionLayerSnapshot? {
+        if (exclude.isNotEmpty()) morphExclusions.excludeSources(exclude)
+        try {
+            pageRecordRequest++
+            while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
+            val snapshot = if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
+                TransitionLayerSnapshot(pageLayer)
+            } else {
+                null
+            }
+            snapshot?.freezeSource()
+            return snapshot
+        } finally {
+            if (exclude.isNotEmpty()) morphExclusions.restoreSources()
+        }
+    }
+
+    // 会话列表由 NexioUI 并行协调器管理；这里同步最上层仍存在的服务给外壳做主题/状态栏判定。
+    val coordinatorHolder = remember { arrayOfNulls<ParallelMorphCoordinator<CampusPagePayload>>(1) }
+    val morph = rememberParallelMorphCoordinator<CampusPagePayload>(
+        captureBackdrop = { exclude -> capturePageSnapshot(exclude) },
+        onSessionRemoved = { _ ->
+            pull.selectedService = coordinatorHolder[0]?.sessions?.lastOrNull()?.payload?.service
+        },
+    )
+    coordinatorHolder[0] = morph
+    val hasSessions = morph.hasSessions
+
+    /** 打开一次服务详情：有未退出的全屏会话时忽略；退出中的旧会话不挡新会话并行。 */
+    fun openService(service: CampusService) {
+        if (morph.hasBlockingSession) return
+        val source = sources.getValue(service)
+        val bounds = source.bounds
+        if (bounds.isEmpty) return
+        morph.open(
+            sourceIds = setOf(source.sourceId()),
+            payload = CampusPagePayload(service, source, bounds),
+        )
+        pull.selectedService = service
+    }
+
+    /** 退出中点击被旧页接住：按共享背景缩放把屏幕坐标换回首页坐标，命中另一入口卡就打开它。 */
+    fun clickBackgroundCardAt(tap: Offset) {
+        if (rootSize.width <= 0 || rootSize.height <= 0) return
+        val scale = morph.backdropScale().coerceIn(0.01f, 1f)
+        val centerX = rootSize.width * 0.5f
+        val centerY = rootSize.height * 0.5f
+        val page = Offset(
+            centerX + (tap.x - centerX) / scale,
+            centerY + (tap.y - centerY) / scale,
+        )
+        if (page.x !in 0f..rootSize.width.toFloat() || page.y !in 0f..rootSize.height.toFloat()) return
+        val hit = CampusService.entries.firstOrNull { service ->
+            val bounds = sources.getValue(service).bounds
+            !bounds.isEmpty && bounds.contains(page)
+        } ?: return
+        openService(hit)
+    }
+
+    val pageKey = Triple(exams, today, windowSize)
+    NavigationBackHandlerFor(
+        enabled = pull.showingCampus && !hasSessions,
+        onBackCompleted = onClose,
+        onBackCancelled = {},
+    )
+    // 首页内容/尺寸变化时更新共享底图（不重播形变）；只在有会话挂起时重录。
+    LaunchedEffect(pageKey) {
+        if (morph.hasSessions) morph.refreshBackdrop()
+    }
+
+    CompositionLocalProvider(LocalMorphSourceExclusions provides morphExclusions) {
+        Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (hasSessions) Modifier.clearAndSetSemantics {} else Modifier)
+                    .drawWithContent {
+                        // 只在被请求时录一帧首页（形变背景用）；共享底图覆盖期间首页整块不画。
+                        if (pageLastRecorded[0] != pageRecordRequest) {
+                            pageLayer.record { this@drawWithContent.drawContent() }
+                            pageLastRecorded[0] = pageRecordRequest
+                            drawLayer(pageLayer)
+                        } else if (morph.backgroundSnapshot == null) {
+                            drawContent()
+                        }
+                    },
+            ) {
                 CampusHomeFrame(pull) {
                     DocumentPageScaffold(
                         title = CampusStr.title(),
@@ -120,23 +229,30 @@ internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
                                 CampusEntries(
                                     exams = exams,
                                     today = today,
-                                    entryModifier = { service -> sources.getValue(service).entryModifier(selected) },
-                                    onOpen = { service ->
-                                        val source = sources.getValue(service)
-                                        if (pull.selectedService == null && !source.bounds.isEmpty) pull.selectedService = service
-                                    },
+                                    entryModifier = { service -> sources.getValue(service).entryModifier() },
+                                    onOpen = { service -> openService(service) },
                                 )
                             }
                         }
                     }
                 }
-            },
-        ) { service, back ->
-            when (service) {
-                CampusService.Exams -> ExamScheduleScreen(viewModel, exams, today, onBack = back)
-                CampusService.Grades, CampusService.Update, CampusService.Credits -> {
-                    DocumentPageScaffold(title = service.title(), onBack = back) { behavior, _ ->
-                        CampusList(behavior) { campusEmptyState(service) }
+            }
+            // 首页共享背景：整页快照缩放，露出部分由镜像补齐；缩放/模糊取所有并行会话聚合值。
+            CampusMorphBackdrop(morph = morph, blurTargetPx = blurTarget)
+            // 服务详情浮层在背景之上：退出中的旧页继续播完，点开的新页在上层并行展开。
+            CampusMorphSessionHost(
+                morph = morph,
+                onClickBackgroundCard = { tap -> clickBackgroundCardAt(tap) },
+            ) { service, back ->
+                when (service) {
+                    CampusService.Login -> CampusLoginScreen(viewModel, onBack = back)
+                    CampusService.Exams -> ExamScheduleScreen(viewModel, exams, today, onBack = back)
+                    CampusService.Grades -> CampusGradesScreen(onBack = back)
+                    CampusService.Credits -> CampusCreditsScreen(onBack = back)
+                    CampusService.Update -> {
+                        DocumentPageScaffold(title = service.title(), onBack = back) { behavior, _ ->
+                            CampusList(behavior) { campusEmptyState(service) }
+                        }
                     }
                 }
             }
@@ -144,13 +260,18 @@ internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
     }
 }
 
-internal fun CampusSource.entryModifier(selected: CampusSource?): Modifier =
-    Modifier.onGloballyPositioned {
-        bounds = Rect(it.positionInRoot(), it.size.toSize())
-    }.drawWithContent {
-        card.layer.record { this@drawWithContent.drawContent() }
-        if (this@entryModifier !== selected) drawLayer(card.layer)
-    }
+internal fun CampusSource.sourceId(): String = "campus-entry:${service.name}"
+
+@Composable
+internal fun CampusSource.entryModifier(): Modifier =
+    morphSourceExclusion(sourceId())
+        .onGloballyPositioned {
+            bounds = Rect(it.positionInRoot(), it.size.toSize())
+        }
+        .drawWithContent {
+            card.layer.record { this@drawWithContent.drawContent() }
+            drawLayer(card.layer)
+        }
 
 internal fun LazyListScope.campusEmptyState(service: CampusService) {
     item(key = "empty") {
@@ -162,17 +283,17 @@ internal fun LazyListScope.campusEmptyState(service: CampusService) {
 internal fun CampusEntries(
     exams: List<ExamSlot>,
     today: LocalDate,
-    entryModifier: (CampusService) -> Modifier,
+    entryModifier: @Composable (CampusService) -> Modifier,
     onOpen: (CampusService) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SchoolEntry()
+        SchoolEntry(entryModifier(CampusService.Login), onClick = { onOpen(CampusService.Login) })
         // 按列独立排版，考试预览变高时只推开它下方的课表更新。
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             repeat(2) { column ->
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (index in column until CampusService.entries.size step 2) {
-                        val service = CampusService.entries[index]
+                    for (index in column until CampusService.gridEntries.size step 2) {
+                        val service = CampusService.gridEntries[index]
                         ServiceEntry(service, entryModifier(service), onClick = { onOpen(service) }) {
                             if (service == CampusService.Exams) {
                                 ExamPreview(exams, today)
@@ -189,18 +310,22 @@ internal fun CampusEntries(
 }
 
 @Composable
-private fun SchoolEntry() {
+private fun SchoolEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = NexioTheme.colorScheme
     Card(
-        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { disabled() },
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
         insideMargin = PaddingValues(18.dp),
+        showIndication = true,
         cornerRadius = CampusEntryRadius,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(NexioIcons.ContactsCircle, null, Modifier.size(28.dp), tint = colors.onSurfaceVariantSummary)
+            Icon(NexioIcons.ContactsCircle, null, Modifier.size(28.dp), tint = colors.primary)
             Text(CampusStr.school(), Modifier.weight(1f), style = NexioTheme.textStyles.headline1,
                 fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-            Text(CampusStr.unavailable(), style = NexioTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+            Text(CampusStr.loginMethods(), style = NexioTheme.textStyles.footnote1,
+                color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(NexioIcons.ChevronForward, null, Modifier.size(18.dp), tint = colors.onSurfaceVariantSummary)
         }
     }
 }

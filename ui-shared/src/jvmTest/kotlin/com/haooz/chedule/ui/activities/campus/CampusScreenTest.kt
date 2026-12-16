@@ -5,15 +5,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInRoot
@@ -25,13 +29,18 @@ import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.ui.activities.main.CampusColors
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
-import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
+import com.haooz.nexioui.motion.ParallelMorphCoordinator
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.freezeSource
+import com.haooz.nexioui.motion.rememberMorphSourceExclusions
+import com.haooz.nexioui.motion.rememberParallelMorphCoordinator
 import com.haooz.nexioui.theme.NexioTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -100,25 +109,37 @@ class CampusScreenTest {
     @Test
     fun darkCardDoesNotLeakLightDestinationAlongMorphEdges() {
         lateinit var source: CampusSource
+        lateinit var open: () -> Unit
         lateinit var close: () -> Unit
-        var selected by mutableStateOf<CampusSource?>(null)
         val scene = ImageComposeScene(287, 435, density = Density(1.25f)) {
             CompositionLocalProvider(LocalForcedDarkTheme provides false) {
                 NexioTheme(isDark = false) {
                     val layer = rememberGraphicsLayer()
                     source = remember(layer) { CampusSource(CampusService.Exams, TransitionLayerSnapshot(layer)) }
-                    Box(Modifier.fillMaxSize()) {
-                        CampusPageTransition(selected, Unit, onClosed = { selected = null }, homeBackground = Color.Black, home = {
+                    TestCampusHost(
+                        onCoordinator = { coord ->
+                            open = {
+                                val bounds = source.bounds
+                                if (!bounds.isEmpty) {
+                                    coord.open(
+                                        sourceIds = setOf<Any>(source.sourceId()),
+                                        payload = CampusPagePayload(CampusService.Exams, source, bounds),
+                                    )
+                                }
+                            }
+                        },
+                        homeBackground = Color.Black,
+                        home = {
                             AppNexioTheme(CampusColors) {
                                 Box(Modifier.fillMaxSize().background(Color.Black).padding(12.dp)) {
-                                    Card(Modifier.size(129.dp, 87.dp).then(source.entryModifier(selected)),
+                                    Card(Modifier.size(129.dp, 87.dp).then(source.entryModifier()),
                                         cornerRadius = CampusEntryRadius) {}
                                 }
                             }
-                        }) { _, onBack ->
-                            close = onBack
-                            Box(Modifier.fillMaxSize().background(Color.White))
-                        }
+                        },
+                    ) { _, onBack ->
+                        close = onBack
+                        Box(Modifier.fillMaxSize().background(Color.White))
                     }
                 }
             }
@@ -141,7 +162,7 @@ class CampusScreenTest {
         }
         try {
             frame()
-            selected = source
+            open()
             repeat(48) { frame() }
             assertTrue(checked > 0)
             checked = 0
@@ -156,9 +177,9 @@ class CampusScreenTest {
 
     @Test
     fun allFourCardsExpandAndReturnToTheirOwnSlot() = runBlocking {
-        var selected by mutableStateOf<CampusSource?>(null)
         lateinit var open: (CampusService) -> Unit
         lateinit var back: () -> Unit
+        lateinit var coordinator: ParallelMorphCoordinator<CampusPagePayload>
         val scene = ImageComposeScene(360, 500, density = Density(1f)) {
             CompositionLocalProvider(LocalForcedDarkTheme provides false) {
                 NexioTheme(isDark = false) {
@@ -166,18 +187,30 @@ class CampusScreenTest {
                         val layer = rememberGraphicsLayer()
                         remember(layer) { CampusSource(service, TransitionLayerSnapshot(layer)) }
                     }
-                    open = { selected = sources.getValue(it) }
-                    Box(Modifier.fillMaxSize()) {
-                        CampusPageTransition(selected, Unit, onClosed = { selected = null }, home = {
+                    TestCampusHost(
+                        onCoordinator = { coord ->
+                            coordinator = coord
+                            open = { service ->
+                                val source = sources.getValue(service)
+                                val bounds = source.bounds
+                                if (!bounds.isEmpty) {
+                                    coord.open(
+                                        sourceIds = setOf<Any>(source.sourceId()),
+                                        payload = CampusPagePayload(service, source, bounds),
+                                    )
+                                }
+                            }
+                        },
+                        home = {
                             Box(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
                                 CampusEntries(emptyList(), LocalDate(2026, 12, 12),
-                                    entryModifier = { sources.getValue(it).entryModifier(selected) }, onOpen = open)
+                                    entryModifier = { sources.getValue(it).entryModifier() }, onOpen = open)
                             }
-                        }) { service, onBack ->
-                            assertEquals(selected?.service, service)
-                            back = onBack
-                            Box(Modifier.fillMaxSize().background(Color.Red))
-                        }
+                        },
+                    ) { service, onBack ->
+                        assertEquals(coordinator.sessions.lastOrNull()?.payload?.service, service)
+                        back = onBack
+                        Box(Modifier.fillMaxSize().background(Color.Red))
                     }
                 }
             }
@@ -206,10 +239,162 @@ class CampusScreenTest {
                 // NexioUI 退出时会等背景缩放实际走满指定时长，离屏帧时钟不推进这段等待。
                 delay(com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS + 50L)
                 assertEquals(Color.White.toArgb(), frame())
-                assertNull(selected)
+                assertTrue(coordinator.sessions.isEmpty(), service.name)
             }
         } finally {
             scene.close()
+        }
+    }
+
+    @Test
+    fun secondServiceOpensWhileFirstIsStillClosing() = runBlocking {
+        lateinit var open: (CampusService) -> Unit
+        val backs = mutableMapOf<CampusService, () -> Unit>()
+        lateinit var coordinator: ParallelMorphCoordinator<CampusPagePayload>
+        val captures = mutableListOf<List<String>>()
+        val scene = ImageComposeScene(360, 500, density = Density(1f)) {
+            CompositionLocalProvider(LocalForcedDarkTheme provides false) {
+                NexioTheme(isDark = false) {
+                    val sources = CampusService.entries.associateWith { service ->
+                        val layer = rememberGraphicsLayer()
+                        remember(layer) { CampusSource(service, TransitionLayerSnapshot(layer)) }
+                    }
+                    TestCampusHost(
+                        onCoordinator = { coord ->
+                            coordinator = coord
+                            open = { service ->
+                                val source = sources.getValue(service)
+                                val bounds = source.bounds
+                                if (!bounds.isEmpty) {
+                                    coord.open(
+                                        sourceIds = setOf<Any>(source.sourceId()),
+                                        payload = CampusPagePayload(service, source, bounds),
+                                    )
+                                }
+                            }
+                        },
+                        onCapture = { exclude ->
+                            captures += exclude.map { it.toString() }.sorted()
+                        },
+                        home = {
+                            Box(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
+                                CampusEntries(emptyList(), LocalDate(2026, 12, 12),
+                                    entryModifier = { sources.getValue(it).entryModifier() }, onOpen = open)
+                            }
+                        },
+                    ) { service, onBack ->
+                        backs[service] = onBack
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                if (service == CampusService.Exams) Color.Red else Color.Blue
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        var nanos = 0L
+        fun frame(): Int {
+            nanos += 50_000_000L
+            return scene.render(nanos).use { image ->
+                Bitmap.makeFromImage(image).use { it.getColor(180, 450) }
+            }
+        }
+        try {
+            assertEquals(Color.White.toArgb(), frame())
+            open(CampusService.Exams)
+            repeat(28) { frame() }
+            assertEquals(listOf(CampusService.Exams), coordinator.sessions.map { it.payload.service })
+            assertTrue(coordinator.sessions.single().started)
+            assertEquals(listOf(listOf("campus-entry:Exams")), captures)
+            // 注册到协调器的形变控制器驱动共享背景；漏注册时这里会停在 1 / 0
+            assertTrue(coordinator.sessions.single().morph != null, "会话应注册形变控制器")
+            assertTrue(coordinator.backdropScale() < 0.99f, "展开后背景应缩小")
+            assertTrue(coordinator.backdropBlur() > 0.9f, "展开后背景应模糊")
+
+            // A 退出途中立即点开 B：A 保持退出、B 立即加入并展开，背景先排除 {A, B}
+            backs.getValue(CampusService.Exams)()
+            open(CampusService.Grades)
+            assertEquals(
+                listOf(CampusService.Exams, CampusService.Grades),
+                coordinator.sessions.map { it.payload.service },
+            )
+            assertTrue(coordinator.sessions.first().exiting)
+            repeat(8) { frame() }
+            assertTrue(coordinator.sessions.last().started, "B 的展开被放行")
+            assertTrue(coordinator.sessions.first().exiting, "A 尚未播完，继续退出")
+            assertTrue(captures.contains(listOf("campus-entry:Exams", "campus-entry:Grades")))
+
+            // A 退出播完：先录只排除 B 的快照再移除 A，B 继续展开
+            delay(com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS + 100L)
+            repeat(8) { frame() }
+            assertEquals(listOf(CampusService.Grades), coordinator.sessions.map { it.payload.service })
+            assertTrue(captures.contains(listOf("campus-entry:Grades")), "A 落回背景后只排除 B")
+            assertFalse(coordinator.sessions.single().exiting)
+
+            // 再把 B 收起，最后恢复实时首页
+            backs.getValue(CampusService.Grades)()
+            repeat(28) { frame() }
+            delay(com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS + 50L)
+            assertEquals(Color.White.toArgb(), frame())
+            assertTrue(coordinator.sessions.isEmpty())
+        } finally {
+            scene.close()
+        }
+    }
+}
+
+/**
+ * 测试用校园页形变宿主：复刻 CampusScreen 的首页录制层、共享背景与会话覆盖层，
+ * 让像素/时序测试直接驱动真实协调器。
+ */
+@Composable
+private fun TestCampusHost(
+    onCoordinator: (ParallelMorphCoordinator<CampusPagePayload>) -> Unit,
+    onCapture: (Set<Any>) -> Unit = {},
+    homeBackground: Color = CampusColors.colorScheme.surface,
+    home: @Composable () -> Unit,
+    content: @Composable (CampusService, onBack: () -> Unit) -> Unit,
+) {
+    val exclusions = rememberMorphSourceExclusions()
+    val pageLayer = rememberGraphicsLayer()
+    var request by remember { mutableIntStateOf(0) }
+    val lastRecorded = remember { intArrayOf(-1) }
+    val morph = rememberParallelMorphCoordinator<CampusPagePayload>(
+        captureBackdrop = { exclude ->
+            onCapture(exclude)
+            if (exclude.isNotEmpty()) exclusions.excludeSources(exclude)
+            try {
+                request++
+                while (lastRecorded[0] != request) withFrameNanos { }
+                val snapshot = if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
+                    TransitionLayerSnapshot(pageLayer)
+                } else {
+                    null
+                }
+                snapshot?.freezeSource()
+                snapshot
+            } finally {
+                if (exclude.isNotEmpty()) exclusions.restoreSources()
+            }
+        },
+    )
+    onCoordinator(morph)
+    CompositionLocalProvider(LocalMorphSourceExclusions provides exclusions) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxSize().drawWithContent {
+                    if (lastRecorded[0] != request) {
+                        pageLayer.record { this@drawWithContent.drawContent() }
+                        lastRecorded[0] = request
+                        drawLayer(pageLayer)
+                    } else if (morph.backgroundSnapshot == null) {
+                        drawContent()
+                    }
+                },
+            ) { home() }
+            CampusMorphBackdrop(morph = morph, backgroundColor = homeBackground)
+            CampusMorphSessionHost(morph, content = content)
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.haooz.chedule.ui.activities
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +76,7 @@ import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.button.ButtonDefaults
@@ -185,6 +189,11 @@ class ReminderAppearanceHost {
         mounted = false
     }
 
+    /** 收起途中被点回：退出取消，恢复「已挂载」态，之后 close() 才能再次触发退出。 */
+    fun onReopened() {
+        mounted = true
+    }
+
     fun markSettled() {
         if (!panelSettled) panelSettled = true
     }
@@ -210,7 +219,10 @@ class ReminderAppearanceHost {
 fun ReminderAppearanceLayer(
     host: ReminderAppearanceHost,
     glassBackdrop: LayerBackdrop? = null,
-    onExitStart: () -> Unit = {},
+    /** 背景缩放/模糊由 morph 统一驱动，这里只做转接（模糊传像素目标值）。 */
+    backgroundScale: Animatable<Float, AnimationVector1D>? = null,
+    backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
+    backgroundBlurTarget: Float = 0f,
     onClosed: () -> Unit = {},
 ) {
     var panelSize by remember(host.session) { mutableStateOf(IntSize.Zero) }
@@ -263,7 +275,9 @@ fun ReminderAppearanceLayer(
                         panelBounds = panelBounds,
                         onPanelSizeChanged = { panelSize = it },
                         glassBackdrop = glassBackdrop,
-                        onExitStart = onExitStart,
+                        backgroundScale = backgroundScale,
+                        backgroundBlur = backgroundBlur,
+                        backgroundBlurTarget = backgroundBlurTarget,
                         onClosed = onClosed,
                     )
                 }
@@ -281,7 +295,9 @@ private fun MorphingPanel(
     panelBounds: Rect,
     onPanelSizeChanged: (IntSize) -> Unit,
     glassBackdrop: LayerBackdrop?,
-    onExitStart: () -> Unit,
+    backgroundScale: Animatable<Float, AnimationVector1D>?,
+    backgroundBlur: Animatable<Float, AnimationVector1D>?,
+    backgroundBlurTarget: Float,
     onClosed: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -313,15 +329,27 @@ private fun MorphingPanel(
         screenHeight = panelSize.height.toFloat(),
         screenCornerRadius = panelCorner,
         startCornerRadiusDp = ENTRY_CORNER_DP,
-        onBackStart = onExitStart,
+        onBackStart = {},
         onBack = {
             host.finish()
             onClosed()
         },
+        onReopen = { host.onReopened() },
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         speed = REMINDER_APPEARANCE_MORPH_SPEED,
     )
+
+    // 背景模糊/缩放由 morph 统一驱动（含续开、打断），这里只做转接。
+    if (backgroundScale != null && backgroundBlur != null) {
+        LaunchedEffect(morph) {
+            snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
+                .collect { (scale, blur) ->
+                    backgroundScale.snapTo(scale)
+                    backgroundBlur.snapTo(blur * backgroundBlurTarget)
+                }
+        }
+    }
 
     // 先停在入口行大小，等源行隐藏、快照就位后再放行展开。
     LaunchedEffect(Unit) {
@@ -354,6 +382,8 @@ private fun MorphingPanel(
     Box(
         modifier = panelModifier
             .onSizeChanged { onPanelSizeChanged(it) }
+            // 收起途中点源行：命中区与 card 同在面板本地坐标系，退出倒着走回全开
+            .morphReopenOnCardTap(morph)
             .graphicsLayer {
                 val s = morph.state.value
                 transformOrigin = TransformOrigin(s.anchorX, 0.5f)

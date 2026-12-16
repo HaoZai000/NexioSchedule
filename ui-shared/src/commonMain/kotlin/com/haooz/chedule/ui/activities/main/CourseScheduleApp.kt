@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -90,6 +91,7 @@ import com.haooz.chedule.viewmodel.shiftViewModel
 import com.haooz.nexioui.motion.CUSTOMIZE_COVER_FADE_MILLIS
 import com.haooz.nexioui.motion.CUSTOMIZE_COVER_SCALE_MILLIS
 import com.haooz.nexioui.motion.CustomizePageEasing
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
 import com.haooz.nexioui.motion.OOBE_HOME_ENTER_MILLIS
 import com.haooz.nexioui.motion.OOBE_HOME_FADE_DELAY_MILLIS
 import com.haooz.nexioui.motion.OOBE_HOME_FADE_MILLIS
@@ -392,11 +394,11 @@ fun CourseScheduleApp(
 
         // 尺寸变化（含自由窗口）：把当前变换从旧屏重映射到新屏
         LaunchedEffect(screenWPx, screenHPx) {
-            val (prevW, prevH) = wallpaperScreenRef
+            val [prevW, prevH] = wallpaperScreenRef
             if (prevW == screenWPx && prevH == screenHPx) return@LaunchedEffect
             val bitmap = wallpaperBitmap
             if (bitmap != null && prevW > 0f && prevH > 0f) {
-                val (newOffset, newScale) = remapWallpaperForScreen(
+                val [newOffset, newScale] = remapWallpaperForScreen(
                     wallpaperOffset, wallpaperScale, bitmap, prevW, prevH, screenWPx, screenHPx
                 )
                 wallpaperOffset = newOffset
@@ -930,23 +932,27 @@ fun CourseScheduleApp(
                         // 外壳底色随首页一起淡出，底下的实色返回区才不会被盖住。
                         .then(if (campusPull.phase != CampusPhase.Home) Modifier.background(shellBackground) else Modifier),
                 ) {
-                    CourseScheduleAppMainContent(
-                        state = state,
-                        displayAppearance = displayAppearance,
-                        chromeBackdrop = mainContentBackdrop,
-                        liquidGlassRecordKey = liquidGlassRecordKey,
-                        pageMustRecord = pageMustRecord,
-                        wallpaperImage = wallpaperBitmap,
-                        originalWallpaperImage = originalWallpaperBitmap,
-                        softGlassSurface = scheduleGlassSurface,
-                    )
-                    CourseScheduleAppOverlayLayers(
-                        state = state,
-                        displayAppearance = displayAppearance,
-                        isEntryAnimating = showSwitchSchedule && switchAnimForward && switchAnimRunning,
-                        scheduleGlassStyle = scheduleGlassStyle,
-                        softGlassSurface = scheduleGlassSurface,
-                    )
+                    CompositionLocalProvider(
+                        LocalMorphSourceExclusions provides morphSourceExclusions,
+                    ) {
+                        CourseScheduleAppMainContent(
+                            state = state,
+                            displayAppearance = displayAppearance,
+                            chromeBackdrop = mainContentBackdrop,
+                            liquidGlassRecordKey = liquidGlassRecordKey,
+                            pageMustRecord = pageMustRecord,
+                            wallpaperImage = wallpaperBitmap,
+                            originalWallpaperImage = originalWallpaperBitmap,
+                            softGlassSurface = scheduleGlassSurface,
+                        )
+                        CourseScheduleAppOverlayLayers(
+                            state = state,
+                            displayAppearance = displayAppearance,
+                            isEntryAnimating = showSwitchSchedule && switchAnimForward && switchAnimRunning,
+                            scheduleGlassStyle = scheduleGlassStyle,
+                            softGlassSurface = scheduleGlassSurface,
+                        )
+                    }
                 }
                 CampusPullLayer(campusPull, viewModel)
             }

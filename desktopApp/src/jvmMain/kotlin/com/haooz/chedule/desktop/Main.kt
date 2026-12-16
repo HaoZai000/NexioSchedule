@@ -178,8 +178,7 @@ private fun DesktopShell() {
                             scrollBehavior = scrollBehavior,
                             onAdapterSelected = { _, _ -> },
                         )
-                        // 上课时间（onEditRoutine 指向宿主路由，桌面端给空实现）
-                        // 没有二级页 ⇒ morphActive 保持 null，点作息行不隐藏源行
+                        // 上课时间（onEditRoutine 指向宿主路由，桌面端给空实现，无二级编辑页）
                         DesktopPage.CourseTimeSettings -> CourseTimeSettingsScreen(
                             onEditRoutine = { _, _, _ -> },
                             scrollBehavior = scrollBehavior,

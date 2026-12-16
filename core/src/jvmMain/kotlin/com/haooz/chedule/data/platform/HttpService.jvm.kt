@@ -116,7 +116,10 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
                     }
                 }
             }
-            HttpResult(code, bytes, truncated)
+            val cookies = conn.headerFields.entries
+                .filter { it.key?.equals("Set-Cookie", ignoreCase = true) == true }
+                .flatMap { it.value ?: emptyList() }
+            HttpResult(code, bytes, truncated, cookies, finalUrl = conn.url.toString())
         } finally {
             conn.disconnect()
         }

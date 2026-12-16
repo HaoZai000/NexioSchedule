@@ -19,23 +19,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color as ComposeColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -55,39 +54,40 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ReminderStr
-import com.haooz.nexioui.dropdown.OptionDropdownMenu
-import com.haooz.nexioui.basiccomponent.BasicComponent
-import com.haooz.nexioui.cardexpand.CardExpand
-import com.haooz.nexioui.cardexpand.cardContentSize
 import com.haooz.chedule.ui.components.pageTopExtra
-import com.haooz.chedule.ui.components.text.material.Text as Text
-import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.settingsViewModel
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.cardexpand.CardExpand
+import com.haooz.nexioui.cardexpand.cardContentSize
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
-import androidx.compose.material3.Icon
-import com.haooz.nexioui.numberpicker.NumberPicker
-import com.haooz.nexioui.scaffold.Scaffold
-import com.haooz.nexioui.button.FlatTextButton
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowRight
-import com.haooz.nexioui.divider.HorizontalDivider
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.morphSourceExclusion
+import com.haooz.nexioui.numberpicker.NumberPicker
+import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.nexioui.scaffold.Scaffold
+import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.switch.Switch
+import com.haooz.nexioui.switchpreference.SwitchPreference
+import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.arrowpreference.ArrowPreference
-import com.haooz.nexioui.switchpreference.SwitchPreference
-import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
-import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import androidx.compose.ui.graphics.Color as ComposeColor
 
 /** 提醒流程日志，仅在录制开启时写入。 */
 private fun rlog(event: String, detail: String = "") {
@@ -215,6 +215,9 @@ private fun PermissionStatusText(good: Boolean, goodText: String, badText: Strin
         textAlign = TextAlign.End,
     )
 }
+
+/** 提醒外观入口卡的形变源 id：录整页快照时绘制期整笔跳过。 */
+const val REMINDER_ENTRY_SOURCE_ID = "reminder-appearance-entry"
 
 /** 可按平台隐藏的权限条目，避免显示没有对应系统概念的入口。 */
 enum class ReminderPermissionRow {
@@ -677,9 +680,7 @@ fun CourseReminderScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 12.dp)
-                                .graphicsLayer {
-                                    alpha = if (appearanceHost.panelSettled) 0f else 1f
-                                }
+                                .morphSourceExclusion(REMINDER_ENTRY_SOURCE_ID)
                                 .onGloballyPositioned {
                                     appearanceHost.origin = it.boundsInWindow()
                                 }

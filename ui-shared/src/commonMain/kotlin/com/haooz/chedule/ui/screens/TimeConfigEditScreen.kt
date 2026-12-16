@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +72,7 @@ import com.haooz.chedule.ui.activities.classschedule.describeSpecialDays
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
@@ -203,6 +206,9 @@ fun TimeConfigEditScreen(
     routineId: Long,
     onBackStart: () -> Unit = {},
     onBack: () -> Unit,
+    /** 非空时把 morph 算好的背景缩放/模糊转进宿主的这两个值（主界面模糊也读它们）。 */
+    backgroundScale: Animatable<Float, AnimationVector1D>? = null,
+    backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
     onSave: (TimeConfig) -> Unit,
     cardLeft: Float = 0f,
     cardTop: Float = 0f,
@@ -326,6 +332,17 @@ fun TimeConfigEditScreen(
         autoStart = morphStarted,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
     )
+
+    // 背景模糊/缩放由 morph 统一驱动，这里只做转接。
+    if (backgroundScale != null && backgroundBlur != null) {
+        LaunchedEffect(morph) {
+            snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
+                .collect { (scale, blur) ->
+                    backgroundScale.snapTo(scale)
+                    backgroundBlur.snapTo(blur * 12f)
+                }
+        }
+    }
 
     fun triggerExitAndBack(onSavePending: (() -> Unit)? = null) {
         keyboardController?.hide()
@@ -527,6 +544,8 @@ fun TimeConfigEditScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // 收起途中点源卡片可触控区域：退出倒着走回全屏
+            .morphReopenOnCardTap(morph)
             .drawBehind {
                 val alpha = morph.state.value.bgAlpha
                 drawRect(
