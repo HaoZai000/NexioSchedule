@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -547,7 +548,7 @@ private fun CampusPackDetail(
     Box(modifier = Modifier.fillMaxSize()) {
     CampusList(behavior) {
         item(key = "info") {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 val description = pack.description.resolve(lang)
                 if (description.isNotBlank()) {
                     Text(
@@ -627,7 +628,7 @@ private fun PackRunnerPanel(
     val draft = remember(pack.id) {
         mutableStateMapOf<String, String>().apply {
             pack.fields.forEach { field ->
-                put(field.key, if (field.kind == CampusFieldKind.SECRET) "" else stored[field.key] ?: field.defaultValue)
+                put(field.key, stored[field.key] ?: field.defaultValue)
             }
         }
     }
@@ -638,7 +639,8 @@ private fun PackRunnerPanel(
         val resolved = CampusPackStore.resolve(pack, stored, draft.toMap())
         CampusPackStore.save(pack.id, resolved)
         stored = resolved
-        pack.fields.filter { it.kind == CampusFieldKind.SECRET }.forEach { draft[it.key] = "" }
+        // 保留输入框内容：密码 / Cookie 保存并测试后仍以掩码显示，再聚焦可查看
+        draft.putAll(resolved)
         return resolved
     }
 
@@ -747,11 +749,18 @@ private fun PackRunnerPanel(
                                                 )
                                             }
                                         },
-                                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                                        colors = ButtonDefaults.textButtonColors(
+                                            color = colors.primary,
+                                            alpha = 0.14f,
+                                            textColor = colors.primary,
+                                            disabledColor = colors.onSurface.copy(alpha = 0.06f),
+                                            disabledTextColor = colors.onSurface.copy(alpha = 0.38f),
+                                        ),
                                         cornerRadius = 100.dp,
                                         minWidth = 0.dp,
-                                        minHeight = 28.dp,
-                                        insideMargin = PaddingValues(0.dp),
+                                        minHeight = 30.dp,
+                                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                                     )
                                 }
                             } else {
