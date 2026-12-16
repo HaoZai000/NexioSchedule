@@ -131,6 +131,7 @@ class NexioApplication : Application() {
         }
         installAgendaCalendarBridge()
         enableWebViewRemoteDebugging()
+        com.haooz.chedule.edu.HniuProfileRecovery.schedule(this)
     }
 
     /**

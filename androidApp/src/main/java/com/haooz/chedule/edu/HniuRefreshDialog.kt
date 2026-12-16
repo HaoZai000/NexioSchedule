@@ -39,6 +39,12 @@ fun showHniuRefreshDialog(context: Context) {
         orientation = LinearLayout.VERTICAL
         val padding = (24 * resources.displayMetrics.density).toInt()
         setPadding(padding, padding / 2, padding, 0)
+        addView(android.widget.Button(context).apply {
+            text = "成绩查询 · 独立登录核对空表"
+            setOnClickListener {
+                context.startActivity(android.content.Intent(context, HniuGradeActivity::class.java))
+            }
+        })
         addView(info)
         addView(input)
         addView(student)
@@ -52,7 +58,7 @@ fun showHniuRefreshDialog(context: Context) {
     }
     val builder = AlertDialog.Builder(context)
         .setTitle("湖南信息职院 · 教务自动刷新")
-        .setView(layout)
+        .setView(android.widget.ScrollView(context).apply { addView(layout) })
         .setPositiveButton(if (saved == null) "启用" else "保存", null)
         .setNegativeButton("关闭窗口", null)
     if (saved != null) {
