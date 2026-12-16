@@ -27,11 +27,20 @@ data class CampusRecord(
     fun formatsToLine(): String = if (details.isEmpty()) title else "$title｜${details.joinToString(" · ")}"
 }
 
+data class CampusTimeSlot(
+    val number: Int,
+    val start: String,
+    val end: String,
+) {
+    val range: String get() = "$start-$end"
+}
+
 data class CampusTimetableSyncResult(
     val courseCount: Int,
     val totalWeeks: Int,
     val term: String,
     val startDate: String? = null,
+    val timeSlots: List<CampusTimeSlot> = emptyList(),
 )
 
 /**
@@ -388,6 +397,9 @@ class CampusPackRuntime(
         val startDate = spec.startDate?.let { expr ->
             toText(expr.evalIn(pack, firstEnv)).trim().takeIf { it.isNotEmpty() }
         }
+        val timeSlots = spec.timeSlots?.let { expr ->
+            parseTimeSlots(expr.evalIn(pack, firstEnv))
+        }.orEmpty()
 
         val bodiedByWeek = HashMap<Int, Any?>()
         if (probeWeek != null) bodiedByWeek[1] = firstBody
@@ -482,7 +494,54 @@ class CampusPackRuntime(
             totalWeeks = totalWeeks,
             term = term,
             startDate = startDate,
+            timeSlots = timeSlots,
         )
+    }
+
+    /** 支持字符串 `HH:mm-HH:mm` 与 `{number, start/startTime, end/endTime}` 两种包内格式。 */
+    private fun parseTimeSlots(value: Any?): List<CampusTimeSlot> {
+        val raw = value as? List<*> ?: return emptyList()
+        val out = LinkedHashMap<Int, CampusTimeSlot>()
+        raw.forEachIndexed { index, item ->
+            val slot = when (item) {
+                is String -> parseTimeSlot(index + 1, item)
+                is Map<*, *> -> {
+                    val number = toIntOrNull(item["number"]) ?: (index + 1)
+                    val start = toText(item["start"] ?: item["startTime"]).trim()
+                    val end = toText(item["end"] ?: item["endTime"]).trim()
+                    normalizeTimeSlot(number, start, end)
+                }
+                else -> null
+            }
+            if (slot != null) out[slot.number] = slot
+            if (out.size >= 30) return@forEachIndexed
+        }
+        return out.values.sortedBy { it.number }
+    }
+
+    private fun parseTimeSlot(number: Int, raw: String): CampusTimeSlot? {
+        val match = Regex("^\\s*(\\d{1,2}:\\d{2})\\s*[-—~]\\s*(\\d{1,2}:\\d{2})\\s*$").find(raw) ?: return null
+        return normalizeTimeSlot(number, match.groupValues[1], match.groupValues[2])
+    }
+
+    private fun normalizeTimeSlot(number: Int, rawStart: String, rawEnd: String): CampusTimeSlot? {
+        val start = normalizeClock(rawStart) ?: return null
+        val end = normalizeClock(rawEnd) ?: return null
+        if (number !in 1..30 || clockMinutes(start) >= clockMinutes(end)) return null
+        return CampusTimeSlot(number, start, end)
+    }
+
+    private fun normalizeClock(raw: String): String? {
+        val match = Regex("^\\s*(\\d{1,2}):(\\d{2})\\s*$").find(raw) ?: return null
+        val hour = match.groupValues[1].toIntOrNull() ?: return null
+        val minute = match.groupValues[2].toIntOrNull() ?: return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+        return hour.toString().padStart(2, '0') + ":" + minute.toString().padStart(2, '0')
+    }
+
+    private fun clockMinutes(clock: String): Int {
+        val parts = clock.split(":")
+        return parts[0].toInt() * 60 + parts[1].toInt()
     }
 
     /** 把同一天、同一课程且首尾相接的节次（如第 1 节与第 2 节）合并成 1-2 节。 */

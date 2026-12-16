@@ -8,8 +8,8 @@ import kotlinx.datetime.LocalDate
 /**
  * 把功能包 exams 能力返回的记录映射成日程仓库里的考试日程（id 带 `cp_exam_<packId>_` 前缀）。
  *
- * 每个功能包优先取 columns[].key 标注的 time / location / seat / examName（兼容 examType、examSubject）/ note；
- * 旧包没有 key 时退回到常见中英文列名的详情行，尽量保证通用适配可用。
+ * 优先取 columns[].key 标注的 time / location / seat / examName / note；
+ * 未标 key 时按常见中英文列名从详情行读取。
  */
 object CampusExamSync {
     private const val PREFIX = "cp_exam_"
@@ -23,14 +23,14 @@ object CampusExamSync {
     ): List<AgendaItem> {
         val prefix = prefixFor(packId)
         return records.mapNotNull { record ->
-            val timeText = field(record, listOf("time", "examTime"), listOf("时间", "考试时间", "Time"))
+            val timeText = field(record, listOf("time"), listOf("时间", "考试时间", "Time"))
             val parsed = parseExamTime(timeText) ?: return@mapNotNull null
-            val location = field(record, listOf("location", "place", "examLocation"), listOf("地点", "考试地点", "Location"))
-            val seat = field(record, listOf("seat", "seatNo"), listOf("座位号", "座位", "Seat"))
-            val examName = field(record, listOf("examName", "examType", "examSubject"), listOf("考试", "考试类型", "考试科目", "Exam"))
+            val location = field(record, listOf("location"), listOf("地点", "考试地点", "Location"))
+            val seat = field(record, listOf("seat"), listOf("座位号", "座位", "Seat"))
+            val examName = field(record, listOf("examName"), listOf("考试", "考试类型", "考试科目", "Exam"))
             val note = listOf(
                 examName.takeIf { it.isNotBlank() && !record.title.contains(it) },
-                field(record, listOf("note", "remark"), listOf("备注", "Note")).takeIf { it.isNotBlank() },
+                field(record, listOf("note"), listOf("备注", "Note")).takeIf { it.isNotBlank() },
             ).filterNotNull().joinToString(" · ")
             val idSeed = listOf(packId, record.title, parsed.date, parsed.start, parsed.end, location, seat)
                 .joinToString("|")

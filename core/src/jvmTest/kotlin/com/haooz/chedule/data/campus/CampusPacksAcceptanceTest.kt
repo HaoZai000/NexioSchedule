@@ -357,6 +357,18 @@ class CampusPacksAcceptanceTest {
     }
 
     @Test
+    fun fafuTimetableExpressionsYieldOfficialTimeSlotsWithoutStartDate() {
+        val pack = pack("fafu")
+        val spec = pack.timetableCapability() ?: error("fafu timetable missing")
+        assertEquals(null, spec.startDate, "FAFU should leave start date to the user")
+        val slots = spec.timeSlots?.eval(emptyMap(), pack.defs) as? List<*>
+        assertNotNull(slots)
+        assertEquals(12, slots.size)
+        assertEquals("08:00-08:45", slots.first())
+        assertEquals("20:05-20:50", slots.last())
+    }
+
+    @Test
     fun fafuLoginSurfacesServerAlertAndStopsRetrying() {
         val pack = pack("fafu")
         val login = pack.login ?: error("fafu login missing")

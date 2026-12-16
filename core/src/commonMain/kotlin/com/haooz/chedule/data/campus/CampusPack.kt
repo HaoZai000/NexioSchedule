@@ -70,18 +70,6 @@ data class CampusPackField(
     val group: CampusLocalizedText? = null,
 )
 
-/** 学校专属适配引用的脚本库适配器：课表导入复用脚本库里的适配脚本。 */
-data class CampusPackLibrary(
-    val schoolId: String,
-    val adapterId: String,
-    val schoolName: String = "",
-    val adapterName: String = "",
-    val assetJsPath: String = "",
-    val importUrl: String? = null,
-    /** 优先选择该贡献者的适配器；同校有多个适配器时必须指定。 */
-    val maintainer: String = "",
-)
-
 /** 通用 HTTP 请求描述，url / vars / body / headers 都是表达式。 */
 data class CampusRequestSpec(
     val method: String,
@@ -161,6 +149,8 @@ data class CampusTimetableSpec(
     val maxSections: CampusExpr,
     /** 可选：开学日期表达式（YYYY-MM-DD），同步后写入目标课表的开学日 */
     val startDate: CampusExpr? = null,
+    /** 可选：作息时间表达式，返回 `["HH:mm-HH:mm", ...]` 或 `{number, start, end}` 列表，同步后写入目标课表作息 */
+    val timeSlots: CampusExpr? = null,
     /** 7 个天桶在响应里的键名（周一到周日）；与 [rows] 二选一 */
     val days: List<String>,
     /** 平铺模式：响应体 -> 行数组（行内自带星期），与 [days] 二选一 */
@@ -187,7 +177,7 @@ data class CampusRecordsSpec(
     /** 行 -> 标题 */
     val rowTitle: CampusExpr,
     val columns: List<CampusRecordColumn>,
-    /** 能力级预请求（如正方旧版先取 __VIEWSTATE 再 POST 查询全部学期）。 */
+    /** 能力级预请求（如正方教务先取 __VIEWSTATE 再 POST 查询全部学期）。 */
     val prepare: List<CampusPrepareStep> = emptyList(),
     /** 响应是否为可解析的正常页面；为假时用 [message] 抛错，避免把教务提示页当成“暂无数据”。 */
     val check: CampusExpr? = null,
@@ -234,8 +224,6 @@ data class CampusPack(
     /** 功能包自带的验证码识别模型（表达式函数 `captcha(image, name)` 使用）。 */
     val captchaModels: Map<String, CampusCaptchaModel> = emptyMap(),
     val category: String = CampusPackCategory.SCHOOL,
-    /** 学校专属适配可引用脚本库里的课表导入脚本，点击后跳转脚本库下载并导入。 */
-    val library: CampusPackLibrary? = null,
 ) {
     fun capability(id: String): CampusCapabilitySpec? = capabilities.firstOrNull { it.id == id }
 
@@ -286,8 +274,7 @@ object CampusPackParser {
         val capabilities = root.optJsonArray("capabilities")?.map { element ->
             parseCapability(element as? JsonObject ?: throw IllegalArgumentException("能力描述必须是对象"))
         }.orEmpty()
-        val library = parseLibrary(root.optJsonObject("library"))
-        require(capabilities.isNotEmpty() || library != null) { "功能包未声明能力" }
+        require(capabilities.isNotEmpty()) { "功能包未声明能力" }
         require(capabilities.map { it.id }.toSet().size == capabilities.size) { "功能包能力 id 重复" }
         return CampusPack(
             id = id,
@@ -302,23 +289,6 @@ object CampusPackParser {
             captchaModels = captchaModels,
             capabilities = capabilities,
             category = category,
-            library = library,
-        )
-    }
-
-    private fun parseLibrary(obj: JsonObject?): CampusPackLibrary? {
-        if (obj == null) return null
-        val schoolId = obj.optString("school_id").trim()
-        val adapterId = obj.optString("adapter_id").trim()
-        if (schoolId.isBlank() || adapterId.isBlank()) return null
-        return CampusPackLibrary(
-            schoolId = schoolId,
-            adapterId = adapterId,
-            schoolName = obj.optString("school_name").trim(),
-            adapterName = obj.optString("adapter_name").trim(),
-            assetJsPath = obj.optString("asset_js_path").trim(),
-            importUrl = obj.optString("import_url").trim().takeIf { it.isNotEmpty() },
-            maintainer = obj.optString("maintainer").trim(),
         )
     }
 
@@ -390,7 +360,6 @@ object CampusPackParser {
             if (capId.isBlank()) return@mapNotNull null
             CampusCapabilitySummary(capId, item.text("title") ?: CampusLocalizedText(mapOf("zh-CN" to capId)))
         }.orEmpty()
-        // 只引用脚本库脚本的学校专属包可以没有接口能力；包清单本身在下载时由 parsePack 校验
         return CampusPackSummary(
             id = id,
             name = obj.text("name") ?: CampusLocalizedText(mapOf("zh-CN" to id)),
@@ -426,12 +395,8 @@ object CampusPackParser {
         val id = obj.optString("id").trim()
         require(id.isNotBlank()) { "能力缺少 id" }
         val kind = obj.optString("kind").trim()
-        // 历史包里 records 的 title 是「行标题表达式」字符串；此时展示标题回退到 action，避免界面露出表达式
-        val localizedTitle = obj["title"]?.let { element ->
-            if (element is JsonObject) obj.text("title") else null
-        }
         val action = obj.text("action")
-        val title = localizedTitle ?: action ?: CampusLocalizedText(mapOf("zh-CN" to id))
+        val title = obj.text("title") ?: action ?: CampusLocalizedText(mapOf("zh-CN" to id))
         val resolvedAction = action ?: title
         return when (kind) {
             CampusCapabilityKind.TIMETABLE -> parseTimetable(id, title, resolvedAction, obj)
@@ -469,6 +434,7 @@ object CampusPackParser {
             term = expr(obj.optString("term"), "term"),
             maxSections = expr(obj.optString("maxSections"), "maxSections"),
             startDate = obj.optString("startDate").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
+            timeSlots = obj.optString("timeSlots").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
             days = days,
             rows = rowsExpr,
             row = CampusTimetableRowSpec(
@@ -494,7 +460,7 @@ object CampusPackParser {
             if (exprText.isEmpty()) return@mapNotNull null
             CampusRecordColumn(column.text("label"), CampusExpr.parse(exprText), column.optString("key").trim())
         }.orEmpty()
-        val rowTitleText = obj.optString("rowTitle").trim().ifEmpty { obj.optString("title").trim() }
+        val rowTitleText = obj.optString("rowTitle").trim()
         return CampusRecordsSpec(
             id = id, title = title, action = obj.text("action") ?: title,
             request = parseRequest(obj.optJsonObject("request") ?: error("records 缺少 request")),

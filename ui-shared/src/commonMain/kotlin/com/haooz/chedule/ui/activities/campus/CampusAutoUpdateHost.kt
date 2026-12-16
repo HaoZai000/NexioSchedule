@@ -25,7 +25,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 private data class HiddenUpdateRun(
-    val source: CampusUpdateSource,
+    val source: ConfiguredTimetablePack,
     val targetScheduleId: String,
     val id: Int,
 )
@@ -34,7 +34,7 @@ private const val RETRY_INTERVAL_MS = 30L * 60L * 1000L
 
 /**
  * 根布局常驻的校园课表后台更新器：不打开「课表更新」页也会按频率自动执行。
- * 脚本库来源走隐藏 WebView；声明式功能包来源直接走包运行时，不依赖 WebView。
+ * 直接走功能包运行时同步课表，不依赖 WebView。
  */
 @Composable
 internal fun CampusAutoUpdateHost(courseViewModel: CourseViewModel, resumeCount: Int) {
@@ -78,23 +78,13 @@ internal fun CampusAutoUpdateHost(courseViewModel: CourseViewModel, resumeCount:
         Box(Modifier.size(1.dp).alpha(0f)) {
             key(run.id) {
                 val clear = { if (request?.id == run.id) request = null }
-                when (val source = run.source) {
-                    is CampusUpdateSource.Script -> AutoUpdateRunner(
-                        source = source.source,
-                        targetScheduleId = run.targetScheduleId,
-                        courseViewModel = courseViewModel,
-                        hidden = true,
-                        onWaiting = clear,
-                        onDone = clear,
-                    )
-                    is CampusUpdateSource.Pack -> PackAutoUpdateRunner(
-                        source = source.configured,
-                        targetScheduleId = run.targetScheduleId,
-                        courseViewModel = courseViewModel,
-                        hidden = true,
-                        onDone = clear,
-                    )
-                }
+                PackAutoUpdateRunner(
+                    source = run.source,
+                    targetScheduleId = run.targetScheduleId,
+                    courseViewModel = courseViewModel,
+                    hidden = true,
+                    onDone = clear,
+                )
             }
         }
     }

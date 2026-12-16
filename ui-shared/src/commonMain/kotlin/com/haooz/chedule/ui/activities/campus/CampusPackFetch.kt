@@ -2,7 +2,6 @@ package com.haooz.chedule.ui.activities.campus
 
 import com.haooz.chedule.data.campus.CampusCourseDiff
 import com.haooz.chedule.data.campus.CampusExamSync
-import com.haooz.chedule.data.campus.CampusLibraryScriptSource
 import com.haooz.chedule.data.campus.CampusPack
 import com.haooz.chedule.data.campus.CampusPackRepository
 import com.haooz.chedule.data.campus.CampusPackRuntime
@@ -10,6 +9,7 @@ import com.haooz.chedule.data.campus.CampusPackStore
 import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.campus.CampusRecordsSpec
 import com.haooz.chedule.data.campus.CampusTimetableSpec
+import com.haooz.chedule.data.campus.CampusTimeSlot
 import com.haooz.chedule.data.campus.CampusTimetableSyncResult
 import com.haooz.chedule.data.campus.CampusUpdateStore
 import com.haooz.chedule.data.platform.DisplayLang
@@ -18,6 +18,7 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.ScheduleViewModel
+import com.haooz.chedule.viewmodel.SettingsViewModel
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withContext
 
@@ -84,7 +85,7 @@ internal suspend fun syncExamsFromPacks(viewModel: CourseViewModel): Int {
     return total
 }
 
-/** 已安装、已配置且声明了 timetable 能力的纯功能包（不含脚本库脚本来源）。 */
+/** 已安装、已配置且声明了 timetable 能力的功能包。 */
 internal fun configuredTimetablePacks(): List<ConfiguredTimetablePack> {
     val all = CampusPackRepository.shared.installedPacks()
         .filter { CampusPackStore.isConfigured(it) }
@@ -96,28 +97,9 @@ internal fun configuredTimetablePacks(): List<ConfiguredTimetablePack> {
     return preferSelected(all) { it.pack.id }
 }
 
-/** 解析课表更新来源：优先脚本库脚本（学校专属包），其次声明式功能包的 timetable 能力。 */
-internal suspend fun resolveUpdateSource(): CampusUpdateSource? {
-    val repository = CampusPackRepository.shared
-    repository.ensureLibraryScriptSource()?.let { return CampusUpdateSource.Script(it) }
-    return configuredTimetablePacks().firstOrNull()?.let { CampusUpdateSource.Pack(it) }
-}
-
-internal sealed interface CampusUpdateSource {
-    val packId: String
-    fun displayName(): String
-
-    data class Script(val source: CampusLibraryScriptSource) : CampusUpdateSource {
-        override val packId: String get() = source.packId
-        override fun displayName(): String = source.adapterName.ifBlank { source.schoolId }
-    }
-
-    data class Pack(val configured: ConfiguredTimetablePack) : CampusUpdateSource {
-        override val packId: String get() = configured.pack.id
-        override fun displayName(): String =
-            configured.pack.name.resolve(DisplayLang.tag).ifBlank { configured.pack.id }
-    }
-}
+/** 解析课表更新来源：已配置的 timetable 功能包。 */
+internal suspend fun resolveUpdateSource(): ConfiguredTimetablePack? =
+    configuredTimetablePacks().firstOrNull()
 
 /**
  * 用声明式功能包的 timetable 能力同步课表并写入目标课表。
@@ -129,6 +111,7 @@ internal suspend fun syncTimetableFromPack(
     source: ConfiguredTimetablePack,
     targetScheduleId: String,
     recordUpdate: Boolean = true,
+    settingsViewModel: SettingsViewModel? = null,
 ): CampusTimetableSyncResult {
     val repository = CourseRepository.getInstance()
     val writeId = targetScheduleId.ifBlank { repository.getCurrentScheduleId() }
@@ -160,10 +143,49 @@ internal suspend fun syncTimetableFromPack(
             repository.setTotalWeeks(writeId, result.totalWeeks)
         }
     }
+    if (result.timeSlots.isNotEmpty() && writeId.isNotBlank()) {
+        applyCampusTimeSlots(settingsViewModel, repository, writeId, isCurrentSchedule, result.timeSlots)
+    }
     if (recordUpdate) {
         CampusUpdateStore.markUpdated(CampusUpdateStore.diff(oldCourses, merged))
     }
     return result
+}
+
+
+/** 功能包声明 timeSlots 时按目标课表现有节数拆入早/中/晚作息；脚本导入与直连同步共用同一套数据模型。 */
+private fun applyCampusTimeSlots(
+    settingsViewModel: SettingsViewModel?,
+    repository: CourseRepository,
+    scheduleId: String,
+    isCurrentSchedule: Boolean,
+    slots: List<CampusTimeSlot>,
+) {
+    val morningSections = repository.getMorningSections(scheduleId)
+    val afternoonSections = repository.getAfternoonSections(scheduleId)
+    val eveningSections = repository.getEveningSections(scheduleId)
+    val morning = LinkedHashMap<Int, String>()
+    val afternoon = LinkedHashMap<Int, String>()
+    val evening = LinkedHashMap<Int, String>()
+    for (slot in slots) {
+        val range = slot.range
+        when {
+            slot.number <= morningSections -> morning[slot.number] = range
+            slot.number <= morningSections + afternoonSections -> afternoon[slot.number - morningSections] = range
+            slot.number <= morningSections + afternoonSections + eveningSections ->
+                evening[slot.number - morningSections - afternoonSections] = range
+        }
+    }
+    if (isCurrentSchedule && settingsViewModel != null) {
+        if (morning.isNotEmpty()) settingsViewModel.saveMorningTimes(morning)
+        if (afternoon.isNotEmpty()) settingsViewModel.saveAfternoonTimes(afternoon)
+        if (evening.isNotEmpty()) settingsViewModel.saveEveningTimes(evening)
+        return
+    }
+    if (morning.isNotEmpty()) repository.savePeriodTimes("morning", morning, scheduleId)
+    if (afternoon.isNotEmpty()) repository.savePeriodTimes("afternoon", afternoon, scheduleId)
+    if (evening.isNotEmpty()) repository.savePeriodTimes("evening", evening, scheduleId)
+    if (isCurrentSchedule) repository.notifyTimeConfigChanged()
 }
 
 /**

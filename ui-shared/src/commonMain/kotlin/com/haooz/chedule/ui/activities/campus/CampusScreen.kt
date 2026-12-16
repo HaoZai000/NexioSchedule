@@ -64,7 +64,6 @@ import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.ui.activities.classschedule.rememberAppMinuteClock
-import com.haooz.chedule.ui.activities.main.CampusColors
 import com.haooz.chedule.ui.activities.main.CampusHomeFrame
 import com.haooz.chedule.ui.activities.main.CampusPullState
 import com.haooz.chedule.ui.activities.main.CampusReturnHeight
@@ -260,7 +259,7 @@ internal fun CampusScreen(
                 onClickBackgroundCard = { tap -> clickBackgroundCardAt(tap) },
             ) { service, back ->
                 when (service) {
-                    CampusService.Login -> CampusLoginScreen(viewModel, onBack = back, filePicker = filePicker)
+                    CampusService.Login -> CampusLoginScreen(onBack = back, filePicker = filePicker)
                     CampusService.Exams -> ExamScheduleScreen(viewModel, exams, today, onBack = back)
                     CampusService.Grades -> CampusGradesScreen(onBack = back)
                     CampusService.Credits -> CampusCreditsScreen(onBack = back)

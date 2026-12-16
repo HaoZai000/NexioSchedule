@@ -7,57 +7,11 @@ import com.haooz.chedule.data.platform.HttpTimeouts
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.createHttpService
 import com.haooz.chedule.data.platform.ioDispatcher
-import com.haooz.chedule.data.school.AiDockRepository
-import com.haooz.chedule.data.school.AdapterData
-import com.haooz.chedule.data.school.SchoolData
-import com.haooz.chedule.data.school.SchoolRepository
 import com.haooz.chedule.data.school.ScriptRepository
 import com.haooz.chedule.data.storage.AppStorage
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlinx.coroutines.withContext
-
-/** 自动选中的学校脚本库课表更新来源：功能包引用 + 已下载到本地的脚本路径。 */
-data class CampusLibraryScriptSource(
-    val packId: String,
-    val schoolId: String,
-    val adapterId: String,
-    val assetJsPath: String,
-    val importUrl: String?,
-    val scriptPath: String,
-    val resourceFolder: String,
-    val adapterSource: Int,
-    val adapterName: String = "",
-) {
-    fun schoolNameOrId(): String = schoolId
-}
-
-data class CampusLibraryTarget(
-    val school: SchoolData,
-    val adapter: AdapterData,
-)
-
-/** 解析学校专属适配引用的脚本库适配器；存在多个时按贡献者/适配器 id 精确选择。 */
-object CampusLibraryResolver {
-    fun resolve(library: CampusPackLibrary): CampusLibraryTarget? {
-        val index = runCatching { SchoolRepository().loadIndex() }.getOrNull()
-        val school = index?.schools?.firstOrNull { it.id == library.schoolId }
-            ?: index?.schools?.firstOrNull { school ->
-                library.schoolName.isNotBlank() && school.name == library.schoolName
-            }
-            ?: return null
-        val adapters = school.adapters
-        val maintainer = library.maintainer.trim()
-        val pool = if (maintainer.isNotEmpty()) {
-            adapters.filter { it.maintainer.trim() == maintainer }
-        } else adapters
-        val adapter = pool.firstOrNull { library.adapterId.isNotBlank() && it.adapterId == library.adapterId }
-            ?: pool.firstOrNull { library.assetJsPath.isNotBlank() && it.assetJsPath == library.assetJsPath }
-            ?: pool.firstOrNull()
-            ?: return null
-        return CampusLibraryTarget(school, adapter)
-    }
-}
 
 /**
  * 校园功能包仓库：负责目录索引拉取、功能包按需下载、本地读取与卸载。
@@ -86,10 +40,8 @@ class CampusPackRepository(
         private const val PREFS_NAME = "campus_packs"
         private const val KEY_INSTALLED = "installed"
         private const val KEY_SELECTED = "selected_pack"
-        private const val KEY_LIBRARY_PACK = "library_pack"
-        private const val KEY_LIBRARY_SCRIPT = "library_script_path"
         private const val KEY_CATALOGUE_UPDATED_AT = "catalogue_updated_at"
-        private const val KEY_SCRIPT_CHECKED_AT = "script_checked_at"
+        private const val KEY_PACK_CHECKED_AT = "script_checked_at"
         const val AUTO_UPDATE_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
 
         fun catalogueFile(): AppFile = AppFiles.root.resolve("campus/$CATALOGUE_NAME")
@@ -186,13 +138,12 @@ class CampusPackRepository(
             packFile(summary.id).writeBytes(bytes)
             val installed = installedIds() + summary.id
             AppStorage.store(PREFS_NAME).edit { putStringSet(KEY_INSTALLED, installed) }
-            downloadLibraryScript(pack)
             return@withContext pack
         }
         error("功能包下载失败")
     }
 
-    /** 检查并更新已安装功能包：目录有新版本时覆盖安装，学校专属包同时重新下载脚本库脚本。 */
+    /** 检查并更新已安装功能包：目录有新版本时覆盖安装。 */
     suspend fun updateInstalledPack(pack: CampusPack): CampusPack = withContext(ioDispatcher) {
         if (isDebugPack(pack.id)) return@withContext pack
         val current = installedPack(pack.id) ?: pack
@@ -201,83 +152,16 @@ class CampusPackRepository(
         val latest = if (summary != null && summary.version != current.version) {
             runCatching { downloadPack(summary) }.getOrNull() ?: current
         } else current
-        if (latest.library != null) downloadLibraryScript(latest)
         AppStorage.store(PREFS_NAME).edit {
-            putLong(KEY_SCRIPT_CHECKED_AT, Clock.System.now().toEpochMilliseconds())
+            putLong(KEY_PACK_CHECKED_AT, Clock.System.now().toEpochMilliseconds())
         }
         latest
     }
 
-    /** 距上次检查脚本/功能包更新超过 7 天或从未检查过时需要自动检查。 */
-    fun scriptCheckNeedsRefresh(now: Long = Clock.System.now().toEpochMilliseconds()): Boolean {
-        val last = AppStorage.store(PREFS_NAME).getLong(KEY_SCRIPT_CHECKED_AT, 0L)
+    /** 距上次检查功能包更新超过 7 天或从未检查过时需要自动检查。 */
+    fun packCheckNeedsRefresh(now: Long = Clock.System.now().toEpochMilliseconds()): Boolean {
+        val last = AppStorage.store(PREFS_NAME).getLong(KEY_PACK_CHECKED_AT, 0L)
         return last <= 0L || now - last > AUTO_UPDATE_INTERVAL_MS
-    }
-
-    /** 下载学校专属适配引用的脚本库课表脚本，并自动把它设为课表更新来源。 */
-    suspend fun downloadLibraryScript(pack: CampusPack): Boolean = withContext(ioDispatcher) {
-        val library = pack.library ?: return@withContext false
-        val target = CampusLibraryResolver.resolve(library)
-        val assetJsPath = target?.adapter?.assetJsPath?.takeIf { it.isNotBlank() } ?: library.assetJsPath
-        if (assetJsPath.isBlank()) return@withContext false
-        val resourceFolder = target?.school?.resourceFolder?.takeIf { it.isNotBlank() }
-            ?: target?.school?.id ?: library.schoolId
-        val adapterSource = target?.adapter?.source ?: AdapterData.SOURCE_AI_DOCK
-        val file = ScriptRepository(ScriptRepository.getRepoUrl())
-            .ensureScript(resourceFolder, assetJsPath, adapterSource)
-            ?: return@withContext false
-        AppStorage.store(PREFS_NAME).edit {
-            putString(KEY_LIBRARY_PACK, pack.id)
-            putString(KEY_LIBRARY_SCRIPT, file.path)
-        }
-        true
-    }
-
-    /** 解析课表更新脚本来源；已安装的学校专属包过旧时自动刷新云端包并补齐脚本下载。 */
-    suspend fun ensureLibraryScriptSource(): CampusLibraryScriptSource? = withContext(ioDispatcher) {
-        libraryScriptSource()?.let { return@withContext it }
-        // 只有引用了脚本库脚本的包才需要脚本来源；纯声明式功能包由包运行时同步课表
-        val schoolPacks = installedPacks().filter { it.library != null }
-        if (schoolPacks.isEmpty()) return@withContext null
-        val catalogue = runCatching { refreshCatalogue() }.getOrNull() ?: cachedCatalogue()
-        for (pack in schoolPacks) {
-            val summary = catalogue?.packs?.firstOrNull { it.id == pack.id }
-            val latest = if (summary != null) {
-                runCatching { downloadPack(summary) }.getOrNull() ?: pack
-            } else pack
-            if (latest.library != null) {
-                downloadLibraryScript(latest)
-                libraryScriptSource()?.let { return@withContext it }
-            }
-        }
-        null
-    }
-
-    /** 当前自动选中的课表更新脚本来源；未下载完成返回 null。 */
-    fun libraryScriptSource(): CampusLibraryScriptSource? {
-        val prefs = AppStorage.store(PREFS_NAME)
-        val packId = prefs.getString(KEY_LIBRARY_PACK, "").trim()
-        val scriptPath = prefs.getString(KEY_LIBRARY_SCRIPT, "").trim()
-        if (packId.isBlank() || scriptPath.isBlank()) return null
-        val pack = installedPack(packId) ?: return null
-        val library = pack.library ?: return null
-        val target = CampusLibraryResolver.resolve(library)
-        val adapter = target?.adapter
-        val assetJsPath = adapter?.assetJsPath?.takeIf { it.isNotBlank() } ?: library.assetJsPath
-        if (assetJsPath.isBlank()) return null
-        return CampusLibraryScriptSource(
-            packId = packId,
-            schoolId = target?.school?.id ?: library.schoolId,
-            adapterId = adapter?.adapterId ?: library.adapterId,
-            assetJsPath = assetJsPath,
-            importUrl = library.importUrl?.takeIf { it.isNotBlank() }
-                ?: adapter?.importUrl?.takeIf { it.isNotBlank() },
-            scriptPath = scriptPath,
-            resourceFolder = target?.school?.resourceFolder?.takeIf { it.isNotBlank() }
-                ?: target?.school?.id ?: library.schoolId,
-            adapterSource = adapter?.source ?: AdapterData.SOURCE_AI_DOCK,
-            adapterName = adapter?.adapterName ?: library.adapterName,
-        )
     }
 
     /** 距上次成功更新索引已超过 7 天、从未更新过或没有本地目录时需要自动更新。 */
@@ -337,10 +221,6 @@ class CampusPackRepository(
         prefs.edit {
             putStringSet(KEY_INSTALLED, remaining)
             if (selected == id) remove(KEY_SELECTED)
-            if (prefs.getString(KEY_LIBRARY_PACK, "") == id) {
-                remove(KEY_LIBRARY_PACK)
-                remove(KEY_LIBRARY_SCRIPT)
-            }
         }
         CampusPackStore.clear(id)
     }

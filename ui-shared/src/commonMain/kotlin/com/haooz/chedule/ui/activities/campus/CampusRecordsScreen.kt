@@ -56,7 +56,7 @@ internal fun CampusGradesScreen(onBack: () -> Unit) {
     )
 }
 
-/** 学分页：存在独立的 credits 能力时走要求接口，否则兼容旧包从成绩汇总。 */
+/** 学分页：存在 credits 能力时展示学分要求，否则展示成绩汇总。 */
 @Composable
 internal fun CampusCreditsScreen(onBack: () -> Unit) {
     if (hasConfiguredRecordsCapability("credits")) {

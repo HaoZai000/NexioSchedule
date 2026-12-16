@@ -113,13 +113,6 @@ internal object CampusStr {
     val packTestFailed = L("登录失败：%s", "Sign-in failed: %s", "登入失敗：%s", "登入失敗：%s", "ログインに失敗しました：%s")
     val packWorking = L("处理中…", "Working…", "處理中…", "處理中…", "処理中…")
     val packActionFailed = L("操作失败：%s", "Failed: %s", "操作失敗：%s", "操作失敗：%s", "失敗しました：%s")
-    val packLibraryHint = L(
-        "该适配的课表由脚本库脚本提供，在「课表更新」中同步",
-        "This adapter imports the timetable with a script-library script; sync it from Timetable updates.",
-        "此適配的課表由腳本庫腳本提供，在「課表更新」中同步",
-        "此適配的課表由腳本庫腳本提供，在「課表更新」中同步",
-        "このアダプターの時間割はスクリプトライブラリのスクリプトで取得します。「時間割の更新」から同期してください",
-    )
     val recordsRefresh = L("刷新", "Refresh", "重新整理", "重新整理", "更新")
     val packSyncDone = L(
         "已同步 %1\$d 门课程", "Synced %1\$d courses", "已同步 %1\$d 門課程", "已同步 %1\$d 門課程", "%1\$d 件の授業を同期しました"
@@ -179,14 +172,6 @@ internal object CampusStr {
         "先に教務システムへログインしてください。ログイン後、時間割を自動で更新します",
     )
     val updateSuccess = L("课表已更新（%d 门课程）", "Timetable updated (%d courses)", "課表已更新（%d 門課程）", "課表已更新（%d 門課程）", "時間割を更新しました（%d 科目）")
-    val updateNoScript = L("未找到课表更新脚本", "Timetable update script not found", "找不到課表更新腳本", "找不到課表更新腳本", "時間割更新スクリプトが見つかりません")
-    val updateWebUnavailable = L(
-        "当前设备不支持网页登录，无法用脚本更新课表",
-        "Web sign-in is not available on this device, so the script cannot update the timetable.",
-        "目前裝置不支援網頁登入，無法用腳本更新課表",
-        "目前裝置不支援網頁登入，無法用腳本更新課表",
-        "この端末では Web ログインが使えないため、スクリプトで時間割を更新できません",
-    )
     val updateIntervalTitle = L("自动更新频率", "Auto-update frequency", "自動更新頻率", "自動更新頻率", "自動更新の頻度")
     val updateSource = L("更新来源", "Update source", "更新來源", "更新來源", "更新元")
     val updateLastTime = L("上次更新", "Last updated", "上次更新", "上次更新", "前回の更新")

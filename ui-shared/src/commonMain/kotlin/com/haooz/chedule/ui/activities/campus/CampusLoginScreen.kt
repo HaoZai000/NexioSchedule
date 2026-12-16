@@ -49,7 +49,6 @@ import com.haooz.chedule.data.campus.CampusPackStore
 import com.haooz.chedule.data.campus.CampusPackSummary
 import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.campus.CampusRecordsSpec
-import com.haooz.chedule.data.campus.CampusTimetableSpec
 import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.platform.ioDispatcher
@@ -62,8 +61,6 @@ import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.smalltitle.SmallTitle
-import com.haooz.chedule.viewmodel.CourseViewModel
-import com.haooz.chedule.viewmodel.scheduleViewModel
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
@@ -94,7 +91,6 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun CampusLoginScreen(
-    viewModel: CourseViewModel,
     onBack: () -> Unit,
     filePicker: ScheduleFileController = NoopScheduleFileController,
 ) {
@@ -107,7 +103,7 @@ internal fun CampusLoginScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var installedIds by remember { mutableStateOf(repository.installedIds()) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
-    var selectedId by remember { mutableStateOf<String?>(repository.selectedPackId()) }
+    var selectedId by remember { mutableStateOf(repository.selectedPackId()) }
     var searchQuery by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -183,9 +179,8 @@ internal fun CampusLoginScreen(
         error = null
         scope.launch {
             try {
-                val pack = selectedPack
-                if (pack != null) {
-                    withContext(ioDispatcher) { repository.updateInstalledPack(pack) }
+                if (selectedPack != null) {
+                    withContext(ioDispatcher) { repository.updateInstalledPack(selectedPack) }
                     catalogue = repository.cachedCatalogue()?.packs ?: catalogue
                     installedIds = repository.installedIds()
                     packRevision++
@@ -205,22 +200,9 @@ internal fun CampusLoginScreen(
         if (repository.catalogueNeedsRefresh()) refresh()
     }
 
-    LaunchedEffect(Unit) {
-        withContext(ioDispatcher) {
-            repository.installedPacks()
-                .filter { it.library != null }
-                .forEach { pack ->
-                    if (repository.libraryScriptSource()?.packId != pack.id) {
-                        repository.downloadLibraryScript(pack)
-                    }
-                }
-        }
-    }
-
     LaunchedEffect(selectedId) {
         viewingCapability = null
-        val pack = selectedPack ?: return@LaunchedEffect
-        if (repository.scriptCheckNeedsRefresh()) {
+        if (repository.packCheckNeedsRefresh()) {
             checkUpdates()
         }
     }
@@ -309,21 +291,19 @@ internal fun CampusLoginScreen(
             }
         } else null,
     ) { behavior, _ ->
-        val pack = selectedPack
-        if (pack != null && viewing != null) {
+        if (selectedPack != null && viewing != null) {
             PackRecordsView(
                 behavior = behavior,
-                pack = pack,
+                pack = selectedPack,
                 spec = viewing,
-                credentials = CampusPackStore.get(pack.id),
+                credentials = CampusPackStore.get(selectedPack.id),
             )
-        } else if (pack != null) {
+        } else if (selectedPack != null) {
             CampusPackDetail(
                 behavior = behavior,
-                pack = pack,
-                viewModel = viewModel,
+                pack = selectedPack,
                 onUninstall = {
-                    repository.uninstall(pack.id)
+                    repository.uninstall(selectedPack.id)
                     installedIds = repository.installedIds()
                     selectedId = null
                     viewingCapability = null
@@ -537,7 +517,6 @@ private fun PackList(
 private fun CampusPackDetail(
     behavior: SharedScrollBehavior,
     pack: CampusPack,
-    viewModel: CourseViewModel,
     onUninstall: () -> Unit,
 ) {
     val colors = NexioTheme.colorScheme
@@ -548,7 +527,7 @@ private fun CampusPackDetail(
     Box(modifier = Modifier.fillMaxSize()) {
     CampusList(behavior) {
         item(key = "info") {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 val description = pack.description.resolve(lang)
                 if (description.isNotBlank()) {
                     Text(
@@ -578,7 +557,6 @@ private fun CampusPackDetail(
         item(key = "runner") {
             PackRunnerPanel(
                 originalPack = pack,
-                viewModel = viewModel,
                 capturedCookie = capturedCookie,
                 onRequestCookieCapture = { cookieCapture = it },
             )
@@ -613,7 +591,6 @@ private fun CampusPackDetail(
 @Composable
 private fun PackRunnerPanel(
     originalPack: CampusPack,
-    viewModel: CourseViewModel,
     capturedCookie: Pair<String, String>? = null,
     onRequestCookieCapture: (CampusCookieCaptureRequest) -> Unit = {},
 ) {
@@ -623,7 +600,6 @@ private fun PackRunnerPanel(
     val lang = DisplayLang.tag
     val runtime = remember { CampusPackRuntime() }
     val scope = rememberCoroutineScope()
-    val scheduleViewModel = scheduleViewModel()
     var stored by remember(pack.id) { mutableStateOf(CampusPackStore.get(pack.id)) }
     val draft = remember(pack.id) {
         mutableStateMapOf<String, String>().apply {
@@ -639,7 +615,6 @@ private fun PackRunnerPanel(
         val resolved = CampusPackStore.resolve(pack, stored, draft.toMap())
         CampusPackStore.save(pack.id, resolved)
         stored = resolved
-        // 保留输入框内容：密码 / Cookie 保存并测试后仍以掩码显示，再聚焦可查看
         draft.putAll(resolved)
         return resolved
     }
@@ -655,13 +630,7 @@ private fun PackRunnerPanel(
         testState = PackTestState.Running
         scope.launch {
             testState = try {
-                withContext(ioDispatcher) {
-                    runtime.testLogin(pack, creds)
-                    // 引用脚本库的学校适配同时确认脚本可下载，避免“登录成功但无法更新课表”
-                    if (pack.library != null && !repository.downloadLibraryScript(pack)) {
-                        throw IllegalStateException(CampusStr.updateNoScript())
-                    }
-                }
+                withContext(ioDispatcher) { runtime.testLogin(pack, creds) }
                 PackTestState.Ok
             } catch (e: CancellationException) {
                 throw e
@@ -673,7 +642,7 @@ private fun PackRunnerPanel(
 
     val busy = testState == PackTestState.Running
     LaunchedEffect(capturedCookie) {
-        capturedCookie?.let { (key, value) ->
+        capturedCookie?.let { [key, value] ->
             draft[key] = value
             if (testState != PackTestState.Running) testState = PackTestState.Idle
             showToast(CampusStr.packCookieDone())
@@ -693,17 +662,12 @@ private fun PackRunnerPanel(
         return field.key.contains("cookie", ignoreCase = true) || label.contains("cookie", ignoreCase = true)
     }
 
-    LaunchedEffect(pack.id, pack.library) {
-        if (pack.library != null && repository.libraryScriptSource()?.packId != pack.id) {
-            withContext(ioDispatcher) { repository.downloadLibraryScript(pack) }
-        }
-    }
     val defaultGroup = CampusStr.packAccount()
     val groups = pack.fields.groupBy { field ->
         field.group?.resolve(lang)?.trim()?.takeIf { it.isNotEmpty() } ?: defaultGroup
     }
     Column(modifier = Modifier.fillMaxWidth()) {
-        groups.entries.forEachIndexed { groupIndex, (title, fields) ->
+        groups.entries.forEachIndexed { groupIndex, [title, fields] ->
             if (groupIndex > 0) Spacer(Modifier.height(12.dp))
             SmallTitle(text = title)
             Card(
@@ -807,17 +771,6 @@ private fun PackRunnerPanel(
                     minWidth = 72.dp,
                     minHeight = 36.dp,
                     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                )
-            }
-        }
-
-        if (pack.library != null && pack.capabilities.isEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp), showIndication = false) {
-                Text(
-                    text = CampusStr.packLibraryHint(),
-                    style = NexioTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
                 )
             }
         }

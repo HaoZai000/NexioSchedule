@@ -54,7 +54,7 @@ class CampusPackTest {
               "sections":"sections(str(row[\"jcdm\"]), str(row[\"jcxx\"]))","note":"str(row[\"bz\"])"}},
            {"id":"grades","kind":"records","title":{"zh-CN":"学期成绩"},"action":{"zh-CN":"查询成绩"},
             "request":{"method":"GET","url":"trim(baseUrl) + \"/grades\"","body":{"uid":"trim(userId)"}},
-            "rows":"largestRows(body)","title":"pick(row, [\"kcmc\"])",
+            "rows":"largestRows(body)","title":"学期成绩","rowTitle":"pick(row, [\"kcmc\"])",
             "columns":[{"label":{"zh-CN":"成绩"},"expr":"pick(row, [\"cj\"])"}]}
          ]}
         """.trimIndent()
@@ -345,7 +345,7 @@ class CampusPackTest {
               "note":"''"}},
            {"id":"grades","kind":"records","title":"成绩","action":"查询成绩",
             "request":{"method":"GET","url":"trim(baseUrl)","headers":{"token":"str(token)"},"body":[["method","'getCjcx'"]]},
-            "rows":"largestRows(body)","title":"pick(row, ['kcmc'])",
+            "rows":"largestRows(body)","rowTitle":"pick(row, ['kcmc'])",
             "columns":[{"label":"成绩","expr":"pick(row, ['zcj'])"}]}
          ]}
     """.trimIndent()
@@ -586,6 +586,37 @@ class CampusPackTest {
     }
 
     @Test
+    fun timetableParsesStartDateAndTimeSlots() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"slot_test","version":"1","fields":[{"key":"baseUrl","kind":"url"}],
+             "capabilities":[
+               {"id":"timetable","kind":"timetable","title":"课表",
+                "request":{"method":"GET","url":"baseUrl + '/kb'"},
+                "once":true,"probe":false,"totalWeeks":"20","term":"'2026-2027-1'","maxSections":"12",
+                "startDate":"'2026-08-31'",
+                "timeSlots":"['8:00-8:45', {number: 2, startTime: '09:00', endTime: '09:45'}]",
+                "rows":"[{'name':'高数','day':1}]",
+                "row":{"name":"pick(row, ['name'])","code":"''","sections":"[1, 2]","day":"pick(row, ['day'])","weeks":"[1]"}}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+                HttpResult(200, "ok".encodeToByteArray())
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, "ok".encodeToByteArray())
+        }
+        val (_, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"), emptyList())
+        assertEquals("2026-08-31", result.startDate)
+        assertEquals(
+            listOf(CampusTimeSlot(1, "08:00", "08:45"), CampusTimeSlot(2, "09:00", "09:45")),
+            result.timeSlots,
+        )
+        assertEquals("08:00-08:45", result.timeSlots.first().range)
+    }
+
+    @Test
     fun objectLiteralsFlatMapAndIndexParam() {
         val eval = { src: String -> CampusExpr.parse(src).eval(emptyMap()) }
         assertEquals(mapOf("a" to 1L, "b" to "x"), eval("{ a: 1, 'b': 'x' }"))
@@ -685,7 +716,7 @@ class CampusPackTest {
 
     @Test
     fun captchaModelMustBeDeclaredByPackAndOldVendorBuiltinIsRemoved() {
-        // 旧版写死的 zfCaptcha 不再是应用内置函数：没有功能包声明的模型就无法识别
+        // 验证码模型必须由功能包声明，应用不内置模型
         assertFailsWith<CampusEvalException> {
             CampusExpr.parse("zfCaptcha(body)").eval(mapOf("body" to byteArrayOf(1, 2, 3)))
         }
@@ -881,19 +912,19 @@ class CampusPackTest {
     }
 
     @Test
-    fun catalogueAllowsLibraryOnlyPackAndParserAcceptsIt() {
+    fun packWithoutCapabilitiesIsRejected() {
         val catalogue = CampusPackParser.parseCatalogue(
-            """{"protocol_version":2,"packs":[{"id":"libonly","name":"脚本学校","version":"1.0.0","category":"school","path":"packs/libonly.json"}]}"""
+            """{"protocol_version":2,"packs":[{"id":"nocap","name":"无能力学校","version":"1.0.0","category":"school","path":"packs/nocap.json"}]}"""
         )
-        assertEquals(listOf("libonly"), catalogue.packs.map { it.id })
+        assertEquals(listOf("nocap"), catalogue.packs.map { it.id })
         assertTrue(catalogue.packs.single().capabilities.isEmpty())
-        val pack = CampusPackParser.parsePack(
-            """{"protocol_version":2,"id":"libonly","name":"脚本学校","version":"1.0.0","category":"school",
-                "fields":[{"key":"studentId","label":"学号"}],
-                "library":{"school_id":"demo","adapter_id":"A1","asset_js_path":"resources/demo/a.js"}}"""
-        )
-        assertTrue(pack.capabilities.isEmpty())
-        assertEquals("A1", pack.library?.adapterId)
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(
+                """{"protocol_version":2,"id":"nocap","name":"无能力学校","version":"1.0.0","category":"school",
+                    "fields":[{"key":"studentId","label":"学号"}],
+                    "library":{"school_id":"demo","adapter_id":"A1","asset_js_path":"resources/demo/a.js"}}"""
+            )
+        }
     }
 
     @Test
@@ -975,9 +1006,9 @@ class CampusPackTest {
     }
 
     @Test
-    fun examSyncAcceptsExamTypeKeyFromLegacyPacks() {
+    fun examSyncUsesExamNameKey() {
         val records = listOf(
-            CampusRecord("高等数学", listOf("考试类型 闭卷", "时间 2026-01-10 09:00-11:00"), mapOf("examType" to "闭卷", "time" to "2026-01-10 09:00-11:00")),
+            CampusRecord("高等数学", listOf("考试类型 闭卷", "时间 2026-01-10 09:00-11:00"), mapOf("examName" to "闭卷", "time" to "2026-01-10 09:00-11:00")),
         )
         val item = CampusExamSync.toAgendaItems("p", records, now = 1L).single()
         assertEquals("闭卷", item.note)

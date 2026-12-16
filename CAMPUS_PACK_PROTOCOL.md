@@ -4,9 +4,9 @@
 
 ## 1. 包形态
 
-- `category: "school"`：学校专属适配；可声明 `library`（引用脚本库里的课表导入脚本）和/或声明式能力。
-- `category: "tool"`：通用工具型适配；只声明式能力，不依赖脚本库。
-- 只引用 `library`、不声明能力的学校包同样可以出现在目录中；课表由「课表更新」页通过 WebView 执行脚本导入。
+- `category: "school"`：学校专属适配；用声明式能力实现课表同步、成绩/考试/学分查询。
+- `category: "tool"`：通用工具型适配；同样只使用声明式能力。
+- 功能包只支持纯 HTTP 声明式能力。
 - 所有表单字段由包的 `fields` 完全驱动，应用不会隐藏任何字段。
 
 ## 2. 能力（capabilities）
@@ -16,19 +16,20 @@
 ### 2.1 timetable
 
 应用会：
-- 在「课表更新」页把已配置的 timetable 包作为更新来源（没有脚本来源时自动使用）；打开页面、「立即更新」和后台自动更新都会调用运行时同步课表，不需要 WebView。
-- 在包详情页列出该能力，点击 `action` 直接同步到当前课表（合并规则：只整份替换该包此前同步的课程，手工课和其他包课程保留）。
+- 在「课表更新」页把已配置的 timetable 包作为更新来源；打开页面、「立即更新」和后台自动更新都会调用运行时同步课表，纯 HTTP，不需要 WebView。
+- 在课表自动更新时同步到当前课表（合并规则：只整份替换该包此前同步的课程，手工课和其他包课程保留）。
 
 语义键与表达式环境：
 - `request`、`once`/`probe`/`days`/`rows`、`row`、`totalWeeks`、`term`、`maxSections` 与协议一致。
 - `maxSections` 是节次上限（1–30），运行时用它过滤超出节次的课程，同时以 `maxSections` 变量暴露给后续表达式（`row`、`row.weeks` 等可以直接引用）。
+- `startDate`（可选）：表达式输出 `YYYY-MM-DD`；同步时写入目标课表的开学日，周次按所在周周一起算。
+- `timeSlots`（可选）：表达式输出作息列表，支持 `["08:00-08:45", ...]` 或 `{number, start, end}` / `{number, startTime, endTime}`；同步时按目标课表现有早/中/晚节数写入对应作息，未声明的节次保持不变。
 
 ### 2.2 records
 
 应用会：
-- 在包详情页列出所有 records 能力（无论 `id` 是什么，例如 `grades`、`exams`、`credits`、`classrooms` 或学校自定义 id），点击 `action` 进入通用记录页，按 `rowTitle` 和 `columns` 渲染结果，支持刷新与错误提示。
-- 对已知 `id` 还有专属入口：`grades` → 成绩页，`exams` → 考试页/考试日程同步，`credits` + `grades` → 学分要求进度。这些是可选增强，不写也不会影响通用记录页使用。
-- 多个已安装且已配置的包提供同一个能力时，优先使用最近打开的包，不会把两所学校的记录混在一起。
+- `grades` → 成绩页，`exams` → 考试页/考试日程同步，`credits` + `grades` → 学分要求进度。按 `rowTitle` 和 `columns` 渲染结果，支持刷新与错误提示。
+- 多个已安装且已配置的包提供同一个能力时，只使用当前选中学校的功能包，不会把两所学校的记录混在一起。
 
 语义键（`columns[].key`，写进 `record.fields` 后应用用于计算/同步）：
 
@@ -39,11 +40,11 @@
 | grades | `credits` | 学分 |
 | grades | `term` | 学期（可选；省略时从详情行「学期/学年学期/Term」解析） |
 | grades | `type` / `category` | 课程性质 / 课程归属（用于学分要求匹配） |
-| exams | `time`（或 `examTime`） | 考试时间，如 `2026-01-10 09:00` |
-| exams | `location`（或 `place`） | 考试地点 |
+| exams | `time` | 考试时间，如 `2026-01-10 09:00` |
+| exams | `location` | 考试地点 |
 | exams | `seat` | 座位号 |
-| exams | `examName`（兼容 `examType`、`examSubject`） | 考试名称/类型，会写进日程备注 |
-| exams | `note`（或 `remark`） | 备注 |
+| exams | `examName` | 考试名称/类型，会写进日程备注 |
+| exams | `note` | 备注 |
 | credits | `required` | 要求学分 |
 | credits | `group` | 要求分组（可省略，默认「毕业学分要求」；总览优先展示「毕业学分要求」，其次「公选课学分要求」，其他分组展示第一组） |
 | credits | `match` | 与成绩哪一列匹配：`type` / `category` / `title`；省略时分组含「公选」按 `category`，否则按 `type` |
@@ -74,4 +75,4 @@
 ## 3. 配置与测试
 
 - `fields` 支持 `text` / `password`（`kind: "secret"` 只保存在本机）、`select` 等；`required` 字段必须填完才算「已配置」，配置前包不会参与成绩/考试/学分查询或课表更新。
-- 包详情页「测试登录」会执行 `login`、`prepare` 检查；没有校验声明时探测第一个能力（records 会校验 `check`，timetable 会校验 `totalWeeks`）；引用脚本库的包还会确认脚本可以下载。
+- 包详情页「测试登录」会执行 `login`、`prepare` 检查；没有校验声明时探测第一个能力（records 会校验 `check`，timetable 会校验 `totalWeeks`）。

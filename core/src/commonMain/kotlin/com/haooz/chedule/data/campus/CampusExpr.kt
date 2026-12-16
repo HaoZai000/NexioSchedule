@@ -835,7 +835,7 @@ internal object CampusBuiltins {
     }
 
     private fun sections(csv: Any?, dash: Any?): List<Long>? {
-        // 兼容两种写法：`sections("1,2", "")` 与 `sections("1-2", "")` / `sections("", "1-2")`
+        // 支持两种入参写法：`sections("1,2", "")` 与 `sections("1-2", "")` / `sections("", "1-2")`
         val raw = toText(csv).trim().ifEmpty { toText(dash).trim() }
         if (raw.isEmpty()) return null
         val commaParts = raw.split(',').map { it.trim() }
@@ -863,7 +863,7 @@ internal object CampusBuiltins {
 
     /**
      * 把 HTML 里的第一张表格展开成带行列号的单元格列表（自动处理 rowspan / colspan），
-     * 供旧版教务网页课表按「星期列 + 左侧节次标签」定位课程。
+     * 供表格型教务网页课表按「星期列 + 左侧节次标签」定位课程。
      */
     private fun htmlGrids(html: String): List<Map<String, Any>> {
         if (html.isBlank()) return emptyList()
@@ -883,7 +883,7 @@ internal object CampusBuiltins {
         }.toList()
     }
 
-    /** 兼容旧调用：取单元格最多的那张表（可用第二参数按 id/class 关键字筛选）。 */
+    /** 取单元格最多的那张表；第二参数可按 id/class 关键字筛选。 */
     private fun htmlGrid(html: String, selector: String = ""): List<Map<String, Any>> {
         val grids = htmlGrids(html)
         if (grids.isEmpty()) return emptyList()
