@@ -100,6 +100,14 @@ class CampusPackTest {
     }
 
     @Test
+    fun packVersionThreeRequiresRedirectRejectionWithoutChangingV2() {
+        assertEquals(false, CampusPackParser.parsePack(packJson).rejectRedirects)
+        val noRedirect = packJson.replace("\"protocol_version\":2", "\"protocol_version\":3")
+        assertTrue(CampusPackParser.parsePack(noRedirect).rejectRedirects)
+        assertTrue(CampusPackParser.parseCatalogue("""{"protocol_version":3,"packs":[]}""").packs.isEmpty())
+    }
+
+    @Test
     fun expressionsComputeBasicsAndGuardAgainstRunawayLoops() {
         fun eval(src: String) = CampusExpr.parse(src).eval(emptyMap())
         assertEquals(7L, eval("1 + 2 * 3"))

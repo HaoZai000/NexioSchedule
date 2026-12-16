@@ -37,6 +37,18 @@ interface HttpService {
     ): HttpResult
 
     /**
+     * 发送单次 HTTP 请求，不跟随任何 HTTP 重定向。平台若未实现，必须在联网前失败，
+     * 不能回退到可能转发登录凭据的普通请求。
+     */
+    suspend fun requestWithoutRedirects(
+        method: String,
+        url: String,
+        body: String? = null,
+        contentType: String? = null,
+        headers: Map<String, String> = emptyMap(),
+    ): HttpResult = throw UnsupportedOperationException("当前平台不支持禁止 HTTP 重定向")
+
+    /**
      * 流式 POST：每收到完整一行回调 [onLine]，供 AI SSE 显示思考中间态。
      * @param onLine 在 IO 线程调用，勿做耗时操作以免拖住读取；默认实现退化为一次性读完再切行（iOS）。
      */
@@ -149,7 +161,7 @@ internal fun withAccessKey(url: String, headers: Map<String, String>): Map<Strin
     return headers + (ACCESS_KEY_HEADER to key)
 }
 
-/** 透明代理：四个方法都只做「补请求头」，其余原样转发。 */
+/** 透明代理：各方法都只做「补请求头」，其余原样转发。 */
 private class AccessKeyHttpService(private val delegate: HttpService) : HttpService {
 
     override suspend fun get(
@@ -172,6 +184,14 @@ private class AccessKeyHttpService(private val delegate: HttpService) : HttpServ
         contentType: String?,
         headers: Map<String, String>,
     ): HttpResult = delegate.request(method, url, body, contentType, withAccessKey(url, headers))
+
+    override suspend fun requestWithoutRedirects(
+        method: String,
+        url: String,
+        body: String?,
+        contentType: String?,
+        headers: Map<String, String>,
+    ): HttpResult = delegate.requestWithoutRedirects(method, url, body, contentType, withAccessKey(url, headers))
 
     /** 显式转发：用默认实现会把 SSE 变成「读完再切行」。 */
     override suspend fun streamPost(

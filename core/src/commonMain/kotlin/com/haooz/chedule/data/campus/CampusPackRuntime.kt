@@ -249,13 +249,23 @@ class CampusPackRuntime(
             // 老教务表单常用 GBK：先把中文按目标字符集转字节再做百分号编码，得到纯 ASCII 的请求体
             else -> encodeForm(bodyPairs, requestCharset)
         }
-        val result = http.request(
-            method = method,
-            url = url,
-            body = bodyText,
-            contentType = if (bodyText != null) spec.contentType else null,
-            headers = headers,
-        )
+        val contentType = if (bodyText != null) spec.contentType else null
+        val result = if (pack.rejectRedirects) {
+            http.requestWithoutRedirects(method, url, bodyText, contentType, headers)
+        } else {
+            http.request(method, url, bodyText, contentType, headers)
+        }
+        if (pack.rejectRedirects && result.code in 300..399) {
+            throw IllegalStateException(
+                displayText(
+                    "教务页面要求跳转，未继续请求。请重新网页登录后再试。",
+                    "The portal requested a redirect. Sign in through the portal and try again.",
+                    "教務頁面要求重新導向，已停止。請重新在網頁登入後再試。",
+                    "教務頁面要求重新導向，已停止。請重新在網頁登入後再試。",
+                    "教務サイトがリダイレクトを要求したため中止しました。再ログインしてください。",
+                )
+            )
+        }
         jar.absorb(result.setCookies)
         if (!result.isSuccessful) {
             throw IllegalStateException(

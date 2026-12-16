@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * 校园功能包（协议 v2）：应用本地只保留通用接口与求值/执行引擎，
+ * 校园功能包（协议 v2 / v3）：应用本地只保留通用接口与求值/执行引擎，
  * 具体某套教务系统（青果、正方、强智……）的字段、接口地址、签名算法、响应映射
  * 全部写在云端下发的包清单里，由应用下载到本地后读取执行。
  *
@@ -236,6 +236,8 @@ data class CampusPack(
     val category: String = CampusPackCategory.SCHOOL,
     /** 学校专属适配可引用脚本库里的课表导入脚本，点击后跳转脚本库下载并导入。 */
     val library: CampusPackLibrary? = null,
+    /** v3 的网络执行约束：所有请求不得跟随重定向。 */
+    val rejectRedirects: Boolean = false,
 ) {
     fun capability(id: String): CampusCapabilitySpec? = capabilities.firstOrNull { it.id == id }
 
@@ -246,6 +248,7 @@ data class CampusPack(
 
 object CampusPackParser {
     const val PROTOCOL_VERSION = 2
+    const val NO_REDIRECT_PACK_VERSION = 3
 
     private val ID_PATTERN = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
     private val FIELD_KEY_PATTERN = Regex("^[A-Za-z_][A-Za-z0-9_]{0,31}$")
@@ -270,7 +273,7 @@ object CampusPackParser {
     fun parsePack(text: String): CampusPack {
         val root = parseJsonObject(text)
         val protocolVersion = root.optInt("protocol_version", PROTOCOL_VERSION)
-        require(protocolVersion <= PROTOCOL_VERSION) { "功能包协议版本过高：$protocolVersion" }
+        require(protocolVersion <= NO_REDIRECT_PACK_VERSION) { "功能包协议版本过高：$protocolVersion" }
         val id = root.optString("id").trim()
         require(isValidId(id)) { "功能包 id 不合法" }
         val version = root.optString("version").trim()
@@ -303,6 +306,7 @@ object CampusPackParser {
             capabilities = capabilities,
             category = category,
             library = library,
+            rejectRedirects = protocolVersion >= NO_REDIRECT_PACK_VERSION,
         )
     }
 
