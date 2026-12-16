@@ -13,9 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -27,6 +25,7 @@ import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
+import com.haooz.nexioui.motion.HalfResBlurBox
 import com.haooz.nexioui.motion.ParallelMorphCoordinator
 import com.haooz.nexioui.motion.ParallelMorphSession
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
@@ -35,7 +34,6 @@ import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 
 internal val CampusEntryRadius = 16.dp
@@ -130,50 +128,45 @@ private fun CampusSessionOverlay(
     // 漏掉这一步，backdropScale()/backdropBlur() 就一直读到默认值 1/0，背景不会缩放/模糊。
     SideEffect { session.attachMorph(transition) }
     val dim = if (isAppDarkTheme()) Color(0xFF2C2C2C) else Color.Black
-    Box(
-        Modifier.fillMaxSize()
-            // 退出中的旧页落回共享背景时会变成模糊卡片：叠其他会话的共享模糊，清晰度连续。
-            .graphicsLayer {
-                val radius = if (session.exiting) morph.otherBackdropBlur(session) * blurTarget else 0f
-                renderEffect = if (radius > 0.01f && isRenderEffectSupported()) {
-                    BlurEffect(null, radius, radius, TileMode.Clamp)
-                } else null
-            }
-            // 收起途中点源卡按该覆盖层实际的源卡缩放判命中（与形变几何同源）；
-            // 点区外交给宿主按共享背景缩放反算首页坐标，打开下层入口。
-            .morphReopenOnCardTap(
-                transition,
-                hitTest = { position ->
-                    val scale = morph.otherBackdropScale(session).coerceIn(0.01f, 1f)
-                    val centerX = size.width * 0.5f
-                    val centerY = size.height * 0.5f
-                    val pageX = centerX + (position.x - centerX) / scale
-                    val pageY = centerY + (position.y - centerY) / scale
-                    rect.contains(Offset(pageX, pageY))
-                },
-                onMiss = { tap -> if (session.exiting) onClickBackgroundCard(tap) },
-            )
-            .blockTouchPassThrough()
-            .drawBehind { drawRect(dim, alpha = transition.state.value.bgAlpha) },
+    HalfResBlurBox(
+        blurRadiusPx = { if (session.exiting) morph.otherBackdropBlur(session) * blurTarget else 0f },
     ) {
         Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                val frame = transition.state.value
-                transformOrigin = TransformOrigin(frame.anchorX, 0.5f)
-                scaleX = frame.scale
-                scaleY = frame.scale
-                translationX = frame.translationX
-                translationY = frame.translationY
-            }.morphClip(transition).morphSnapshotBackground(
-                transition,
-                data.source.card,
-                NexioTheme.colorScheme.surface,
-                ContinuousRoundedRectangle(CampusEntryRadius),
-                sourceBackground = CampusColors.colorScheme.surfaceContainer,
-            ),
+            Modifier.fillMaxSize()
+                .morphReopenOnCardTap(
+                    transition,
+                    hitTest = { position ->
+                        val scale = morph.otherBackdropScale(session).coerceIn(0.01f, 1f)
+                        val centerX = size.width * 0.5f
+                        val centerY = size.height * 0.5f
+                        val pageX = centerX + (position.x - centerX) / scale
+                        val pageY = centerY + (position.y - centerY) / scale
+                        rect.contains(Offset(pageX, pageY))
+                    },
+                    onMiss = { tap -> if (session.exiting) onClickBackgroundCard(tap) },
+                )
+                .blockTouchPassThrough()
+                .drawBehind { drawRect(dim, alpha = transition.state.value.bgAlpha) },
         ) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.state.value.contentAlpha }) {
-                content(data.service) { transition.close() }
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val frame = transition.state.value
+                    transformOrigin = TransformOrigin(frame.anchorX, 0.5f)
+                    scaleX = frame.scale
+                    scaleY = frame.scale
+                    translationX = frame.translationX
+                    translationY = frame.translationY
+                }.morphClip(transition).morphSnapshotBackground(
+                    transition,
+                    data.source.card,
+                    NexioTheme.colorScheme.surface,
+                    ContinuousRoundedRectangle(CampusEntryRadius),
+                    sourceBackground = CampusColors.colorScheme.surfaceContainer,
+                ),
+            ) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.state.value.contentAlpha }) {
+                    content(data.service) { transition.close() }
+                }
             }
         }
     }

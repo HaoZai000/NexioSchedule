@@ -50,11 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -114,7 +112,6 @@ import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.continuousBorder
 import com.haooz.softglass.shape.continuousClip
@@ -207,8 +204,6 @@ fun CourseEditScreen(
     onExitTapOutsideCard: ((Offset) -> Unit)? = null,
     /** 并行形变时源卡在共享背景里的显示缩放（1 为原始页面坐标），让起点/落点对齐背景里的源卡。 */
     cardSourceScale: () -> Float = { 1f },
-    /** 退出中的覆盖层叠一层与其他会话共享的背景模糊（px，绘制期读取），让落回背景的卡片清晰度连续。 */
-    overlayBlurRadiusPx: () -> Float = { 0f },
 ) {
     // 弹窗默认跟随自身玻璃层；内嵌时由外层指定全屏层
     val dialogGlass: GlassBackdrop? = dialogBackdrop ?: liquidGlassBackdrop
@@ -357,14 +352,6 @@ fun CourseEditScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            // 并行时退出中的旧页正在落成背景列表里的一张卡：叠上层共享模糊，落回后清晰度连续。
-            // 半径在绘制期读，只给正在退出的覆盖层加效果，不触发重组。
-            .graphicsLayer {
-                val radius = overlayBlurRadiusPx()
-                renderEffect = if (radius > 0.01f && isRenderEffectSupported()) {
-                    BlurEffect(null, radius, radius, TileMode.Clamp)
-                } else null
-            }
             // 收起途中点源卡片可触控区域：退出倒着走回全屏；点区外交给宿主尝试点开下层卡片
             .morphReopenOnCardTap(morph, onMiss = onExitTapOutsideCard)
             .drawBehind {

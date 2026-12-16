@@ -184,7 +184,7 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
-import com.haooz.nexioui.motion.MorphTransition
+import com.haooz.nexioui.motion.HalfResBlurBox
 import com.haooz.nexioui.motion.ParallelMorphCoordinator
 import com.haooz.nexioui.motion.ParallelMorphSession
 import com.haooz.nexioui.motion.rememberParallelMorphCoordinator
@@ -2027,8 +2027,7 @@ fun CourseTimeSettingsRoute(
                             val background = capturePageSnapshot(setOf<Any>(routine.id))
                             editBackgroundScale.snapTo(1f)
                             editBackgroundSnapshot = background
-                            // 快照层上屏（替换实时页面）后再放行动画
-                            withFrameNanos { }
+                            // 快照层写入后下一帧组合即上屏（替换实时页面）
                             withFrameNanos { }
                             editMorphStarted = true
                         }
@@ -2151,7 +2150,6 @@ private fun CourseEditSessionHost(
     editMorph: ParallelMorphCoordinator<CourseEditPayload>,
     windowInfo: WindowInfo,
     screenCornerRadius: ScreenCornerRadiiPx,
-    liquidGlassBackdrop: LayerBackdrop?,
     sectionTimes: Map<Int, String>,
     totalWeeks: Int,
     density: Density,
@@ -2178,7 +2176,6 @@ private fun CourseEditSessionHost(
                 editMorph = editMorph,
                 windowInfo = windowInfo,
                 screenCornerRadius = screenCornerRadius,
-                liquidGlassBackdrop = liquidGlassBackdrop,
                 sectionTimes = sectionTimes,
                 totalWeeks = totalWeeks,
                 density = density,
@@ -2202,7 +2199,6 @@ private fun CourseEditSessionOverlay(
     editMorph: ParallelMorphCoordinator<CourseEditPayload>,
     windowInfo: WindowInfo,
     screenCornerRadius: ScreenCornerRadiiPx,
-    liquidGlassBackdrop: LayerBackdrop?,
     sectionTimes: Map<Int, String>,
     totalWeeks: Int,
     density: Density,
@@ -2221,6 +2217,13 @@ private fun CourseEditSessionOverlay(
     ) -> List<CourseConflictHint>,
 ) {
     val data = session.payload
+    val liquidGlassBackdrop = rememberLayerBackdrop()
+    HalfResBlurBox(
+        blurRadiusPx = {
+            if (session.exiting) editMorph.otherBackdropBlur(session) * 12f * density.density else 0f
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
     CourseEditScreen(
         courses = data.courses,
         cardLeft = data.cardLeft,
@@ -2233,7 +2236,6 @@ private fun CourseEditSessionOverlay(
         cardSnapshot = data.cardSnapshot,
         cardColor = data.cardColor,
         cardAlpha = data.cardAlpha,
-        // 放行信号经协程收集：新会话开始展开时不重组本覆盖层与整张编辑页
         morphStartSignal = { session.started },
         onMorph = { morph -> session.attachMorph(morph) },
         onBackStart = { editMorph.onExitStart(session) },
@@ -2243,18 +2245,13 @@ private fun CourseEditSessionOverlay(
             if (session.exiting) onClickBackgroundCard(tap)
         },
         cardSourceScale = { editMorph.otherBackdropScale(session) },
-        overlayBlurRadiusPx = {
-            // 只在退出中叠其他会话的共享模糊；落回 B 的模糊背景时清晰度与背景一致，
-            // 单会话退出不叠（自己退出中的模糊不能拿来糊自己，否则整页退出会先糊再清）。
-            if (session.exiting) editMorph.otherBackdropBlur(session) * 12f * density.density else 0f
-        },
         onCourseUpdated = { course ->
             onUpdateCourse(course)
             data.courses = data.courses.map { if (it.id == course.id) course else it }
         },
         onCourseAdded = { course ->
             onAddCourse(course)
-            data.courses = data.courses + course
+            data.courses += course
         },
         onDeleteCourse = { courseId ->
             if (data.courses.size > 1) {
@@ -2272,6 +2269,7 @@ private fun CourseEditSessionOverlay(
         sectionTimes = sectionTimes,
         totalWeeks = totalWeeks,
     )
+    }
 }
 
 /**
@@ -2378,18 +2376,6 @@ fun CourseManageRoute(
         )
     }
 
-    fun onEditSessionExitStart(session: ParallelMorphSession<CourseEditPayload>) {
-        editMorph.onExitStart(session)
-    }
-
-    fun onEditSessionReopen(session: ParallelMorphSession<CourseEditPayload>) {
-        editMorph.onReopen(session)
-    }
-
-    fun finishEditSession(session: ParallelMorphSession<CourseEditPayload>) {
-        editMorph.onExitFinished(session)
-    }
-
     /** 退出中点击被旧页面的遮罩接住：把屏幕坐标按当前背景缩放换回页面坐标，命中下层卡片就打开它。 */
     fun clickBackgroundCardAt(tap: Offset) {
         if (rootSize.width <= 0 || rootSize.height <= 0) return
@@ -2453,8 +2439,7 @@ fun CourseManageRoute(
     // 圆角：统一从屏幕圆角入口取值，读不到时四角兜底 20dp
     val screenCornerRadius = rememberScreenCornerRadiiPx()
 
-    // 二级编辑页独立采样源；快捷菜单采课程管理页的内容层（空层渲染不出材质）
-    val editLiquidGlassBackdrop = rememberLayerBackdrop()
+    // 快捷菜单采课程管理页的内容层（空层渲染不出材质）
     val shortcutMenuBackdrop = rememberLayerBackdrop()
     var managePageBackdrop by remember { mutableStateOf<GlassBackdrop?>(null) }
 
@@ -2560,7 +2545,6 @@ fun CourseManageRoute(
             editMorph = editMorph,
             windowInfo = windowInfo,
             screenCornerRadius = screenCornerRadius,
-            liquidGlassBackdrop = editLiquidGlassBackdrop,
             sectionTimes = sectionTimes,
             totalWeeks = totalWeeks,
             density = density,
