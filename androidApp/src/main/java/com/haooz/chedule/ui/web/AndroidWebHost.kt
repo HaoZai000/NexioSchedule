@@ -13,6 +13,7 @@ import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -466,6 +467,18 @@ fun rememberAndroidWebHost(
 
             override fun setImportTableId(tableId: String) {
                 androidBridge.setImportTableId(tableId)
+            }
+
+            override fun currentCookies(url: String?, onResult: (String?) -> Unit) {
+                val target = url?.takeIf { it.isNotBlank() } ?: webView.url
+                if (target.isNullOrBlank()) {
+                    onResult(null)
+                    return
+                }
+                webView.post {
+                    val cookie = runCatching { CookieManager.getInstance().getCookie(target) }.getOrNull()
+                    onResult(cookie?.takeIf { it.isNotBlank() })
+                }
             }
         }
     }

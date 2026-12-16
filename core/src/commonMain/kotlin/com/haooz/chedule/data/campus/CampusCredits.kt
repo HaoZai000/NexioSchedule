@@ -35,6 +35,55 @@ object CampusCredits {
         return Summary(earned, total, passed, failed, records.size)
     }
 
+
+    data class RequirementProgress(
+        val title: String,
+        val group: String,
+        val required: Double,
+        val earned: Double,
+    ) {
+        val remaining: Double get() = (required - earned).coerceAtLeast(0.0)
+    }
+
+    /**
+     * 把学分要求（credits 能力）与成绩记录（grades 能力）对照，算出每项已修与剩余学分。
+     *
+     * 语义键约定（功能包 columns[].key）：
+     * - 要求记录：`required` 要求学分、`group` 要求分组（可省略）、`match` 指定与成绩哪一列匹配
+     *   （`type` / `category` / `title`，可省略；省略时含「公选」按 `category`，其余按 `type`）。
+     * - 成绩记录：`credits` 学分、`score` 成绩、`type` 课程类别、`category` 课程归属。
+     */
+    fun requirements(requirementRecords: List<CampusRecord>, gradeRecords: List<CampusRecord>): List<RequirementProgress> {
+        return requirementRecords.mapNotNull { record ->
+            val required = field(record, "required", listOf("要求学分", "Required")).replace(",", "").trim().toDoubleOrNull()
+                ?: return@mapNotNull null
+            val group = field(record, "group", listOf("类别", "Group")).ifBlank { "毕业学分要求" }
+            val explicitMatch = field(record, "match", emptyList())
+            val matchField = explicitMatch.ifEmpty { if (group.contains("公选")) "category" else "type" }
+            val title = record.title.trim()
+            val earned = gradeRecords.sumOf { grade ->
+                val matched = when (matchField) {
+                    "title" -> grade.title.trim() == title
+                    else -> grade.fields[matchField]?.trim() == title
+                }
+                if (matched && !isFailed(scoreOf(grade))) creditsOf(grade) ?: 0.0 else 0.0
+            }
+            RequirementProgress(title, group, required, earned)
+        }
+    }
+
+    /**
+     * 总览应展示的主要要求项：优先「毕业学分要求」，其次「公选课学分要求」；
+     * 其他学校的自定义分组无可识别名称时取第一项所在分组。
+     */
+    fun primary(progress: List<RequirementProgress>): List<RequirementProgress> {
+        if (progress.isEmpty()) return emptyList()
+        progress.filter { it.group == "毕业学分要求" }.takeIf { it.isNotEmpty() }?.let { return it }
+        progress.filter { it.group == "公选课学分要求" }.takeIf { it.isNotEmpty() }?.let { return it }
+        val firstGroup = progress.first().group
+        return progress.filter { it.group == firstGroup }
+    }
+
     fun creditsOf(record: CampusRecord): Double? {
         val raw = field(record, "credits", listOf("学分", "Credits", "Credit"))
         return raw.replace(",", "").trim().toDoubleOrNull()?.takeIf { it >= 0 }

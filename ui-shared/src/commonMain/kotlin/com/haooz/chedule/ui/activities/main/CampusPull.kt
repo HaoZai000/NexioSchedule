@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.haooz.chedule.i18n.CampusStr
+import com.haooz.chedule.data.backup.NoopScheduleFileController
+import com.haooz.chedule.data.backup.ScheduleFileController
 import com.haooz.chedule.ui.activities.campus.CampusScreen
 import com.haooz.chedule.ui.activities.campus.CampusService
 import com.haooz.chedule.ui.components.PageSwitchState
@@ -281,9 +283,13 @@ internal val CampusColors = AppThemeColors(
 )
 
 @Composable
-internal fun CampusPullLayer(pull: CampusPullState, viewModel: CourseViewModel) {
+internal fun CampusPullLayer(
+    pull: CampusPullState,
+    viewModel: CourseViewModel,
+    filePicker: ScheduleFileController = NoopScheduleFileController,
+) {
     CampusReveal(pull) {
-        CampusScreen(viewModel, pull)
+        CampusScreen(viewModel, pull, filePicker)
     }
 }
 

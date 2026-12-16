@@ -33,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.haooz.chedule.ui.activities.campus.CampusAutoUpdateHost
+import com.haooz.chedule.ui.web.LocalWebHostFactory
+import com.haooz.chedule.ui.web.WebHostFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -50,6 +53,8 @@ import com.haooz.chedule.data.SwitchCardSnapshotStore
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.data.appearance.AppearanceConfig
 import com.haooz.chedule.data.appearance.CardRefractionLevel
+import com.haooz.chedule.data.backup.NoopScheduleFileController
+import com.haooz.chedule.data.backup.ScheduleFileController
 import com.haooz.chedule.data.backup.SyncManager
 import com.haooz.chedule.data.backup.WebDavManager
 import com.haooz.chedule.data.holiday.HolidayManager
@@ -148,6 +153,9 @@ fun CourseScheduleApp(
     todayAssistantCard: (@Composable (TodayAssistantCardData) -> Unit)? = null,
     updateController: UpdateController? = null,
     showUpdateSettings: Boolean = true,
+    webHostFactory: WebHostFactory? = null,
+    /** 选择本地 JSON 文件的能力（校园「调试功能包」用）；默认空实现点了无反应。 */
+    scheduleFileController: ScheduleFileController = NoopScheduleFileController,
 ) {
     // 语言偏好只在根组合恢复一次，AppLanguage.set 自行落盘
     remember { AppLanguage.init(LanguageStore.load()) }
@@ -954,7 +962,10 @@ fun CourseScheduleApp(
                         )
                     }
                 }
-                CampusPullLayer(campusPull, viewModel)
+                CompositionLocalProvider(LocalWebHostFactory provides webHostFactory) {
+                    CampusPullLayer(campusPull, viewModel, scheduleFileController)
+                    CampusAutoUpdateHost(viewModel, resumeCount)
+                }
             }
 
             // 首启引导盖在最上层，隐私同意在其中完成。

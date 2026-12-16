@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,18 +28,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.haooz.chedule.data.campus.CampusExamSync
+import com.haooz.chedule.data.backup.NoopScheduleFileController
+import com.haooz.chedule.data.backup.ScheduleFileController
 import com.haooz.chedule.data.campus.CampusFieldKind
 import com.haooz.chedule.data.campus.CampusPack
 import com.haooz.chedule.data.campus.CampusPackCategory
-import com.haooz.chedule.data.campus.CampusPackField
 import com.haooz.chedule.data.campus.CampusPackRepository
 import com.haooz.chedule.data.campus.CampusPackRuntime
 import com.haooz.chedule.data.campus.CampusPackStore
@@ -47,29 +50,31 @@ import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.campus.CampusRecordsSpec
 import com.haooz.chedule.data.campus.CampusTimetableSpec
 import com.haooz.chedule.data.platform.DisplayLang
+import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.platform.ioDispatcher
-import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.LazyPageEmptyState
+import com.haooz.chedule.ui.components.SettingInputRow
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.chedule.viewmodel.CourseViewModel
+import com.haooz.chedule.viewmodel.scheduleViewModel
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.Update
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.searchbar.InputField
 import com.haooz.nexioui.searchbar.SearchBar
 import com.haooz.nexioui.surface.Surface
-import com.haooz.nexioui.textfield.TextField
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
@@ -78,6 +83,7 @@ import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -86,7 +92,11 @@ import kotlinx.coroutines.withContext
  * 列表数据来自云端功能包目录，点开已下载的包进入详情；详情界面全部由包清单驱动。
  */
 @Composable
-internal fun CampusLoginScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
+internal fun CampusLoginScreen(
+    viewModel: CourseViewModel,
+    onBack: () -> Unit,
+    filePicker: ScheduleFileController = NoopScheduleFileController,
+) {
     val repository = remember { CampusPackRepository.shared }
     val scope = rememberCoroutineScope()
     val hapticFeedback = LocalHapticFeedback.current
@@ -96,13 +106,18 @@ internal fun CampusLoginScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var installedIds by remember { mutableStateOf(repository.installedIds()) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
-    var selectedId by remember { mutableStateOf<String?>(null) }
+    var selectedId by remember { mutableStateOf<String?>(repository.selectedPackId()) }
     var searchQuery by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    val selectedPack = remember(selectedId, installedIds) {
+    var packRevision by remember { mutableIntStateOf(0) }
+    var pickingDebugPack by remember { mutableStateOf(false) }
+    // 点开任意 records 能力（成绩/考试/学分或包自定义能力）时的通用记录页
+    var viewingCapability by remember { mutableStateOf<Pair<String, CampusRecordsSpec>?>(null) }
+    val selectedPack = remember(selectedId, installedIds, packRevision) {
         selectedId?.let { repository.installedPack(it) }
     }
+    val viewing = viewingCapability?.takeIf { it.first == selectedPack?.id }?.second
 
     fun refresh() {
         if (refreshing) return
@@ -129,6 +144,7 @@ internal fun CampusLoginScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
             try {
                 withContext(ioDispatcher) { repository.downloadPack(summary) }
                 installedIds = repository.installedIds()
+                repository.selectPack(summary.id)
                 selectedId = summary.id
             } catch (e: Exception) {
                 error = CampusStr.packDownloadFailed(e.message ?: e.toString())
@@ -138,15 +154,75 @@ internal fun CampusLoginScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        refresh()
+    fun pickDebugPack() {
+        if (pickingDebugPack) return
+        pickingDebugPack = true
+        filePicker.openTextFile(listOf("application/json", "text/plain", "*/*")) { text ->
+            pickingDebugPack = false
+            if (text == null) return@openTextFile
+            scope.launch {
+                try {
+                    val pack = withContext(ioDispatcher) { repository.loadDebugPack(text) }
+                    installedIds = repository.installedIds()
+                    repository.selectPack(pack.id)
+                    selectedId = pack.id
+                    viewingCapability = null
+                    error = null
+                    packRevision++
+                } catch (e: Exception) {
+                    error = CampusStr.packDebugFailed(e.message ?: e.toString())
+                }
+            }
+        }
     }
 
-    NavigationBackHandlerFor(
-        enabled = selectedId != null,
-        onBackCompleted = { selectedId = null },
-        onBackCancelled = {},
-    )
+    fun checkUpdates() {
+        if (refreshing) return
+        refreshing = true
+        error = null
+        scope.launch {
+            try {
+                val pack = selectedPack
+                if (pack != null) {
+                    withContext(ioDispatcher) { repository.updateInstalledPack(pack) }
+                    catalogue = repository.cachedCatalogue()?.packs ?: catalogue
+                    installedIds = repository.installedIds()
+                    packRevision++
+                } else {
+                    val next = withContext(ioDispatcher) { repository.refreshCatalogue() }
+                    catalogue = next.packs
+                }
+            } catch (e: Exception) {
+                error = CampusStr.packLoadFailed(e.message ?: e.toString())
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (repository.catalogueNeedsRefresh()) refresh()
+    }
+
+    LaunchedEffect(Unit) {
+        withContext(ioDispatcher) {
+            repository.installedPacks()
+                .filter { it.library != null }
+                .forEach { pack ->
+                    if (repository.libraryScriptSource()?.packId != pack.id) {
+                        repository.downloadLibraryScript(pack)
+                    }
+                }
+        }
+    }
+
+    LaunchedEffect(selectedId) {
+        viewingCapability = null
+        val pack = selectedPack ?: return@LaunchedEffect
+        if (repository.scriptCheckNeedsRefresh()) {
+            checkUpdates()
+        }
+    }
 
     val isTablet = isTabletWidth()
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
@@ -154,20 +230,20 @@ internal fun CampusLoginScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
     val searchIsLightTheme = !NexioTheme.isDark
 
     DocumentPageScaffold(
-        title = selectedPack?.name?.resolve(lang) ?: CampusStr.loginMethods(),
-        onBack = { if (selectedId != null) selectedId = null else onBack() },
-        recordKey = listOf(selectedId, installedIds, catalogue, error, refreshing, downloadingId, searchQuery, searchExpanded, selectedTab, lang),
-        endAction = if (!isDetail) {
-            { backdropAlpha, shadowAlpha, backdrop ->
-                RefreshAction(
-                    loading = refreshing,
-                    backdrop = backdrop,
-                    backdropAlpha = backdropAlpha,
-                    shadowAlpha = shadowAlpha,
-                    onClick = { refresh() },
-                )
-            }
-        } else null,
+        title = viewing?.title?.resolve(lang)?.takeIf { it.isNotBlank() }
+            ?: selectedPack?.name?.resolve(lang)
+            ?: CampusStr.loginMethods(),
+        onBack = { if (viewing != null) viewingCapability = null else onBack() },
+        recordKey = listOf(selectedId, installedIds, catalogue, error, refreshing, downloadingId, searchQuery, searchExpanded, selectedTab, lang, viewing?.id),
+        endAction = if (viewing != null) null else { { backdropAlpha, shadowAlpha, backdrop ->
+            RefreshAction(
+                loading = refreshing,
+                backdrop = backdrop,
+                backdropAlpha = backdropAlpha,
+                shadowAlpha = shadowAlpha,
+                onClick = { if (isDetail) checkUpdates() else refresh() },
+            )
+        } },
         headerOverlay = if (!isDetail) {
             { backdrop, _ ->
                 Column(Modifier.fillMaxWidth()) {
@@ -233,7 +309,14 @@ internal fun CampusLoginScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
         } else null,
     ) { behavior, _ ->
         val pack = selectedPack
-        if (pack != null) {
+        if (pack != null && viewing != null) {
+            PackRecordsView(
+                behavior = behavior,
+                pack = pack,
+                spec = viewing,
+                credentials = CampusPackStore.get(pack.id),
+            )
+        } else if (pack != null) {
             CampusPackDetail(
                 behavior = behavior,
                 pack = pack,
@@ -242,6 +325,7 @@ internal fun CampusLoginScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
                     repository.uninstall(pack.id)
                     installedIds = repository.installedIds()
                     selectedId = null
+                    viewingCapability = null
                 },
             )
         } else {
@@ -266,8 +350,12 @@ internal fun CampusLoginScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
                 searching = searchQuery.isNotBlank(),
                 installedIds = installedIds,
                 downloadingId = downloadingId,
-                onOpen = { selectedId = it },
+                onOpen = {
+                    repository.selectPack(it)
+                    selectedId = it
+                },
                 onDownload = { download(it) },
+                onPickDebugPack = { pickDebugPack() },
             )
         }
     }
@@ -313,6 +401,7 @@ private fun PackList(
     downloadingId: String?,
     onOpen: (String) -> Unit,
     onDownload: (CampusPackSummary) -> Unit,
+    onPickDebugPack: () -> Unit,
 ) {
     val colors = NexioTheme.colorScheme
     val lang = DisplayLang.tag
@@ -384,7 +473,11 @@ private fun PackList(
                                 if (installed) {
                                     Text(CampusStr.packInstalled(), fontSize = 14.sp, color = colors.primary)
                                 } else if (downloading) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = CampusStr.packDownloading(),
+                                        fontSize = 14.sp,
+                                        color = colors.primary,
+                                    )
                                 } else {
                                     Text(CampusStr.packDownload(), fontSize = 14.sp, color = colors.primary)
                                 }
@@ -398,13 +491,40 @@ private fun PackList(
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            Text(
-                                text = summary.capabilities.joinToString(" · ") { it.title.resolve(lang) },
-                                fontSize = 12.sp,
-                                color = colors.primary,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
+                            if (summary.maintainer.isNotBlank()) {
+                                Text(
+                                    text = CampusStr.packMaintainer(summary.maintainer),
+                                    fontSize = 12.sp,
+                                    color = colors.onSurfaceVariantActions,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
                         }
+                    }
+                }
+                item(key = "debug_pack") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .clip(ContinuousRoundedRectangle(20.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                onPickDebugPack()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 16.dp),
+                    ) {
+                        Text(
+                            text = CampusStr.packDebug(),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.primary,
+                        )
+                        Text(
+                            text = CampusStr.packDebugHint(),
+                            fontSize = 12.sp,
+                            color = colors.onSurfaceVariantActions,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
                     }
                 }
             }
@@ -420,46 +540,89 @@ private fun CampusPackDetail(
     onUninstall: () -> Unit,
 ) {
     val colors = NexioTheme.colorScheme
+    val dark = NexioTheme.isDark
     val lang = DisplayLang.tag
+    var cookieCapture by remember(pack.id) { mutableStateOf<CampusCookieCaptureRequest?>(null) }
+    var capturedCookie by remember(pack.id) { mutableStateOf<Pair<String, String>?>(null) }
+    Box(modifier = Modifier.fillMaxSize()) {
     CampusList(behavior) {
-        item(key = "pack-info") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        item(key = "info") {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                 val description = pack.description.resolve(lang)
                 if (description.isNotBlank()) {
-                    Text(description, style = NexioTheme.textStyles.body2, color = colors.onSurfaceVariantSummary)
+                    Text(
+                        text = description,
+                        fontSize = 13.sp,
+                        color = colors.onSurfaceVariantActions,
+                    )
                 }
-                Text(
-                    CampusStr.packCapabilities() + ": " + pack.capabilities.joinToString(" · ") { it.title.resolve(lang) },
-                    style = NexioTheme.textStyles.footnote1, color = colors.primary,
-                )
-                val meta = buildList {
-                    add(CampusStr.packVersion(pack.version))
-                    if (pack.maintainer.isNotBlank()) add(CampusStr.packMaintainer(pack.maintainer))
-                }.joinToString(" · ")
-                Text(meta, style = NexioTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                if (pack.maintainer.isNotBlank()) {
+                    Text(
+                        text = CampusStr.packMaintainer(pack.maintainer),
+                        fontSize = 12.sp,
+                        color = colors.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                if (CampusPackRepository.shared.isDebugPack(pack.id)) {
+                    Text(
+                        text = CampusStr.packDebugActive(),
+                        fontSize = 12.sp,
+                        color = colors.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         }
         item(key = "runner") {
-            PackRunnerPanel(pack = pack, viewModel = viewModel)
+            PackRunnerPanel(
+                originalPack = pack,
+                viewModel = viewModel,
+                capturedCookie = capturedCookie,
+                onRequestCookieCapture = { cookieCapture = it },
+            )
         }
         item(key = "uninstall") {
             FlatTextButton(
                 text = CampusStr.packUninstall(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                textColor = colors.error,
+                colors = ButtonDefaults.textButtonColors(
+                    color = if (dark) Color.White else Color.Black,
+                    alpha = if (dark) 0.1f else 0.06f,
+                    textColor = colors.error,
+                ),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onUninstall,
             )
         }
     }
+    cookieCapture?.let { request ->
+        CampusCookieCaptureScreen(
+            request = request,
+            onCaptured = { cookie ->
+                capturedCookie = request.fieldKey to cookie
+                cookieCapture = null
+            },
+            onClose = { cookieCapture = null },
+        )
+    }
+    }
 }
 
 @Composable
-private fun PackRunnerPanel(pack: CampusPack, viewModel: CourseViewModel) {
+private fun PackRunnerPanel(
+    originalPack: CampusPack,
+    viewModel: CourseViewModel,
+    capturedCookie: Pair<String, String>? = null,
+    onRequestCookieCapture: (CampusCookieCaptureRequest) -> Unit = {},
+) {
+    // 字段完全由功能包声明驱动，应用侧不裁剪任何学校/字段
+    val pack = originalPack
     val colors = NexioTheme.colorScheme
     val lang = DisplayLang.tag
-    val courseRepository = remember { CourseRepository.getInstance() }
     val runtime = remember { CampusPackRuntime() }
     val scope = rememberCoroutineScope()
+    val scheduleViewModel = scheduleViewModel()
     var stored by remember(pack.id) { mutableStateOf(CampusPackStore.get(pack.id)) }
     val draft = remember(pack.id) {
         mutableStateMapOf<String, String>().apply {
@@ -468,154 +631,290 @@ private fun PackRunnerPanel(pack: CampusPack, viewModel: CourseViewModel) {
             }
         }
     }
-    var runningCap by remember(pack.id) { mutableStateOf<String?>(null) }
-    var message by remember(pack.id) { mutableStateOf<String?>(null) }
-    var messageIsError by remember(pack.id) { mutableStateOf(false) }
-    val results = remember(pack.id) { mutableStateMapOf<String, List<CampusRecord>>() }
+    var testState by remember(pack.id) { mutableStateOf<PackTestState>(PackTestState.Idle) }
+    val repository = remember { CampusPackRepository.shared }
 
-    fun report(text: String?, isError: Boolean) {
-        message = text
-        messageIsError = isError
-    }
-
-    fun save(): Map<String, String>? = try {
+    fun save(): Map<String, String> {
         val resolved = CampusPackStore.resolve(pack, stored, draft.toMap())
         CampusPackStore.save(pack.id, resolved)
         stored = resolved
         pack.fields.filter { it.kind == CampusFieldKind.SECRET }.forEach { draft[it.key] = "" }
-        report(CampusStr.packSaved(), false)
-        resolved
-    } catch (e: Exception) {
-        report(e.message ?: e.toString(), true)
-        null
+        return resolved
     }
 
-    fun runCapability(capId: String, block: suspend (creds: Map<String, String>) -> String?) {
-        if (runningCap != null) return
-        val creds = save() ?: return
-        runningCap = capId
-        report(null, false)
+    fun runTest() {
+        if (testState == PackTestState.Running) return
+        val creds = try {
+            save()
+        } catch (e: Exception) {
+            testState = PackTestState.Failed(e.message ?: e.toString())
+            return
+        }
+        testState = PackTestState.Running
         scope.launch {
-            try {
-                val summary = block(creds)
-                if (summary != null) report(summary, false)
+            testState = try {
+                withContext(ioDispatcher) {
+                    runtime.testLogin(pack, creds)
+                    // 引用脚本库的学校适配同时确认脚本可下载，避免“登录成功但无法更新课表”
+                    if (pack.library != null && !repository.downloadLibraryScript(pack)) {
+                        throw IllegalStateException(CampusStr.updateNoScript())
+                    }
+                }
+                PackTestState.Ok
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                report(e.message ?: e.toString(), true)
-            } finally {
-                runningCap = null
+                PackTestState.Failed(e.message ?: e.toString())
             }
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(CampusStr.packAccount(), style = NexioTheme.textStyles.title2,
-            fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-        pack.fields.forEach { field ->
-            FieldInput(
-                field = field,
-                value = draft[field.key].orEmpty(),
-                secretStored = field.kind == CampusFieldKind.SECRET && stored[field.key].orEmpty().isNotBlank(),
-                lang = lang,
-                enabled = runningCap == null,
-                onChange = { draft[field.key] = it },
-            )
+    val busy = testState == PackTestState.Running
+    LaunchedEffect(capturedCookie) {
+        capturedCookie?.let { (key, value) ->
+            draft[key] = value
+            if (testState != PackTestState.Running) testState = PackTestState.Idle
+            showToast(CampusStr.packCookieDone())
         }
-        FlatTextButton(
-            text = CampusStr.packSave(),
-            enabled = runningCap == null,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-            modifier = Modifier.fillMaxWidth(),
-            onClick = { save() },
-        )
+    }
+    val entryUrlField = pack.fields.firstOrNull { it.key.equals("baseUrl", ignoreCase = true) }
+        ?: pack.fields.firstOrNull { it.kind == CampusFieldKind.URL }
+    fun entryUrl(): String {
+        val raw = draft["baseUrl"]?.takeIf { it.isNotBlank() }
+            ?: entryUrlField?.let { field ->
+                draft[field.key]?.takeIf { it.isNotBlank() } ?: field.defaultValue
+            }.orEmpty()
+        return normalizeEntryUrl(raw)
+    }
+    fun isCookieField(field: com.haooz.chedule.data.campus.CampusPackField): Boolean {
+        val label = field.label.resolve(lang)
+        return field.key.contains("cookie", ignoreCase = true) || label.contains("cookie", ignoreCase = true)
+    }
 
-        pack.capabilities.forEach { capability ->
-            val runningThis = runningCap == capability.id
-            FlatTextButton(
-                text = if (runningThis) CampusStr.packWorking() else capability.action.resolve(lang),
-                enabled = runningCap == null,
+    LaunchedEffect(pack.id, pack.library) {
+        if (pack.library != null && repository.libraryScriptSource()?.packId != pack.id) {
+            withContext(ioDispatcher) { repository.downloadLibraryScript(pack) }
+        }
+    }
+    val defaultGroup = CampusStr.packAccount()
+    val groups = pack.fields.groupBy { field ->
+        field.group?.resolve(lang)?.trim()?.takeIf { it.isNotEmpty() } ?: defaultGroup
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        groups.entries.forEachIndexed { groupIndex, (title, fields) ->
+            if (groupIndex > 0) Spacer(Modifier.height(12.dp))
+            SmallTitle(text = title)
+            Card(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    when (capability) {
-                        is CampusTimetableSpec -> runCapability(capability.id) { creds ->
-                            val scheduleId = courseRepository.getCurrentScheduleId()
-                            val existing = courseRepository.getCoursesForSchedule(scheduleId)
-                            val (merged, result) = withContext(ioDispatcher) {
-                                runtime.syncTimetable(pack, creds, existing)
-                            }
-                            courseRepository.saveCourses(merged)
-                            viewModel.reloadCourses()
-                            CampusStr.packSyncDone(result.courseCount)
-                        }
-                        is CampusRecordsSpec -> runCapability(capability.id) { creds ->
-                            val records = withContext(ioDispatcher) {
-                                runtime.loadRecords(pack, capability, creds)
-                            }
-                            if (capability.id == "exams") {
-                                viewModel.replaceAgendaPrefix(
-                                    CampusExamSync.prefixFor(pack.id),
-                                    CampusExamSync.toAgendaItems(pack.id, records),
-                                )
-                            }
-                            results[capability.id] = records
-                            null
-                        }
-                    }
-                },
-            )
-            if (capability is CampusRecordsSpec) {
-                results[capability.id]?.let { list ->
-                    if (list.isEmpty()) {
-                        Text(CampusStr.packNoData(), style = NexioTheme.textStyles.footnote1,
-                            color = colors.onSurfaceVariantSummary)
-                    } else {
-                        Text(CampusStr.packResultCount(list.size), style = NexioTheme.textStyles.footnote1,
-                            color = colors.onSurfaceVariantSummary)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            list.take(MAX_RESULT_ROWS).forEach { record ->
-                                Column {
-                                    Text(record.title, style = NexioTheme.textStyles.body2, color = colors.onSurface)
-                                    val detailLine = record.details.joinToString(" · ")
-                                    if (detailLine.isNotBlank()) {
-                                        Text(detailLine, style = NexioTheme.textStyles.footnote1,
-                                            color = colors.onSurfaceVariantSummary)
-                                    }
+                insideMargin = PaddingValues(0.dp),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    fields.forEach { field ->
+                        val secret = field.kind == CampusFieldKind.SECRET
+                        val cookieField = isCookieField(field)
+                        SettingInputRow(
+                            label = field.label.resolve(lang),
+                            value = draft[field.key].orEmpty(),
+                            onValueChange = {
+                                draft[field.key] = it
+                                if (testState != PackTestState.Running) testState = PackTestState.Idle
+                            },
+                            hint = "",
+                            enabled = !busy,
+                            masked = secret,
+                            keyboardType = when (field.kind) {
+                                CampusFieldKind.URL -> KeyboardType.Uri
+                                CampusFieldKind.SECRET -> KeyboardType.Password
+                                else -> KeyboardType.Text
+                            },
+                            action = if (cookieField) {
+                                {
+                                    FlatTextButton(
+                                        text = CampusStr.packCookieFetch(),
+                                        enabled = !busy,
+                                        onClick = {
+                                            val url = entryUrl()
+                                            if (url.isBlank()) {
+                                                showToast(CampusStr.packCookieNoUrl())
+                                            } else {
+                                                onRequestCookieCapture(
+                                                    CampusCookieCaptureRequest(
+                                                        fieldKey = field.key,
+                                                        fieldLabel = field.label.resolve(lang).ifBlank { CampusStr.packCookieCaptureTitle() },
+                                                        entryUrl = url,
+                                                        cookieUrl = url,
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                                        cornerRadius = 100.dp,
+                                        minWidth = 0.dp,
+                                        minHeight = 28.dp,
+                                        insideMargin = PaddingValues(0.dp),
+                                    )
                                 }
-                            }
-                        }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
             }
         }
 
-        message?.let { text ->
-            Text(text, style = NexioTheme.textStyles.footnote1, color = if (messageIsError) colors.error else colors.primary)
+        Spacer(Modifier.height(12.dp))
+        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 14.dp, horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val status = testState
+                Text(
+                    text = when (status) {
+                        PackTestState.Idle -> CampusStr.packTestIdle()
+                        PackTestState.Running -> CampusStr.packTesting()
+                        PackTestState.Ok -> CampusStr.packTestOk()
+                        is PackTestState.Failed -> CampusStr.packTestFailed(status.message)
+                    },
+                    fontSize = 17.sp,
+                    color = when (status) {
+                        PackTestState.Ok -> colors.primary
+                        is PackTestState.Failed -> colors.error
+                        else -> colors.onSurfaceVariantSummary
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                )
+                FlatTextButton(
+                    text = CampusStr.packTest(),
+                    enabled = !busy,
+                    onClick = { runTest() },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    cornerRadius = 100.dp,
+                    minWidth = 72.dp,
+                    minHeight = 36.dp,
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                )
+            }
+        }
+
+        if (pack.library != null && pack.capabilities.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp), showIndication = false) {
+                Text(
+                    text = CampusStr.packLibraryHint(),
+                    style = NexioTheme.textStyles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                )
+            }
+        }
+
+    }
+}
+
+/** 通用记录查看页：任何 records 能力（成绩、考试、学分或包自定义能力）都走同一套渲染。 */
+@Composable
+private fun PackRecordsView(
+    behavior: SharedScrollBehavior,
+    pack: CampusPack,
+    spec: CampusRecordsSpec,
+    credentials: Map<String, String>,
+) {
+    val colors = NexioTheme.colorScheme
+    val styles = NexioTheme.textStyles
+    val lang = DisplayLang.tag
+    val runtime = remember { CampusPackRuntime() }
+    var records by remember(pack.id, spec.id) { mutableStateOf<List<CampusRecord>>(emptyList()) }
+    var loading by remember(pack.id, spec.id) { mutableStateOf(true) }
+    var error by remember(pack.id, spec.id) { mutableStateOf<String?>(null) }
+    var reload by remember(pack.id, spec.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(pack.id, spec.id, reload) {
+        loading = true
+        error = null
+        try {
+            records = withContext(ioDispatcher) { runtime.loadRecords(pack, spec, credentials) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = CampusStr.refreshFailed(e.message ?: e.toString())
+        } finally {
+            loading = false
+        }
+    }
+
+    CampusList(behavior) {
+        item(key = "records-header") {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp), showIndication = false) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (loading) CampusStr.packWorking() else CampusStr.packResultCount(records.size),
+                        style = styles.body2,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FlatTextButton(
+                        text = CampusStr.recordsRefresh(),
+                        enabled = !loading,
+                        onClick = { reload++ },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        cornerRadius = 100.dp,
+                        minWidth = 72.dp,
+                        minHeight = 36.dp,
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    )
+                }
+            }
+        }
+        error?.let { message ->
+            item(key = "records-error") {
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp), showIndication = false) {
+                    Text(message, style = styles.body2, color = colors.error)
+                }
+            }
+        }
+        if (!loading && error == null && records.isEmpty()) {
+            item(key = "records-empty") {
+                LazyPageEmptyState(CampusIcons.grades, CampusStr.packNoData(), spec.title.resolve(lang))
+            }
+        }
+        itemsIndexed(records, key = { index, _ -> "record:$index" }) { _, record ->
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp), showIndication = false) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = record.title,
+                        style = styles.title4,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                    )
+                    if (record.details.isNotEmpty()) {
+                        Text(
+                            text = record.details.joinToString(" · "),
+                            style = styles.body2,
+                            color = colors.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-@Composable
-private fun FieldInput(
-    field: CampusPackField,
-    value: String,
-    secretStored: Boolean,
-    lang: String,
-    enabled: Boolean,
-    onChange: (String) -> Unit,
-) {
-    val baseLabel = field.label.resolve(lang)
-    val label = if (secretStored) "$baseLabel · ${CampusStr.packKeepSecret()}" else baseLabel
-    TextField(
-        value = value,
-        onValueChange = onChange,
-        label = label,
-        enabled = enabled,
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
+private sealed interface PackTestState {
+    data object Idle : PackTestState
+    data object Running : PackTestState
+    data object Ok : PackTestState
+    data class Failed(val message: String) : PackTestState
 }
 
-private const val MAX_RESULT_ROWS = 60
 private val HEADER_EXTRA = 104.dp

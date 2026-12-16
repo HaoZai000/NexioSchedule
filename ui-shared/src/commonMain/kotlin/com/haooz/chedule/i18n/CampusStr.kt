@@ -19,8 +19,7 @@ internal object CampusStr {
     val updateHint = L("同步教务系统的最新课表", "Sync your timetable with your school.", "同步教務系統的最新課表", "同步教務系統的最新課表", "学校の最新の時間割を同期")
     val creditsHint = L("查看已修和剩余选修学分", "Check earned and remaining elective credits.", "查看已修及剩餘選修學分", "查看已修及剩餘選修學分", "選択科目の修得単位と残りを確認")
 
-    val springSummer = L("%d年 春夏学期", "Spring / Summer %d", "%d年 春夏學期", "%d年 春夏學期", "%d年 春夏学期")
-    val autumnWinter = L("%d年 秋冬学期", "Autumn / Winter %d", "%d年 秋冬學期", "%d年 秋冬學期", "%d年 秋冬学期")
+    val academicTerm = L("%d-%d 第%d学期", "%d-%d Semester %d", "%d-%d 第%d學期", "%d-%d 第%d學期", "%d-%d 第%d学期")
 
     val now = L("正在", "Now", "正在", "正在", "現在")
     val ongoing = L("正在考试", "In progress", "正在考試", "正在考試", "試験中")
@@ -73,12 +72,22 @@ internal object CampusStr {
     )
     val packRefresh = L("刷新列表", "Refresh", "重新整理列表", "重新整理列表", "一覧を更新")
     val packDownload = L("下载", "Download", "下載", "下載", "ダウンロード")
-    val packDownloading = L("下载中…", "Downloading…", "下載中…", "下載中…", "ダウンロード中…")
+    val packDownloading = L("正在下载", "Downloading", "正在下載", "正在下載", "ダウンロード中")
     val packInstalled = L("已下载", "Downloaded", "已下載", "已下載", "ダウンロード済み")
-    val packUninstall = L("移除功能包", "Remove pack", "移除功能包", "移除功能包", "パックを削除")
+    val packUninstall = L("删除适配", "Delete adapter", "刪除適配", "刪除適配", "アダプターを削除")
     val packVersion = L("版本 %s", "Version %s", "版本 %s", "版本 %s", "バージョン %s")
-    val packMaintainer = L("维护者：%s", "Maintainer: %s", "維護者：%s", "維護者：%s", "メンテナー：%s")
+    val packMaintainer = L("贡献者：%s", "Contributor: %s", "貢獻者：%s", "貢獻者：%s", "提供者：%s")
     val packCapabilities = L("支持功能", "Capabilities", "支援功能", "支援功能", "対応機能")
+    val packDebug = L("调试功能包", "Debug pack", "除錯功能包", "除錯功能包", "デバッグ用パック")
+    val packDebugHint = L(
+        "选择本地 JSON 功能包临时加载，重启应用后失效",
+        "Load a local JSON pack for temporary debugging. It is discarded on restart.",
+        "選擇本地 JSON 功能包暫時載入，重啟應用後失效",
+        "選擇本地 JSON 功能包暫時載入，重啟應用後失效",
+        "ローカルの JSON パックを一時的に読み込みます（再起動で消えます）",
+    )
+    val packDebugFailed = L("功能包解析失败：%s", "Invalid pack: %s", "功能包解析失敗：%s", "功能包解析失敗：%s", "パックの解析に失敗しました：%s")
+    val packDebugActive = L("调试中", "Debug", "除錯中", "除錯中", "デバッグ中")
     val packLoadFailed = L("加载失败：%s", "Failed to load: %s", "載入失敗：%s", "載入失敗：%s", "読み込みに失敗しました：%s")
     val packDownloadFailed = L("下载失败：%s", "Download failed: %s", "下載失敗：%s", "下載失敗：%s", "ダウンロードに失敗しました：%s")
     val packEmpty = L("暂无可用的登录方式", "No sign-in methods yet", "暫無可用的登入方式", "暫無可用的登入方式", "利用できるログイン方法はまだありません")
@@ -97,9 +106,21 @@ internal object CampusStr {
     val packKeepSecret = L(
         "已保存，留空沿用", "Saved, leave blank to keep", "已儲存，留空沿用", "已儲存，留空沿用", "保存済み（空欄ならそのまま）"
     )
-    val packSave = L("保存配置", "Save settings", "儲存設定", "儲存設定", "設定を保存")
-    val packSaved = L("配置已保存", "Settings saved", "設定已儲存", "設定已儲存", "設定を保存しました")
+    val packTest = L("测试", "Test", "測試", "測試", "テスト")
+    val packTestIdle = L("尚未测试", "Not tested yet", "尚未測試", "尚未測試", "未テスト")
+    val packTesting = L("登录测试中…", "Testing sign-in…", "登入測試中…", "登入測試中…", "ログインをテスト中…")
+    val packTestOk = L("登录成功", "Signed in successfully", "登入成功", "登入成功", "ログインに成功しました")
+    val packTestFailed = L("登录失败：%s", "Sign-in failed: %s", "登入失敗：%s", "登入失敗：%s", "ログインに失敗しました：%s")
     val packWorking = L("处理中…", "Working…", "處理中…", "處理中…", "処理中…")
+    val packActionFailed = L("操作失败：%s", "Failed: %s", "操作失敗：%s", "操作失敗：%s", "失敗しました：%s")
+    val packLibraryHint = L(
+        "该适配的课表由脚本库脚本提供，在「课表更新」中同步",
+        "This adapter imports the timetable with a script-library script; sync it from Timetable updates.",
+        "此適配的課表由腳本庫腳本提供，在「課表更新」中同步",
+        "此適配的課表由腳本庫腳本提供，在「課表更新」中同步",
+        "このアダプターの時間割はスクリプトライブラリのスクリプトで取得します。「時間割の更新」から同期してください",
+    )
+    val recordsRefresh = L("刷新", "Refresh", "重新整理", "重新整理", "更新")
     val packSyncDone = L(
         "已同步 %1\$d 门课程", "Synced %1\$d courses", "已同步 %1\$d 門課程", "已同步 %1\$d 門課程", "%1\$d 件の授業を同期しました"
     )
@@ -115,11 +136,131 @@ internal object CampusStr {
 
     // ── 考试/成绩/学分自动拉取 ──
     val refreshExams = L("刷新考试安排", "Refresh exams", "重新整理考試安排", "重新整理考試安排", "試験日程を更新")
+    val refreshGrades = L("刷新成绩", "Refresh grades", "重新整理成績", "重新整理成績", "成績を更新")
     val refreshFailed = L("刷新失败：%s", "Refresh failed: %s", "重新整理失敗：%s", "重新整理失敗：%s", "更新に失敗しました：%s")
     val gradesCount = L("共 %d 门课程", "%d courses", "共 %d 門課程", "共 %d 門課程", "全 %d 科目")
     val creditsEarnedOfTotal = L(
         "已获学分 %s / 修读 %s", "Earned %s / attempted %s",
         "已獲學分 %s / 修讀 %s", "已獲學分 %s / 修讀 %s", "修得単位 %s / 履修 %s",
     )
+    val gradesAverage = L("平均 %s", "Avg %s", "平均 %s", "平均 %s", "平均 %s")
+    val creditPreviewGraduation = L(
+        "毕业学分 %s / %s", "Degree %s / %s",
+        "畢業學分 %s / %s", "畢業學分 %s / %s", "卒業単位 %s / %s",
+    )
+    val creditPreviewPublic = L(
+        "公选课 %s / %s", "Public electives %s / %s",
+        "公選課 %s / %s", "公選課 %s / %s", "共通選択 %s / %s",
+    )
+    val creditPreviewGroup = L(
+        "%1\$s %2\$s / %3\$s", "%1\$s %2\$s / %3\$s",
+        "%1\$s %2\$s / %3\$s", "%1\$s %2\$s / %3\$s", "%1\$s %2\$s / %3\$s",
+    )
     val creditsFailedCount = L("未通过 %d 门", "%d failed", "未通過 %d 門", "未通過 %d 門", "単位未修得 %d 件")
+    val creditsValue = L("%s 学分", "%s credits", "%s 學分", "%s 學分", "%s 単位")
+    val refreshCredits = L("刷新选修学分", "Refresh elective credits", "重新整理選修學分", "重新整理選修學分", "選択科目の単位を更新")
+    val creditRequirementSummary = L(
+        "已修 %s / 要求 %s 学分", "Earned %s / required %s",
+        "已修 %s / 要求 %s 學分", "已修 %s / 要求 %s 學分", "修得 %s / 必要 %s 単位",
+    )
+    val creditProgressValue = L(
+        "%s / %s 学分", "%s / %s credits", "%s / %s 學分", "%s / %s 學分", "%s / %s 単位",
+    )
+    val creditsRemaining = L("还差 %s 学分", "%s credits left", "還差 %s 學分", "還差 %s 學分", "残り %s 単位")
+    val creditsMet = L("已满足要求", "Requirement met", "已滿足要求", "已滿足要求", "要件を満たしています")
+    val creditGroupGraduation = L("毕业学分要求", "Graduation requirements", "畢業學分要求", "畢業學分要求", "卒業単位要件")
+    val creditGroupPublic = L("公选课学分要求", "Public elective requirements", "公選課學分要求", "公選課學分要求", "共通選択科目の要件")
+    val updateRunning = L("正在自动更新课表…", "Updating timetable…", "正在自動更新課表…", "正在自動更新課表…", "時間割を自動更新中…")
+    val updateNeedLogin = L(
+        "请先登录教务系统，登录后会自动继续更新课表",
+        "Sign in to the portal; the timetable will update automatically afterwards",
+        "請先登入教務系統，登入後會自動繼續更新課表",
+        "請先登入教務系統，登入後會自動繼續更新課表",
+        "先に教務システムへログインしてください。ログイン後、時間割を自動で更新します",
+    )
+    val updateSuccess = L("课表已更新（%d 门课程）", "Timetable updated (%d courses)", "課表已更新（%d 門課程）", "課表已更新（%d 門課程）", "時間割を更新しました（%d 科目）")
+    val updateNoScript = L("未找到课表更新脚本", "Timetable update script not found", "找不到課表更新腳本", "找不到課表更新腳本", "時間割更新スクリプトが見つかりません")
+    val updateWebUnavailable = L(
+        "当前设备不支持网页登录，无法用脚本更新课表",
+        "Web sign-in is not available on this device, so the script cannot update the timetable.",
+        "目前裝置不支援網頁登入，無法用腳本更新課表",
+        "目前裝置不支援網頁登入，無法用腳本更新課表",
+        "この端末では Web ログインが使えないため、スクリプトで時間割を更新できません",
+    )
+    val updateIntervalTitle = L("自动更新频率", "Auto-update frequency", "自動更新頻率", "自動更新頻率", "自動更新の頻度")
+    val updateSource = L("更新来源", "Update source", "更新來源", "更新來源", "更新元")
+    val updateLastTime = L("上次更新", "Last updated", "上次更新", "上次更新", "前回の更新")
+    val updateLastChanges = L("上次变化", "Last changes", "上次變化", "上次變化", "前回の変更")
+    val updateNext = L("下次自动更新", "Next auto update", "下次自動更新", "下次自動更新", "次回の自動更新")
+    val updateNever = L("尚未更新", "Never updated", "尚未更新", "尚未更新", "未更新")
+    val updateNoChanges = L("与上次一致", "No changes", "與上次一致", "與上次一致", "変更なし")
+    val updateChanges = L(
+        "新增 %d · 移除 %d · 调整 %d", "Added %d · Removed %d · Changed %d",
+        "新增 %d · 移除 %d · 調整 %d", "新增 %d · 移除 %d · 調整 %d", "追加 %d · 削除 %d · 変更 %d",
+    )
+    val updateCoursesTotal = L("当前共 %d 门课程", "%d courses in total", "目前共 %d 門課程", "目前共 %d 門課程", "現在 %d 科目")
+    val updateManualMode = L("仅手动更新", "Manual only", "僅手動更新", "僅手動更新", "手動のみ")
+    val updateNextPending = L("更新后开始计时", "Starts after first update", "更新後開始計時", "更新後開始計時", "初回更新後に開始")
+    val updateNextAt = L("%s", "%s", "%s", "%s", "%s")
+    val updateNow = L("立即更新", "Update now", "立即更新", "立即更新", "今すぐ更新")
+    val updateTargetTitle = L("更新到课表", "Update to timetable", "更新到課表", "更新到課表", "更新先の時間割")
+    val updateNoSourceTitle = L("尚未接入课表更新", "Timetable update not configured", "尚未接入課表更新", "尚未接入課表更新", "時間割更新が未設定")
+    val updateNoSourceHint = L(
+        "请先在「学校登录」中下载学校专属适配", "Download a school-exclusive adapter in School sign-in first.",
+        "請先在「學校登入」中下載學校專屬適配", "請先在「學校登入」中下載學校專屬適配",
+        "先に「学校アカウントでログイン」で学校専用アダプタをダウンロードしてください",
+    )
+
+    fun updateIntervalLabel(hours: Int): String {
+        val label = when (hours) {
+            0 -> L("仅手动", "Manual only", "僅手動", "僅手動", "手動のみ")
+            6 -> L("每 6 小时", "Every 6 hours", "每 6 小時", "每 6 小時", "6 時間ごと")
+            12 -> L("每 12 小时", "Every 12 hours", "每 12 小時", "每 12 小時", "12 時間ごと")
+            24 -> L("每天", "Daily", "每天", "每天", "毎日")
+            72 -> L("每 3 天", "Every 3 days", "每 3 天", "每 3 天", "3 日ごと")
+            168 -> L("每周", "Weekly", "每週", "每週", "毎週")
+            else -> L("每 %d 小时", "Every %d hours", "每 %d 小時", "每 %d 小時", "%d 時間ごと")
+        }
+        return label()
+    }
+    val packCookieFetch = L("前往获取", "Get Cookie", "前往取得", "前往取得", "取得する")
+    val packCookieImport = L("导入", "Import", "匯入", "導入", "取り込む")
+    val packCookieCaptureTitle = L("获取 Cookie", "Get Cookie", "取得 Cookie", "取得 Cookie", "Cookie を取得")
+    val packCookieHint = L(
+        "请先登录教务系统，完成后点击右下角「导入」",
+        "Sign in to the academic system, then tap Import at bottom right",
+        "請先登入教務系統，完成後點擊右下角「匯入」",
+        "請先登入教務系統，完成後點擊右下角「導入」",
+        "先に教務システムにログインし、完了後に右下の「取り込む」を押してください",
+    )
+    val packCookieEmpty = L(
+        "未获取到 Cookie，请确认已登录教务系统",
+        "No Cookie found. Make sure you are signed in.",
+        "未取得 Cookie，請確認已登入教務系統",
+        "未取得 Cookie，請確認已登入教務系統",
+        "Cookie を取得できません。ログイン済みか確認してください",
+    )
+    val packCookieNoWeb = L(
+        "当前设备不支持内嵌网页，无法自动获取 Cookie",
+        "This device cannot open the embedded webpage to get Cookie",
+        "目前裝置不支援內嵌網頁，無法自動取得 Cookie",
+        "目前裝置不支援內嵌網頁，無法自動取得 Cookie",
+        "この端末では内蔵 Web ページを開けません",
+    )
+    val packCookieNoUrl = L(
+        "请先填写教务网址",
+        "Enter the academic system URL first",
+        "請先填寫教務網址",
+        "請先填寫教務網址",
+        "先に教務システムの URL を入力してください",
+    )
+    val packCookieDone = L("已填入 Cookie", "Cookie filled", "已填入 Cookie", "已填入 Cookie", "Cookie を入力しました")
+    val packCookieLoading = L(
+        "正在获取 Cookie…",
+        "Getting Cookie…",
+        "正在取得 Cookie…",
+        "正在取得 Cookie…",
+        "Cookie を取得中…",
+    )
+
 }

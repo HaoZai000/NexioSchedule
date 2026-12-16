@@ -3,6 +3,8 @@ package com.haooz.chedule.data.campus
 import com.haooz.chedule.data.platform.HttpResult
 import com.haooz.chedule.data.platform.HttpService
 import java.io.File
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -12,10 +14,19 @@ import kotlinx.coroutines.test.runTest
 /** 逐个加载真实云端通用包，用代表性教务响应做端到端验收（需设置环境变量 CAMPUS_PACKS_DIR）。 */
 class CampusPacksAcceptanceTest {
     private val packsDir: File? = System.getenv("CAMPUS_PACKS_DIR")?.let(::File)
+
+    @Before
+    fun requirePackRepository() {
+        assumeTrue("CAMPUS_PACKS_DIR not set; skipping live campus pack acceptance", packsDir?.isDirectory == true)
+    }
+
     private fun pack(id: String): CampusPack {
         val dir = packsDir ?: error("CAMPUS_PACKS_DIR not set")
         return CampusPackParser.parsePack(File(dir, "packs/$id.json").readText())
     }
+
+    private fun credentials(pack: CampusPack, draft: Map<String, String>): Map<String, String> =
+        CampusPackStore.resolve(pack, emptyMap(), draft)
 
     private data class Req(val method: String, val url: String, val body: String?, val headers: Map<String, String>)
 
@@ -37,23 +48,31 @@ class CampusPacksAcceptanceTest {
 
     @Test
     fun kingosoftSyncsRosterAndRecords() = runTest {
+        val pack = pack("kingosoft")
+        fun expectedParam(plain: String): String =
+            CampusExpr.parse("encodeParam('$plain', 'test-key')").eval(emptyMap(), pack.defs) as String
+        val basePlain = "userid=2024001&usertype=STU"
         val http = FakeHttp { r ->
             when {
                 r.url.endsWith("/wap/mycourseschedule.action") -> {
-                    val week = if (r.body.orEmpty().contains("week=")) 1 else 1
-                    """{"maxzc":"2","zc":"$week","xn":"2025","xq":"1","maxjc":"12","week1":[
-                        {"kcmc":"高等数学","kcdm":"MATH101","skbj":"1班","rkjs":"张老师","skdd":"A101","jcdm":"1,2","jcxx":"","bz":""}
-                    ],"week2":[]}"""
+                    val decoded = java.net.URLDecoder.decode(r.body.orEmpty(), "UTF-8")
+                    val week = when (expectedParam("$basePlain&week=2")) {
+                        else -> when {
+                            decoded.contains("param=${expectedParam("$basePlain&week=2")}") -> 2
+                            else -> 1
+                        }
+                    }
+                    val rows = if (week == 1) """[{"kcmc":"高等数学","kcdm":"MATH101","skbj":"1班","rkjs":"张老师","skdd":"A101","jcdm":"1,2","jcxx":"","bz":""}]""" else "[]"
+                    """{"maxzc":"2","zc":"$week","xn":"2025","xq":"1","maxjc":"12","week1":$rows,"week2":[]}"""
                 }
                 r.url.endsWith("/wap/mygrade.action") -> """{"rows":[{"kcmc":"高等数学","cj":"95","xf":"4","jd":"4.0","kcxz":"必修"}]}"""
                 r.url.endsWith("/wap/myexamschedule.action") -> """{"rows":[{"kcmc":"高等数学","kssj":"2026-01-05 08:00","ksdd":"A101","zwh":"12"}]}"""
                 else -> "404"
             }
         }
-        val pack = pack("kingosoft")
-        val creds = mapOf("baseUrl" to "https://jw.example/", "key" to "test-key", "userId" to "2024001", "userType" to "STU")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/", "key" to "test-key", "userId" to "2024001"))
         val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
-        assertEquals(1, courses.size)
+        assertEquals(1, courses.size, "courses=$courses bodies=${http.requests.map { it.body }}")
         val c = courses.single()
         assertEquals("高等数学", c.name); assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
         assertEquals("A101", c.classroom); assertEquals("张老师", c.teacher); assertEquals(listOf(1), c.selectedWeeks)
@@ -73,19 +92,22 @@ class CampusPacksAcceptanceTest {
             when {
                 r.url.contains("method=authUser") -> """{"flag":"1","token":"TK1"}"""
                 r.url.contains("method=getCurrentTime") -> """{"xnxqh":"2025-2026-1","zc":"2"}"""
-                r.url.contains("method=getKbcxAzc") -> """[{"kcmc":"数据结构","kcbh":"CS201","jxbmc":"1班","jsxm":"王老师","jsmc":"教1-203","kcsj":"10102","kkzc":"1-2周"}]"""
+                r.url.contains("method=getKbcxAzc") -> """[{"kcmc":"数据结构","kcbh":"CS201","jxbmc":"1班","jsxm":"王老师","jsmc":"教1-203","kcsj":"10102","kkzc":"1-2周"},{"kcmc":"离散数学","kcbh":"CS202","jxbmc":"2班","jsxm":"赵老师","jsmc":"教2-105","kcsj":"","jcs":"3-4","xqj":"3","kkzc":"1-2周"}]"""
                 r.url.contains("method=getCjcx") -> """[{"kcmc":"数据结构","zcj":"92","xf":"4","xqmc":"2025-2026-1"}]"""
                 r.url.contains("method=getKscx") -> """[{"kcmc":"数据结构","ksqssj":"2026-01-06 09:00","jsmc":"教1-203","zwh":"8"}]"""
                 else -> "404"
             }
         }
         val pack = pack("qiangzhi")
-        val creds = mapOf("baseUrl" to "https://jw.example/app.do", "xh" to "2024001", "pwd" to "secret", "weeks" to "2")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/app.do", "xh" to "2024001", "pwd" to "secret", "weeks" to "2"))
         val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
         assertEquals("2025-2026-1", result.term)
-        val c = courses.single()
-        assertEquals("数据结构", c.name); assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
+        assertEquals(2, courses.size)
+        val c = courses.single { it.name == "数据结构" }
+        assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
         assertEquals(listOf(1, 2), c.selectedWeeks); assertEquals("教1-203", c.classroom)
+        val c2 = courses.single { it.name == "离散数学" }
+        assertEquals(3, c2.dayOfWeek); assertEquals(3, c2.startSection); assertEquals(4, c2.endSection)
         assertTrue(http.requests.drop(2).all { it.headers["token"] == "TK1" })
         val grades = CampusPackRuntime(http).loadRecords(pack, pack.recordsCapabilities().first { it.id == "grades" }, creds)
         assertEquals("92", grades.single().fields["score"])
@@ -104,7 +126,7 @@ class CampusPacksAcceptanceTest {
             }
         }
         val pack = pack("zfsoft")
-        val creds = mapOf("baseUrl" to "https://jw.example/jwglxt", "xh" to "2024001", "cookie" to "JSESSIONID=x", "xnm" to "2025", "xqm" to "3", "weeks" to "2")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/jwglxt", "xh" to "2024001", "cookie" to "JSESSIONID=x", "xnm" to "2025", "xqm" to "3", "weeks" to "2"))
         val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
         assertEquals("2025-3", result.term)
         val c = courses.single()
@@ -133,7 +155,7 @@ class CampusPacksAcceptanceTest {
             }
         }
         val pack = pack("chaoxing")
-        val creds = mapOf("baseUrl" to "https://jw.example/admin", "xh" to "2024001", "cookie" to "JSESSIONID=y", "weeks" to "2")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/admin", "xh" to "2024001", "cookie" to "JSESSIONID=y", "weeks" to "2"))
         val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
         val c = courses.single()
         assertEquals("线性代数", c.name); assertEquals(1, c.startSection); assertEquals(2, c.endSection); assertEquals("C201", c.classroom)
@@ -159,7 +181,7 @@ class CampusPacksAcceptanceTest {
             }
         }
         val pack = pack("chengfang")
-        val creds = mapOf("baseUrl" to "https://jw.example", "cookie" to "JSESSIONID=z", "weeks" to "2")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example", "cookie" to "JSESSIONID=z", "weeks" to "2"))
         val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
         assertEquals("202501", result.term)
         val c = courses.single()
@@ -200,7 +222,7 @@ class CampusPacksAcceptanceTest {
             }
         }
         val pack = pack("eams")
-        val creds = mapOf("baseUrl" to "https://eams.example/eams", "cookie" to "JSESSIONID=e", "weeks" to "2")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://eams.example/eams", "cookie" to "JSESSIONID=e", "weeks" to "2"))
         val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
         assertEquals("202501", result.term)
         val c = courses.single()
@@ -223,7 +245,7 @@ class CampusPacksAcceptanceTest {
             }
         }
         val pack = pack("jinzhi")
-        val creds = mapOf("baseUrl" to "https://neweas.example", "token" to "X-T", "weeks" to "2")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://neweas.example", "token" to "X-T", "weeks" to "2"))
         val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
         assertEquals("202501", result.term)
         val c = courses.single()
@@ -253,7 +275,7 @@ class CampusPacksAcceptanceTest {
             }
         }
         val pack = pack("zf_old")
-        val creds = mapOf("baseUrl" to "https://jw.example", "username" to "2024001", "cookie" to "JSESSIONID=o", "weeks" to "2")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example", "username" to "2024001", "cookie" to "JSESSIONID=o", "weeks" to "2"))
         val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
         val c = courses.single()
         assertEquals("高等数学", c.name); assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
@@ -272,7 +294,7 @@ class CampusPacksAcceptanceTest {
               <div class="kbcontent1">课程甲<br><font title="周次(节次)">测试班1-2(周)</font><br><font title="教室">教室甲</font></div>
               <div class="kbcontent" style="display:none">课程甲[必修]<br><font title="老师">教师甲</font><br><font title="班级">测试班<span title="选课人数">(30)</span></font></div>
             </td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
-            <tr><th>0304</th><td></td><td>
+            <tr><th>第二大节</th><td></td><td>
               <div class="kbcontent1">课程乙<br><font title="周次(节次)">测试班1-2周(双)</font><br><font title="教室">教室乙</font></div>
               <div class="kbcontent" style="display:none">课程乙<br><font title="老师">教师乙</font></div>
             </td><td></td><td></td><td></td><td></td><td></td></tr>
@@ -280,9 +302,10 @@ class CampusPacksAcceptanceTest {
         """.trimIndent()
         val http = FakeHttp { r -> if (r.url.endsWith("/xskb/xskb_list.do")) kb else "404" }
         val pack = pack("jsxsd")
-        val creds = mapOf("baseUrl" to "https://jw.example/jsxsd", "cookie" to "JSESSIONID=q", "xnxqid" to "2025-2026-1", "weeks" to "2")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/jsxsd", "cookie" to "JSESSIONID=q", "xnxqid" to "2025-2026-1", "weeks" to "2"))
         val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
         assertEquals("2025-2026-1", result.term)
+        assertTrue(courses.any { it.name == "课程甲" }, "courses=$courses")
         val a = courses.single { it.name == "课程甲" }
         assertEquals(1, a.dayOfWeek); assertEquals(1, a.startSection); assertEquals(2, a.endSection)
         assertEquals(listOf(1, 2), a.selectedWeeks); assertEquals("教师甲", a.teacher); assertEquals("教室甲", a.classroom)
@@ -292,4 +315,152 @@ class CampusPacksAcceptanceTest {
         val req = http.requests.single()
         assertTrue(req.body.orEmpty().contains("xnxq01id=2025-2026-1") && req.headers["Cookie"] == "JSESSIONID=q")
     }
+
+    @Test
+    fun zfOldParsesKbcontent1WithBigSectionRow() = runTest {
+        val main = """<a href="xskbcx.aspx?xh=2024001&xm=student&gnmkdm=N121603">课表</a>"""
+        val kb = """
+            <table>
+            <tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th><th>星期六</th><th>星期日</th></tr>
+            <tr><th>第一大节</th><td>
+              <div class="kbcontent1">大学物理<br><font title="周次(节次)">测试班1-2(周)</font><br><font title="教室">S101</font></div>
+              <div class="kbcontent" style="display:none">大学物理<br><font title="老师">刘老师</font><font title="周次(节次)">测试班1-2(周)</font></div>
+            </td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+            </table>
+        """.trimIndent()
+        val http = FakeHttp { r -> if (r.url.contains("xs_main.aspx")) main else if (r.url.contains("xskbcx.aspx")) kb else "404" }
+        val pack = pack("zf_old")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example", "username" to "2024001", "cookie" to "JSESSIONID=o", "weeks" to "2"))
+        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val c = courses.single()
+        assertEquals("大学物理", c.name); assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
+        assertEquals(listOf(1, 2), c.selectedWeeks); assertEquals("刘老师", c.teacher); assertEquals("S101", c.classroom)
+    }
+
+    @Test
+    fun chengfangExpandsRoomWeekPairs() = runTest {
+        val http = FakeHttp { r ->
+            when {
+                r.url.endsWith("/week.page") -> """<select id="xnxqdm"><option value="202501" selected="selected">2025-2026-1</option></select>"""
+                r.url.contains("getCalendarWeekDatas") -> """{"data":[{"kcmc":"实验课","kcrwdm":"KC2","kcbh":"LAB1","jxbdm":"J2","teaxms":"孙老师","jxcdmc":"D101","jxcdmc2":"A101-1,B202-2","ps":"1","pe":"4","xq":"1","zc":"1,2"}]}"""
+                else -> "404"
+            }
+        }
+        val pack = pack("chengfang")
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example", "cookie" to "JSESSIONID=z", "weeks" to "2"))
+        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        assertEquals(2, courses.size)
+        val a = courses.single { it.classroom == "A101" }
+        val b = courses.single { it.classroom == "B202" }
+        assertEquals(listOf(1), a.selectedWeeks); assertEquals(listOf(2), b.selectedWeeks)
+        assertEquals(1, a.startSection); assertEquals(4, a.endSection); assertEquals("孙老师", a.teacher)
+    }
+
+    @Test
+    fun fafuLoginSurfacesServerAlertAndStopsRetrying() {
+        val pack = pack("fafu")
+        val login = pack.login ?: error("fafu login missing")
+        val body = "<script language='javascript'>alert('密码错误，您密码输入错误已达5次，账号已锁定无法登录，次日自动解锁！');</script>"
+        val env = mapOf<String, Any?>("body" to body, "finalUrl" to "http://jwgl.fafu.edu.cn/(tok)/default2.aspx")
+        val message = (login.message?.eval(env, pack.defs) as? String).orEmpty()
+        assertTrue(message.contains("账号已锁定"), "message=$message")
+        assertTrue((login.stop?.eval(env, pack.defs) as? Boolean) == true)
+    }
+
+    @Test
+    fun fafuRecordsRecognizeTeachingEvaluationGate() {
+        val pack = pack("fafu")
+        val body = "<script language='javascript'>alert('你还没有进行本学期的教学质量评价,在本系统的“教学质量评价”栏中完成评价工作后，才能进入系统。');</script>"
+        val env = mapOf<String, Any?>("body" to body)
+        for (id in listOf("grades", "exams")) {
+            val spec = pack.recordsCapabilities().first { it.id == id }
+            assertNotNull(spec.check, "fafu $id missing check")
+            assertTrue(spec.check.eval(env, pack.defs) == false, "fafu $id should reject alert page")
+            val message = (spec.message?.eval(env, pack.defs) as? String).orEmpty()
+            assertTrue(message.contains("教学质量评价"), "fafu $id message=$message")
+        }
+        val normal = mapOf<String, Any?>("body" to "<table><tr><td>课程</td><td>成绩</td></tr></table>")
+        for (id in listOf("grades", "exams")) {
+            val spec = pack.recordsCapabilities().first { it.id == id }
+            assertTrue(spec.check!!.eval(normal, pack.defs) == true, "fafu $id should accept normal table")
+        }
+    }
+
+    @Test
+    fun fafuCreditsCapabilityParsesRequirementTables() {
+        val pack = pack("fafu")
+        val spec = pack.recordsCapabilities().first { it.id == "credits" }
+        val body = """
+            <html><body>
+            <script>//alert("hello");</script>
+            <div id="divDataGrid4"><table>
+            <tr><td>毕业学分要求</td><td>学分</td></tr>
+            <tr><td>公共基础课</td><td>&nbsp;</td></tr>
+            <tr><td>任意选修课</td><td>10</td></tr>
+            <tr><td>专业核心课</td><td>15.50</td></tr>
+            <tr><td>公共课</td><td>43</td></tr>
+            </table></div>
+            <div id="divDataGrid5"><table>
+            <tr><td>公选课学分要求</td><td>学分</td></tr>
+            <tr><td>自然科学类</td><td>&nbsp;</td></tr>
+            <tr><td>艺术、体育类</td><td>2</td></tr>
+            <tr><td>“四史”教育类</td><td>1</td></tr>
+            <tr><td>数字素养类</td><td>2</td></tr>
+            </table></div>
+            </body></html>
+        """.trimIndent()
+        val env = mapOf<String, Any?>("body" to body)
+        assertTrue(spec.check!!.eval(env, pack.defs) == true)
+        val parsed = (spec.rows.eval(env, pack.defs) as List<*>).filterIsInstance<Map<*, *>>()
+        assertEquals(listOf("任意选修课", "专业核心课", "公共课", "艺术、体育类", "“四史”教育类", "数字素养类"), parsed.map { it["title"] })
+        assertEquals(listOf("10", "15.50", "43", "2", "1", "2"), parsed.map { it["required"] })
+        assertEquals(listOf("毕业学分要求", "毕业学分要求", "毕业学分要求", "公选课学分要求", "公选课学分要求", "公选课学分要求"), parsed.map { it["group"] })
+    }
+
+    @Test
+    fun fafuLargeGradeTableDoesNotExhaustExpressionSteps() {
+        val pack = pack("fafu")
+        val rows = buildString {
+            append("<tr><th>学年学期</th><th>课程代码</th><th>课程名称</th><th>课程性质</th><th>学分</th><th>绩点</th><th>成绩</th><th>备注</th></tr>")
+            repeat(240) { i ->
+                append("<tr><td>2025-2026-1</td><td>C$i</td><td>课程$i</td><td>必修</td><td>2</td><td>3.0</td><td>85</td><td></td></tr>")
+            }
+        }
+        val body = "<html><body><table id=\"Grid1\">$rows</table></body></html>"
+        val spec = pack.recordsCapabilities().first { it.id == "grades" }
+        val env = mapOf<String, Any?>("body" to body)
+        assertTrue(spec.check!!.eval(env, pack.defs) == true)
+        val parsed = spec.rows.eval(env, pack.defs) as List<*>
+        assertEquals(240, parsed.size)
+    }
+    @Test
+    fun fafuCaptchaModelDeclaredInPackRecognizesLegacyGif() {
+        val pack = pack("fafu")
+        val model = assertNotNull(pack.captchaModels["zf"], "fafu pack should declare captcha model")
+        val gif = java.util.Base64.getDecoder().decode(
+            "R0lGODlhSAAbAPcAAAAAAAAAMwAAZgAAmQAAzAAA/wArAAArMwArZgArmQArzAAr/wBVAABVMwBVZgBVmQBVzABV/wCAAACAMwCAZgCAmQCAzACA/wCqAACqMwCqZgCqmQCqzACq/wDVAADVMwDVZgDVmQDVzADV/wD/AAD/MwD/ZgD/mQD/zAD//zMAADMAMzMAZjMAmTMAzDMA/zMrADMrMzMrZjMrmTMrzDMr/zNVADNVMzNVZjNVmTNVzDNV/zOAADOAMzOAZjOAmTOAzDOA/zOqADOqMzOqZjOqmTOqzDOq/zPVADPVMzPVZjPVmTPVzDPV/zP/ADP/MzP/ZjP/mTP/zDP//2YAAGYAM2YAZmYAmWYAzGYA/2YrAGYrM2YrZmYrmWYrzGYr/2ZVAGZVM2ZVZmZVmWZVzGZV/2aAAGaAM2aAZmaAmWaAzGaA/2aqAGaqM2aqZmaqmWaqzGaq/2bVAGbVM2bVZmbVmWbVzGbV/2b/AGb/M2b/Zmb/mWb/zGb//5kAAJkAM5kAZpkAmZkAzJkA/5krAJkrM5krZpkrmZkrzJkr/5lVAJlVM5lVZplVmZlVzJlV/5mAAJmAM5mAZpmAmZmAzJmA/5mqAJmqM5mqZpmqmZmqzJmq/5nVAJnVM5nVZpnVmZnVzJnV/5n/AJn/M5n/Zpn/mZn/zJn//8wAAMwAM8wAZswAmcwAzMwA/8wrAMwrM8wrZswrmcwrzMwr/8xVAMxVM8xVZsxVmcxVzMxV/8yAAMyAM8yAZsyAmcyAzMyA/8yqAMyqM8yqZsyqmcyqzMyq/8zVAMzVM8zVZszVmczVzMzV/8z/AMz/M8z/Zsz/mcz/zMz///8AAP8AM/8AZv8Amf8AzP8A//8rAP8rM/8rZv8rmf8rzP8r//9VAP9VM/9VZv9Vmf9VzP9V//+AAP+AM/+AZv+Amf+AzP+A//+qAP+qM/+qZv+qmf+qzP+q///VAP/VM//VZv/Vmf/VzP/V////AP//M///Zv//mf//zP///wAAAAAAAAAAAAAAACH5BAEAAPwALAAAAABIABsAAAj/AIkpE0hwoMGCCA8qTMhwocOGDZXtm0ixIsUwFjNqpBdNo8ePHmFQJJYJ5D59jQYQOGVyor4WA2LGZNmypgRL+8BQVCbRZMoBHSeKw5mRHkyZMQUE3ddII7CJd2pSopiJGEUIGvVdURkt1b5hA45QTEYRbNiJKQnYqMnWIk+KE7JuJXBgotk4GW/FDMoiJt6JhwaEqrhnooCMREwSG5axnUyxWyEEdTwgasUAACg+TRvUxN2JLyzyoNhkYiGLQXb2pNgL6YAHkSke/XvyitiyMmnvcxfTCEWtMW97dJORmKaKvIPvozxAQVCzNJnKvCM2MNeK+mJeoEg5wMcGSiji/1JdsfVZuzGxTtQr+OTPAZlrI/Xtcuth+e33hc+4RAtFW3YxRtFPg02UnAX7sLGPTIP9RMBSFTE4oEosmSecOm29Vd91E9ETUwSsceUghBVRJhx7oRjFlU4TsYNFTcRYtSFQE+3x0gAITtQaAWlI+Nsm+7TyVUypTUTZKT/pRlEX+0zyEScaohVTgfucE1OO+7AnU3RmYWkdlcmNceU+V7RVkXETgbJceh0BNwCI+yDgGpUTbeXaAEr9dtSUZrqlzBsV2XmncOblt08VHe4Z04MTlbIPC4LG4coo+zTQ5z6aCEiRAIpqAhN9iUa3jxhLFmqZRT9JNtFaGdFhUpQaybfBFiFmqjiAdxkN0dYwVjEDEieXenTOEcxhaWY5FcG6jxke1TJRJR7N0FKhHGrUwkR6VCRPcTIG+1EWFBlSnkyMUhQDRcGAtIGfjHhL0SLeNqORCjU5i2m3FWHibkX57AuSHaohWpNwfR6jES1AsNAWKRoNcxxIxvb5iL8aEUUeW0JkBC5FlloERZ9w5AVSpgZVNdAnAg0zkMoxDpRMysqwrBCvApFs88sHJaPJyjsbhzOvA7VsckAAOw0KPCFET0NUWVBFIEhUTUwgUFVCTElDICItLy9XM0MvL0RURCBIVE1MIDQuMCBUcmFuc2l0aW9uYWwvL0VOIj4NCjxIVE1MPg0KCTxIRUFEPg0KCQk8dGl0bGU+Q2hlY2tDb2RlPC90aXRsZT48bWV0YSBodHRwLWVxdWl2PSJYLVVBLUNvbXBhdGlibGUiIGNvbnRlbnQ9IklFPUVtdWxhdGVJRTciPg0KCQk8bWV0YSBuYW1lPSJHRU5FUkFUT1IiIGNvbnRlbnQ9Ik1pY3Jvc29mdCBWaXN1YWwgU3R1ZGlvIC5ORVQgNy4xIj4NCgkJPG1ldGEgbmFtZT0iQ09ERV9MQU5HVUFHRSIgY29udGVudD0iVmlzdWFsIEJhc2ljIC5ORVQgNy4xIj4NCgkJPG1ldGEgbmFtZT0idnNfZGVmYXVsdENsaWVudFNjcmlwdCIgY29udGVudD0iSmF2YVNjcmlwdCI+DQoJCTxtZXRhIG5hbWU9InZzX3RhcmdldFNjaGVtYSIgY29udGVudD0iaHR0cDovL3NjaGVtYXMubWljcm9zb2Z0LmNvbS9pbnRlbGxpc2Vuc2UvaWU1Ij4NCgk8L0hFQUQ+DQoJPGJvZHkgTVNfUE9TSVRJT05JTkc9IkdyaWRMYXlvdXQiPg0KCQk8Zm9ybSBuYW1lPSJGb3JtMSIgbWV0aG9kPSJwb3N0IiBhY3Rpb249IkNoZWNrQ29kZS5hc3B4IiBpZD0iRm9ybTEiPg0KPGlucHV0IHR5cGU9ImhpZGRlbiIgbmFtZT0iX19WSUVXU1RBVEUiIHZhbHVlPSJkRHd0TmpVME16Y3lNVGsxT3pzK0ZsWE1veFNSS3N1eDJBeVpVaDYzVEFDRFBIOD0iIC8+DQoNCgkJCTxGT05UIGZhY2U9IsvOzOUiPjwvRk9OVD4NCgkJPC9mb3JtPg0KCTwvYm9keT4NCjwvSFRNTD4NCg=="
+        )
+        assertEquals("dv3y", LinearCaptchaRecognizer.recognize(gif, model))
+        assertEquals("", LinearCaptchaRecognizer.recognize(byteArrayOf(1, 2, 3), model))
+        // 表达式里的 captcha(image, model) 通过包声明的模型工作
+        val code = CampusExpr.parse("captcha(body, 'zf')").eval(mapOf("body" to gif), pack.defs, pack.captchaModels) as String
+        assertEquals("dv3y", code)
+    }
+
+    @Test
+    fun fafuGradesCombineYearAndSemester() {
+        val pack = pack("fafu")
+        val body = """
+            <html><body><table id="Grid1">
+            <tr><th>学年</th><th>学期</th><th>课程名称</th><th>课程性质</th><th>课程归属</th><th>学分</th><th>成绩</th></tr>
+            <tr><td>2025-2026</td><td>1</td><td>高等数学C1</td><td>科类基础课</td><td></td><td>5.0</td><td>74.2</td></tr>
+            <tr><td>2025-2026</td><td>2</td><td>大学英语</td><td>公共课</td><td>艺术、体育类</td><td>2.0</td><td>88</td></tr>
+            </table></body></html>
+        """.trimIndent()
+        val spec = pack.recordsCapabilities().first { it.id == "grades" }
+        assertTrue(spec.prepare.isNotEmpty())
+        val parsed = (spec.rows.eval(mapOf("body" to body), pack.defs) as List<*>).filterIsInstance<Map<*, *>>()
+        assertEquals(listOf("2025-2026 第1学期", "2025-2026 第2学期"), parsed.map { it["term"] })
+    }
+
 }

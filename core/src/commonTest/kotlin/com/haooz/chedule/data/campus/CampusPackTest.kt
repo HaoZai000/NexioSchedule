@@ -684,12 +684,31 @@ class CampusPackTest {
 
 
     @Test
-    fun zfCaptchaRecognizesLegacyGifWithEmbeddedModel() {
-        val gif = java.util.Base64.getDecoder().decode(
-            "R0lGODlhSAAbAPcAAAAAAAAAMwAAZgAAmQAAzAAA/wArAAArMwArZgArmQArzAAr/wBVAABVMwBVZgBVmQBVzABV/wCAAACAMwCAZgCAmQCAzACA/wCqAACqMwCqZgCqmQCqzACq/wDVAADVMwDVZgDVmQDVzADV/wD/AAD/MwD/ZgD/mQD/zAD//zMAADMAMzMAZjMAmTMAzDMA/zMrADMrMzMrZjMrmTMrzDMr/zNVADNVMzNVZjNVmTNVzDNV/zOAADOAMzOAZjOAmTOAzDOA/zOqADOqMzOqZjOqmTOqzDOq/zPVADPVMzPVZjPVmTPVzDPV/zP/ADP/MzP/ZjP/mTP/zDP//2YAAGYAM2YAZmYAmWYAzGYA/2YrAGYrM2YrZmYrmWYrzGYr/2ZVAGZVM2ZVZmZVmWZVzGZV/2aAAGaAM2aAZmaAmWaAzGaA/2aqAGaqM2aqZmaqmWaqzGaq/2bVAGbVM2bVZmbVmWbVzGbV/2b/AGb/M2b/Zmb/mWb/zGb//5kAAJkAM5kAZpkAmZkAzJkA/5krAJkrM5krZpkrmZkrzJkr/5lVAJlVM5lVZplVmZlVzJlV/5mAAJmAM5mAZpmAmZmAzJmA/5mqAJmqM5mqZpmqmZmqzJmq/5nVAJnVM5nVZpnVmZnVzJnV/5n/AJn/M5n/Zpn/mZn/zJn//8wAAMwAM8wAZswAmcwAzMwA/8wrAMwrM8wrZswrmcwrzMwr/8xVAMxVM8xVZsxVmcxVzMxV/8yAAMyAM8yAZsyAmcyAzMyA/8yqAMyqM8yqZsyqmcyqzMyq/8zVAMzVM8zVZszVmczVzMzV/8z/AMz/M8z/Zsz/mcz/zMz///8AAP8AM/8AZv8Amf8AzP8A//8rAP8rM/8rZv8rmf8rzP8r//9VAP9VM/9VZv9Vmf9VzP9V//+AAP+AM/+AZv+Amf+AzP+A//+qAP+qM/+qZv+qmf+qzP+q///VAP/VM//VZv/Vmf/VzP/V////AP//M///Zv//mf//zP///wAAAAAAAAAAAAAAACH5BAEAAPwALAAAAABIABsAAAj/AIkpE0hwoMGCCA8qTMhwocOGDZXtm0ixIsUwFjNqpBdNo8ePHmFQJJYJ5D59jQYQOGVyor4WA2LGZNmypgRL+8BQVCbRZMoBHSeKw5mRHkyZMQUE3ddII7CJd2pSopiJGEUIGvVdURkt1b5hA45QTEYRbNiJKQnYqMnWIk+KE7JuJXBgotk4GW/FDMoiJt6JhwaEqrhnooCMREwSG5axnUyxWyEEdTwgasUAACg+TRvUxN2JLyzyoNhkYiGLQXb2pNgL6YAHkSke/XvyitiyMmnvcxfTCEWtMW97dJORmKaKvIPvozxAQVCzNJnKvCM2MNeK+mJeoEg5wMcGSiji/1JdsfVZuzGxTtQr+OTPAZlrI/Xtcuth+e33hc+4RAtFW3YxRtFPg02UnAX7sLGPTIP9RMBSFTE4oEosmSecOm29Vd91E9ETUwSsceUghBVRJhx7oRjFlU4TsYNFTcRYtSFQE+3x0gAITtQaAWlI+Nsm+7TyVUypTUTZKT/pRlEX+0zyEScaohVTgfucE1OO+7AnU3RmYWkdlcmNceU+V7RVkXETgbJceh0BNwCI+yDgGpUTbeXaAEr9dtSUZrqlzBsV2XmncOblt08VHe4Z04MTlbIPC4LG4coo+zTQ5z6aCEiRAIpqAhN9iUa3jxhLFmqZRT9JNtFaGdFhUpQaybfBFiFmqjiAdxkN0dYwVjEDEieXenTOEcxhaWY5FcG6jxke1TJRJR7N0FKhHGrUwkR6VCRPcTIG+1EWFBlSnkyMUhQDRcGAtIGfjHhL0SLeNqORCjU5i2m3FWHibkX57AuSHaohWpNwfR6jES1AsNAWKRoNcxxIxvb5iL8aEUUeW0JkBC5FlloERZ9w5AVSpgZVNdAnAg0zkMoxDpRMysqwrBCvApFs88sHJaPJyjsbhzOvA7VsckAAOw0KPCFET0NUWVBFIEhUTUwgUFVCTElDICItLy9XM0MvL0RURCBIVE1MIDQuMCBUcmFuc2l0aW9uYWwvL0VOIj4NCjxIVE1MPg0KCTxIRUFEPg0KCQk8dGl0bGU+Q2hlY2tDb2RlPC90aXRsZT48bWV0YSBodHRwLWVxdWl2PSJYLVVBLUNvbXBhdGlibGUiIGNvbnRlbnQ9IklFPUVtdWxhdGVJRTciPg0KCQk8bWV0YSBuYW1lPSJHRU5FUkFUT1IiIGNvbnRlbnQ9Ik1pY3Jvc29mdCBWaXN1YWwgU3R1ZGlvIC5ORVQgNy4xIj4NCgkJPG1ldGEgbmFtZT0iQ09ERV9MQU5HVUFHRSIgY29udGVudD0iVmlzdWFsIEJhc2ljIC5ORVQgNy4xIj4NCgkJPG1ldGEgbmFtZT0idnNfZGVmYXVsdENsaWVudFNjcmlwdCIgY29udGVudD0iSmF2YVNjcmlwdCI+DQoJCTxtZXRhIG5hbWU9InZzX3RhcmdldFNjaGVtYSIgY29udGVudD0iaHR0cDovL3NjaGVtYXMubWljcm9zb2Z0LmNvbS9pbnRlbGxpc2Vuc2UvaWU1Ij4NCgk8L0hFQUQ+DQoJPGJvZHkgTVNfUE9TSVRJT05JTkc9IkdyaWRMYXlvdXQiPg0KCQk8Zm9ybSBuYW1lPSJGb3JtMSIgbWV0aG9kPSJwb3N0IiBhY3Rpb249IkNoZWNrQ29kZS5hc3B4IiBpZD0iRm9ybTEiPg0KPGlucHV0IHR5cGU9ImhpZGRlbiIgbmFtZT0iX19WSUVXU1RBVEUiIHZhbHVlPSJkRHd0TmpVME16Y3lNVGsxT3pzK0ZsWE1veFNSS3N1eDJBeVpVaDYzVEFDRFBIOD0iIC8+DQoNCgkJCTxGT05UIGZhY2U9IsvOzOUiPjwvRk9OVD4NCgkJPC9mb3JtPg0KCTwvYm9keT4NCjwvSFRNTD4NCg=="
-        )
-        assertEquals("dv3y", LegacyCaptchaRecognizer.recognize(gif))
-        assertEquals("", LegacyCaptchaRecognizer.recognize(byteArrayOf(1, 2, 3)))
+    fun captchaModelMustBeDeclaredByPackAndOldVendorBuiltinIsRemoved() {
+        // 旧版写死的 zfCaptcha 不再是应用内置函数：没有功能包声明的模型就无法识别
+        assertFailsWith<CampusEvalException> {
+            CampusExpr.parse("zfCaptcha(body)").eval(mapOf("body" to byteArrayOf(1, 2, 3)))
+        }
+        assertFailsWith<CampusEvalException> {
+            CampusExpr.parse("captcha(body, 'missing')").eval(mapOf("body" to byteArrayOf(1, 2, 3)))
+        }
+        // 验证码模型必须完整合法，否则整个包解析失败，避免运行到登录时才报错
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(
+                """{"protocol_version":2,"id":"bad_captcha","name":"坏模型","version":"1","fields":[],
+                    "captcha_models":{"m":{"alphabet":"01","char_count":1,"weights_base64":"not-base64!!"}},
+                    "capabilities":[{"id":"t","kind":"records","title":"x","request":{"method":"GET","url":"'http://x'"},
+                      "rows":"[]","rowTitle":"''"}]}"""
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(
+                """{"protocol_version":2,"id":"bad_captcha2","name":"坏模型","version":"1","fields":[],
+                    "captcha_models":{"m":{"alphabet":"01","char_count":1,"weights_base64":"AAAAAA=="}},
+                    "capabilities":[{"id":"t","kind":"records","title":"x","request":{"method":"GET","url":"'http://x'"},
+                      "rows":"[]","rowTitle":"''"}]}"""
+            )
+        }
     }
 
     @Test
@@ -764,11 +783,246 @@ class CampusPackTest {
         assertTrue(requested.any { it.startsWith("POST") && it.contains("/(tok2)/default2.aspx") })
     }
 
+    @Test
+    fun loginStopsOnFatalServerMessageAndSurfacesIt() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"login_fatal","name":"登录失败","version":"1.0.0",
+             "fields":[{"key":"baseUrl","label":"地址"},{"key":"username","label":"学号"},{"key":"password","kind":"secret","label":"密码"}],
+             "login":{"attempts":4,
+              "steps":[
+               {"request":{"method":"GET","url":"trim(baseUrl) + '/default2.aspx'","raw":true},
+                "outputs":[["sBase","trim(baseUrl)"]]},
+               {"request":{"method":"POST","url":"sBase + '/default2.aspx'","raw":true,
+                "body":{"txtUserName":"trim(username)","TextBox2":"trim(password)"}}}
+              ],
+              "success":"contains(body, 'xs_main.aspx')",
+              "message":"let a = regexFirst(body, \"alert\\\\(\\\\'([^\\\\']+)\\\\'\\\\)\", 1); len(a) > 0 ? a : ''",
+              "stop":"contains(body, '密码错误') || contains(body, '锁定')",
+              "error":"generic login failed"},
+             "capabilities":[{"id":"grades","kind":"records","title":"成绩",
+               "request":{"method":"GET","url":"sBase + '/grades'"},
+               "rows":"body['items']","rowTitle":"row['n']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        var posts = 0
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult {
+                return when {
+                    method == "GET" -> HttpResult(200, "<input name=\"__VIEWSTATE\" />".encodeToByteArray(), finalUrl = url)
+                    else -> {
+                        posts++
+                        val html = "<script language='javascript'>alert('密码错误，账号已锁定');</script>"
+                        HttpResult(200, html.encodeToByteArray(), finalUrl = url)
+                    }
+                }
+            }
+        }
+        val error = assertFailsWith<IllegalStateException> {
+            CampusPackRuntime(http).loadRecords(
+                pack, pack.recordsCapabilities().first(),
+                mapOf("baseUrl" to "http://x.edu", "username" to "123", "password" to "bad"),
+            )
+        }
+        assertEquals("密码错误，账号已锁定", error.message)
+        assertEquals(1, posts)
+    }
+
+    @Test
+    fun recordCheckSurfacesServerAlertInsteadOfEmptyList() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"gate","name":"查询拦截","version":"1.0.0",
+             "fields":[{"key":"baseUrl","label":"地址"}],
+             "capabilities":[
+              {"id":"grades","title":"成绩","kind":"records","action":"查成绩",
+               "request":{"method":"GET","url":"trim(baseUrl) + '/grades'","raw":true,"charset":"utf-8"},
+               "check":"!contains(body, 'alert(')",
+               "message":"let a = regexFirst(body, \"alert\\('([^']+)'\\)\", 1); len(a) > 0 ? a : ''",
+               "error":"查询失败",
+               "rows":"[]","rowTitle":"'x'","columns":[]}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+                HttpResult(200, "<script>alert('请先完成教学质量评价');</script>".encodeToByteArray(), finalUrl = url)
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult =
+                error("unexpected post")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                get(url, headers, maxBytes = 0)
+        }
+        val error = assertFailsWith<IllegalStateException> {
+            CampusPackRuntime(http).loadRecords(pack, pack.recordsCapabilities().single(), mapOf("baseUrl" to "http://x.edu"))
+        }
+        assertEquals("请先完成教学质量评价", error.message)
+    }
+
+    @Test
+    fun creditRequirementsMatchGradesByTypeAndCategory() {
+        val requirements = listOf(
+            CampusRecord("任意选修课", emptyList(), mapOf("required" to "10", "group" to "毕业学分要求")),
+            CampusRecord("公共课", emptyList(), mapOf("required" to "43", "group" to "毕业学分要求")),
+            CampusRecord("“四史”教育类", emptyList(), mapOf("required" to "1", "group" to "公选课学分要求")),
+        )
+        val grades = listOf(
+            CampusRecord("党课", emptyList(), mapOf("type" to "任意选修课", "category" to "“四史”教育类", "credits" to "1.5", "score" to "87")),
+            CampusRecord("体育1", emptyList(), mapOf("type" to "公共课", "credits" to "1.0", "score" to "76")),
+            CampusRecord("挂科课", emptyList(), mapOf("type" to "公共课", "credits" to "2.0", "score" to "45")),
+        )
+        val progress = CampusCredits.requirements(requirements, grades)
+        assertEquals(3, progress.size)
+        val byTitle = progress.associateBy { it.title }
+        assertEquals(1.5, byTitle.getValue("任意选修课").earned)
+        assertEquals(1.0, byTitle.getValue("公共课").earned)
+        assertEquals(1.5, byTitle.getValue("“四史”教育类").earned)
+        assertEquals(0.0, byTitle.getValue("“四史”教育类").remaining)
+        assertEquals(42.0, byTitle.getValue("公共课").remaining)
+    }
+
+    @Test
+    fun catalogueAllowsLibraryOnlyPackAndParserAcceptsIt() {
+        val catalogue = CampusPackParser.parseCatalogue(
+            """{"protocol_version":2,"packs":[{"id":"libonly","name":"脚本学校","version":"1.0.0","category":"school","path":"packs/libonly.json"}]}"""
+        )
+        assertEquals(listOf("libonly"), catalogue.packs.map { it.id })
+        assertTrue(catalogue.packs.single().capabilities.isEmpty())
+        val pack = CampusPackParser.parsePack(
+            """{"protocol_version":2,"id":"libonly","name":"脚本学校","version":"1.0.0","category":"school",
+                "fields":[{"key":"studentId","label":"学号"}],
+                "library":{"school_id":"demo","adapter_id":"A1","asset_js_path":"resources/demo/a.js"}}"""
+        )
+        assertTrue(pack.capabilities.isEmpty())
+        assertEquals("A1", pack.library?.adapterId)
+    }
+
+    @Test
+    fun thirdPartyRecordsCapabilityAndCreditsMatchKeyWorkWithoutAppChanges() = runTest {
+        // 模拟第三方新学校：自定义能力 id（classrooms）+ 非中文分组名 + 显式 match 键
+        val json = """
+            {"protocol_version":2,"id":"third_party","name":"第三方学校","version":"1.0.0",
+             "fields":[{"key":"token","kind":"secret","label":"令牌"}],
+             "capabilities":[
+              {"id":"classrooms","kind":"records","title":"空教室查询","action":"查询空教室",
+               "request":{"method":"GET","url":"'https://jw.example/rooms'","headers":{"Authorization":"trim(token)"}},
+               "rows":"body['rooms']","rowTitle":"row['room']",
+               "columns":[{"label":"容量","expr":"row['cap']"},{"key":"building","label":"楼栋","expr":"row['building']"}]},
+              {"id":"grades","kind":"records","title":"成绩","action":"查成绩",
+               "request":{"method":"GET","url":"'https://jw.example/grades'","headers":{"Authorization":"trim(token)"}},
+               "rows":"body['grades']","rowTitle":"row['course']",
+               "columns":[{"key":"score","expr":"row['score']"},{"key":"credits","expr":"row['credit']"},
+                 {"key":"category","expr":"row['category']"},{"key":"type","expr":"row['type']"}]},
+              {"id":"credits","kind":"records","title":"学分要求","action":"查要求",
+               "request":{"method":"GET","url":"'https://jw.example/req'","headers":{"Authorization":"trim(token)"}},
+               "rows":"body['req']","rowTitle":"row['name']",
+               "columns":[{"key":"required","expr":"row['need']"},{"key":"group","expr":"row['group']"},
+                 {"key":"match","expr":"row['match']"}]}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult {
+                assertEquals("Bearer abc", headers["Authorization"])
+                val text = when {
+                    url.endsWith("/rooms") -> """{"rooms":[{"room":"A101","cap":"60","building":"一教"}]}"""
+                    url.endsWith("/grades") -> """{"grades":[{"course":"数学","score":"88","credit":"4","category":"SCI","type":"MATH"}]}"""
+                    else -> """{"req":[{"name":"SCI","need":"12","group":"Science requirements","match":"category"},{"name":"英语","need":"8","group":"Language requirements","match":"title"}]}"""
+                }
+                return HttpResult(200, text.encodeToByteArray())
+            }
+        }
+        val runtime = CampusPackRuntime(http)
+        val creds = mapOf("token" to "Bearer abc")
+        val rooms = pack.recordsCapabilities().first { it.id == "classrooms" }
+        val roomRecords = runtime.loadRecords(pack, rooms, creds)
+        assertEquals(listOf("A101"), roomRecords.map { it.title })
+        assertEquals("一教", roomRecords.single().fields["building"])
+        assertEquals(listOf("容量 60", "楼栋 一教"), roomRecords.single().details)
+
+        val grades = runtime.loadRecords(pack, pack.recordsCapabilities().first { it.id == "grades" }, creds)
+        val requirements = runtime.loadRecords(pack, pack.recordsCapabilities().first { it.id == "credits" }, creds)
+        val progress = CampusCredits.requirements(requirements, grades).associateBy { it.title }
+        assertEquals(4.0, progress.getValue("SCI").earned)
+        assertEquals(0.0, progress.getValue("英语").earned)
+        // 无「毕业学分要求/公选课学分要求」分组时，总览回退到第一组
+        assertEquals(listOf("SCI"), CampusCredits.primary(progress.values.toList()).map { it.title })
+    }
+
+    @Test
+    fun timetableMaxSectionsBoundsCoursesAndIsVisibleToExpressions() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"sections_demo","name":"节次","version":"1","fields":[],
+             "capabilities":[{"id":"timetable","kind":"timetable","title":"课表",
+              "request":{"method":"GET","url":"'https://jw.example/kb'"},
+              "once":true,"probe":false,"totalWeeks":"2","term":"'2026-1'","maxSections":"4",
+              "rows":"body['rows']",
+              "row":{"day":"row['day']","weeks":"[1, 2]","name":"row['name'] + '-' + str(maxSections)",
+                "code":"row['code']","teacher":"''","room":"''","sections":"row['sections']","note":"''"}}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, """{"rows":[{"day":1,"name":"高数","code":"M1","sections":[1,2]},{"day":1,"name":"超界课","code":"X1","sections":[5,6]}]}""".encodeToByteArray())
+        }
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, emptyMap(), emptyList())
+        assertEquals(1, courses.size)
+        assertEquals("高数-4", courses.single().name)
+        assertEquals("2026-1", result.term)
+    }
+
+    @Test
+    fun examSyncAcceptsExamTypeKeyFromLegacyPacks() {
+        val records = listOf(
+            CampusRecord("高等数学", listOf("考试类型 闭卷", "时间 2026-01-10 09:00-11:00"), mapOf("examType" to "闭卷", "time" to "2026-01-10 09:00-11:00")),
+        )
+        val item = CampusExamSync.toAgendaItems("p", records, now = 1L).single()
+        assertEquals("闭卷", item.note)
+    }
+
+    @Test
+    fun timetableMergeReplacesPreviousPackCoursesAndKeepsManualOnes() {
+        val manual = Course("manual", "手工课", "", "", 1, 1, 2, 1, 16, 0, 1L)
+        val oldSynced = Course("cp_p_old", "已退课", "", "", 2, 1, 2, 1, 16, 0, 1L)
+        val newSynced = Course("cp_p_new", "高数", "", "", 1, 1, 2, 1, 16, 0, 1L)
+        val merged = CampusCourseMerger.merge("p", listOf(manual, oldSynced), listOf(newSynced))
+        assertEquals(setOf("manual", "cp_p_new"), merged.map { it.id }.toSet())
+    }
+
     private fun weekJson(week: Int, withSports: Boolean): String {
         val math = """{"n":"高等数学","c":"C1","g":"1班","t":"张老师","r":"A101","jcdm":"1,2","jcxx":"","bz":""}"""
         val sports = """{"n":"体育","c":"C2","g":"2班","t":"李老师","r":"操场","jcdm":"","jcxx":"3-4","bz":"跑鞋"}"""
         val mon = """[$math]"""
         val tue = if (withSports) """[$sports]""" else "[]"
         return """{"total":2,"week":$week,"term":"2026-1","maxjc":10,"mon":$mon,"tue":$tue}"""
+    }
+
+    @Test
+    fun syncTimeExpiresAfter24Hours() {
+        AppStorage.init { InMemoryKeyValueStore() }
+        val now = 1_000_000_000_000L
+        assertTrue(CampusSyncTime.isStale(CampusSyncTime.GRADES, now))
+        CampusSyncTime.markSynced(CampusSyncTime.GRADES, now)
+        assertEquals(false, CampusSyncTime.isStale(CampusSyncTime.GRADES, now + 23L * 60 * 60 * 1000))
+        assertEquals(true, CampusSyncTime.isStale(CampusSyncTime.GRADES, now + 24L * 60 * 60 * 1000))
+        CampusSyncTime.clear(CampusSyncTime.GRADES)
+        assertTrue(CampusSyncTime.isStale(CampusSyncTime.GRADES, now))
+    }
+
+    @Test
+    fun gradeStorePersistsAndReloadsRecords() {
+        AppStorage.init { InMemoryKeyValueStore() }
+        assertTrue(CampusGradeStore.load().isEmpty())
+        val records = listOf(
+            CampusRecord("高等数学", listOf("成绩 95", "学分 4"), mapOf("score" to "95", "credits" to "4")),
+            CampusRecord("大学英语", listOf("成绩 88", "学分 2"), mapOf("score" to "88", "credits" to "2")),
+        )
+        CampusGradeStore.save(records)
+        assertEquals(records, CampusGradeStore.load())
+        CampusGradeStore.clear()
+        assertTrue(CampusGradeStore.load().isEmpty())
     }
 }

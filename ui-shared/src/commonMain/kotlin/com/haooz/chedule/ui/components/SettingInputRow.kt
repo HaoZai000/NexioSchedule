@@ -1,5 +1,6 @@
 package com.haooz.chedule.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,8 @@ fun SettingInputRow(
     enabled: Boolean = true,
     masked: Boolean = false,
     keyboardType: KeyboardType = if (masked) KeyboardType.Password else KeyboardType.Uri,
+    /** 标签下方的附加操作（如 Cookie 字段的「前往获取」）。 */
+    action: (@Composable () -> Unit)? = null,
 ) {
     val theme = NexioTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
@@ -45,13 +48,15 @@ fun SettingInputRow(
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            label,
-            modifier = Modifier.weight(1f),
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Medium,
-            color = theme.onSurface,
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                label,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = theme.onSurface,
+            )
+            action?.invoke()
+        }
         NativeTextField(
             value = value,
             onValueChange = {

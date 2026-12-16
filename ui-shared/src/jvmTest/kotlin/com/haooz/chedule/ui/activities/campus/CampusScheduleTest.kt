@@ -11,7 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.model.AgendaItem
+import com.haooz.chedule.data.model.CampusTerm
 import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.LanguagePref
@@ -88,7 +90,7 @@ class CampusScheduleTest {
                 examOn("概率论", "2026-01-31"), examOn("大学物理", "2027-02-01"),
             ), today, 600)
             val sections = campusSections(exams, today, ExamSlot::date)
-            assertEquals(listOf(null, "2027年 春夏学期", "2026年 春夏学期", "2025年 秋冬学期"),
+            assertEquals(listOf(null, "2026-2027 第2学期", "2025-2026 第2学期", "2025-2026 第1学期"),
                 sections.map { it.heading })
             assertEquals(listOf("程序设计", "高等数学", "线性代数"), sections.first().records.map { it.item.title })
             assertEquals(listOf("大学英语", "微观经济学"), sections[2].records.map { it.item.title })
@@ -141,7 +143,7 @@ class CampusScheduleTest {
             }
             val afterRollover = campusSections(exams, LocalDate(2027, 2, 1), ExamSlot::date)
             assertNull(afterRollover.first().heading)
-            assertEquals("2026年 秋冬学期", afterRollover[1].heading)
+            assertEquals("2026-2027 第1学期", afterRollover[1].heading)
         } finally {
             AppLanguage.set(previous)
         }
@@ -156,5 +158,24 @@ class CampusScheduleTest {
         val moved = section(original.copy(date = "2026-08-01"))
         assertNull(moved.heading)
         assertEquals(original.id, moved.records.single().item.id)
+    }
+
+    @Test
+    fun gradeSectionsGroupByTermNewestFirst() {
+        val previous = AppLanguage.pref
+        try {
+        AppLanguage.set(LanguagePref.ZH)
+        val records = listOf(
+            CampusRecord("数学", listOf("成绩 90"), mapOf("term" to "2024-2025-2")),
+            CampusRecord("英语", listOf("成绩 80"), mapOf("term" to "2025-2026-1")),
+            CampusRecord("体育", listOf("成绩 85"), mapOf("term" to "2025-2026-1")),
+            CampusRecord("物理", emptyList(), emptyMap()),
+        )
+        val sections = gradeSections(records, LocalDate(2026, 12, 16))
+        assertEquals(listOf("2026-2027 第1学期", "2025-2026-1", "2024-2025-2"), sections.map { it.label })
+        assertEquals(listOf("英语", "体育"), sections[1].records.map { it.title })
+        assertEquals(CampusTerm(2025, CampusTerm.Season.SpringSummer), parseGradeTerm("2024-2025-2"))
+        assertEquals(CampusTerm(2025, CampusTerm.Season.AutumnWinter), parseGradeTerm("2025-2026学年第一学期"))
+        } finally { AppLanguage.set(previous) }
     }
 }

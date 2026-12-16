@@ -61,12 +61,14 @@ import com.haooz.chedule.ui.navigation.AppRouteContent
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.navigation.MainLayerTransition
 import com.haooz.chedule.ui.navigation.rememberAppRouter
+import com.haooz.chedule.ui.web.rememberAndroidWebHost
 import com.haooz.chedule.ui.navigation.rememberNavTransitionState
 import com.haooz.chedule.ui.screens.AndroidSettingsPane
 import com.haooz.chedule.ui.screens.FireworksOverlay
 import com.haooz.chedule.ui.screens.WeatherBootstrap
 import com.haooz.chedule.ui.screens.rememberWeather
 import com.haooz.chedule.ui.theme.CourseScheduleTheme
+import com.haooz.chedule.ui.utils.AndroidScheduleFileController
 import com.haooz.chedule.ui.utils.AndroidUpdateController
 import com.haooz.chedule.ui.utils.ApiCompat
 import com.haooz.chedule.ui.utils.applyThemeAwareSystemBars
@@ -507,6 +509,8 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
             activity?.syncSystemBars(statusDark, navDark)
         },
         onHolidayDataChanged = { CourseReminderHelper.onHolidayDataChanged(context) },
+        webHostFactory = { config, events -> rememberAndroidWebHost(config, events) },
+        scheduleFileController = remember { AndroidScheduleFileController(context) },
         onPickWallpaperImage = { onPicked ->
             pendingWallpaperPicked = onPicked
             wallpaperPickerLauncher.launch(

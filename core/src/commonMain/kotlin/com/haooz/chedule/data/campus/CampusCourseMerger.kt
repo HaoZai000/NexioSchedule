@@ -15,7 +15,6 @@ object CampusCourseMerger {
         val oldSlotIndex = existing.withIndex()
             .filter { it.value.id.startsWith(prefix) }
             .associate { it.value.slotKey() to it.value }
-        val incomingIds = incoming.map { it.id }.toSet()
         val manual = existing.filter { !it.id.startsWith(prefix) }
         val synced = incoming.map { course ->
             val previous = oldById[course.id] ?: oldSlotIndex[course.slotKey()]
@@ -32,10 +31,8 @@ object CampusCourseMerger {
                 )
             }
         }
-        val retained = existing.filter { it.id.startsWith(prefix) && it.id !in incomingIds }
-        // 旧数据里 id 规则变了但时段相同的课程已被并入 synced，不再单独保留
-        val syncedSlots = incoming.map { it.slotKey() }.toSet()
-        return manual + synced + retained.filter { it.slotKey() !in syncedSlots }
+        // 整份替换该功能包此前同步的课程；本次响应里已不存在的旧同步课程不再保留（手工课、其他包课程不受影响）
+        return manual + synced
     }
 
     private fun Course.slotKey(): String =

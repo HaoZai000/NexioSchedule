@@ -237,6 +237,8 @@ internal fun NexioIosMain(host: IosAppHost) {
                     },
                     // 节假日数据变更 → 重排提醒
                     onHolidayDataChanged = onHolidayDataChanged,
+                    webHostFactory = { config, events -> rememberIosWebHost(config, events) },
+                    scheduleFileController = fileController,
                     // 相册选壁纸：PHPicker→UIImage（系统已按 EXIF 校正）→降采样到屏幕像素→skia 解码。
                     // 降采样必须在 iOS 侧完成，共享层直接原样用。
                     onPickWallpaperImage = { onPicked -> wallpaperPicker.pick(onPicked) },

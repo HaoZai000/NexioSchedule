@@ -9,8 +9,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.number
 
 internal fun CampusTerm.label(): String = when (season) {
-    CampusTerm.Season.SpringSummer -> CampusStr.springSummer(year)
-    CampusTerm.Season.AutumnWinter -> CampusStr.autumnWinter(year)
+    CampusTerm.Season.SpringSummer -> CampusStr.academicTerm(year - 1, year, 2)
+    CampusTerm.Season.AutumnWinter -> CampusStr.academicTerm(year, year + 1, 1)
 }
 
 internal data class CampusSection<T>(val term: CampusTerm, val isCurrent: Boolean, val records: List<T>) {

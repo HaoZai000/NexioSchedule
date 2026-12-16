@@ -31,6 +31,7 @@ data class CampusTimetableSyncResult(
     val courseCount: Int,
     val totalWeeks: Int,
     val term: String,
+    val startDate: String? = null,
 )
 
 /**
@@ -50,6 +51,9 @@ class CampusPackRuntime(
     }
 
     private fun envFor(credentials: Map<String, String>): MutableMap<String, Any?> = HashMap(credentials)
+
+    private fun CampusExpr.evalIn(pack: CampusPack, env: Map<String, Any?>): Any? =
+        eval(env, pack.defs, pack.captchaModels)
 
     /** 单次同步会话内的 Cookie 罐：吸收每次响应的 Set-Cookie，后续请求自动带上。 */
     private class CookieJar {
@@ -91,7 +95,6 @@ class CampusPackRuntime(
      */
     private suspend fun runLogin(pack: CampusPack, env: MutableMap<String, Any?>, jar: CookieJar) {
         val login = pack.login ?: return
-        val defs = pack.defs
         var lastError: String? = null
         for (attempt in 0 until login.attempts) {
             jar.clear()
@@ -100,12 +103,14 @@ class CampusPackRuntime(
             var lastBody: Any? = null
             var lastUrl = ""
             var failed = false
+            var attemptError: String? = null
+            var fatal = false
             for (step in login.steps) {
                 val executed = try {
-                    execute(step.request, defs, attemptEnv, jar)
+                    execute(step.request, pack, attemptEnv, jar)
                 } catch (e: Exception) {
                     // 单次尝试内的网络抖动/WAF 拦截也按失败处理，换新会话重试
-                    lastError = e.message
+                    attemptError = e.message
                     failed = true
                     break
                 }
@@ -116,11 +121,11 @@ class CampusPackRuntime(
                     put("finalUrl", executed.finalUrl)
                 }
                 step.check?.let { check ->
-                    if (!truthy(check.eval(stepEnv, defs))) {
+                    if (!truthy(check.evalIn(pack, stepEnv))) {
                         val serverMessage = step.message?.let {
-                            runCatching { toText(it.eval(stepEnv, defs)).trim() }.getOrNull()
+                            runCatching { toText(it.evalIn(pack, stepEnv)).trim() }.getOrNull()
                         }.orEmpty()
-                        lastError = serverMessage.ifEmpty {
+                        attemptError = serverMessage.ifEmpty {
                             step.errorText?.resolve()?.takeIf { it.isNotBlank() }
                         }
                         failed = true
@@ -128,7 +133,7 @@ class CampusPackRuntime(
                 }
                 if (failed) break
                 for ((name, expr) in step.outputs) {
-                    val value = expr.eval(stepEnv, defs)
+                    val value = expr.evalIn(pack, stepEnv)
                     stepEnv[name] = value
                     attemptEnv[name] = value
                 }
@@ -138,20 +143,32 @@ class CampusPackRuntime(
                     put("body", lastBody)
                     put("finalUrl", lastUrl)
                 }
-                if (truthy(login.success.eval(successEnv, defs))) {
+                if (truthy(login.success.evalIn(pack, successEnv))) {
                     env.putAll(attemptEnv)
                     env.remove("body")
                     env.remove("finalUrl")
                     return
                 }
+                val serverMessage = login.message?.let {
+                    runCatching { toText(it.evalIn(pack, successEnv)).trim() }.getOrNull()
+                }.orEmpty()
+                if (serverMessage.isNotEmpty()) attemptError = serverMessage
+                fatal = login.stop?.let {
+                    runCatching { truthy(it.evalIn(pack, successEnv)) }.getOrDefault(false)
+                } ?: false
+            } else if (login.message != null && lastBody != null) {
+                val failEnv = HashMap(attemptEnv).apply {
+                    put("body", lastBody)
+                    put("finalUrl", lastUrl)
+                }
+                val serverMessage = runCatching { toText(login.message.evalIn(pack, failEnv)).trim() }.getOrNull().orEmpty()
+                if (serverMessage.isNotEmpty()) attemptError = serverMessage
             }
-            lastError = lastError ?: displayText(
-                "登录失败，请检查学号密码", "Sign-in failed, check your ID and password",
-                "登入失敗，請檢查學號密碼", "登入失敗，請檢查學號密碼", "ログインに失敗しました。学籍番号とパスワードを確認してください",
-            )
+            if (!attemptError.isNullOrBlank()) lastError = attemptError
+            if (fatal) break
         }
         throw IllegalStateException(
-            login.errorText?.resolve()?.takeIf { it.isNotBlank() } ?: lastError ?: displayText(
+            lastError?.takeIf { it.isNotBlank() } ?: login.errorText?.resolve()?.takeIf { it.isNotBlank() } ?: displayText(
                 "登录失败，请检查学号密码", "Sign-in failed, check your ID and password",
                 "登入失敗，請檢查學號密碼", "登入失敗，請檢查學號密碼", "ログインに失敗しました。学籍番号とパスワードを確認してください",
             )
@@ -160,18 +177,26 @@ class CampusPackRuntime(
 
     /** 按顺序执行包内预请求（如登录取 token、取当前学期），输出写入环境供后续请求引用。 */
     private suspend fun runPrepare(pack: CampusPack, env: MutableMap<String, Any?>, jar: CookieJar) {
-        val defs = pack.defs
-        for (step in pack.prepare) {
-            val executed = execute(step.request, defs, env, jar)
+        runPrepareSteps(pack.prepare, pack, env, jar)
+    }
+
+    private suspend fun runPrepareSteps(
+        steps: List<CampusPrepareStep>,
+        pack: CampusPack,
+        env: MutableMap<String, Any?>,
+        jar: CookieJar,
+    ) {
+        for (step in steps) {
+            val executed = execute(step.request, pack, env, jar)
             val body = executed.body
             val stepEnv = HashMap(env).apply {
                 put("body", body)
                 put("finalUrl", executed.finalUrl)
             }
             step.check?.let { check ->
-                if (!truthy(check.eval(stepEnv, defs))) {
+                if (!truthy(check.evalIn(pack, stepEnv))) {
                     val serverMessage = step.message?.let {
-                        runCatching { toText(it.eval(stepEnv, defs)).trim() }.getOrNull()
+                        runCatching { toText(it.evalIn(pack, stepEnv)).trim() }.getOrNull()
                     }.orEmpty()
                     val message = serverMessage.ifEmpty {
                         step.errorText?.resolve()?.takeIf { it.isNotBlank() } ?: displayText(
@@ -183,7 +208,7 @@ class CampusPackRuntime(
                 }
             }
             for ((name, expr) in step.outputs) {
-                val value = expr.eval(stepEnv, defs)
+                val value = expr.evalIn(pack, stepEnv)
                 stepEnv[name] = value
                 env[name] = value
             }
@@ -194,22 +219,22 @@ class CampusPackRuntime(
 
     private suspend fun execute(
         spec: CampusRequestSpec,
-        defs: Map<String, CampusExpr>,
+        pack: CampusPack,
         baseEnv: Map<String, Any?>,
         jar: CookieJar,
     ): Executed {
         val cookieHeader = jar.header()
         val env = HashMap(baseEnv)
         if (cookieHeader.isNotEmpty()) env["cookies"] = cookieHeader
-        for ((name, expr) in spec.vars) env[name] = expr.eval(env, defs)
-        val rawUrl = toText(spec.url.eval(env, defs)).trim()
+        for ((name, expr) in spec.vars) env[name] = expr.evalIn(pack, env)
+        val rawUrl = toText(spec.url.evalIn(pack, env)).trim()
         check(rawUrl.isNotEmpty()) { "功能包请求地址为空" }
-        val headers = spec.headers.associate { (key, expr) -> key to toText(expr.eval(env, defs)) }
+        val headers = spec.headers.associate { (key, expr) -> key to toText(expr.evalIn(pack, env)) }
             .toMutableMap()
         if (cookieHeader.isNotEmpty() && headers.keys.none { it.equals("Cookie", ignoreCase = true) }) {
             headers["Cookie"] = cookieHeader
         }
-        val bodyPairs = spec.body.map { (key, expr) -> key to toText(expr.eval(env, defs)) }
+        val bodyPairs = spec.body.map { (key, expr) -> key to toText(expr.evalIn(pack, env)) }
         val method = spec.method
         val requestCharset = normalizeCharset(spec.charset)
         val url = if (method == "GET") {
@@ -285,6 +310,51 @@ class CampusPackRuntime(
         return out.toString()
     }
 
+    /**
+     * 测试登录/会话是否可用：执行 login 与 prepare 步骤；若包内没有显式的成功判定
+     * （例如仅靠 Cookie 的网页教务），再用第一个能力的请求探测一次。
+     */
+    suspend fun testLogin(pack: CampusPack, credentials: Map<String, String>) {
+        val env = envFor(credentials)
+        val jar = CookieJar()
+        runLogin(pack, env, jar)
+        runPrepare(pack, env, jar)
+        val hasValidation = pack.login != null || pack.prepare.any { it.check != null }
+        if (hasValidation) return
+        when (val capability = pack.capabilities.firstOrNull()) {
+            is CampusTimetableSpec -> {
+                val probeWeek = if (capability.probe) null else 1L
+                val body = execute(capability.request, pack, env + ("week" to probeWeek), jar).body
+                val bodyEnv = env + ("body" to body) + ("week" to probeWeek)
+                val totalWeeks = toInt(capability.totalWeeks.evalIn(pack, bodyEnv), "totalWeeks")
+                check(totalWeeks in 1..MAX_WEEKS) {
+                    displayText("周次信息异常：$totalWeeks", "Unexpected week count: $totalWeeks", "週次資訊異常：$totalWeeks", "週次資訊異常：$totalWeeks", "週数の情報が不正です：$totalWeeks")
+                }
+            }
+            is CampusRecordsSpec -> {
+                val body = execute(capability.request, pack, env, jar).body
+                requireRecordsCheck(capability, env + ("body" to body), pack)
+            }
+            else -> Unit
+        }
+    }
+
+    /** 校验 records 能力的响应是否为正常页面；业务拦截页按包内 message/error 抛出。 */
+    private fun requireRecordsCheck(spec: CampusRecordsSpec, bodyEnv: Map<String, Any?>, pack: CampusPack) {
+        val check = spec.check ?: return
+        if (truthy(check.evalIn(pack, bodyEnv))) return
+        val serverMessage = spec.message?.let {
+            runCatching { toText(it.evalIn(pack, bodyEnv)).trim() }.getOrNull()
+        }.orEmpty()
+        throw IllegalStateException(
+            serverMessage.ifEmpty {
+                spec.errorText?.resolve()?.takeIf { it.isNotBlank() } ?: displayText(
+                    "查询失败，请稍后重试", "Load failed, try again later", "查詢失敗，請稍後再試", "查詢失敗，請稍後再試", "取得に失敗しました。後でもう一度お試しください",
+                )
+            }
+        )
+    }
+
     // ── 课表能力 ──
 
     suspend fun syncTimetable(
@@ -296,25 +366,28 @@ class CampusPackRuntime(
             ?: throw IllegalStateException(
                 displayText("该功能包不支持课表同步", "This pack has no timetable capability", "該功能包不支援課表同步", "該功能包不支援課表同步", "このパックは時間割に対応していません")
             )
-        val defs = pack.defs
         val baseEnv = envFor(credentials)
         val jar = CookieJar()
         runLogin(pack, baseEnv, jar)
         runPrepare(pack, baseEnv, jar)
 
         val probeWeek = if (spec.probe) null else 1L
-        val firstBody = execute(spec.request, defs, baseEnv + ("week" to probeWeek), jar).body
+        val firstBody = execute(spec.request, pack, baseEnv + ("week" to probeWeek), jar).body
 
-        val totalWeeks = toInt(
-            spec.totalWeeks.eval(baseEnv + ("body" to firstBody), defs),
-            "totalWeeks",
-        )
+        val firstEnv = baseEnv + ("body" to firstBody)
+        val totalWeeks = toInt(spec.totalWeeks.evalIn(pack, firstEnv), "totalWeeks")
         if (totalWeeks !in 1..MAX_WEEKS) {
             throw IllegalStateException(
                 displayText("周次信息异常：$totalWeeks", "Unexpected week count: $totalWeeks", "週次資訊異常：$totalWeeks", "週次資訊異常：$totalWeeks", "週数の情報が不正です：$totalWeeks")
             )
         }
-        val term = toText(spec.term.eval(baseEnv + ("body" to firstBody), defs)).trim()
+        val maxSections = toInt(spec.maxSections.evalIn(pack, firstEnv), "maxSections").coerceIn(1, 30)
+        // 后续周/行表达式可引用 maxSections（与 week、row、body 同环境）
+        baseEnv["maxSections"] = maxSections.toLong()
+        val term = toText(spec.term.evalIn(pack, firstEnv)).trim()
+        val startDate = spec.startDate?.let { expr ->
+            toText(expr.evalIn(pack, firstEnv)).trim().takeIf { it.isNotEmpty() }
+        }
 
         val bodiedByWeek = HashMap<Int, Any?>()
         if (probeWeek != null) bodiedByWeek[1] = firstBody
@@ -323,7 +396,7 @@ class CampusPackRuntime(
         if (spec.once) {
             // 整学期一次返回（如正方课表）：响应自带每门课的周次，按行展开
             val rowsExpr = spec.rows ?: error("once 模式缺少 rows")
-            val rawRows = rowsExpr.eval(baseEnv + ("body" to firstBody), defs)
+            val rawRows = rowsExpr.evalIn(pack, baseEnv + ("body" to firstBody))
             val rows = when (rawRows) {
                 null -> emptyList<Any?>()
                 is List<*> -> rawRows
@@ -333,12 +406,12 @@ class CampusPackRuntime(
             }
             for (row in rows) {
                 val rowEnv: Map<String, Any?> = baseEnv + ("body" to firstBody) + ("row" to row)
-                val day = spec.row.day?.let { toIntOrNull(it.eval(rowEnv, defs)) } ?: continue
+                val day = spec.row.day?.let { toIntOrNull(it.evalIn(pack, rowEnv)) } ?: continue
                 if (day !in 1..7) continue
-                val rawWeeks = spec.row.weeks?.eval(rowEnv, defs) as? List<*> ?: emptyList<Any?>()
+                val rawWeeks = spec.row.weeks?.evalIn(pack, rowEnv) as? List<*> ?: emptyList<Any?>()
                 val weeks = rawWeeks.mapNotNull { toIntOrNull(it) }.filter { it in 1..totalWeeks }.distinct().sorted()
                 for (week in weeks) {
-                    appendOccurrence(occurrences, day, week, rowEnv, spec.row, defs)
+                    appendOccurrence(occurrences, day, week, rowEnv, spec.row, pack, maxSections)
                 }
             }
         } else {
@@ -347,7 +420,7 @@ class CampusPackRuntime(
                 val fetched = coroutineScope {
                     chunk.map { week ->
                         async {
-                            week to execute(spec.request, defs, baseEnv + ("week" to week.toLong()), jar).body
+                            week to execute(spec.request, pack, baseEnv + ("week" to week.toLong()), jar).body
                         }
                     }.awaitAll()
                 }
@@ -356,9 +429,9 @@ class CampusPackRuntime(
             for (week in 1..totalWeeks) {
                 val body = bodiedByWeek[week]
                 val envWeek = baseEnv + ("body" to body) + ("week" to week.toLong())
-                val weekNumber = spec.weekNumber?.let { toInt(it.eval(envWeek, defs), "weekNumber") } ?: week
-                val reportedTotal = toInt(spec.totalWeeks.eval(envWeek, defs), "totalWeeks")
-                val reportedTerm = toText(spec.term.eval(envWeek, defs)).trim()
+                val weekNumber = spec.weekNumber?.let { toInt(it.evalIn(pack, envWeek), "weekNumber") } ?: week
+                val reportedTotal = toInt(spec.totalWeeks.evalIn(pack, envWeek), "totalWeeks")
+                val reportedTerm = toText(spec.term.evalIn(pack, envWeek)).trim()
                 if (weekNumber != week || reportedTotal != totalWeeks || reportedTerm != term) {
                     throw IllegalStateException(
                         displayText("第 $week 周课表数据不一致，请稍后重试", "Week $week data is inconsistent, try again later", "第 $week 週課表資料不一致，請稍後再試", "第 $week 週課表資料不一致，請稍後再試", "第 $week 週の時間割データが一致しません。後でもう一度お試しください")
@@ -367,7 +440,7 @@ class CampusPackRuntime(
                 val rowsExpr = spec.rows
                 if (rowsExpr != null) {
                     // 平铺模式：整个响应就是一个行数组，行内各自带星期
-                    val rawRows = rowsExpr.eval(envWeek, defs)
+                    val rawRows = rowsExpr.evalIn(pack, envWeek)
                     val rows = when (rawRows) {
                         null -> emptyList<Any?>()
                         is List<*> -> rawRows
@@ -377,9 +450,9 @@ class CampusPackRuntime(
                     }
                     for (row in rows) {
                         val rowEnv: Map<String, Any?> = envWeek + ("row" to row)
-                        val day = spec.row.day?.let { toIntOrNull(it.eval(rowEnv, defs)) } ?: continue
+                        val day = spec.row.day?.let { toIntOrNull(it.evalIn(pack, rowEnv)) } ?: continue
                         if (day !in 1..7) continue
-                        appendOccurrence(occurrences, day, week, rowEnv, spec.row, defs)
+                        appendOccurrence(occurrences, day, week, rowEnv, spec.row, pack, maxSections)
                     }
                 } else {
                     val root = body as? Map<*, *> ?: throw IllegalStateException(
@@ -389,7 +462,7 @@ class CampusPackRuntime(
                         val rows = root[key] as? List<*> ?: continue
                         for (row in rows) {
                             val rowEnv: Map<String, Any?> = envWeek + ("row" to row)
-                            appendOccurrence(occurrences, dayIndex + 1, week, rowEnv, spec.row, defs)
+                            appendOccurrence(occurrences, dayIndex + 1, week, rowEnv, spec.row, pack, maxSections)
                         }
                     }
                 }
@@ -408,6 +481,7 @@ class CampusPackRuntime(
             courseCount = incoming.size,
             totalWeeks = totalWeeks,
             term = term,
+            startDate = startDate,
         )
     }
 
@@ -440,26 +514,27 @@ class CampusPackRuntime(
         week: Int,
         rowEnv: Map<String, Any?>,
         row: CampusTimetableRowSpec,
-        defs: Map<String, CampusExpr>,
+        pack: CampusPack,
+        maxSections: Int,
     ) {
-        val name = toText(row.name.eval(rowEnv, defs)).trim()
+        val name = toText(row.name.evalIn(pack, rowEnv)).trim()
         if (name.isEmpty()) return
-        val sections = row.sections.eval(rowEnv, defs) as? List<*> ?: return
+        val sections = row.sections.evalIn(pack, rowEnv) as? List<*> ?: return
         if (sections.size < 2) return
         val start = toIntOrNull(sections[0]) ?: return
         val end = toIntOrNull(sections[1]) ?: return
-        if (start <= 0 || end < start || end > 30) return
+        if (start <= 0 || end < start || end > maxSections) return
         occurrences += Occurrence(
             dayOfWeek = dayOfWeek,
             startSection = start,
             endSection = end,
             week = week,
             name = name,
-            code = toText(row.code.eval(rowEnv, defs)).trim(),
-            group = toText(row.group.eval(rowEnv, defs)).trim(),
-            teacher = toText(row.teacher.eval(rowEnv, defs)).trim(),
-            room = toText(row.room.eval(rowEnv, defs)).trim(),
-            note = toText(row.note.eval(rowEnv, defs)).trim().truncateNote(),
+            code = toText(row.code.evalIn(pack, rowEnv)).trim(),
+            group = toText(row.group.evalIn(pack, rowEnv)).trim(),
+            teacher = toText(row.teacher.evalIn(pack, rowEnv)).trim(),
+            room = toText(row.room.evalIn(pack, rowEnv)).trim(),
+            note = toText(row.note.evalIn(pack, rowEnv)).trim().truncateNote(),
         )
     }
 
@@ -537,13 +612,15 @@ class CampusPackRuntime(
         spec: CampusRecordsSpec,
         credentials: Map<String, String>,
     ): List<CampusRecord> {
-        val defs = pack.defs
         val env = envFor(credentials)
         val jar = CookieJar()
         runLogin(pack, env, jar)
         runPrepare(pack, env, jar)
-        val body = execute(spec.request, defs, env, jar).body
-        val rows = when (val raw = spec.rows.eval(env + ("body" to body), defs)) {
+        if (spec.prepare.isNotEmpty()) runPrepareSteps(spec.prepare, pack, env, jar)
+        val body = execute(spec.request, pack, env, jar).body
+        val bodyEnv = env + ("body" to body)
+        requireRecordsCheck(spec, bodyEnv, pack)
+        val rows = when (val raw = spec.rows.evalIn(pack, bodyEnv)) {
             is List<*> -> raw
             null -> emptyList<Any?>()
             else -> throw IllegalStateException(
@@ -553,11 +630,11 @@ class CampusPackRuntime(
         val out = ArrayList<CampusRecord>()
         for (row in rows) {
             val rowEnv: Map<String, Any?> = env + ("body" to body) + ("row" to row)
-            val title = toText(spec.rowTitle.eval(rowEnv, defs)).trim()
+            val title = toText(spec.rowTitle.evalIn(pack, rowEnv)).trim()
             if (title.isEmpty()) continue
             val fields = LinkedHashMap<String, String>()
             val details = spec.columns.mapNotNull { column ->
-                val value = toText(column.expr.eval(rowEnv, defs)).trim()
+                val value = toText(column.expr.evalIn(pack, rowEnv)).trim()
                 if (value.isEmpty()) return@mapNotNull null
                 if (column.key.isNotEmpty()) fields[column.key] = value
                 val label = column.label?.resolve()?.trim().orEmpty()

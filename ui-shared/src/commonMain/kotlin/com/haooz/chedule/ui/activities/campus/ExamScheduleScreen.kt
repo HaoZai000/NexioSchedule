@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.haooz.chedule.data.campus.CampusSyncTime
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.TodayStr
@@ -69,6 +71,7 @@ internal fun ExamScheduleScreen(
         scope.launch {
             try {
                 syncExamsFromPacks(viewModel)
+                CampusSyncTime.markSynced(CampusSyncTime.EXAMS)
             } catch (e: Exception) {
                 refreshError = CampusStr.refreshFailed(e.message ?: e.toString())
             } finally {
@@ -77,12 +80,21 @@ internal fun ExamScheduleScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        if (CampusSyncTime.isStale(CampusSyncTime.EXAMS) && configuredRecordsPacks("exams").isNotEmpty()) {
+            refresh()
+        }
+    }
+
     DocumentPageScaffold(
         title = CampusStr.exams(),
         onBack = onBack,
         recordKey = Triple(exams, today, refreshError),
         endAction = { alpha, shadow, backdrop ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (refreshing) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)

@@ -21,7 +21,9 @@ import com.haooz.chedule.ui.utils.IosUiHost
 import kotlinx.cinterop.useContents
 import platform.Foundation.NSError
 import platform.Foundation.NSTimer
+import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSURL
+import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSURLRequest
 import platform.UIKit.UIDevice
 import platform.UIKit.UIEdgeInsetsMake
@@ -35,6 +37,9 @@ import platform.WebKit.WKUserScript
 import platform.WebKit.WKUserScriptInjectionTime
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import platform.WebKit.WKWebsiteDataStore
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 import platform.darwin.NSObject
 
 private const val TAG = "IosWebHost"
@@ -177,6 +182,9 @@ fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
                 controller.evalWithResult(js, onResult)
 
             override fun setImportTableId(tableId: String) = controller.core.setImportTableId(tableId)
+
+            override fun currentCookies(url: String?, onResult: (String?) -> Unit) =
+                controller.currentCookies(url, onResult)
         }
     }
 }
@@ -340,6 +348,20 @@ private class IosWebHostController {
      * 执行 JS 并回传结果（AI 教务导入读页面/打接口）。WKWebView completion 回主线程，结果可能是 NSString/NSNumber/NSArray，
      * 统一 `toString()`：正常取脚本 `return` 的字符串，对象也能看到内容而非静默 null。
      */
+    fun currentCookies(url: String?, onResult: (String?) -> Unit) {
+        val targetUrl = url?.takeIf { it.isNotBlank() } ?: webView.URL?.absoluteString
+        val targetHost = targetUrl?.let { NSURL.URLWithString(it)?.host }?.lowercase()
+        WKWebsiteDataStore.defaultDataStore().httpCookieStore.getAllCookies { cookies ->
+            val matched = cookies.filterIsInstance<NSHTTPCookie>().filter { cookie ->
+                val domain = cookie.domain.orEmpty().removePrefix(".").lowercase()
+                targetHost.isNullOrBlank() || targetHost == domain || targetHost.endsWith("." + domain)
+            }
+            val header = matched.joinToString("; ") { "${it.name.orEmpty()}=${it.value.orEmpty()}" }
+            val result = header.takeIf { it.isNotBlank() }
+            dispatch_async(dispatch_get_main_queue()) { onResult(result) }
+        }
+    }
+
     fun evalWithResult(js: String, onResult: (String?) -> Unit) {
         webView.evaluateJavaScript(js) { result: Any?, _: NSError? ->
             onResult(result?.toString())

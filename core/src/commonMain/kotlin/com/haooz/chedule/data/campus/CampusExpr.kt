@@ -19,8 +19,11 @@ class CampusExpr private constructor(
 ) {
     internal val rootNode: CampusNode get() = root
 
-    fun eval(env: Map<String, Any?>, defs: Map<String, CampusExpr> = emptyMap()): Any? =
-        CampusEvaluator(defs).eval(root, env)
+    fun eval(
+        env: Map<String, Any?>,
+        defs: Map<String, CampusExpr> = emptyMap(),
+        captchaModels: Map<String, CampusCaptchaModel> = emptyMap(),
+    ): Any? = CampusEvaluator(defs, captchaModels).eval(root, env)
 
     override fun toString(): String = source
 
@@ -410,7 +413,10 @@ private class CampusClosure(
     }
 }
 
-internal class CampusEvaluator(private val defs: Map<String, CampusExpr> = emptyMap()) {
+internal class CampusEvaluator(
+    private val defs: Map<String, CampusExpr> = emptyMap(),
+    val captchaModels: Map<String, CampusCaptchaModel> = emptyMap(),
+) {
     private var steps = 0
     private var depth = 0
 
@@ -545,7 +551,7 @@ internal object CampusBuiltins {
         "len", "str", "int", "charAt", "charCodeAt", "substring", "padStart", "takeLast", "chunk",
         "join", "map", "range", "md5", "base36", "pick", "largestRows", "sections", "weekRanges",
         "trim", "replace", "today", "has", "max", "min", "filter", "stripTags", "regexFirst", "regexAll", "contains", "split", "flatMap",
-        "indexOf", "htmlGrid", "htmlGrids", "regexReplace", "urlEncode", "zfCaptcha",
+        "indexOf", "htmlGrid", "htmlGrids", "regexReplace", "urlEncode", "captcha", "toMap",
     )
 
     fun create(name: String, evaluator: CampusEvaluator): CampusCallable? {
@@ -584,6 +590,18 @@ internal object CampusBuiltins {
                 "contains" -> toText(args.getOrNull(0)).contains(toText(args.getOrNull(1)))
                 "split" -> toText(args.getOrNull(0)).split(toText(args.getOrNull(1)))
                 "indexOf" -> toText(args.getOrNull(0)).indexOf(toText(args.getOrNull(1))).toLong()
+                "toMap" -> {
+                    val list = args.getOrNull(0) as? List<*> ?: emptyList<Any?>()
+                    if (list.size > MAX_LIST_SIZE) throw CampusEvalException("数组过大")
+                    val out = LinkedHashMap<String, Any?>()
+                    for (item in list) {
+                        val pair = item as? List<*> ?: continue
+                        if (pair.size < 2) continue
+                        val key = pair[0]?.toString() ?: continue
+                        out[key] = pair[1]
+                    }
+                    out
+                }
                 "htmlGrid" -> htmlGrid(toText(args.getOrNull(0)), toText(args.getOrNull(1)))
                 "htmlGrids" -> htmlGrids(toText(args.getOrNull(0)))
                 "regexReplace" -> regexReplace(args)
@@ -591,9 +609,24 @@ internal object CampusBuiltins {
                     toText(args.getOrNull(0)),
                     args.getOrNull(1)?.let { toText(it) } ?: "utf-8",
                 )
-                "zfCaptcha" -> {
+                "captcha" -> {
                     val bytes = args.getOrNull(0) as? ByteArray
-                    if (bytes == null) "" else LegacyCaptchaRecognizer.recognize(bytes)
+                    if (bytes == null) {
+                        ""
+                    } else {
+                        val requested = args.getOrNull(1)?.let { toText(it).trim() }.orEmpty()
+                        val model = if (requested.isNotEmpty()) {
+                            evaluator.captchaModels[requested]
+                        } else {
+                            evaluator.captchaModels.values.singleOrNull()
+                        }
+                        if (model == null) {
+                            throw CampusEvalException(
+                                if (requested.isEmpty()) "未声明验证码模型" else "验证码模型不存在：$requested"
+                            )
+                        }
+                        LinearCaptchaRecognizer.recognize(bytes, model)
+                    }
                 }
                 else -> throw CampusEvalException("未知函数：$name")
             }
@@ -840,10 +873,12 @@ internal object CampusBuiltins {
             val inner = match.groupValues[2]
             val cells = gridCells(inner)
             if (cells.isEmpty()) return@mapNotNull null
+            val rows = cells.groupBy { toLong(it["row"]) }.toSortedMap().values.map { it.toList() }
             mapOf<String, Any>(
                 "id" to (Regex("(?i)\\bid\\s*=\\s*[\"']([^\"']+)[\"']").find(attrs)?.groupValues?.getOrNull(1).orEmpty()),
                 "attrs" to attrs,
                 "cells" to cells,
+                "rows" to rows,
             )
         }.toList()
     }
@@ -924,7 +959,7 @@ internal object CampusBuiltins {
     }
 }
 
-private const val MAX_STEPS = 300_000
+private const val MAX_STEPS = 1_000_000
 private const val MAX_DEPTH = 120
 private const val MAX_LIST_SIZE = 4_096
 

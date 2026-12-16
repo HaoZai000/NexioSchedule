@@ -41,6 +41,7 @@ object CampusCapabilities {
     const val TIMETABLE = "timetable"
     const val GRADES = "grades"
     const val EXAMS = "exams"
+    const val CREDITS = "credits"
 }
 
 /** 应用认识的通用能力类型：周期课表接口、行记录列表接口。 */
@@ -65,6 +66,20 @@ data class CampusPackField(
     val kind: CampusFieldKind = CampusFieldKind.TEXT,
     val required: Boolean = true,
     val defaultValue: String = "",
+    /** 表单分组标题；同一分组字段会合并到同一张卡片的标题下，为空时归入「账号配置」。 */
+    val group: CampusLocalizedText? = null,
+)
+
+/** 学校专属适配引用的脚本库适配器：课表导入复用脚本库里的适配脚本。 */
+data class CampusPackLibrary(
+    val schoolId: String,
+    val adapterId: String,
+    val schoolName: String = "",
+    val adapterName: String = "",
+    val assetJsPath: String = "",
+    val importUrl: String? = null,
+    /** 优先选择该贡献者的适配器；同校有多个适配器时必须指定。 */
+    val maintainer: String = "",
 )
 
 /** 通用 HTTP 请求描述，url / vars / body / headers 都是表达式。 */
@@ -106,6 +121,10 @@ data class CampusLoginSpec(
     val attempts: Int,
     val steps: List<CampusPrepareStep>,
     val success: CampusExpr,
+    /** 登录最终失败时从响应中提取的提示（如学校返回的 alert 文本）。 */
+    val message: CampusExpr? = null,
+    /** 失败后是否不可重试（如密码错误、账号锁定），避免重复提交把账号锁死。 */
+    val stop: CampusExpr? = null,
     val errorText: CampusLocalizedText? = null,
 )
 
@@ -140,6 +159,8 @@ data class CampusTimetableSpec(
     val weekNumber: CampusExpr?,
     val term: CampusExpr,
     val maxSections: CampusExpr,
+    /** 可选：开学日期表达式（YYYY-MM-DD），同步后写入目标课表的开学日 */
+    val startDate: CampusExpr? = null,
     /** 7 个天桶在响应里的键名（周一到周日）；与 [rows] 二选一 */
     val days: List<String>,
     /** 平铺模式：响应体 -> 行数组（行内自带星期），与 [days] 二选一 */
@@ -166,6 +187,12 @@ data class CampusRecordsSpec(
     /** 行 -> 标题 */
     val rowTitle: CampusExpr,
     val columns: List<CampusRecordColumn>,
+    /** 能力级预请求（如正方旧版先取 __VIEWSTATE 再 POST 查询全部学期）。 */
+    val prepare: List<CampusPrepareStep> = emptyList(),
+    /** 响应是否为可解析的正常页面；为假时用 [message] 抛错，避免把教务提示页当成“暂无数据”。 */
+    val check: CampusExpr? = null,
+    val message: CampusExpr? = null,
+    val errorText: CampusLocalizedText? = null,
 ) : CampusCapabilitySpec {
     override val kind: String get() = CampusCapabilityKind.RECORDS
 }
@@ -204,7 +231,11 @@ data class CampusPack(
     val prepare: List<CampusPrepareStep> = emptyList(),
     val defs: Map<String, CampusExpr>,
     val capabilities: List<CampusCapabilitySpec>,
+    /** 功能包自带的验证码识别模型（表达式函数 `captcha(image, name)` 使用）。 */
+    val captchaModels: Map<String, CampusCaptchaModel> = emptyMap(),
     val category: String = CampusPackCategory.SCHOOL,
+    /** 学校专属适配可引用脚本库里的课表导入脚本，点击后跳转脚本库下载并导入。 */
+    val library: CampusPackLibrary? = null,
 ) {
     fun capability(id: String): CampusCapabilitySpec? = capabilities.firstOrNull { it.id == id }
 
@@ -247,6 +278,7 @@ object CampusPackParser {
         val fields = root.optJsonArray("fields")?.map { it.asField() }.orEmpty()
         require(fields.map { it.key }.toSet().size == fields.size) { "功能包字段 key 重复" }
         val defs = parseDefs(root.optJsonObject("defs"))
+        val captchaModels = parseCaptchaModels(root.optJsonObject("captcha_models"))
         val login = parseLogin(root.optJsonObject("login"))
         val prepare = parsePrepare(root.optJsonArray("prepare"))
         val category = root.optString("category").trim().lowercase().ifBlank { CampusPackCategory.SCHOOL }
@@ -254,7 +286,8 @@ object CampusPackParser {
         val capabilities = root.optJsonArray("capabilities")?.map { element ->
             parseCapability(element as? JsonObject ?: throw IllegalArgumentException("能力描述必须是对象"))
         }.orEmpty()
-        require(capabilities.isNotEmpty()) { "功能包未声明能力" }
+        val library = parseLibrary(root.optJsonObject("library"))
+        require(capabilities.isNotEmpty() || library != null) { "功能包未声明能力" }
         require(capabilities.map { it.id }.toSet().size == capabilities.size) { "功能包能力 id 重复" }
         return CampusPack(
             id = id,
@@ -266,8 +299,26 @@ object CampusPackParser {
             login = login,
             prepare = prepare,
             defs = defs,
+            captchaModels = captchaModels,
             capabilities = capabilities,
             category = category,
+            library = library,
+        )
+    }
+
+    private fun parseLibrary(obj: JsonObject?): CampusPackLibrary? {
+        if (obj == null) return null
+        val schoolId = obj.optString("school_id").trim()
+        val adapterId = obj.optString("adapter_id").trim()
+        if (schoolId.isBlank() || adapterId.isBlank()) return null
+        return CampusPackLibrary(
+            schoolId = schoolId,
+            adapterId = adapterId,
+            schoolName = obj.optString("school_name").trim(),
+            adapterName = obj.optString("adapter_name").trim(),
+            assetJsPath = obj.optString("asset_js_path").trim(),
+            importUrl = obj.optString("import_url").trim().takeIf { it.isNotEmpty() },
+            maintainer = obj.optString("maintainer").trim(),
         )
     }
 
@@ -288,6 +339,8 @@ object CampusPackParser {
             attempts = attempts,
             steps = steps,
             success = CampusExpr.parse(successText),
+            message = obj.optString("message").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
+            stop = obj.optString("stop").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
             errorText = obj.text("error"),
         )
     }
@@ -311,6 +364,16 @@ object CampusPackParser {
         }.toMap()
     }
 
+    private fun parseCaptchaModels(obj: JsonObject?): Map<String, CampusCaptchaModel> {
+        if (obj == null) return emptyMap()
+        require(obj.size <= 8) { "验证码模型数量过多" }
+        return obj.mapNotNull { (name, value) ->
+            if (!DEF_NAME_PATTERN.matches(name)) return@mapNotNull null
+            val modelObj = value as? JsonObject ?: throw IllegalArgumentException("验证码模型 $name 必须是对象")
+            name to CampusCaptchaModel.parse(name, modelObj)
+        }.toMap()
+    }
+
     private fun JsonElement.asSummary(): CampusPackSummary {
         val obj = this as? JsonObject ?: error("索引条目必须是对象")
         val id = obj.optString("id").trim()
@@ -327,7 +390,7 @@ object CampusPackParser {
             if (capId.isBlank()) return@mapNotNull null
             CampusCapabilitySummary(capId, item.text("title") ?: CampusLocalizedText(mapOf("zh-CN" to capId)))
         }.orEmpty()
-        require(capabilities.isNotEmpty()) { "未声明能力" }
+        // 只引用脚本库脚本的学校专属包可以没有接口能力；包清单本身在下载时由 parsePack 校验
         return CampusPackSummary(
             id = id,
             name = obj.text("name") ?: CampusLocalizedText(mapOf("zh-CN" to id)),
@@ -355,6 +418,7 @@ object CampusPackParser {
             kind = kind,
             required = obj.optBoolean("required", true),
             defaultValue = obj.optString("default").trim(),
+            group = obj.text("group"),
         )
     }
 
@@ -382,7 +446,7 @@ object CampusPackParser {
         val days = obj.optJsonArray("days")?.mapNotNull { element ->
             (element as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
         }.orEmpty()
-        require(days.size <= 14) { "days 不能超过 14 项" }
+        require(days.size <= 7) { "days 不能超过 7 项" }
         val rowsExpr = obj.optString("rows").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
         require((days.isNotEmpty() && rowsExpr == null) || (days.isEmpty() && rowsExpr != null)) {
             "timetable 需要 days（按天分桶）或 rows（平铺行）之一"
@@ -404,6 +468,7 @@ object CampusPackParser {
             weekNumber = weekNumber,
             term = expr(obj.optString("term"), "term"),
             maxSections = expr(obj.optString("maxSections"), "maxSections"),
+            startDate = obj.optString("startDate").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
             days = days,
             rows = rowsExpr,
             row = CampusTimetableRowSpec(
@@ -436,6 +501,10 @@ object CampusPackParser {
             rows = expr(obj.optString("rows"), "rows"),
             rowTitle = expr(rowTitleText, "rowTitle"),
             columns = columns,
+            prepare = parsePrepare(obj.optJsonArray("prepare")),
+            check = obj.optString("check").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
+            message = obj.optString("message").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
+            errorText = obj.text("error"),
         )
     }
 

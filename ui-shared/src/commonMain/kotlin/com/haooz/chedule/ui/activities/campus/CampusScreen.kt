@@ -53,6 +53,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import com.haooz.chedule.data.campus.CampusCredits
+import com.haooz.chedule.data.backup.NoopScheduleFileController
+import com.haooz.chedule.data.backup.ScheduleFileController
+import com.haooz.chedule.data.campus.CampusCreditsStore
+import com.haooz.chedule.data.campus.CampusGradeStore
+import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.model.CampusTerm
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CampusStr
@@ -109,11 +115,18 @@ internal enum class CampusService(
 }
 
 @Composable
-internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
+internal fun CampusScreen(
+    viewModel: CourseViewModel,
+    pull: CampusPullState,
+    filePicker: ScheduleFileController = NoopScheduleFileController,
+) {
     val onClose = pull::close
     val items by viewModel.agendaItems.collectAsState()
     val minute = rememberAppMinuteClock().minute.intValue
     val today = todayLocalDate()
+    val cacheKey = pull.selectedService
+    val cachedGrades = remember(cacheKey) { CampusGradeStore.load() }
+    val cachedCredits = remember(cacheKey) { CampusCreditsStore.load() }
     val exams = remember(items, today, minute) { examSchedule(items, today, minute) }
     // 图层由页面持有，避免列表项离开可视区域时释放返回动画的源卡。
     val sources = CampusService.entries.associateWith { service ->
@@ -229,6 +242,8 @@ internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
                                 CampusEntries(
                                     exams = exams,
                                     today = today,
+                                    grades = cachedGrades,
+                                    creditRequirements = cachedCredits,
                                     entryModifier = { service -> sources.getValue(service).entryModifier() },
                                     onOpen = { service -> openService(service) },
                                 )
@@ -245,15 +260,11 @@ internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
                 onClickBackgroundCard = { tap -> clickBackgroundCardAt(tap) },
             ) { service, back ->
                 when (service) {
-                    CampusService.Login -> CampusLoginScreen(viewModel, onBack = back)
+                    CampusService.Login -> CampusLoginScreen(viewModel, onBack = back, filePicker = filePicker)
                     CampusService.Exams -> ExamScheduleScreen(viewModel, exams, today, onBack = back)
                     CampusService.Grades -> CampusGradesScreen(onBack = back)
                     CampusService.Credits -> CampusCreditsScreen(onBack = back)
-                    CampusService.Update -> {
-                        DocumentPageScaffold(title = service.title(), onBack = back) { behavior, _ ->
-                            CampusList(behavior) { campusEmptyState(service) }
-                        }
-                    }
+                    CampusService.Update -> CampusUpdateScreen(viewModel, onBack = back)
                 }
             }
         }
@@ -283,6 +294,8 @@ internal fun LazyListScope.campusEmptyState(service: CampusService) {
 internal fun CampusEntries(
     exams: List<ExamSlot>,
     today: LocalDate,
+    grades: List<CampusRecord> = emptyList(),
+    creditRequirements: List<CampusRecord> = emptyList(),
     entryModifier: @Composable (CampusService) -> Modifier,
     onOpen: (CampusService) -> Unit,
 ) {
@@ -295,10 +308,11 @@ internal fun CampusEntries(
                     for (index in column until CampusService.gridEntries.size step 2) {
                         val service = CampusService.gridEntries[index]
                         ServiceEntry(service, entryModifier(service), onClick = { onOpen(service) }) {
-                            if (service == CampusService.Exams) {
-                                ExamPreview(exams, today)
-                            } else {
-                                Text(CampusStr.preview(), style = NexioTheme.textStyles.footnote1,
+                            when (service) {
+                                CampusService.Exams -> ExamPreview(exams, today)
+                                CampusService.Grades -> GradePreview(grades, today)
+                                CampusService.Credits -> CreditPreview(creditRequirements, grades)
+                                else -> Text(CampusStr.preview(), style = NexioTheme.textStyles.footnote1,
                                     color = NexioTheme.colorScheme.onSurfaceVariantSummary)
                             }
                         }
@@ -385,6 +399,97 @@ private fun ExamPreview(exams: List<ExamSlot>, today: LocalDate) {
     if (next.item.location.isNotBlank()) {
         Text(next.item.location, style = styles.footnote1, color = colors.onSurfaceVariantSummary,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun GradePreview(records: List<CampusRecord>, today: LocalDate) {
+    val colors = NexioTheme.colorScheme
+    val styles = NexioTheme.textStyles
+    val latest = remember(records, today) { gradeSections(records, today).firstOrNull() }
+    if (latest == null) {
+        Text(CampusStr.gradesHint(), style = styles.footnote1, color = colors.onSurfaceVariantSummary)
+        return
+    }
+    val scores = remember(latest) {
+        latest.records.mapNotNull { CampusCredits.scoreOf(it).trim().toDoubleOrNull() }
+    }
+    Text(latest.label, style = styles.body2, color = colors.onSurface, maxLines = 1,
+        overflow = TextOverflow.Ellipsis)
+    val summary = buildString {
+        append(CampusStr.gradesCount(latest.records.size))
+        if (scores.isNotEmpty()) {
+            append(" · ")
+            append(CampusStr.gradesAverage(CampusCredits.formatCredit(scores.average())))
+        }
+    }
+    Text(summary, Modifier.padding(top = 4.dp), style = styles.footnote1,
+        color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun CreditPreview(requirements: List<CampusRecord>, grades: List<CampusRecord>) {
+    val colors = NexioTheme.colorScheme
+    val styles = NexioTheme.textStyles
+    val progress = remember(requirements, grades) { CampusCredits.requirements(requirements, grades) }
+    if (progress.isEmpty()) {
+        if (grades.isEmpty()) {
+            Text(CampusStr.creditsHint(), style = styles.footnote1, color = colors.onSurfaceVariantSummary)
+        } else {
+            val summary = remember(grades) { CampusCredits.summarize(grades) }
+            Text(
+                CampusStr.creditsEarnedOfTotal(
+                    CampusCredits.formatCredit(summary.earned),
+                    CampusCredits.formatCredit(summary.total),
+                ),
+                style = styles.body2,
+                color = colors.onSurface,
+            )
+        }
+        return
+    }
+    val primary = remember(progress) { CampusCredits.primary(progress) }
+    val primaryGroup = primary.firstOrNull()?.group.orEmpty()
+    val publicElective = progress.filter { it.group == "公选课学分要求" }
+    fun earned(items: List<CampusCredits.RequirementProgress>) =
+        CampusCredits.formatCredit(items.sumOf { it.earned })
+    fun required(items: List<CampusCredits.RequirementProgress>) =
+        CampusCredits.formatCredit(items.sumOf { it.required })
+    when {
+        primaryGroup == "毕业学分要求" -> {
+            Text(
+                CampusStr.creditPreviewGraduation(earned(primary), required(primary)),
+                style = styles.body2,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (publicElective.isNotEmpty() && publicElective.first().group != primaryGroup) {
+                Text(
+                    CampusStr.creditPreviewPublic(earned(publicElective), required(publicElective)),
+                    Modifier.padding(top = 4.dp),
+                    style = styles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        primaryGroup == "公选课学分要求" -> Text(
+            CampusStr.creditPreviewPublic(earned(primary), required(primary)),
+            style = styles.body2,
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        // 非标准分组名（其他学校自定义学分要求）直接按包内分组文案展示第一组
+        else -> Text(
+            CampusStr.creditPreviewGroup(creditGroupLabel(primaryGroup), earned(primary), required(primary)),
+            style = styles.body2,
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
