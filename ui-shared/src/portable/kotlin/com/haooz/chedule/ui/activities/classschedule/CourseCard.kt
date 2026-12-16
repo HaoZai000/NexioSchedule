@@ -472,6 +472,8 @@ fun CourseCard(
             .background(cardSurface.solidColor(), cardShape)
     }
 
+    // 同列其它课程改动时，手势协程也要调用最新的展开回调。
+    val currentOnClick by rememberUpdatedState(onClick)
     Box(
         modifier = surfaceModifier.courseCardGesture(
             course = course,
@@ -494,7 +496,7 @@ fun CourseCard(
                     sinkPressed = false
                     anims.sinkScale.snapTo(1f)
                 }
-                onClick(anchor.scaledAboutCenter(pressScale))
+                currentOnClick(anchor.scaledAboutCenter(pressScale))
             },
         ),
         contentAlignment = Alignment.Center,
