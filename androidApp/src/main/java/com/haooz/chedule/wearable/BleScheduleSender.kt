@@ -234,7 +234,8 @@ class BleScheduleSender(private val context: Context) {
                 .put(bytes)
                 .array()
 
-            val chunkSize = (mtu - 3).coerceAtLeast(20)
+            // GATT 单次写入上限为 GATT_MAX_ATTR_LEN(512)，MTU 517 时 mtu-3=514 会被系统拒绝
+            val chunkSize = minOf(mtu - 3, 512).coerceAtLeast(20)
             var offset = 0
             var index = 0
             while (offset < framed.size) {
