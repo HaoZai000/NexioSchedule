@@ -140,8 +140,10 @@ private class DataTaskDelegate(
     private val chunks = ArrayList<ByteArray>()
     private var totalSize = 0L
     private var statusCode = 0
+    private var finalUrl = url
     private var truncated = false
     private var cancelledByLimit = false
+    private val setCookies = ArrayList<String>()
 
     override fun URLSession(
         session: NSURLSession,
@@ -149,7 +151,14 @@ private class DataTaskDelegate(
         didReceiveResponse: NSURLResponse,
         completionHandler: (NSURLSessionResponseDisposition) -> Unit,
     ) {
-        statusCode = (didReceiveResponse as? NSHTTPURLResponse)?.statusCode?.toInt() ?: 0
+        val httpResponse = didReceiveResponse as? NSHTTPURLResponse
+        statusCode = httpResponse?.statusCode?.toInt() ?: 0
+        finalUrl = httpResponse?.URL?.absoluteString ?: url
+        httpResponse?.allHeaderFields?.forEach { (key, value) ->
+            if (key.toString().equals("Set-Cookie", ignoreCase = true) && value != null) {
+                setCookies += value.toString()
+            }
+        }
         // 先看声明长度：明知超限就一个字节都不收（对齐 Android 的「declared > maxBytes」分支）
         if (maxBytes > 0 && didReceiveResponse.expectedContentLength > maxBytes) {
             truncated = true
@@ -197,11 +206,11 @@ private class DataTaskDelegate(
         val cont = continuation ?: return
         when {
             didCompleteWithError == null ->
-                cont.resume(HttpResult(statusCode, concatChunks(), truncated))
+                cont.resume(HttpResult(statusCode, concatChunks(), truncated, setCookies.toList(), finalUrl))
 
             cancelledByLimit ->
                 // maxBytes 触发的中止按「截断」处理：调用方按失败对待（契约如此），不是异常
-                cont.resume(HttpResult(statusCode, concatChunks(), truncated = true))
+                cont.resume(HttpResult(statusCode, concatChunks(), truncated = true, setCookies = setCookies.toList(), finalUrl = finalUrl))
 
             else ->
                 // 网络异常/超时照常抛出、不吞（契约）；协程已取消时 resume 会被安全忽略（值丢弃）

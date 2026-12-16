@@ -23,7 +23,10 @@ import platform.CoreFoundation.CFStringCreateWithCString
 import platform.CoreFoundation.kCFAllocatorDefault
 import platform.CoreFoundation.kCFBooleanTrue
 import platform.CoreFoundation.kCFStringEncodingUTF8
+import platform.Foundation.NSString
+import platform.Foundation.dataUsingEncoding
 import platform.Foundation.NSUUID
+import platform.Foundation.create
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.errSecSuccess
@@ -143,4 +146,21 @@ actual fun stableDeviceId(): String {
         addQuery?.let { CFRelease(it) }
     }
     return id
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun nsStringEncoding(charset: String): ULong = when (charset.lowercase()) {
+    "gbk", "gb2312", "gb18030" -> 0x80000632uL // CFStringEncodingGB_18030_2000 bridged to NSStringEncoding
+    else -> 4uL // NSUTF8StringEncoding
+}
+
+actual fun decodeBytesWithCharset(bytes: ByteArray, charset: String): String {
+    val enc = nsStringEncoding(charset)
+    val text = NSString.create(data = bytes.toNSData(), encoding = enc)?.toString()
+    return text ?: bytes.decodeToString()
+}
+
+actual fun encodeStringWithCharset(text: String, charset: String): ByteArray {
+    val data = NSString.create(string = text).dataUsingEncoding(nsStringEncoding(charset))
+    return data?.toByteArray() ?: text.encodeToByteArray()
 }

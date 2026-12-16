@@ -67,3 +67,9 @@ expect fun currentSdkLevel(): Int
  * 返回空串表示拿不到，调用方不得再生成随机 ID 兜底。
  */
 expect fun stableDeviceId(): String
+
+/** 按指定字符集解码响应字节（教务老系统常用 GBK/GB2312）；不支持时由实现回退 UTF-8。 */
+expect fun decodeBytesWithCharset(bytes: ByteArray, charset: String): String
+
+/** 按指定字符集编码文本（老教务表单的 GBK 中文参数）；不支持时由实现回退 UTF-8。 */
+expect fun encodeStringWithCharset(text: String, charset: String): ByteArray

@@ -43,8 +43,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -96,10 +94,18 @@ internal enum class CampusService(
     val emptyHint: L10n,
     val emptyTitle: L10n = CampusStr.unavailable,
 ) {
+    /** 学校登录：入口卡单独渲染在服务网格上方，不在网格里重复出现。 */
+    Login(CampusStr.school, NexioIcons.ContactsCircle, CampusStr.loginMethods),
     Exams(CampusStr.exams, CampusIcons.exams, CampusStr.examsHint, CampusStr.empty),
     Grades(CampusStr.grades, CampusIcons.grades, CampusStr.gradesHint),
     Update(CampusStr.update, CampusIcons.update, CampusStr.updateHint),
     Credits(CampusStr.credits, CampusIcons.credits, CampusStr.creditsHint),
+    ;
+
+    companion object {
+        /** 两列网格里的服务卡片。 */
+        val gridEntries = listOf(Exams, Grades, Update, Credits)
+    }
 }
 
 @Composable
@@ -239,8 +245,11 @@ internal fun CampusScreen(viewModel: CourseViewModel, pull: CampusPullState) {
                 onClickBackgroundCard = { tap -> clickBackgroundCardAt(tap) },
             ) { service, back ->
                 when (service) {
+                    CampusService.Login -> CampusLoginScreen(viewModel, onBack = back)
                     CampusService.Exams -> ExamScheduleScreen(viewModel, exams, today, onBack = back)
-                    CampusService.Grades, CampusService.Update, CampusService.Credits -> {
+                    CampusService.Grades -> CampusGradesScreen(onBack = back)
+                    CampusService.Credits -> CampusCreditsScreen(onBack = back)
+                    CampusService.Update -> {
                         DocumentPageScaffold(title = service.title(), onBack = back) { behavior, _ ->
                             CampusList(behavior) { campusEmptyState(service) }
                         }
@@ -278,13 +287,13 @@ internal fun CampusEntries(
     onOpen: (CampusService) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SchoolEntry()
+        SchoolEntry(entryModifier(CampusService.Login), onClick = { onOpen(CampusService.Login) })
         // 按列独立排版，考试预览变高时只推开它下方的课表更新。
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             repeat(2) { column ->
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (index in column until CampusService.entries.size step 2) {
-                        val service = CampusService.entries[index]
+                    for (index in column until CampusService.gridEntries.size step 2) {
+                        val service = CampusService.gridEntries[index]
                         ServiceEntry(service, entryModifier(service), onClick = { onOpen(service) }) {
                             if (service == CampusService.Exams) {
                                 ExamPreview(exams, today)
@@ -301,18 +310,22 @@ internal fun CampusEntries(
 }
 
 @Composable
-private fun SchoolEntry() {
+private fun SchoolEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = NexioTheme.colorScheme
     Card(
-        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { disabled() },
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
         insideMargin = PaddingValues(18.dp),
+        showIndication = true,
         cornerRadius = CampusEntryRadius,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(NexioIcons.ContactsCircle, null, Modifier.size(28.dp), tint = colors.onSurfaceVariantSummary)
+            Icon(NexioIcons.ContactsCircle, null, Modifier.size(28.dp), tint = colors.primary)
             Text(CampusStr.school(), Modifier.weight(1f), style = NexioTheme.textStyles.headline1,
                 fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-            Text(CampusStr.unavailable(), style = NexioTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+            Text(CampusStr.loginMethods(), style = NexioTheme.textStyles.footnote1,
+                color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(NexioIcons.ChevronForward, null, Modifier.size(18.dp), tint = colors.onSurfaceVariantSummary)
         }
     }
 }

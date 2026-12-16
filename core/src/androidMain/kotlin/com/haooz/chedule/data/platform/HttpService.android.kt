@@ -143,7 +143,13 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
             } else {
                 bytes = responseBody.bytes()
             }
-            HttpResult(code = response.code, bytes = bytes, truncated = truncated)
+            HttpResult(
+                code = response.code,
+                bytes = bytes,
+                truncated = truncated,
+                setCookies = response.headers.values("Set-Cookie"),
+                finalUrl = response.request.url.toString(),
+            )
         } finally {
             response.close()
         }

@@ -64,6 +64,10 @@ class HttpResult(
     val code: Int,
     val bytes: ByteArray,
     val truncated: Boolean = false,
+    /** 响应头 `Set-Cookie` 原始值（按出现顺序），供功能包会话（Cookie）自动维护。 */
+    val setCookies: List<String> = emptyList(),
+    /** 跟随重定向后的最终请求地址；教务系统常用路径令牌（如 `/(token)/`）承载会话，需要从这里取。 */
+    val finalUrl: String = "",
 ) {
     val isSuccessful: Boolean get() = code in 200..299
 
@@ -71,7 +75,7 @@ class HttpResult(
     val text: String get() = bytes.decodeToString()
 
     override fun toString(): String =
-        "HttpResult(code=$code, bytes=${bytes.size}${if (truncated) ", truncated" else ""})"
+        "HttpResult(code=$code, bytes=${bytes.size}${if (truncated) ", truncated" else ""}, cookies=${setCookies.size}, finalUrl=$finalUrl)"
 }
 
 /**

@@ -91,6 +91,18 @@ class AgendaRepository private constructor() {
         }
     }
 
+    /**
+     * 按 id 前缀整份替换（如功能包同步的考试 `cp_exam_<packId>_`）：
+     * 旧前缀记录全部移除后写入新记录，用户手动创建的日程不受影响。
+     */
+    fun replacePrefix(prefix: String, items: List<AgendaItem>) {
+        val normalized = items.map { it.normalized() }
+        synchronizedOn(lock) {
+            hydrateIfNeeded()
+            commit(cache.filter { !it.id.startsWith(prefix) } + normalized)
+        }
+    }
+
     fun addChangedListener(listener: () -> Unit) {
         synchronizedOn(lock) { if (listener !in listeners) listeners.add(listener) }
     }

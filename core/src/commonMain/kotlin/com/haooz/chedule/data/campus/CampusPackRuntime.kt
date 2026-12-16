@@ -1,0 +1,599 @@
+package com.haooz.chedule.data.campus
+
+import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.truncateNote
+import com.haooz.chedule.data.platform.decodeBytesWithCharset
+import com.haooz.chedule.data.platform.encodeStringWithCharset
+import com.haooz.chedule.data.platform.displayText
+import com.haooz.chedule.data.util.parseJsonElement
+import com.haooz.chedule.data.util.jsonToPlainValue
+import com.haooz.chedule.data.util.toJsonElement
+import com.haooz.chedule.data.platform.HttpTimeouts
+import com.haooz.chedule.data.platform.createHttpService
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.time.Clock
+
+/** 通用「行记录」结果（成绩、考试、等级考试等）；每行是标题 + 若干「列名 值」。 */
+data class CampusRecord(
+    val title: String,
+    val details: List<String>,
+    /** 带语义 key 的列值（key 来自功能包 columns[].key），用于日程映射、学分汇总等。 */
+    val fields: Map<String, String> = emptyMap(),
+) {
+    fun formatsToLine(): String = if (details.isEmpty()) title else "$title｜${details.joinToString(" · ")}"
+}
+
+data class CampusTimetableSyncResult(
+    val courseCount: Int,
+    val totalWeeks: Int,
+    val term: String,
+)
+
+/**
+ * 通用功能包运行时：只认协议（请求规格、表达式、能力类型），不认具体教务系统。
+ * 请求怎么发、字段怎么取、课表怎么聚合，全部由云端包清单里的声明式表达式决定。
+ */
+class CampusPackRuntime(
+    private val http: com.haooz.chedule.data.platform.HttpService = createHttpService(
+        HttpTimeouts(connectSeconds = TIMEOUT_SECONDS, readSeconds = TIMEOUT_SECONDS)
+    ),
+) {
+    companion object {
+        private const val TIMEOUT_SECONDS = 20L
+        private const val MAX_RESPONSE_BYTES = 4L * 1024 * 1024
+        private const val MAX_WEEKS = 30
+        private const val WEEK_CONCURRENCY = 4
+    }
+
+    private fun envFor(credentials: Map<String, String>): MutableMap<String, Any?> = HashMap(credentials)
+
+    /** 单次同步会话内的 Cookie 罐：吸收每次响应的 Set-Cookie，后续请求自动带上。 */
+    private class CookieJar {
+        private val cookies = LinkedHashMap<String, String>()
+        private val mutex = Mutex()
+
+        suspend fun header(): String = mutex.withLock {
+            cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        }
+
+        suspend fun clear() = mutex.withLock { cookies.clear() }
+
+        suspend fun absorb(setCookies: List<String>) {
+            if (setCookies.isEmpty()) return
+            mutex.withLock {
+                for (raw in setCookies) {
+                    for (part in SPLIT_SET_COOKIE.split(raw)) {
+                        val pair = part.substringBefore(';').trim()
+                        val name = pair.substringBefore('=', "").trim()
+                        val value = pair.substringAfter('=', "").trim()
+                        if (name.isEmpty()) continue
+                        if (value.isEmpty() || value == "deleted") cookies.remove(name) else cookies[name] = value
+                    }
+                }
+            }
+        }
+
+        companion object {
+            /** Expires 里的逗号后跟的是日期而不是新 cookie，用「逗号 + name=」切分合并后的多个 Set-Cookie。 */
+            private val SPLIT_SET_COOKIE = Regex(",(?=\\s*[A-Za-z0-9_\\-]+=)")
+        }
+    }
+
+    private data class Executed(val body: Any?, val finalUrl: String)
+
+    /**
+     * 执行自动登录块：每次尝试从干净会话开始，按步骤取登录页、识别验证码并提交；
+     * 最后用 `login.success` 判断是否成功，失败则重试，输出在成功后合并进环境供后续请求使用。
+     */
+    private suspend fun runLogin(pack: CampusPack, env: MutableMap<String, Any?>, jar: CookieJar) {
+        val login = pack.login ?: return
+        val defs = pack.defs
+        var lastError: String? = null
+        for (attempt in 0 until login.attempts) {
+            jar.clear()
+            // 每次尝试都从原始凭证环境开始，失败重试不保留上一次的验证码/会话输出
+            val attemptEnv = HashMap(env)
+            var lastBody: Any? = null
+            var lastUrl = ""
+            var failed = false
+            for (step in login.steps) {
+                val executed = try {
+                    execute(step.request, defs, attemptEnv, jar)
+                } catch (e: Exception) {
+                    // 单次尝试内的网络抖动/WAF 拦截也按失败处理，换新会话重试
+                    lastError = e.message
+                    failed = true
+                    break
+                }
+                lastBody = executed.body
+                lastUrl = executed.finalUrl
+                val stepEnv = HashMap(attemptEnv).apply {
+                    put("body", executed.body)
+                    put("finalUrl", executed.finalUrl)
+                }
+                step.check?.let { check ->
+                    if (!truthy(check.eval(stepEnv, defs))) {
+                        val serverMessage = step.message?.let {
+                            runCatching { toText(it.eval(stepEnv, defs)).trim() }.getOrNull()
+                        }.orEmpty()
+                        lastError = serverMessage.ifEmpty {
+                            step.errorText?.resolve()?.takeIf { it.isNotBlank() }
+                        }
+                        failed = true
+                    }
+                }
+                if (failed) break
+                for ((name, expr) in step.outputs) {
+                    val value = expr.eval(stepEnv, defs)
+                    stepEnv[name] = value
+                    attemptEnv[name] = value
+                }
+            }
+            if (!failed) {
+                val successEnv = HashMap(attemptEnv).apply {
+                    put("body", lastBody)
+                    put("finalUrl", lastUrl)
+                }
+                if (truthy(login.success.eval(successEnv, defs))) {
+                    env.putAll(attemptEnv)
+                    env.remove("body")
+                    env.remove("finalUrl")
+                    return
+                }
+            }
+            lastError = lastError ?: displayText(
+                "登录失败，请检查学号密码", "Sign-in failed, check your ID and password",
+                "登入失敗，請檢查學號密碼", "登入失敗，請檢查學號密碼", "ログインに失敗しました。学籍番号とパスワードを確認してください",
+            )
+        }
+        throw IllegalStateException(
+            login.errorText?.resolve()?.takeIf { it.isNotBlank() } ?: lastError ?: displayText(
+                "登录失败，请检查学号密码", "Sign-in failed, check your ID and password",
+                "登入失敗，請檢查學號密碼", "登入失敗，請檢查學號密碼", "ログインに失敗しました。学籍番号とパスワードを確認してください",
+            )
+        )
+    }
+
+    /** 按顺序执行包内预请求（如登录取 token、取当前学期），输出写入环境供后续请求引用。 */
+    private suspend fun runPrepare(pack: CampusPack, env: MutableMap<String, Any?>, jar: CookieJar) {
+        val defs = pack.defs
+        for (step in pack.prepare) {
+            val executed = execute(step.request, defs, env, jar)
+            val body = executed.body
+            val stepEnv = HashMap(env).apply {
+                put("body", body)
+                put("finalUrl", executed.finalUrl)
+            }
+            step.check?.let { check ->
+                if (!truthy(check.eval(stepEnv, defs))) {
+                    val serverMessage = step.message?.let {
+                        runCatching { toText(it.eval(stepEnv, defs)).trim() }.getOrNull()
+                    }.orEmpty()
+                    val message = serverMessage.ifEmpty {
+                        step.errorText?.resolve()?.takeIf { it.isNotBlank() } ?: displayText(
+                            "账号校验失败，请检查账号配置", "Account check failed", "帳號驗證失敗，請檢查帳號設定",
+                            "帳號驗證失敗，請檢查帳號設定", "アカウント認証に失敗しました。設定を確認してください",
+                        )
+                    }
+                    throw IllegalStateException(message)
+                }
+            }
+            for ((name, expr) in step.outputs) {
+                val value = expr.eval(stepEnv, defs)
+                stepEnv[name] = value
+                env[name] = value
+            }
+        }
+    }
+
+    // ── 执行云端请求 ──
+
+    private suspend fun execute(
+        spec: CampusRequestSpec,
+        defs: Map<String, CampusExpr>,
+        baseEnv: Map<String, Any?>,
+        jar: CookieJar,
+    ): Executed {
+        val cookieHeader = jar.header()
+        val env = HashMap(baseEnv)
+        if (cookieHeader.isNotEmpty()) env["cookies"] = cookieHeader
+        for ((name, expr) in spec.vars) env[name] = expr.eval(env, defs)
+        val rawUrl = toText(spec.url.eval(env, defs)).trim()
+        check(rawUrl.isNotEmpty()) { "功能包请求地址为空" }
+        val headers = spec.headers.associate { (key, expr) -> key to toText(expr.eval(env, defs)) }
+            .toMutableMap()
+        if (cookieHeader.isNotEmpty() && headers.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+            headers["Cookie"] = cookieHeader
+        }
+        val bodyPairs = spec.body.map { (key, expr) -> key to toText(expr.eval(env, defs)) }
+        val method = spec.method
+        val requestCharset = normalizeCharset(spec.charset)
+        val url = if (method == "GET") {
+            if (bodyPairs.isEmpty()) rawUrl
+            else rawUrl + (if (rawUrl.contains('?')) "&" else "?") + encodeForm(bodyPairs, requestCharset)
+        } else rawUrl
+        val bodyText: String? = when {
+            method == "GET" -> null
+            bodyPairs.isEmpty() -> null
+            spec.contentType.contains("json", ignoreCase = true) ->
+                toJsonElement(bodyPairs.toMap()).toString()
+            // 老教务表单常用 GBK：先把中文按目标字符集转字节再做百分号编码，得到纯 ASCII 的请求体
+            else -> encodeForm(bodyPairs, requestCharset)
+        }
+        val result = http.request(
+            method = method,
+            url = url,
+            body = bodyText,
+            contentType = if (bodyText != null) spec.contentType else null,
+            headers = headers,
+        )
+        jar.absorb(result.setCookies)
+        if (!result.isSuccessful) {
+            throw IllegalStateException(
+                displayText("网络请求失败（${result.code}）", "Request failed (${result.code})", "網路請求失敗（${result.code}）", "網路請求失敗（${result.code}）", "ネットワークリクエストに失敗しました（${result.code}）")
+            )
+        }
+        if (result.truncated || result.bytes.size > MAX_RESPONSE_BYTES) {
+            throw IllegalStateException(
+                displayText("响应内容过大，已取消", "Response too large", "回應內容過大，已取消", "回應內容過大，已取消", "応答が大きすぎるため中断しました")
+            )
+        }
+        if (spec.binary) return Executed(result.bytes, result.finalUrl)
+        val text = decodeResponseBody(result.bytes, spec.charset)
+        if (spec.raw) return Executed(text, result.finalUrl)
+        return try {
+            Executed(jsonToPlainValue(parseJsonElement(text)), result.finalUrl)
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                displayText("响应内容无法解析", "Unreadable response", "回應內容無法解析", "回應內容無法解析", "応答を解析できません")
+            )
+        }
+    }
+
+    private fun decodeResponseBody(bytes: ByteArray, explicitCharset: String): String {
+        val charset = normalizeCharset(explicitCharset).ifEmpty {
+            val head = bytes.copyOfRange(0, minOf(bytes.size, 4096)).decodeToString()
+            val detected = Regex("(?i)charset\\s*=\\s*[\"']?\\s*([a-z0-9_\\-]+)")
+                .find(head)?.groupValues?.getOrNull(1).orEmpty()
+            normalizeCharset(detected)
+        }.ifEmpty { "utf-8" }
+        return if (charset == "utf-8") bytes.decodeToString() else decodeBytesWithCharset(bytes, charset)
+    }
+
+    private fun normalizeCharset(raw: String): String = when (raw.trim().lowercase()) {
+        "gbk", "gb2312", "gb18030", "x-gbk" -> "gb18030"
+        "utf-8", "utf8" -> "utf-8"
+        else -> ""
+    }
+
+    private fun encodeForm(pairs: List<Pair<String, String>>, charset: String): String =
+        pairs.joinToString("&") { (key, value) -> encodeComponent(key, charset) + "=" + encodeComponent(value, charset) }
+
+    private fun encodeComponent(text: String, charset: String): String {
+        val bytes = if (charset.isEmpty()) text.encodeToByteArray() else encodeStringWithCharset(text, charset)
+        val out = StringBuilder()
+        for (byte in bytes) {
+            val c = byte.toInt() and 0xFF
+            val plain = c in 48..57 || c in 65..90 || c in 97..122 || c == 45 || c == 95 || c == 46 || c == 126
+            if (plain) out.append(c.toChar())
+            else out.append('%').append(HEX[c shr 4]).append(HEX[c and 0x0F])
+        }
+        return out.toString()
+    }
+
+    // ── 课表能力 ──
+
+    suspend fun syncTimetable(
+        pack: CampusPack,
+        credentials: Map<String, String>,
+        existingCourses: List<Course>,
+    ): Pair<List<Course>, CampusTimetableSyncResult> {
+        val spec = pack.timetableCapability()
+            ?: throw IllegalStateException(
+                displayText("该功能包不支持课表同步", "This pack has no timetable capability", "該功能包不支援課表同步", "該功能包不支援課表同步", "このパックは時間割に対応していません")
+            )
+        val defs = pack.defs
+        val baseEnv = envFor(credentials)
+        val jar = CookieJar()
+        runLogin(pack, baseEnv, jar)
+        runPrepare(pack, baseEnv, jar)
+
+        val probeWeek = if (spec.probe) null else 1L
+        val firstBody = execute(spec.request, defs, baseEnv + ("week" to probeWeek), jar).body
+
+        val totalWeeks = toInt(
+            spec.totalWeeks.eval(baseEnv + ("body" to firstBody), defs),
+            "totalWeeks",
+        )
+        if (totalWeeks !in 1..MAX_WEEKS) {
+            throw IllegalStateException(
+                displayText("周次信息异常：$totalWeeks", "Unexpected week count: $totalWeeks", "週次資訊異常：$totalWeeks", "週次資訊異常：$totalWeeks", "週数の情報が不正です：$totalWeeks")
+            )
+        }
+        val term = toText(spec.term.eval(baseEnv + ("body" to firstBody), defs)).trim()
+
+        val bodiedByWeek = HashMap<Int, Any?>()
+        if (probeWeek != null) bodiedByWeek[1] = firstBody
+
+        val occurrences = ArrayList<Occurrence>()
+        if (spec.once) {
+            // 整学期一次返回（如正方课表）：响应自带每门课的周次，按行展开
+            val rowsExpr = spec.rows ?: error("once 模式缺少 rows")
+            val rawRows = rowsExpr.eval(baseEnv + ("body" to firstBody), defs)
+            val rows = when (rawRows) {
+                null -> emptyList<Any?>()
+                is List<*> -> rawRows
+                else -> throw IllegalStateException(
+                    displayText("课表响应格式不正确", "Unexpected timetable response", "課表回應格式不正確", "課表回應格式不正確", "時間割の応答形式が不正です")
+                )
+            }
+            for (row in rows) {
+                val rowEnv: Map<String, Any?> = baseEnv + ("body" to firstBody) + ("row" to row)
+                val day = spec.row.day?.let { toIntOrNull(it.eval(rowEnv, defs)) } ?: continue
+                if (day !in 1..7) continue
+                val rawWeeks = spec.row.weeks?.eval(rowEnv, defs) as? List<*> ?: emptyList<Any?>()
+                val weeks = rawWeeks.mapNotNull { toIntOrNull(it) }.filter { it in 1..totalWeeks }.distinct().sorted()
+                for (week in weeks) {
+                    appendOccurrence(occurrences, day, week, rowEnv, spec.row, defs)
+                }
+            }
+        } else {
+            val missingWeeks = (1..totalWeeks).filter { it !in bodiedByWeek }
+            for (chunk in missingWeeks.chunked(WEEK_CONCURRENCY)) {
+                val fetched = coroutineScope {
+                    chunk.map { week ->
+                        async {
+                            week to execute(spec.request, defs, baseEnv + ("week" to week.toLong()), jar).body
+                        }
+                    }.awaitAll()
+                }
+                for ((week, body) in fetched) bodiedByWeek[week] = body
+            }
+            for (week in 1..totalWeeks) {
+                val body = bodiedByWeek[week]
+                val envWeek = baseEnv + ("body" to body) + ("week" to week.toLong())
+                val weekNumber = spec.weekNumber?.let { toInt(it.eval(envWeek, defs), "weekNumber") } ?: week
+                val reportedTotal = toInt(spec.totalWeeks.eval(envWeek, defs), "totalWeeks")
+                val reportedTerm = toText(spec.term.eval(envWeek, defs)).trim()
+                if (weekNumber != week || reportedTotal != totalWeeks || reportedTerm != term) {
+                    throw IllegalStateException(
+                        displayText("第 $week 周课表数据不一致，请稍后重试", "Week $week data is inconsistent, try again later", "第 $week 週課表資料不一致，請稍後再試", "第 $week 週課表資料不一致，請稍後再試", "第 $week 週の時間割データが一致しません。後でもう一度お試しください")
+                    )
+                }
+                val rowsExpr = spec.rows
+                if (rowsExpr != null) {
+                    // 平铺模式：整个响应就是一个行数组，行内各自带星期
+                    val rawRows = rowsExpr.eval(envWeek, defs)
+                    val rows = when (rawRows) {
+                        null -> emptyList<Any?>()
+                        is List<*> -> rawRows
+                        else -> throw IllegalStateException(
+                            displayText("课表响应格式不正确", "Unexpected timetable response", "課表回應格式不正確", "課表回應格式不正確", "時間割の応答形式が不正です")
+                        )
+                    }
+                    for (row in rows) {
+                        val rowEnv: Map<String, Any?> = envWeek + ("row" to row)
+                        val day = spec.row.day?.let { toIntOrNull(it.eval(rowEnv, defs)) } ?: continue
+                        if (day !in 1..7) continue
+                        appendOccurrence(occurrences, day, week, rowEnv, spec.row, defs)
+                    }
+                } else {
+                    val root = body as? Map<*, *> ?: throw IllegalStateException(
+                        displayText("课表响应格式不正确", "Unexpected timetable response", "課表回應格式不正確", "課表回應格式不正確", "時間割の応答形式が不正です")
+                    )
+                    for ((dayIndex, key) in spec.days.withIndex()) {
+                        val rows = root[key] as? List<*> ?: continue
+                        for (row in rows) {
+                            val rowEnv: Map<String, Any?> = envWeek + ("row" to row)
+                            appendOccurrence(occurrences, dayIndex + 1, week, rowEnv, spec.row, defs)
+                        }
+                    }
+                }
+            }
+        }
+
+        val finalOccurrences = if (spec.mergeAdjacent) mergeAdjacent(occurrences) else occurrences
+        val incoming = buildCourses(pack.id, term, finalOccurrences)
+        if (incoming.isEmpty()) {
+            throw IllegalStateException(
+                displayText("没有解析到课程，请检查账号配置", "No courses found, check your account settings", "沒有解析到課程，請檢查帳號設定", "沒有解析到課程，請檢查帳號設定", "授業が見つかりません。アカウント設定を確認してください")
+            )
+        }
+        val merged = CampusCourseMerger.merge(pack.id, existingCourses, incoming)
+        return merged to CampusTimetableSyncResult(
+            courseCount = incoming.size,
+            totalWeeks = totalWeeks,
+            term = term,
+        )
+    }
+
+    /** 把同一天、同一课程且首尾相接的节次（如第 1 节与第 2 节）合并成 1-2 节。 */
+    private fun mergeAdjacent(occurrences: List<Occurrence>): List<Occurrence> {
+        val keyed = occurrences.groupBy { o ->
+            listOf(o.dayOfWeek, o.week, o.name, o.code, o.group, o.teacher, o.room, o.note).joinToString("|")
+        }
+        val out = ArrayList<Occurrence>()
+        for (group in keyed.values) {
+            val sorted = group.sortedWith(compareBy({ it.startSection }, { it.endSection }))
+            var current: Occurrence? = null
+            for (o in sorted) {
+                val cur = current
+                if (cur != null && o.startSection <= cur.endSection + 1) {
+                    current = cur.copy(endSection = maxOf(cur.endSection, o.endSection))
+                } else {
+                    cur?.let { out += it }
+                    current = o
+                }
+            }
+            current?.let { out += it }
+        }
+        return out
+    }
+
+    private fun appendOccurrence(
+        occurrences: MutableList<Occurrence>,
+        dayOfWeek: Int,
+        week: Int,
+        rowEnv: Map<String, Any?>,
+        row: CampusTimetableRowSpec,
+        defs: Map<String, CampusExpr>,
+    ) {
+        val name = toText(row.name.eval(rowEnv, defs)).trim()
+        if (name.isEmpty()) return
+        val sections = row.sections.eval(rowEnv, defs) as? List<*> ?: return
+        if (sections.size < 2) return
+        val start = toIntOrNull(sections[0]) ?: return
+        val end = toIntOrNull(sections[1]) ?: return
+        if (start <= 0 || end < start || end > 30) return
+        occurrences += Occurrence(
+            dayOfWeek = dayOfWeek,
+            startSection = start,
+            endSection = end,
+            week = week,
+            name = name,
+            code = toText(row.code.eval(rowEnv, defs)).trim(),
+            group = toText(row.group.eval(rowEnv, defs)).trim(),
+            teacher = toText(row.teacher.eval(rowEnv, defs)).trim(),
+            room = toText(row.room.eval(rowEnv, defs)).trim(),
+            note = toText(row.note.eval(rowEnv, defs)).trim().truncateNote(),
+        )
+    }
+
+    private data class Occurrence(
+        val dayOfWeek: Int,
+        val startSection: Int,
+        val endSection: Int,
+        val week: Int,
+        val name: String,
+        val code: String,
+        val group: String,
+        val teacher: String,
+        val room: String,
+        val note: String,
+    )
+
+    private fun buildCourses(packId: String, term: String, occurrences: List<Occurrence>): List<Course> {
+        data class Slot(
+            val dayOfWeek: Int,
+            val startSection: Int,
+            val endSection: Int,
+            val name: String,
+            val code: String,
+            val group: String,
+            val teacher: String,
+            val room: String,
+            val weeks: MutableSet<Int> = LinkedHashSet(),
+            var note: String = "",
+        )
+
+        val slots = LinkedHashMap<String, Slot>()
+        for (o in occurrences) {
+            val codeKey = o.code.ifBlank { "name:${o.name}" }
+            val key = listOf(term, codeKey, o.group, o.dayOfWeek, o.startSection, o.endSection, o.room, o.teacher)
+                .joinToString("|")
+            val slot = slots.getOrPut(key) {
+                Slot(o.dayOfWeek, o.startSection, o.endSection, o.name, codeKey, o.group, o.teacher, o.room)
+            }
+            slot.weeks += o.week
+            if (slot.note.isEmpty() && o.note.isNotEmpty()) slot.note = o.note
+        }
+
+        val now = Clock.System.now().toEpochMilliseconds()
+        val palette = Course.courseColors
+        return slots.values.map { slot ->
+            val weeks = slot.weeks.sorted()
+            if (weeks.isEmpty()) return@map null
+            val idSeed = listOf(packId, term, slot.code, slot.group, slot.dayOfWeek, slot.startSection, slot.endSection, slot.room, slot.teacher)
+                .joinToString("|")
+            val id = "cp_${packId}_" + md5Hex(idSeed).take(16)
+            val colorIndex = md5Hex(slot.code).take(4).toInt(16) % palette.size
+            Course(
+                id = id,
+                name = slot.name.take(60),
+                classroom = slot.room.take(40),
+                teacher = slot.teacher.take(40),
+                dayOfWeek = slot.dayOfWeek,
+                startSection = slot.startSection,
+                endSection = slot.endSection,
+                startWeek = weeks.first(),
+                endWeek = weeks.last(),
+                weekType = Course.WEEK_TYPE_ALL,
+                colorRes = palette[colorIndex],
+                selectedWeeks = weeks,
+                note = slot.note,
+                lastModified = now,
+            )
+        }.filterNotNull()
+    }
+
+    // ── 行记录能力（成绩 / 考试 / …） ──
+
+    suspend fun loadRecords(
+        pack: CampusPack,
+        spec: CampusRecordsSpec,
+        credentials: Map<String, String>,
+    ): List<CampusRecord> {
+        val defs = pack.defs
+        val env = envFor(credentials)
+        val jar = CookieJar()
+        runLogin(pack, env, jar)
+        runPrepare(pack, env, jar)
+        val body = execute(spec.request, defs, env, jar).body
+        val rows = when (val raw = spec.rows.eval(env + ("body" to body), defs)) {
+            is List<*> -> raw
+            null -> emptyList<Any?>()
+            else -> throw IllegalStateException(
+                displayText("数据格式不正确", "Unexpected data format", "資料格式不正確", "資料格式不正確", "データ形式が不正です")
+            )
+        }
+        val out = ArrayList<CampusRecord>()
+        for (row in rows) {
+            val rowEnv: Map<String, Any?> = env + ("body" to body) + ("row" to row)
+            val title = toText(spec.rowTitle.eval(rowEnv, defs)).trim()
+            if (title.isEmpty()) continue
+            val fields = LinkedHashMap<String, String>()
+            val details = spec.columns.mapNotNull { column ->
+                val value = toText(column.expr.eval(rowEnv, defs)).trim()
+                if (value.isEmpty()) return@mapNotNull null
+                if (column.key.isNotEmpty()) fields[column.key] = value
+                val label = column.label?.resolve()?.trim().orEmpty()
+                if (label.isEmpty()) value else "$label $value"
+            }
+            out += CampusRecord(title, details, fields)
+        }
+        return out
+    }
+}
+
+internal const val HEX = "0123456789ABCDEF"
+
+/** 供表达式 `urlEncode(text, charset)` 复用：按目标字符集做 RFC 3986 百分号编码。 */
+internal fun urlEncodeComponent(text: String, charset: String): String {
+    val normalized = when (charset.trim().lowercase()) {
+        "gbk", "gb2312", "gb18030", "x-gbk" -> "gb18030"
+        else -> ""
+    }
+    val bytes = if (normalized.isEmpty()) text.encodeToByteArray() else encodeStringWithCharset(text, normalized)
+    val out = StringBuilder()
+    for (byte in bytes) {
+        val c = byte.toInt() and 0xFF
+        val plain = c in 48..57 || c in 65..90 || c in 97..122 || c == 45 || c == 95 || c == 46 || c == 126
+        if (plain) out.append(c.toChar()) else out.append('%').append(HEX[c shr 4]).append(HEX[c and 0x0F])
+    }
+    return out.toString()
+}
+
+internal fun toInt(value: Any?, field: String): Int =
+    toIntOrNull(value) ?: throw IllegalStateException("字段 $field 不是整数：${toText(value)}")
+
+internal fun toIntOrNull(value: Any?): Int? = when (value) {
+    is Long -> value.toInt()
+    is Int -> value
+    is Double -> if (value == value.toLong().toDouble()) value.toInt() else null
+    is String -> value.trim().toIntOrNull()
+    else -> null
+}

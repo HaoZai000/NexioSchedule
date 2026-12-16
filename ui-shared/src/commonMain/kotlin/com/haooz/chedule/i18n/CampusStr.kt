@@ -61,4 +61,65 @@ internal object CampusStr {
         "需要日曆權限才能儲存考試",
         "試験の保存にはカレンダーへのアクセス権限が必要です"
     )
+
+    // ── 学校登录 / 可下载功能包 ──
+    val loginMethods = L("选择登录方式", "Choose a sign-in method", "選擇登入方式", "選擇登入方式", "ログイン方法を選択")
+    val packIntro = L(
+        "登录方式以功能包形式提供，下载后由应用读取使用",
+        "Sign-in methods are downloadable packs read by the app.",
+        "登入方式以功能包形式提供，下載後由應用讀取使用",
+        "登入方式以功能包形式提供，下載後由應用讀取使用",
+        "ログイン方法は機能パックとして提供され、アプリが読み込んで使用します"
+    )
+    val packRefresh = L("刷新列表", "Refresh", "重新整理列表", "重新整理列表", "一覧を更新")
+    val packDownload = L("下载", "Download", "下載", "下載", "ダウンロード")
+    val packDownloading = L("下载中…", "Downloading…", "下載中…", "下載中…", "ダウンロード中…")
+    val packInstalled = L("已下载", "Downloaded", "已下載", "已下載", "ダウンロード済み")
+    val packUninstall = L("移除功能包", "Remove pack", "移除功能包", "移除功能包", "パックを削除")
+    val packVersion = L("版本 %s", "Version %s", "版本 %s", "版本 %s", "バージョン %s")
+    val packMaintainer = L("维护者：%s", "Maintainer: %s", "維護者：%s", "維護者：%s", "メンテナー：%s")
+    val packCapabilities = L("支持功能", "Capabilities", "支援功能", "支援功能", "対応機能")
+    val packLoadFailed = L("加载失败：%s", "Failed to load: %s", "載入失敗：%s", "載入失敗：%s", "読み込みに失敗しました：%s")
+    val packDownloadFailed = L("下载失败：%s", "Download failed: %s", "下載失敗：%s", "下載失敗：%s", "ダウンロードに失敗しました：%s")
+    val packEmpty = L("暂无可用的登录方式", "No sign-in methods yet", "暫無可用的登入方式", "暫無可用的登入方式", "利用できるログイン方法はまだありません")
+    val packEmptyHint = L(
+        "联网刷新后显示可下载的校园功能包",
+        "Refresh online to see downloadable campus packs.",
+        "聯網重新整理後顯示可下載的校園功能包",
+        "聯網重新整理後顯示可下載的校園功能包",
+        "オンラインで更新すると、ダウンロード可能なキャンパスパックが表示されます"
+    )
+    val tabSchoolExclusive = L("学校专属", "School only", "學校專屬", "學校專屬", "学校専用")
+    val tabGeneralTools = L("通用工具", "General tools", "通用工具", "通用工具", "汎用ツール")
+    val packSearch = L("搜索登录方式", "Search sign-in methods", "搜尋登入方式", "搜尋登入方式", "ログイン方法を検索")
+    val packSearchEmpty = L("没有匹配的登录方式", "No matching sign-in methods", "沒有符合的登入方式", "沒有符合的登入方式", "一致するログイン方法はありません")
+    val packAccount = L("账号配置", "Account settings", "帳號設定", "帳號設定", "アカウント設定")
+    val packKeepSecret = L(
+        "已保存，留空沿用", "Saved, leave blank to keep", "已儲存，留空沿用", "已儲存，留空沿用", "保存済み（空欄ならそのまま）"
+    )
+    val packSave = L("保存配置", "Save settings", "儲存設定", "儲存設定", "設定を保存")
+    val packSaved = L("配置已保存", "Settings saved", "設定已儲存", "設定已儲存", "設定を保存しました")
+    val packWorking = L("处理中…", "Working…", "處理中…", "處理中…", "処理中…")
+    val packSyncDone = L(
+        "已同步 %1\$d 门课程", "Synced %1\$d courses", "已同步 %1\$d 門課程", "已同步 %1\$d 門課程", "%1\$d 件の授業を同期しました"
+    )
+    val packNoData = L("暂无数据", "No data", "暫無資料", "暫無資料", "データはありません")
+    val packResultCount = L("共 %d 条", "%d items", "共 %d 條", "共 %d 條", "全 %d 件")
+    val packMissingForService = L(
+        "请先在「学校登录」中下载并配置支持该功能的功能包",
+        "Download and configure a pack that supports this feature in School sign-in first.",
+        "請先在「學校登入」中下載並設定支援此功能的機能包",
+        "請先在「學校登入」中下載並設定支援此功能的機能包",
+        "先に「学校アカウントでログイン」でこの機能に対応したパックを設定してください",
+    )
+
+    // ── 考试/成绩/学分自动拉取 ──
+    val refreshExams = L("刷新考试安排", "Refresh exams", "重新整理考試安排", "重新整理考試安排", "試験日程を更新")
+    val refreshFailed = L("刷新失败：%s", "Refresh failed: %s", "重新整理失敗：%s", "重新整理失敗：%s", "更新に失敗しました：%s")
+    val gradesCount = L("共 %d 门课程", "%d courses", "共 %d 門課程", "共 %d 門課程", "全 %d 科目")
+    val creditsEarnedOfTotal = L(
+        "已获学分 %s / 修读 %s", "Earned %s / attempted %s",
+        "已獲學分 %s / 修讀 %s", "已獲學分 %s / 修讀 %s", "修得単位 %s / 履修 %s",
+    )
+    val creditsFailedCount = L("未通过 %d 门", "%d failed", "未通過 %d 門", "未通過 %d 門", "単位未修得 %d 件")
 }
