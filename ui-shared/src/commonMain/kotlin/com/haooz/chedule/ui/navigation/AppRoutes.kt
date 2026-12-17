@@ -173,6 +173,8 @@ import com.haooz.chedule.ui.components.WatchSyncController
 import com.haooz.chedule.ui.components.rememberPageSwitchState
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.screens.AiFeaturesScreen
+import com.haooz.chedule.ui.activities.campus.CampusCookieCaptureScreen
+import com.haooz.chedule.ui.activities.campus.CampusCookieCaptureSession
 import com.haooz.chedule.ui.activities.courseMorphSourceId
 import com.haooz.chedule.ui.screens.CourseEditScreen
 import com.haooz.chedule.ui.screens.McpServiceScreen
@@ -208,6 +210,7 @@ import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.web.WebHost
 import com.haooz.chedule.ui.web.WebHostConfig
 import com.haooz.chedule.ui.web.WebHostEvents
+import com.haooz.chedule.ui.web.WebHostFactory
 import com.haooz.chedule.viewmodel.courseViewModel
 import com.haooz.chedule.viewmodel.scheduleViewModel
 import com.haooz.chedule.viewmodel.settingsViewModel
@@ -445,6 +448,34 @@ fun AiEduImportHistoryRoute(router: AppRouter) {
     DocumentRoute(title = ImportStr.aiEduHistoryTitle(), router = router) { scrollBehavior ->
         AiEduImportHistoryScreen(scrollBehavior = scrollBehavior)
     }
+}
+
+/**
+ * 校园功能包获取 Cookie：独立一层从右侧推入，网页内容复用 [CampusCookieCaptureScreen] / WebViewScreen。
+ * 请求经 `CampusCookieCaptureSession` 带入，捕获结果回传给登录页。
+ */
+@Composable
+fun CampusCookieCaptureRoute(
+    router: AppRouter,
+    webHostFactory: WebHostFactory? = null,
+) {
+    val request = CampusCookieCaptureSession.request
+    if (request == null) {
+        LaunchedEffect(Unit) { router.popBack() }
+        return
+    }
+    DisposableEffect(Unit) {
+        onDispose { CampusCookieCaptureSession.clearRequest() }
+    }
+    CampusCookieCaptureScreen(
+        request = request,
+        webHostFactoryOverride = webHostFactory,
+        onCaptured = { cookie ->
+            CampusCookieCaptureSession.result = request.fieldKey to cookie
+            router.popBack()
+        },
+        onClose = { router.popBack() },
+    )
 }
 
 /**

@@ -165,6 +165,7 @@ private fun DefaultTabletSettingsPaneRouteContent(router: AppRouter, route: AppR
         AppRoute.Settings,
         AppRoute.Weather,
         AppRoute.WebImport,
+        AppRoute.CampusCookieCapture,
         AppRoute.AiEduImport,
         -> Box(Modifier.fillMaxSize())
     }

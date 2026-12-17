@@ -102,6 +102,8 @@ fun rememberAndroidWebHost(
         }
     }
     var importCompleted by remember { mutableStateOf(false) }
+    // 新窗口请求的临时 WebView：只用来接住 URL，随后在当前 WebView 里打开并销毁
+    val pendingPopupViews = remember { mutableSetOf<WebView>() }
     val androidBridge = remember {
         AndroidBridge(
             context = context,
@@ -373,6 +375,59 @@ fun rememberAndroidWebHost(
 
         webView.webChromeClient = compatDelegate.wrapWebChromeClient(
             object : WebChromeClient() {
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: android.os.Message,
+                ): Boolean {
+                    val hostView = view ?: return false
+                    val popup = WebView(hostView.context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.userAgentString = hostView.settings.userAgentString
+                    }
+                    val routed = AtomicBoolean(false)
+                    fun release() {
+                        pendingPopupViews.remove(popup)
+                        runCatching { popup.stopLoading() }
+                        runCatching { popup.destroy() }
+                    }
+                    fun route(targetUrl: String?): Boolean {
+                        val url = targetUrl?.trim().orEmpty()
+                        if (!url.startsWith("http://", ignoreCase = true) &&
+                            !url.startsWith("https://", ignoreCase = true)
+                        ) return false
+                        if (!routed.compareAndSet(false, true)) return true
+                        hostView.post {
+                            hostView.loadUrl(url)
+                            release()
+                        }
+                        return true
+                    }
+                    popup.webViewClient = object : WebViewClient() {
+                        @Deprecated("Deprecated in Java")
+                        override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = route(url)
+
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest,
+                        ): Boolean {
+                            if (!request.isForMainFrame) return false
+                            return route(request.url.toString())
+                        }
+                    }
+                    val transport = resultMsg.obj as? WebView.WebViewTransport
+                    if (transport == null) {
+                        release()
+                        return false
+                    }
+                    pendingPopupViews += popup
+                    transport.webView = popup
+                    resultMsg.sendToTarget()
+                    return true
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     currentEvents.onProgress(newProgress / 100f)
                 }
@@ -418,6 +473,8 @@ fun rememberAndroidWebHost(
     DisposableEffect(webView) {
         onDispose {
             WebViewRequestInterceptor.clearPostData()
+            pendingPopupViews.forEach { runCatching { it.destroy() } }
+            pendingPopupViews.clear()
             webView.stopLoading()
             webView.clearCache(true)
             webView.clearHistory()

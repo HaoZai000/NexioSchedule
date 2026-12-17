@@ -32,6 +32,7 @@ import com.haooz.chedule.ui.components.PageBlurBaseHeight
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.web.LocalWebHostFactory
 import com.haooz.chedule.ui.web.WebHost
+import com.haooz.chedule.ui.web.WebHostFactory
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.iconbutton.IconButton
@@ -49,6 +50,20 @@ internal data class CampusCookieCaptureRequest(
     val cookieUrl: String,
 )
 
+/** 路由没有参数通道：请求与捕获结果经这个会话对象带入带出。 */
+internal object CampusCookieCaptureSession {
+    var request: CampusCookieCaptureRequest? by mutableStateOf(null)
+    var result: Pair<String, String>? by mutableStateOf(null)
+
+    fun clearRequest() {
+        request = null
+    }
+
+    fun clearResult() {
+        result = null
+    }
+}
+
 internal fun normalizeEntryUrl(raw: String): String {
     val value = raw.trim()
     if (value.isEmpty()) return ""
@@ -64,9 +79,10 @@ internal fun CampusCookieCaptureScreen(
     request: CampusCookieCaptureRequest,
     onCaptured: (String) -> Unit,
     onClose: () -> Unit,
+    webHostFactoryOverride: WebHostFactory? = null,
 ) {
     val colors = NexioTheme.colorScheme
-    val webHostFactory = LocalWebHostFactory.current
+    val webHostFactory = webHostFactoryOverride ?: LocalWebHostFactory.current
     val hapticFeedback = LocalHapticFeedback.current
     val webViewScrollBehavior = rememberSharedScrollBehavior()
     val webContentBackdrop = rememberLayerBackdrop()
@@ -168,6 +184,16 @@ internal fun CampusCookieCaptureScreen(
                         iconSize = 22.dp,
                         backdropAlpha = backdropAlpha,
                         shadowAlpha = shadowAlpha,
+                    )
+                },
+                endAction = { backdropAlpha, shadowAlpha ->
+                    CampusRefreshAction(
+                        loading = false,
+                        backdrop = webContentBackdrop,
+                        backdropAlpha = backdropAlpha,
+                        shadowAlpha = shadowAlpha,
+                        contentDescription = CommonStr.update(),
+                        onClick = { host?.reload() },
                     )
                 },
             )

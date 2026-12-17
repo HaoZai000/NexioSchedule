@@ -15,14 +15,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * 重试保持默认 true；只有显式传 [HttpTimeouts.callSeconds] 时才设 callTimeout，
  * 避免给原本无总时长的请求加上超时。OkHttpClient 按超时配置缓存复用。
  */
-private val clientCache = HashMap<HttpTimeouts, OkHttpClient>()
+private val clientCache = HashMap<Pair<HttpTimeouts, Boolean>, OkHttpClient>()
 
-private fun clientFor(timeouts: HttpTimeouts): OkHttpClient =
+private fun clientFor(timeouts: HttpTimeouts, followRedirects: Boolean = true): OkHttpClient =
     synchronized(clientCache) {
-        clientCache.getOrPut(timeouts) {
+        clientCache.getOrPut(timeouts to followRedirects) {
             OkHttpClient.Builder()
                 .connectTimeout(timeouts.connectSeconds, TimeUnit.SECONDS)
                 .readTimeout(timeouts.readSeconds, TimeUnit.SECONDS)
+                .followRedirects(followRedirects)
+                .followSslRedirects(followRedirects)
                 .also { builder ->
                     if (timeouts.callSeconds > 0) {
                         builder.callTimeout(timeouts.callSeconds, TimeUnit.SECONDS)
@@ -58,6 +60,15 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         contentType: String?,
         headers: Map<String, String>,
     ): HttpResult = execute(method, url, body, contentType, headers)
+
+    override suspend fun requestEx(
+        method: String,
+        url: String,
+        body: String?,
+        contentType: String?,
+        headers: Map<String, String>,
+        followRedirects: Boolean,
+    ): HttpResult = execute(method, url, body, contentType, headers, followRedirects = followRedirects)
 
     /**
      * 真流式：逐行把 SSE 交出去。
@@ -107,6 +118,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         contentType: String?,
         headers: Map<String, String>,
         maxBytes: Long = -1,
+        followRedirects: Boolean = true,
     ): HttpResult = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url)
         headers.forEach { (k, v) -> builder.header(k, v) }
@@ -118,7 +130,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         }
         builder.method(method, requestBody)
 
-        val response = clientFor(timeouts).newCall(builder.build()).execute()
+        val response = clientFor(timeouts, followRedirects).newCall(builder.build()).execute()
         try {
             val responseBody = response.body
             val bytes: ByteArray
@@ -149,6 +161,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
                 truncated = truncated,
                 setCookies = response.headers.values("Set-Cookie"),
                 finalUrl = response.request.url.toString(),
+                location = if (followRedirects) "" else (response.header("Location") ?: ""),
             )
         } finally {
             response.close()

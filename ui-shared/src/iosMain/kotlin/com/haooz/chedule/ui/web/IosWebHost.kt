@@ -23,13 +23,15 @@ import platform.Foundation.NSError
 import platform.Foundation.NSTimer
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSURL
-import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSURLRequest
 import platform.UIKit.UIDevice
 import platform.UIKit.UIEdgeInsetsMake
 import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
 import platform.WebKit.WKNavigation
+import platform.WebKit.WKNavigationAction
 import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKUIDelegateProtocol
+import platform.WebKit.WKWindowFeatures
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerProtocol
 import platform.WebKit.WKUserContentController
@@ -210,6 +212,9 @@ private class IosWebHostController {
     )
 
     private val handler = BridgeHandler { name, args -> handle(name, args) }
+    private val uiDelegate = SameWebViewUIDelegate { request ->
+        webView.loadRequest(request)
+    }
     private val navDelegate = NavDelegate(
         onFinish = { title ->
             NexioLog.d(TAG, "didFinish: $title")
@@ -239,6 +244,7 @@ private class IosWebHostController {
         },
     ).apply {
         navigationDelegate = navDelegate
+        UIDelegate = this@IosWebHostController.uiDelegate
         // 登录态与 Android 一样跨页面保存：默认 WKWebsiteDataStore 就是共享的
         opaque = false
         backgroundColor = platform.UIKit.UIColor.clearColor
@@ -352,7 +358,7 @@ private class IosWebHostController {
         val targetUrl = url?.takeIf { it.isNotBlank() } ?: webView.URL?.absoluteString
         val targetHost = targetUrl?.let { NSURL.URLWithString(it)?.host }?.lowercase()
         WKWebsiteDataStore.defaultDataStore().httpCookieStore.getAllCookies { cookies ->
-            val matched = cookies.filterIsInstance<NSHTTPCookie>().filter { cookie ->
+            val matched = cookies.orEmpty().filterIsInstance<NSHTTPCookie>().filter { cookie ->
                 val domain = cookie.domain.orEmpty().removePrefix(".").lowercase()
                 targetHost.isNullOrBlank() || targetHost == domain || targetHost.endsWith("." + domain)
             }
@@ -373,6 +379,7 @@ private class IosWebHostController {
         timer = null
         webView.stopLoading()
         webView.navigationDelegate = null
+        webView.UIDelegate = null
         webView.configuration.userContentController
             .removeScriptMessageHandlerForName(HANDLER_NAME)
     }
@@ -532,6 +539,24 @@ private class BridgeHandler(
         val name = body["m"] as? String ?: return
         val args = (body["a"] as? List<*>)?.map { it } ?: emptyList<Any?>()
         onMessage(name, args)
+    }
+}
+
+/** target="_blank" / window.open：不新建 WKWebView，直接把请求交给当前页面加载。 */
+private class SameWebViewUIDelegate(
+    private val onOpen: (NSURLRequest) -> Unit,
+) : NSObject(), WKUIDelegateProtocol {
+
+    override fun webView(
+        webView: WKWebView,
+        createWebViewWithConfiguration: WKWebViewConfiguration,
+        forNavigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures,
+    ): WKWebView? {
+        if (forNavigationAction.targetFrame == null && forNavigationAction.request.URL != null) {
+            onOpen(forNavigationAction.request)
+        }
+        return null
     }
 }
 

@@ -37,6 +37,21 @@ interface HttpService {
     ): HttpResult
 
     /**
+     * 同 [request]，但可指定是否自动跟随 3xx 重定向。
+     * [followRedirects] 为 false 时原样返回 3xx 响应（[HttpResult.location] 为 Location 头），
+     * 供调用方逐跳吸收每一跳的 Set-Cookie 再继续请求（如 WebVPN 登录链）。
+     * 默认实现忽略该参数、退化为 [request]，未覆盖的平台仍保持自动跟随。
+     */
+    suspend fun requestEx(
+        method: String,
+        url: String,
+        body: String? = null,
+        contentType: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        followRedirects: Boolean = true,
+    ): HttpResult = request(method, url, body, contentType, headers)
+
+    /**
      * 流式 POST：每收到完整一行回调 [onLine]，供 AI SSE 显示思考中间态。
      * @param onLine 在 IO 线程调用，勿做耗时操作以免拖住读取；默认实现退化为一次性读完再切行（iOS）。
      */
@@ -68,6 +83,8 @@ class HttpResult(
     val setCookies: List<String> = emptyList(),
     /** 跟随重定向后的最终请求地址；教务系统常用路径令牌（如 `/(token)/`）承载会话，需要从这里取。 */
     val finalUrl: String = "",
+    /** 未跟随重定向时响应的 `Location` 头（关闭自动跟随才有值），其余情况为空串。 */
+    val location: String = "",
 ) {
     val isSuccessful: Boolean get() = code in 200..299
 
@@ -172,6 +189,15 @@ private class AccessKeyHttpService(private val delegate: HttpService) : HttpServ
         contentType: String?,
         headers: Map<String, String>,
     ): HttpResult = delegate.request(method, url, body, contentType, withAccessKey(url, headers))
+
+    override suspend fun requestEx(
+        method: String,
+        url: String,
+        body: String?,
+        contentType: String?,
+        headers: Map<String, String>,
+        followRedirects: Boolean,
+    ): HttpResult = delegate.requestEx(method, url, body, contentType, withAccessKey(url, headers), followRedirects)
 
     /** 显式转发：用默认实现会把 SSE 变成「读完再切行」。 */
     override suspend fun streamPost(

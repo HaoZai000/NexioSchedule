@@ -230,6 +230,9 @@ class WebCompatDelegate(private val webView: WebView) {
                 allowFileAccessFromFileURLs = true
             }
 
+            // 允许 target="_blank" / window.open 触发新窗口回调，实际导航由 onCreateWindow 收回当前 WebView
+            setSupportMultipleWindows(true)
+
             // 两项都保持 true（Chromium「like a browser」配置）：useWideViewPort 让 width=1280
             // 生效，loadWithOverviewMode 负责「内容宽于屏幕就缩到一屏」。关掉后页面按 100%
             // 渲染 1283 宽布局，手机屏只看得到 28%，别改。

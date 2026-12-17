@@ -30,6 +30,7 @@ import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.navigation.AppreciateAuthorRoute
 import com.haooz.chedule.ui.navigation.BackupAndMigrationRoute
+import com.haooz.chedule.ui.navigation.CampusCookieCaptureRoute
 import com.haooz.chedule.ui.navigation.BackupCenterRoute
 import com.haooz.chedule.ui.navigation.ChangelogRoute
 import com.haooz.chedule.ui.navigation.McpServiceRoute
@@ -182,6 +183,7 @@ fun OhosRouteContent(router: AppRouter, route: AppRoute) {
         // 网页导入：网页与它自己的顶栏/底栏都在 ArkUI 层（压在整个 Compose 之上），
         // Compose 这层只留空占位 + 路由生命周期 + 落库收尾。
         AppRoute.WebImport -> OhosWebImportRoute(router)
+        AppRoute.CampusCookieCapture -> CampusCookieCaptureRoute(router)
         // 输入网址这步是纯 Compose，鸿蒙可用；网页那步要带回传的 JS 执行 + 模型通道，尚未搭桥
         AppRoute.AiEduUrlEntry -> AiEduUrlEntryRoute(router = router)
         AppRoute.AiEduImport -> RouteUnavailable(router, "AI 教务导入")

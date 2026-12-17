@@ -52,6 +52,8 @@ import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.ui.navigation.AppRoute
+import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.SettingInputRow
@@ -531,8 +533,15 @@ private fun CampusPackDetail(
     val colors = NexioTheme.colorScheme
     val dark = NexioTheme.isDark
     val lang = DisplayLang.tag
-    var cookieCapture by remember(pack.id) { mutableStateOf<CampusCookieCaptureRequest?>(null) }
+    val router = LocalAppRouter.current
     var capturedCookie by remember(pack.id) { mutableStateOf<Pair<String, String>?>(null) }
+    val captureResult = CampusCookieCaptureSession.result
+    LaunchedEffect(captureResult) {
+        captureResult?.let {
+            capturedCookie = it
+            CampusCookieCaptureSession.clearResult()
+        }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
     CampusList(behavior) {
         item(key = "info") {
@@ -591,7 +600,10 @@ private fun CampusPackDetail(
             PackRunnerPanel(
                 pack = pack,
                 capturedCookie = capturedCookie,
-                onRequestCookieCapture = { cookieCapture = it },
+                onRequestCookieCapture = { request ->
+                    CampusCookieCaptureSession.request = request
+                    router.navigate(AppRoute.CampusCookieCapture)
+                },
             )
         }
         item(key = "uninstall") {
@@ -607,16 +619,6 @@ private fun CampusPackDetail(
                 onClick = onUninstall,
             )
         }
-    }
-    cookieCapture?.let { request ->
-        CampusCookieCaptureScreen(
-            request = request,
-            onCaptured = { cookie ->
-                capturedCookie = request.fieldKey to cookie
-                cookieCapture = null
-            },
-            onClose = { cookieCapture = null },
-        )
     }
     }
 }

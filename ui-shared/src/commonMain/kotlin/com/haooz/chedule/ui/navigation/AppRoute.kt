@@ -168,6 +168,11 @@ sealed interface AppRoute {
         override val id: String get() = "web_import"
     }
 
+    /** 校园功能包获取 Cookie 的网页页（独立一层从右侧推入，复用 WebViewScreen）。 */
+    data object CampusCookieCapture : AppRoute {
+        override val id: String get() = "campus_cookie_capture"
+    }
+
     /** 应用内反馈（提交 Bug / 功能建议，替代原来的腾讯文档外链）。 */
     data object Feedback : AppRoute {
         override val id: String get() = "feedback"
@@ -215,6 +220,7 @@ sealed interface AppRoute {
             CourseManage.id -> CourseManage
             EducationalImport.id -> EducationalImport
             WebImport.id -> WebImport
+            CampusCookieCapture.id -> CampusCookieCapture
             Feedback.id -> Feedback
             FeedbackHistory.id -> FeedbackHistory
             FeedbackRoadmap.id -> FeedbackRoadmap

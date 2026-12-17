@@ -71,6 +71,7 @@ import com.haooz.chedule.ui.navigation.AiEduImportRoute
 import com.haooz.chedule.ui.navigation.AiEduUrlEntryRoute
 import com.haooz.chedule.ui.navigation.AiEduImportHistoryRoute
 import com.haooz.chedule.ui.navigation.AiEduPreviewRoute
+import com.haooz.chedule.ui.navigation.CampusCookieCaptureRoute
 import com.haooz.chedule.ui.navigation.WebImportRoute
 import com.haooz.chedule.ui.navigation.WidgetIntroRoute
 import com.haooz.chedule.ui.screens.WeatherBootstrapIos
@@ -422,6 +423,10 @@ internal fun NexioIosRouteContent(router: AppRouter, route: AppRoute) {
         AppRoute.EducationalImport -> EducationalImportRoute(router = router)
         // 网页导入：独立一层（右侧推入），网页宿主用 WKWebView + JS 桥 shim（见 IosWebHost）。
         AppRoute.WebImport -> WebImportRoute(
+            router = router,
+            webHostFactory = { config, events -> rememberIosWebHost(config, events) },
+        )
+        AppRoute.CampusCookieCapture -> CampusCookieCaptureRoute(
             router = router,
             webHostFactory = { config, events -> rememberIosWebHost(config, events) },
         )

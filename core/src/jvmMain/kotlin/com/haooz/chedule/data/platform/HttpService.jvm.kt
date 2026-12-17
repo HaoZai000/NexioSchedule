@@ -2,6 +2,7 @@ package com.haooz.chedule.data.platform
 
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -34,6 +35,15 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
         contentType: String?,
         headers: Map<String, String>,
     ): HttpResult = execute(method, url, body, contentType, headers)
+
+    override suspend fun requestEx(
+        method: String,
+        url: String,
+        body: String?,
+        contentType: String?,
+        headers: Map<String, String>,
+        followRedirects: Boolean,
+    ): HttpResult = execute(method, url, body, contentType, headers, followRedirects = followRedirects)
 
     /** 真流式（桌面调试用）：`HttpURLConnection` 直接给 InputStream，逐行读即可。 */
     override suspend fun streamPost(
@@ -75,6 +85,7 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
         contentType: String?,
         headers: Map<String, String>,
         maxBytes: Long = -1,
+        followRedirects: Boolean = true,
     ): HttpResult = withContext(Dispatchers.IO) {
         val conn = (URI(url).toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -83,8 +94,8 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
             // [HttpTimeouts.callSeconds] 在 HttpURLConnection 上无法表达，此处忽略；不能拿它覆盖 readSeconds。
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (contentType != null) setRequestProperty("Content-Type", contentType)
-            // 与 OkHttp 默认一致
-            instanceFollowRedirects = true
+            // 与 OkHttp 默认一致；关闭时 3xx 原样返回，由调用方逐跳处理
+            instanceFollowRedirects = followRedirects
         }
 
         try {
@@ -101,7 +112,13 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
                 bytes = ByteArray(0)
             } else {
                 // 4xx/5xx 走 errorStream，否则 HttpURLConnection 会抛 IOException
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val rawStream = if (code in 200..299) conn.inputStream else conn.errorStream
+                // 部分网关（如 WebVPN）不协商也会回 gzip；OkHttp / NSURLSession 会自动解压，这里对齐
+                val stream = if (rawStream != null && conn.contentEncoding.orEmpty().contains("gzip", ignoreCase = true)) {
+                    GZIPInputStream(rawStream)
+                } else {
+                    rawStream
+                }
                 bytes = if (stream == null) {
                     ByteArray(0)
                 } else {
@@ -119,7 +136,8 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
             val cookies = conn.headerFields.entries
                 .filter { it.key?.equals("Set-Cookie", ignoreCase = true) == true }
                 .flatMap { it.value ?: emptyList() }
-            HttpResult(code, bytes, truncated, cookies, finalUrl = conn.url.toString())
+            val location = if (followRedirects) "" else (conn.getHeaderField("Location") ?: "")
+            HttpResult(code, bytes, truncated, cookies, finalUrl = conn.url.toString(), location = location)
         } finally {
             conn.disconnect()
         }

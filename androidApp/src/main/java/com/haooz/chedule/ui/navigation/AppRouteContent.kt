@@ -279,6 +279,7 @@ fun AppRouteContent(
         )
         AppRoute.EducationalImport -> AndroidEducationalImportRoute(router)
         AppRoute.WebImport -> AndroidWebImportRoute(router)
+        AppRoute.CampusCookieCapture -> AndroidCampusCookieCaptureRoute(router)
         // AI 教务导入：第一步输入网址（内嵌），第二步全屏网页
         AppRoute.AiEduUrlEntry -> AiEduUrlEntryRoute(router)
         // 同一个网页宿主，只是脚本由模型现场写（沙箱接住，课程走本地预览）
@@ -429,6 +430,15 @@ private fun AndroidEducationalImportRoute(router: AppRouter) {
     EducationalImportRoute(
         router = router,
         isInFreeformWindow = isInFreeformWindow(),
+    )
+}
+
+/** 校园功能包获取 Cookie：独立一层（右侧推入），复用 WebViewScreen。 */
+@Composable
+private fun AndroidCampusCookieCaptureRoute(router: AppRouter) {
+    CampusCookieCaptureRoute(
+        router = router,
+        webHostFactory = { config, events -> rememberAndroidWebHost(config, events) },
     )
 }
 

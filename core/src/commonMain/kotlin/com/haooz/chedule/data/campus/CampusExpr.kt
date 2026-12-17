@@ -549,6 +549,8 @@ internal object CampusBuiltins {
         "join", "map", "range", "md5", "base36", "pick", "largestRows", "sections", "weekRanges",
         "trim", "replace", "today", "has", "max", "min", "filter", "stripTags", "regexFirst", "regexAll", "contains", "split", "flatMap",
         "indexOf", "htmlGrid", "htmlGrids", "regexReplace", "urlEncode", "captcha", "toMap",
+        "reverse", "base64Encode", "base64Decode", "hexEncode", "hexDecode",
+        "aesCbcEncrypt", "aesCbcDecrypt", "randomString",
     )
 
     fun create(name: String, evaluator: CampusEvaluator): CampusCallable? {
@@ -606,6 +608,40 @@ internal object CampusBuiltins {
                     toText(args.getOrNull(0)),
                     args.getOrNull(1)?.let { toText(it) } ?: "utf-8",
                 )
+                "reverse" -> toText(args.getOrNull(0)).reversed()
+                "base64Encode" -> CampusCrypto.base64Encode(toText(args.getOrNull(0)).encodeToByteArray())
+                "base64Decode" -> try {
+                    CampusCrypto.base64Decode(toText(args.getOrNull(0))).decodeToString()
+                } catch (e: IllegalArgumentException) {
+                    throw CampusEvalException("base64Decode 失败：${e.message}")
+                }
+                "hexEncode" -> CampusCrypto.hexEncode(toText(args.getOrNull(0)).encodeToByteArray())
+                "hexDecode" -> try {
+                    CampusCrypto.hexDecode(toText(args.getOrNull(0))).decodeToString()
+                } catch (e: IllegalArgumentException) {
+                    throw CampusEvalException("hexDecode 失败：${e.message}")
+                }
+                "aesCbcEncrypt" -> try {
+                    val encrypted = CampusCrypto.aesCbcEncrypt(
+                        plain = toText(args.getOrNull(0)).encodeToByteArray(),
+                        key = toText(args.getOrNull(1)).encodeToByteArray(),
+                        iv = toText(args.getOrNull(2)).encodeToByteArray(),
+                    )
+                    CampusCrypto.base64Encode(encrypted)
+                } catch (e: IllegalArgumentException) {
+                    throw CampusEvalException("aesCbcEncrypt 失败：${e.message}")
+                }
+                "aesCbcDecrypt" -> try {
+                    val decrypted = CampusCrypto.aesCbcDecrypt(
+                        cipher = CampusCrypto.base64Decode(toText(args.getOrNull(0))),
+                        key = toText(args.getOrNull(1)).encodeToByteArray(),
+                        iv = toText(args.getOrNull(2)).encodeToByteArray(),
+                    )
+                    decrypted.decodeToString()
+                } catch (e: IllegalArgumentException) {
+                    throw CampusEvalException("aesCbcDecrypt 失败：${e.message}")
+                }
+                "randomString" -> randomString(toText(args.getOrNull(0)), toLong(args.getOrNull(1)).toInt())
                 "captcha" -> {
                     val bytes = args.getOrNull(0) as? ByteArray
                     if (bytes == null) {
@@ -627,6 +663,17 @@ internal object CampusBuiltins {
                 }
                 else -> throw CampusEvalException("未知函数：$name")
             }
+        }
+    }
+
+    /** 从 [chars] 中均匀随机取 [length] 个字符；用于生成随机 IV / 加密前缀。 */
+    private fun randomString(chars: String, length: Int): String {
+        if (length <= 0) return ""
+        if (chars.isEmpty()) throw CampusEvalException("randomString 字符集不能为空")
+        if (length > MAX_LIST_SIZE) throw CampusEvalException("randomString 长度过大")
+        val random = kotlin.random.Random.Default
+        return buildString(length) {
+            repeat(length) { append(chars[random.nextInt(chars.length)]) }
         }
     }
 
@@ -870,7 +917,9 @@ internal object CampusBuiltins {
             val inner = match.groupValues[2]
             val cells = gridCells(inner)
             if (cells.isEmpty()) return@mapNotNull null
-            val rows = cells.groupBy { toLong(it["row"]) }.toSortedMap().values.map { it.toList() }
+            val rows = cells.groupBy { toLong(it["row"]) }.toList()
+                .sortedBy { it.first }
+                .map { it.second.toList() }
             mapOf(
                 "id" to (Regex("(?i)\\bid\\s*=\\s*[\"']([^\"']+)[\"']").find(attrs)?.groupValues?.getOrNull(1).orEmpty()),
                 "attrs" to attrs,
@@ -940,11 +989,12 @@ internal object CampusBuiltins {
             val part = rawPart.replace("单", "").replace("双", "")
                 .replace("周", "").replace("(", "").replace(")", "")
             if (part.isEmpty()) continue
+            // 坏分段只跳过该段，保留其它可识别周次（与原拾光脚本 parseWeeks 的逐段独立匹配一致）
             val bounds = part.split('-')
-            if (bounds.size > 2) return emptyList()
-            val start = bounds.first().toLongOrNull() ?: return emptyList()
-            val end = bounds.last().toLongOrNull() ?: return emptyList()
-            if (start !in 1..end) return emptyList()
+            if (bounds.size > 2) continue
+            val start = bounds.first().toLongOrNull() ?: continue
+            val end = bounds.last().toLongOrNull() ?: continue
+            if (start !in 1..end) continue
             for (w in start..end) {
                 if (parity == 1 && w % 2 == 0L) continue
                 if (parity == 2 && w % 2 != 0L) continue

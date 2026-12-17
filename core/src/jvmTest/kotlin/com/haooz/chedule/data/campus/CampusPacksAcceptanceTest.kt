@@ -31,9 +31,12 @@ class CampusPacksAcceptanceTest {
     private data class Req(val method: String, val url: String, val body: String?, val headers: Map<String, String>)
 
     private class FakeHttp(private val handler: (Req) -> String) : HttpService {
+        /** 可选：覆盖 requestEx（手动重定向逐跳请求），返回 null 时退回 [handler]。 */
+        var exHandler: ((Req) -> HttpResult?)? = null
         val requests = mutableListOf<Req>()
         private fun respond(r: Req): HttpResult {
             synchronized(requests) { requests += r }
+            exHandler?.invoke(r)?.let { return it }
             val out = handler(r)
             return if (out == "404") HttpResult(404, ByteArray(0), finalUrl = r.url)
             else HttpResult(200, out.encodeToByteArray(), finalUrl = r.url)
@@ -44,6 +47,14 @@ class CampusPacksAcceptanceTest {
             respond(Req("POST", url, body, headers))
         override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>) =
             respond(Req(method, url, body, headers))
+        override suspend fun requestEx(
+            method: String,
+            url: String,
+            body: String?,
+            contentType: String?,
+            headers: Map<String, String>,
+            followRedirects: Boolean,
+        ): HttpResult = respond(Req(method, url, body, headers))
     }
 
     @Test
@@ -584,5 +595,473 @@ class CampusPacksAcceptanceTest {
         assertEquals("2026-12-20 09:00-11:00", examRecords.single().value("time"))
         assertEquals("一教 101", examRecords.single().value("location"))
         assertEquals("期末考试", examRecords.single().value("examName"))
+    }
+
+    private data class LyuTestUrls(
+        val baseUrl: String = "https://sdp.lyu.edu.cn/https/webvpn3146b55e2aeee09087ebc4ebe6dbd770/jwglxt",
+        val ssoEntry: String = "https://sdp.lyu.edu.cn/http/webvpn3146b55e2aeee09087ebc4ebe6dbd770/sso/jziotlogin",
+        val casUrl: String = "https://sdp.lyu.edu.cn/http/webvpn7c5fdffd4314ab02b6263180f8a64d0dc2984e4a38487c6a9330e0032be9dfa1/authserver/login?service=http%3A%2F%2Fjwgl.lyu.edu.cn%2Fsso%2Fjziotlogin",
+        val indexMenuUrl: String = "https://sdp.lyu.edu.cn/https/webvpn3146b55e2aeee09087ebc4ebe6dbd770/jwglxt/xtgl/index_initMenu.html",
+    )
+
+    /** 自动学期推断与包内 defs.year/termNo 同一规则：8 月后为 当年/3，否则 上一年/12。 */
+    private fun expectedAutoTerm(): Pair<String, String> {
+        val today = java.time.LocalDate.now()
+        return if (today.monthValue >= 8) today.year.toString() to "3"
+        else (today.year - 1).toString() to "12"
+    }
+
+    /** 最小可用的 lyu 登录链（真实请求顺序：generateKey → enlink login → SSO 两跳 → CAS → 菜单页）。 */
+    private fun lyuLoginExHandler(
+        urls: LyuTestUrls,
+        loginKey: String,
+        casHtml: String,
+        onGenerateKey: () -> Unit = {},
+    ): (Req) -> HttpResult? = { r ->
+        val cookie = r.headers["Cookie"].orEmpty()
+        when {
+            r.url.endsWith("/enclient/api/users/client/auth/generateKey") -> {
+                onGenerateKey()
+                HttpResult(
+                    200,
+                    """{"code":200,"data":{"enToken":"a-b-$loginKey"}}""".encodeToByteArray(),
+                    setCookies = listOf("access_token=tok1"),
+                    finalUrl = r.url,
+                )
+            }
+            r.url.endsWith("/enclient/api/users/auth/login") ->
+                HttpResult(
+                    200,
+                    """{"code":200,"data":{"token":"T"},"messages":"OK"}""".encodeToByteArray(),
+                    setCookies = listOf("access_token=en1"),
+                    finalUrl = r.url,
+                )
+            r.url == urls.ssoEntry && !cookie.contains("GUESTSESSIONID=gs1") ->
+                HttpResult(
+                    302, ByteArray(0),
+                    setCookies = listOf("GUESTSESSIONID=gs1; Path=/"),
+                    finalUrl = r.url,
+                    location = "/http/webvpn3146b55e2aeee09087ebc4ebe6dbd770/sso/jziotlogin",
+                )
+            r.url == urls.ssoEntry ->
+                HttpResult(200, casHtml.encodeToByteArray(), setCookies = listOf("vpn_timestamp=1"), finalUrl = urls.casUrl)
+            r.url == urls.casUrl ->
+                HttpResult(
+                    302, ByteArray(0),
+                    setCookies = listOf("CASCOOKIE=c1; Path=/"),
+                    finalUrl = r.url,
+                    location = urls.indexMenuUrl,
+                )
+            r.url == urls.indexMenuUrl ->
+                HttpResult(
+                    200,
+                    "<html><title>教学管理信息服务平台</title><script>index_initMenu</script><div>我的应用</div></html>".encodeToByteArray(),
+                    setCookies = listOf("route=r1; Path=/"),
+                    finalUrl = r.url,
+                )
+            else -> null
+        }
+    }
+
+    @Test
+    fun lyuLogsInWithAccountAndSyncsTimetableAndRecords() = runTest {
+        val pack = pack("lyu")
+        val urls = LyuTestUrls()
+        val baseUrl = urls.baseUrl
+        val ssoEntry = urls.ssoEntry
+        val casUrl = urls.casUrl
+        val ticketUrl = "https://sdp.lyu.edu.cn/http/webvpn3146b55e2aeee09087ebc4ebe6dbd770/jwglxt/ticketlogin?uid=20250001"
+        val indexMenuUrl = urls.indexMenuUrl
+        val username = "20250001"
+        val password = "Passw0rd!test"
+        val loginKey = "0123456789abcdef"
+        val aesChars = "ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678"
+        val casSalt = "SALT1234567890ab"
+        val (autoYear, autoTerm) = expectedAutoTerm()
+        val expectedEnlinkPasswd = CampusCrypto.base64Encode(
+            CampusCrypto.aesCbcEncrypt(
+                password.encodeToByteArray(),
+                loginKey.encodeToByteArray(),
+                loginKey.reversed().encodeToByteArray(),
+            )
+        )
+        val casHtml = """<html><head><title>统一身份认证平台</title></head><body><form id="loginFromId" method="post" action="/http/webvpn7c5f/authserver/login"><input type="hidden" id="execution" name="execution" value="e1s1" /><input type="hidden" name="cllt" value="fidoLogin" /><input type="hidden" id="pwdEncryptSalt" value="$casSalt" /></form></body></html>"""
+        // 页面默认选中值与日期推断冲突（页面 2025/3），自动模式应优先按日期推断出当前学年学期
+        val indexHtml = """
+            <select id="xnm">
+              <option value="2024">2024-2025</option>
+              <option value="2025" selected="selected">2025-2026</option>
+            </select>
+            <select id="xqm">
+              <option value="12">12</option>
+              <option value="3" selected="selected">3</option>
+            </select>
+        """.trimIndent()
+        val weekJson = """[{"zcmc":"第一周","zs":"1","rq":"2026-09-01/周一"},{"zcmc":"第二周","zs":"2","rq":"2026-09-08/周一"}]"""
+        // 与原拾光脚本语义对齐的混合课表：
+        // - 操作系统两行同教师/教室/天/周次，节次 1-2 与 3-4 首尾相接 → 合并为 1-4（坏分段「坏分段」「待定」被跳过）
+        // - 高等数学两行同教师/教室/天/节次，kcbh 与 jxbmc 不同但周次为单周[1]与[2] → 合并周次并集 [1,2]
+        // - 大学英语周次全为坏分段 → 整行丢弃；大学体育缺 cdmc → filter 丢弃
+        val kbJson = """{"kbList":[
+            {"kcmc":"操作系统","kcbh":"CS301","jxbmc":"计算机1班","xm":"李老师","cdmc":"B101","jcs":"1-2","xqj":"1","zcd":"1-2周,坏分段"},
+            {"kcmc":"操作系统","kcbh":"CS301","jxbmc":"计算机1班","xm":"李老师","cdmc":"B101","jcs":"3-4","xqj":"1","zcd":"1-2周,待定"},
+            {"kcmc":"高等数学","kcbh":"MATH101","jxbmc":"数学1班","xm":"张老师","cdmc":"A201","jcs":"3-4","xqj":"3","zcd":"1-2周(单)"},
+            {"kcmc":"高等数学","kcbh":"MATH102","jxbmc":"数学2班","xm":"张老师","cdmc":"A201","jcs":"3-4","xqj":"3","zcd":"2周"},
+            {"kcmc":"大学英语","kcbh":"ENG101","jxbmc":"英语1班","xm":"王老师","cdmc":"C301","jcs":"1-2","xqj":"2","zcd":"待定"},
+            {"kcmc":"大学体育","kcbh":"PE101","jxbmc":"体育1班","xm":"赵老师","xqj":"4","jcs":"1-2","zcd":"1-2周"}
+        ]}"""
+        // 全学期成绩分页：totalResult=3，第一页 2 条、第二页 1 条（字段名取自真实正方成绩 grid JS）
+        val gradesPage1 = """{"totalResult":3,"items":[
+            {"kcmc":"操作系统","kch":"CS301","cj":"92","jd":"4.0","xf":"3.0","xnmmc":"2025-2026","xqmmc":"1","xnm":"2025","xqm":"3","kcxzmc":"必修","kclbmc":"专业课"},
+            {"kcmc":"高等数学","kch":"MATH101","cj":"88","jd":"3.7","xf":"5.0","xnmmc":"2025-2026","xqmmc":"2","xnm":"2025","xqm":"12","kcxzmc":"必修","kclbmc":"公共基础"}
+        ]}"""
+        val gradesPage2 = """{"totalResult":3,"items":[
+            {"kcmc":"大学英语","kch":"ENG101","cj":"优秀","jd":"4.5","xf":"2.0","xnmmc":"2026-2027","xqmmc":"1","xnm":"2026","xqm":"3","kcxzmc":"选修","kclbmc":"通识"}
+        ]}"""
+        val examsJson = """{"totalResult":1,"items":[{"kcmc":"操作系统","ksmc":"期末考试","kssj":"2026-01-05 08:00","cdmc":"B101","zwh":"12"}]}"""
+        val gradeBodies = mutableListOf<String>()
+
+        val exHandler: (Req) -> HttpResult? = { r ->
+            val cookie = r.headers["Cookie"].orEmpty()
+            when {
+                r.url.endsWith("/enclient/api/users/client/auth/generateKey") ->
+                    HttpResult(
+                        200,
+                        """{"code":200,"data":{"enToken":"a-b-$loginKey"}}""".encodeToByteArray(),
+                        setCookies = listOf("access_token=tok1"),
+                        finalUrl = r.url,
+                    )
+
+                r.url.endsWith("/enclient/api/users/auth/login") -> {
+                    val body = r.body.orEmpty()
+                    assertTrue(body.contains("\"account\":\"$username\""), body)
+                    assertTrue(body.contains("\"passwd\":\"$expectedEnlinkPasswd\""), "enlink 密码应为动态 key AES-CBC 加密后的 Base64：$body")
+                    assertTrue(body.contains("\"remember\":\"false\"") && body.contains("\"autoLogin\":\"false\""), body)
+                    assertEquals("Bearer a-b-$loginKey", r.headers["Authorization"])
+                    HttpResult(
+                        200,
+                        """{"code":200,"data":{"token":"T"},"messages":"OK"}""".encodeToByteArray(),
+                        setCookies = listOf("access_token=en1"),
+                        finalUrl = r.url,
+                    )
+                }
+
+                // SSO 入口第一跳：302 自循环并种下 GUESTSESSIONID；下一跳必须带上它才给 CAS 页
+                r.url == ssoEntry && !cookie.contains("GUESTSESSIONID=gs1") ->
+                    HttpResult(
+                        302, ByteArray(0),
+                        setCookies = listOf("GUESTSESSIONID=gs1; Path=/"),
+                        finalUrl = r.url,
+                        location = "/http/webvpn3146b55e2aeee09087ebc4ebe6dbd770/sso/jziotlogin",
+                    )
+
+                r.url == ssoEntry -> {
+                    assertTrue(cookie.contains("access_token=en1") && cookie.contains("GUESTSESSIONID=gs1"), "SSO 跳转需带上已吸收的 Cookie：$cookie")
+                    HttpResult(200, casHtml.encodeToByteArray(), setCookies = listOf("vpn_timestamp=1"), finalUrl = casUrl)
+                }
+
+                r.url == casUrl -> {
+                    val form = r.body.orEmpty().split('&').associate { pair ->
+                        val key = pair.substringBefore('=')
+                        key to java.net.URLDecoder.decode(pair.substringAfter('='), "UTF-8")
+                    }
+                    assertEquals(username, form["username"])
+                    assertEquals("userNameLogin", form["cllt"])
+                    assertEquals("generalLogin", form["dllt"])
+                    assertEquals("submit", form["_eventId"])
+                    assertEquals("e1s1", form["execution"])
+                    assertEquals("1", form["rmShown"])
+                    assertEquals(form["password"], form["saltPassword"])
+                    assertTrue(cookie.contains("GUESTSESSIONID=gs1"), "CAS 提交需带 SSO 跳转种下的 Cookie：$cookie")
+                    // 验证 CAS 密文：randomString(64) + 密码，key=salt，IV 随机（这里用全零 IV 解，首块乱码但 64 字节之后必须还原出密码）
+                    val plain = CampusCrypto.aesCbcDecrypt(
+                        CampusCrypto.base64Decode(form["password"].orEmpty()),
+                        casSalt.encodeToByteArray(),
+                        ByteArray(16),
+                    )
+                    assertEquals(password, plain.copyOfRange(64, plain.size).decodeToString())
+                    val prefixTail = plain.copyOfRange(16, 64).decodeToString()
+                    assertEquals(48, prefixTail.length, "64 字符随机前缀应全由 aesChars 组成")
+                    assertTrue(prefixTail.all { it in aesChars }, "前缀字符应在 encrypt.js 的 randomString 字符集内：$prefixTail")
+                    HttpResult(
+                        302, ByteArray(0),
+                        setCookies = listOf("CASCOOKIE=c1; Path=/"),
+                        finalUrl = r.url,
+                        location = ticketUrl,
+                    )
+                }
+
+                r.url == ticketUrl -> {
+                    assertTrue(cookie.contains("CASCOOKIE=c1"), "ticket 跳转需带上 CAS 种下的 Cookie：$cookie")
+                    HttpResult(302, ByteArray(0), setCookies = listOf("route=r1; Path=/"), finalUrl = r.url, location = indexMenuUrl)
+                }
+
+                r.url == indexMenuUrl ->
+                    HttpResult(
+                        200,
+                        "<html><title>教学管理信息服务平台</title><script>index_initMenu</script><div>我的应用</div></html>".encodeToByteArray(),
+                        finalUrl = r.url,
+                    )
+
+                else -> null
+            }
+        }
+        val http = FakeHttp({ r ->
+            when {
+                r.url.contains("xskbcx_cxXskbcxIndex.html") -> {
+                    val c = r.headers["Cookie"].orEmpty()
+                    assertTrue(c.contains("route=r1") && c.contains("GUESTSESSIONID=gs1"), "登录后的会话 Cookie 应沿用到教务请求：$c")
+                    indexHtml
+                }
+                r.url.contains("xskbcxZccx_cxZcByXnxq.html") -> weekJson
+                r.url.contains("xskbcx_cxXsgrkb.html") -> kbJson
+                r.url.contains("cjcx_cxXsgrcj.html") -> {
+                    val body = r.body.orEmpty()
+                    gradeBodies += body
+                    val c = r.headers["Cookie"].orEmpty()
+                    assertTrue(c.contains("access_token=en1") && c.contains("route=r1") && c.contains("CASCOOKIE=c1"), "成绩查询应复用登录会话 Cookie：$c")
+                    assertTrue(Regex("(^|&)xnm=(&|$)").containsMatchIn(body), "全学期成绩查询应清空 xnm：$body")
+                    assertTrue(Regex("(^|&)xqm=(&|$)").containsMatchIn(body), "全学期成绩查询应清空 xqm：$body")
+                    assertTrue(body.contains("queryModel.showCount=100"), "每页应取 100 条：$body")
+                    when (Regex("queryModel\\.currentPage=(\\d+)").find(body)?.groupValues?.get(1)) {
+                        "1" -> gradesPage1
+                        "2" -> gradesPage2
+                        else -> "404"
+                    }
+                }
+                r.url.contains("kscx_cxXsksxxIndex.html") -> {
+                    val body = r.body.orEmpty()
+                    val c = r.headers["Cookie"].orEmpty()
+                    assertTrue(c.contains("access_token=en1") && c.contains("route=r1"), "考试查询应复用登录会话 Cookie：$c")
+                    assertTrue(body.contains("xnm=$autoYear") && body.contains("xqm=$autoTerm"), "考试按自动推断的当前学期查询：$body")
+                    examsJson
+                }
+                else -> "404"
+            }
+        })
+        http.exHandler = exHandler
+        val creds = credentials(pack, mapOf(
+            "username" to username,
+            "password" to password,
+            "baseUrl" to baseUrl,
+            "xnm" to "",
+            "xqm" to "",
+            "weeks" to "2",
+        ))
+        val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
+
+        // 1) 账号密码自动登录 + prepare（下拉选项识别 + 校历）
+        runtime.testLogin(pack, creds)
+
+        // 2) 课表同步：自动学期按日期推断（忽略页面默认选中的 2025/3），总周数与开学日来自包字段/校历
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("$autoYear-$autoTerm", result.term)
+        assertEquals(2, result.totalWeeks)
+        assertEquals("2026-09-01", result.startDate)
+
+        // 3) 合并后的两门课程：相邻节次合并 + 同节次不同周次合并（单双周并集）+ 坏周次分段跳过
+        assertEquals(2, courses.size, "courses=$courses")
+        val os = courses.single { it.name == "操作系统" }
+        assertEquals(1, os.dayOfWeek)
+        assertEquals(1, os.startSection)
+        assertEquals(4, os.endSection, "1-2 与 3-4 相邻节次应合并为 1-4")
+        assertEquals(listOf(1, 2), os.selectedWeeks)
+        assertEquals("李老师", os.teacher)
+        assertEquals("B101", os.classroom)
+        val math = courses.single { it.name == "高等数学" }
+        assertEquals(3, math.dayOfWeek)
+        assertEquals(3, math.startSection)
+        assertEquals(4, math.endSection)
+        assertEquals(listOf(1, 2), math.selectedWeeks, "单周与双周应合并周次并集，且不因 kcbh/jxbmc 不同拆卡")
+        assertEquals("张老师", math.teacher)
+        assertEquals("A201", math.classroom)
+        assertTrue(courses.none { it.name == "大学英语" }, "整行周次不可识别应被跳过")
+        assertTrue(courses.none { it.name == "大学体育" }, "缺教室等必需字段的行应被跳过")
+
+        // code / group 不在 Course 模型外露，经行映射表达式对原始行校验
+        val timetableSpec = pack.timetableCapability() ?: error("lyu timetable missing")
+        val rowSpec = timetableSpec.row
+        val osRow = mapOf(
+            "kcmc" to "操作系统", "kcbh" to "CS301", "jxbmc" to "计算机1班",
+            "xm" to "李老师", "cdmc" to "B101", "jcs" to "1-2", "xqj" to "1", "zcd" to "1-2周",
+        )
+        // 与原脚本字段集对齐：row 不取 code/group，合并键只看 name/teacher/room/day/sections/weeks
+        assertEquals("", (rowSpec.code.eval(mapOf("row" to osRow), pack.defs) as? String).orEmpty())
+        assertEquals("", (rowSpec.group.eval(mapOf("row" to osRow), pack.defs) as? String).orEmpty())
+
+        // 4) 课表请求 URL / 表单 / 会话 Cookie 头
+        val kbReq = http.requests.first { it.url.contains("xskbcx_cxXsgrkb.html") }
+        assertTrue(kbReq.url.contains("$baseUrl/kbcx/xskbcx_cxXsgrkb.html"), kbReq.url)
+        assertTrue(kbReq.url.contains("gnmkdm=N2151"), kbReq.url)
+        assertTrue(kbReq.body.orEmpty().contains("xnm=$autoYear"), kbReq.body)
+        assertTrue(kbReq.body.orEmpty().contains("xqm=$autoTerm"), kbReq.body)
+        assertTrue(kbReq.body.orEmpty().contains("kzlx=ck"), kbReq.body)
+        val kbCookie = kbReq.headers["Cookie"].orEmpty()
+        assertTrue(kbCookie.contains("access_token=en1") && kbCookie.contains("route=r1") && kbCookie.contains("CASCOOKIE=c1"), kbCookie)
+
+        // 5) 全学期成绩记录（分页合并 2 页共 3 条）与跨学期学分汇总
+        val grades = runtime.loadRecords(pack, pack.recordsCapabilities().first { it.id == "grades" }, creds)
+        assertEquals(3, grades.size, "grades=$grades")
+        val grade = grades.single { it.title == "操作系统" }
+        assertEquals("92", grade.fields["score"])
+        assertEquals("3.0", grade.fields["credits"])
+        assertEquals("4.0", grade.fields["gpa"])
+        assertEquals("2025-2026 1", grade.fields["term"])
+        assertEquals("必修", grade.fields["type"])
+        assertEquals("专业课", grade.fields["category"])
+        val english = grades.single { it.title == "大学英语" }
+        assertEquals("优秀", english.fields["score"])
+        assertEquals("2026-2027 1", english.fields["term"])
+        assertEquals(listOf("1", "2"), gradeBodies.map { Regex("queryModel\\.currentPage=(\\d+)").find(it)?.groupValues?.get(1).orEmpty() })
+        val credits = CampusCredits.summarize(grades)
+        assertEquals(10.0, credits.earned, "跨学期已修学分应为 3.0 + 5.0 + 2.0")
+        assertEquals(10.0, credits.total)
+        assertEquals(3, credits.courseCount)
+
+        // 6) 考试记录（当前自动学期）
+        val exams = runtime.loadRecords(pack, pack.recordsCapabilities().first { it.id == "exams" }, creds)
+        assertEquals(1, exams.size)
+        val exam = exams.single()
+        assertEquals("期末考试", exam.fields["examName"])
+        assertTrue(exam.fields["time"].orEmpty().contains("2026-01-05"))
+        assertEquals("B101", exam.fields["location"])
+        assertEquals("12", exam.fields["seat"])
+
+        // 7) 登录步骤：generateKey(无 Cookie) → enlink login → SSO 两跳（302 吸收 Cookie 后重发）→ CAS → ticket → 菜单页
+        val loginRequests = http.requests.takeWhile { it.url != indexMenuUrl } + http.requests.first { it.url == indexMenuUrl }
+        assertEquals(
+            listOf(
+                "https://sdp.lyu.edu.cn/enclient/api/users/client/auth/generateKey",
+                "https://sdp.lyu.edu.cn/enclient/api/users/auth/login",
+                ssoEntry, ssoEntry, casUrl, ticketUrl, indexMenuUrl,
+            ),
+            loginRequests.map { it.url },
+        )
+        assertEquals("GET", loginRequests[3].method)
+        assertEquals("POST", loginRequests[4].method)
+        assertEquals("GET", loginRequests[5].method)
+        assertTrue(loginRequests[3].headers["Cookie"].orEmpty().contains("GUESTSESSIONID=gs1"))
+
+        // 8) testLogin + syncTimetable + grades + exams 在同一会话缓存内只登录一次
+        assertEquals(1, http.requests.count { it.url.endsWith("/enclient/api/users/client/auth/generateKey") }, "同一轮刷新应只登录一次")
+        assertEquals(1, http.requests.count { it.url.endsWith("/enclient/api/users/auth/login") }, "同一轮刷新应只登录一次")
+    }
+
+    @Test
+    fun lyuAutoTermFallsBackToOtherCandidateSemesterWhenPrimaryEmpty() = runTest {
+        val pack = pack("lyu")
+        val urls = LyuTestUrls()
+        val (autoYear, autoTerm) = expectedAutoTerm()
+        val otherTerm = if (autoTerm == "3") "12" else "3"
+        val loginKey = "0123456789abcdef"
+        val casSalt = "SALT1234567890ab"
+        val casHtml = """<html><body><form><input type="hidden" id="execution" name="execution" value="e1s1" /><input type="hidden" id="pwdEncryptSalt" value="$casSalt" /></form></body></html>"""
+        // 页面默认选中的是另一个学期；自动模式仍先按日期推断，且候选来自 select#xqm 的全部有效选项
+        val indexHtml = """
+            <select id="xnm">
+              <option value="2024">2024-2025</option>
+              <option value="2025" selected="selected">2025-2026</option>
+            </select>
+            <select id="xqm">
+              <option value="">全部</option>
+              <option value="3">1</option>
+              <option value="12" selected="selected">2</option>
+            </select>
+        """.trimIndent()
+        val weekJson = """[{"zcmc":"第一周","zs":"1","rq":"2026-09-01/周一"}]"""
+        val kbFallback = """{"kbList":[{"kcmc":"离散数学","xm":"孙老师","cdmc":"C303","jcs":"1-2","xqj":"2","zcd":"1-2周"}]}"""
+        val timetableBodies = mutableListOf<String>()
+        val calendarBodies = mutableListOf<String>()
+        var loginCount = 0
+        val exHandler = lyuLoginExHandler(urls, loginKey, casHtml) { loginCount++ }
+        val http = FakeHttp({ r ->
+            when {
+                r.url.contains("xskbcx_cxXskbcxIndex.html") -> indexHtml
+                r.url.contains("xskbcxZccx_cxZcByXnxq.html") -> {
+                    calendarBodies += r.body.orEmpty()
+                    weekJson
+                }
+                r.url.contains("xskbcx_cxXsgrkb.html") -> {
+                    val body = r.body.orEmpty()
+                    timetableBodies += body
+                    val xqm = Regex("(^|&)xqm=([^&]*)").find(body)?.groupValues?.get(2).orEmpty()
+                    if (xqm == autoTerm) """{"kbList":[]}""" else kbFallback
+                }
+                else -> "404"
+            }
+        })
+        http.exHandler = exHandler
+        val creds = credentials(pack, mapOf(
+            "username" to "20250002",
+            "password" to "FallbackTest1!",
+            "baseUrl" to urls.baseUrl,
+            "xnm" to "",
+            "xqm" to "",
+            "weeks" to "2",
+        ))
+        val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("$autoYear-$otherTerm", result.term, "主学期空课表时应回退到 select#xqm 候选学期")
+        val course = courses.single()
+        assertEquals("离散数学", course.name)
+        assertEquals(2, course.dayOfWeek)
+        assertEquals(1, course.startSection)
+        assertEquals(2, course.endSection)
+        assertEquals(2, timetableBodies.size, "应先查自动推断学期，再查候选学期：$timetableBodies")
+        assertTrue(timetableBodies[0].contains("xnm=$autoYear") && timetableBodies[0].contains("xqm=$autoTerm"), timetableBodies[0])
+        assertTrue(timetableBodies[1].contains("xnm=$autoYear") && timetableBodies[1].contains("xqm=$otherTerm"), timetableBodies[1])
+        assertEquals(2, calendarBodies.size, "回退学期应重跑预请求（校历按候选学期重取）")
+        assertTrue(calendarBodies[1].contains("xnm=$autoYear") && calendarBodies[1].contains("xqm=$otherTerm"), calendarBodies[1])
+        assertEquals("2026-09-01", result.startDate)
+        assertEquals(1, loginCount, "同一次同步内的回退不重复登录")
+    }
+
+    @Test
+    fun lyuManualXnmXqmOverridesAutoInference() = runTest {
+        val pack = pack("lyu")
+        val urls = LyuTestUrls()
+        val loginKey = "0123456789abcdef"
+        val casSalt = "SALT1234567890ab"
+        val casHtml = """<html><body><form><input type="hidden" id="execution" name="execution" value="e1s1" /><input type="hidden" id="pwdEncryptSalt" value="$casSalt" /></form></body></html>"""
+        val indexHtml = """
+            <select id="xnm"><option value="2026" selected="selected">2026-2027</option></select>
+            <select id="xqm"><option value="3" selected="selected">1</option><option value="12">2</option></select>
+        """.trimIndent()
+        val weekJson = """[{"zcmc":"第一周","zs":"1","rq":"2020-09-01/周一"}]"""
+        val kbJson = """{"kbList":[{"kcmc":"大学物理","xm":"周老师","cdmc":"D404","jcs":"3-4","xqj":"3","zcd":"1-2周"}]}"""
+        val timetableBodies = mutableListOf<String>()
+        val exHandler = lyuLoginExHandler(urls, loginKey, casHtml)
+        val http = FakeHttp({ r ->
+            when {
+                r.url.contains("xskbcx_cxXskbcxIndex.html") -> indexHtml
+                r.url.contains("xskbcxZccx_cxZcByXnxq.html") -> weekJson
+                r.url.contains("xskbcx_cxXsgrkb.html") -> {
+                    timetableBodies += r.body.orEmpty()
+                    kbJson
+                }
+                else -> "404"
+            }
+        })
+        http.exHandler = exHandler
+        val creds = credentials(pack, mapOf(
+            "username" to "20250003",
+            "password" to "ManualTest1!",
+            "baseUrl" to urls.baseUrl,
+            "xnm" to "2020",
+            "xqm" to "12",
+            "weeks" to "2",
+        ))
+        val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("2020-12", result.term)
+        assertEquals("大学物理", courses.single().name)
+        assertEquals(1, timetableBodies.size)
+        assertTrue(timetableBodies[0].contains("xnm=2020") && timetableBodies[0].contains("xqm=12"), timetableBodies[0])
+        assertTrue(calendarBodiesMatch(http, "xnm=2020", "xqm=12"), "手动 xnm/xqm 应传给校历预请求")
+    }
+
+    private fun calendarBodiesMatch(http: FakeHttp, vararg parts: String): Boolean {
+        val body = http.requests.firstOrNull { it.url.contains("xskbcxZccx_cxZcByXnxq.html") }?.body.orEmpty()
+        return parts.all { body.contains(it) }
     }
 }

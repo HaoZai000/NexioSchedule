@@ -696,6 +696,8 @@ internal fun AppRoute.nativeDocumentTitle(): String? = when (this) {
     AppRoute.CourseTimeSettings -> ChromeStr.classTimeSettings()
     // 网页导入页与选择页同级：必须是原生文档（走 Compose 栈会被原生文档挡住）
     AppRoute.WebImport -> ChromeStr.webImport()
+    // 获取 Cookie 页自带顶栏与返回，走 Compose 栈即可
+    AppRoute.CampusCookieCapture -> null
     // AI 教务导入同样是原生文档页（内含 WKWebView）
     AppRoute.AiEduUrlEntry -> ChromeStr.aiEduImport()
     AppRoute.AiEduImport -> ChromeStr.aiEduImport()

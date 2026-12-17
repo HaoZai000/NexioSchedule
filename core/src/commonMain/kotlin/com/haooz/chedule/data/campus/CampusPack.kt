@@ -77,6 +77,13 @@ data class CampusRequestSpec(
     val charset: String = "",
     /** 为 true 时响应按原始字节返回（如验证码图片），不做文本解码。 */
     val binary: Boolean = false,
+    /**
+     * 为 true 时不交给平台自动跟随 3xx，由运行时逐跳跟随并吸收每一跳的 Set-Cookie
+     * （如 WebVPN SSO 链：丢弃中间跳 Cookie 会无限 302 自循环）。最多跟 12 跳。
+     */
+    val manualRedirect: Boolean = false,
+    /** 为 true 时非 2xx 响应不直接抛错，把响应体交给步骤的 check/message 判断（如 401 页面自带错误提示）。 */
+    val acceptHttpError: Boolean = false,
 )
 
 /**
@@ -107,6 +114,13 @@ data class CampusLoginSpec(
     /** 失败后是否不可重试（如密码错误、账号锁定），避免重复提交把账号锁死。 */
     val stop: CampusExpr? = null,
     val errorText: CampusLocalizedText? = null,
+    /** 登录成功后的内存会话缓存时长（分钟，默认 15，范围 1-120）；仅内存保存，不持久化。 */
+    val sessionTtlMinutes: Int = 15,
+    /**
+     * 会话失效判定表达式：在后续每次请求响应上求值（变量：`body` 为原始响应文本、`finalUrl`、`httpStatus`）。
+     * 为真时引擎清掉缓存会话并自动重新登录一次后重试。
+     */
+    val sessionExpired: CampusExpr? = null,
 )
 
 /** 课表行映射：每天桶里的一条记录（或平铺模式下的每一行）如何抽成统一字段。 */
@@ -122,6 +136,14 @@ data class CampusTimetableRowSpec(
     val day: CampusExpr? = null,
     /** 整学期单次返回模式必填：行内周次数组（如 `weekRanges(row['zcd'])`）。 */
     val weeks: CampusExpr? = null,
+)
+
+/** once 课表返回空结果时的通用回退：按候选变量组合（如其它候选学期）重试。 */
+data class CampusTimetableFallback(
+    /** 表达式：返回候选变量对象列表，如 `[{'xnm':'2026','xqm':'12'}]`；每项覆盖进环境后重跑预请求与课表请求。 */
+    val candidates: CampusExpr,
+    /** 最多尝试的候选数量（默认 4）。 */
+    val maxTries: Int = 4,
 )
 
 data class CampusTimetableSpec(
@@ -150,6 +172,8 @@ data class CampusTimetableSpec(
     /** 平铺模式：响应体 -> 行数组（行内自带星期），与 [days] 二选一 */
     val rows: CampusExpr?,
     val row: CampusTimetableRowSpec,
+    /** 可选：once 模式空结果时的候选回退（仅 once 模式支持）。 */
+    val fallback: CampusTimetableFallback? = null,
 ) : CampusCapabilitySpec {
     override val kind: String get() = CampusCapabilityKind.TIMETABLE
 }
@@ -159,6 +183,17 @@ data class CampusRecordColumn(
     val expr: CampusExpr,
     /** 可选语义键（如 time/location/seat/score/credits）：供应用把记录映射成日程或汇总，不参与展示文案。 */
     val key: String = "",
+)
+
+/**
+ * 记录类能力的通用分页：每页请求前把 `page`（从 1 开始）与 `pageSize` 写入表达式环境，
+ * 包内请求体可用 `str(page)` / `str(pageSize)` 引用；响应 `rows` 每页都会求值并合并。
+ */
+data class CampusRecordsPagination(
+    val size: Int = 100,
+    /** 表达式：在当前响应上求总条数（如 `int(pick(body, ['totalResult']))`）；省略时按「本页不足 size 即结束」判断。 */
+    val total: CampusExpr? = null,
+    val maxPages: Int = 20,
 )
 
 data class CampusRecordsSpec(
@@ -177,6 +212,8 @@ data class CampusRecordsSpec(
     val check: CampusExpr? = null,
     val message: CampusExpr? = null,
     val errorText: CampusLocalizedText? = null,
+    /** 可选：多页拉取（如成绩列表）。 */
+    val pagination: CampusRecordsPagination? = null,
 ) : CampusCapabilitySpec {
     override val kind: String get() = CampusCapabilityKind.RECORDS
 }
@@ -306,6 +343,8 @@ object CampusPackParser {
             message = obj.optString("message").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
             stop = obj.optString("stop").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
             errorText = obj.text("error"),
+            sessionTtlMinutes = obj.optInt("sessionTtlMinutes", 15).coerceIn(1, 120),
+            sessionExpired = obj.optString("sessionExpired").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
         )
     }
 
@@ -419,6 +458,16 @@ object CampusPackParser {
         val rowWeeks = row.optString("weeks").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
         require(!once || (rowsExpr != null && rowWeeks != null)) { "once 模式需要 rows 与 row.weeks" }
         val weekNumber = obj.optString("weekNumber").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
+        val fallbackExpr = obj.optJsonObject("fallback")?.optString("candidates")?.trim()?.takeIf { it.isNotEmpty() }
+        require(fallbackExpr == null || once) { "timetable.fallback 仅支持 once 模式" }
+        val fallback = obj.optJsonObject("fallback")?.let { fallbackObj ->
+            val candidatesText = fallbackObj.optString("candidates").trim()
+            require(candidatesText.isNotEmpty()) { "timetable.fallback 缺少 candidates" }
+            CampusTimetableFallback(
+                candidates = CampusExpr.parse(candidatesText),
+                maxTries = fallbackObj.optInt("maxTries", 4).coerceIn(1, 12),
+            )
+        }
         return CampusTimetableSpec(
             id = id, title = title, action = action,
             request = parseRequest(obj.optJsonObject("request") ?: error("timetable 缺少 request")),
@@ -444,6 +493,7 @@ object CampusPackParser {
                 day = rowDay,
                 weeks = rowWeeks,
             ),
+            fallback = fallback,
         )
     }
 
@@ -457,6 +507,14 @@ object CampusPackParser {
             CampusRecordColumn(column.text("label"), CampusExpr.parse(exprText), column.optString("key").trim())
         }.orEmpty()
         val rowTitleText = obj.optString("rowTitle").trim()
+        val pagination = obj.optJsonObject("pagination")?.let { pageObj ->
+            val totalText = pageObj.optString("total").trim()
+            CampusRecordsPagination(
+                size = pageObj.optInt("size", 100).coerceIn(1, 500),
+                total = totalText.takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
+                maxPages = pageObj.optInt("maxPages", 20).coerceIn(1, 100),
+            )
+        }
         return CampusRecordsSpec(
             id = id, title = title, action = obj.text("action") ?: title,
             request = parseRequest(obj.optJsonObject("request") ?: error("records 缺少 request")),
@@ -467,6 +525,7 @@ object CampusPackParser {
             check = obj.optString("check").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
             message = obj.optString("message").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) },
             errorText = obj.text("error"),
+            pagination = pagination,
         )
     }
 
@@ -483,6 +542,8 @@ object CampusPackParser {
             raw = obj.optBoolean("raw", false),
             charset = obj.optString("charset").trim(),
             binary = obj.optBoolean("binary", false),
+            manualRedirect = obj.optBoolean("manualRedirect", false),
+            acceptHttpError = obj.optBoolean("acceptHttpError", false),
         )
     }
 

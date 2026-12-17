@@ -11,6 +11,7 @@ import platform.Foundation.NSError
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLRequest
 import platform.Foundation.NSURLRequestReloadIgnoringLocalCacheData
 import platform.Foundation.NSURLResponse
 import platform.Foundation.NSURLSession
@@ -64,6 +65,15 @@ private class NsUrlSessionHttpService(private val timeouts: HttpTimeouts) : Http
         headers: Map<String, String>,
     ): HttpResult = execute(method, url, body, contentType, headers)
 
+    override suspend fun requestEx(
+        method: String,
+        url: String,
+        body: String?,
+        contentType: String?,
+        headers: Map<String, String>,
+        followRedirects: Boolean,
+    ): HttpResult = execute(method, url, body, contentType, headers, followRedirects = followRedirects)
+
     private suspend fun execute(
         method: String,
         url: String,
@@ -71,6 +81,7 @@ private class NsUrlSessionHttpService(private val timeouts: HttpTimeouts) : Http
         contentType: String?,
         headers: Map<String, String>,
         maxBytes: Long = -1,
+        followRedirects: Boolean = true,
     ): HttpResult {
         val nsUrl = NSURL.URLWithString(url)
             ?: throw Exception("无效的 URL：$url")
@@ -88,7 +99,7 @@ private class NsUrlSessionHttpService(private val timeouts: HttpTimeouts) : Http
         if (contentType != null) request.setValue(value = contentType, forHTTPHeaderField = "Content-Type")
         if (body != null) request.setHTTPBody(body.encodeToByteArray().toNSData())
 
-        val delegate = DataTaskDelegate(maxBytes = maxBytes, url = url)
+        val delegate = DataTaskDelegate(maxBytes = maxBytes, url = url, followRedirects = followRedirects)
         val session = NSURLSession.sessionWithConfiguration(
             configuration = config,
             delegate = delegate,
@@ -131,6 +142,7 @@ private class NsUrlSessionHttpService(private val timeouts: HttpTimeouts) : Http
 private class DataTaskDelegate(
     private val maxBytes: Long,
     private val url: String,
+    private val followRedirects: Boolean,
 ) : NSObject(), NSURLSessionDataDelegateProtocol {
 
     /** 请求结束的唯一收口。在 `task.resume()` 之前赋值，之后只读。 */
@@ -144,6 +156,28 @@ private class DataTaskDelegate(
     private var truncated = false
     private var cancelledByLimit = false
     private val setCookies = ArrayList<String>()
+    private var location = ""
+
+    /**
+     * 重定向拦截：followRedirects=false 时不交给系统继续跟，记下 Location 并让本次任务以 3xx 结束，
+     * 由上层（如功能包运行时）逐跳吸收 Set-Cookie 后再发下一跳。
+     */
+    override fun URLSession(
+        session: NSURLSession,
+        task: NSURLSessionTask,
+        willPerformHTTPRedirection: NSHTTPURLResponse,
+        newRequest: NSURLRequest,
+        completionHandler: (NSURLRequest?) -> Unit,
+    ) {
+        if (followRedirects) {
+            completionHandler(newRequest)
+        } else {
+            location = willPerformHTTPRedirection.allHeaderFields.entries
+                .firstOrNull { (k, _) -> k.toString().equals("Location", ignoreCase = true) }
+                ?.value?.toString().orEmpty()
+            completionHandler(null)
+        }
+    }
 
     override fun URLSession(
         session: NSURLSession,
@@ -206,11 +240,11 @@ private class DataTaskDelegate(
         val cont = continuation ?: return
         when {
             didCompleteWithError == null ->
-                cont.resume(HttpResult(statusCode, concatChunks(), truncated, setCookies.toList(), finalUrl))
+                cont.resume(HttpResult(statusCode, concatChunks(), truncated, setCookies.toList(), finalUrl, location))
 
             cancelledByLimit ->
                 // maxBytes 触发的中止按「截断」处理：调用方按失败对待（契约如此），不是异常
-                cont.resume(HttpResult(statusCode, concatChunks(), truncated = true, setCookies = setCookies.toList(), finalUrl = finalUrl))
+                cont.resume(HttpResult(statusCode, concatChunks(), truncated = true, setCookies = setCookies.toList(), finalUrl = finalUrl, location = location))
 
             else ->
                 // 网络异常/超时照常抛出、不吞（契约）；协程已取消时 resume 会被安全忽略（值丢弃）
