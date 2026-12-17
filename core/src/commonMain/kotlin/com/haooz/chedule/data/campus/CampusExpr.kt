@@ -551,7 +551,17 @@ internal object CampusBuiltins {
         "indexOf", "htmlGrid", "htmlGrids", "regexReplace", "urlEncode", "captcha", "toMap",
         "reverse", "base64Encode", "base64Decode", "hexEncode", "hexDecode",
         "aesCbcEncrypt", "aesCbcDecrypt", "rsaEncrypt", "randomString",
+        "sha1", "sha256", "aesEcbEncrypt", "aesEcbDecrypt",
+        "desEcbEncrypt", "desEcbDecrypt", "desCbcEncrypt", "desCbcDecrypt",
+        "tripleDesEcbEncrypt", "tripleDesEcbDecrypt", "tripleDesCbcEncrypt", "tripleDesCbcDecrypt",
     )
+
+    /** 加密内置函数统一把参数错误转成表达式异常，带上函数名。 */
+    private fun cryptoCall(name: String, block: () -> String): String = try {
+        block()
+    } catch (e: IllegalArgumentException) {
+        throw CampusEvalException("$name 失败：${e.message}")
+    }
 
     fun create(name: String, evaluator: CampusEvaluator): CampusCallable? {
         if (name !in names) return null
@@ -651,6 +661,64 @@ internal object CampusBuiltins {
                     throw CampusEvalException("rsaEncrypt 失败：${e.message}")
                 }
                 "randomString" -> randomString(toText(args.getOrNull(0)), toLong(args.getOrNull(1)).toInt())
+                "sha1" -> CampusCrypto.hexEncode(CampusCrypto.sha1(toText(args.getOrNull(0)).encodeToByteArray()))
+                "sha256" -> CampusCrypto.hexEncode(CampusCrypto.sha256(toText(args.getOrNull(0)).encodeToByteArray()))
+                "aesEcbEncrypt" -> cryptoCall("aesEcbEncrypt") {
+                    CampusCrypto.base64Encode(
+                        CampusCrypto.aesEcbEncrypt(toText(args.getOrNull(0)).encodeToByteArray(), toText(args.getOrNull(1)).encodeToByteArray()),
+                    )
+                }
+                "aesEcbDecrypt" -> cryptoCall("aesEcbDecrypt") {
+                    CampusCrypto.aesEcbDecrypt(CampusCrypto.base64Decode(toText(args.getOrNull(0))), toText(args.getOrNull(1)).encodeToByteArray()).decodeToString()
+                }
+                "desEcbEncrypt" -> cryptoCall("desEcbEncrypt") {
+                    CampusCrypto.base64Encode(
+                        CampusCrypto.desEcbEncrypt(toText(args.getOrNull(0)).encodeToByteArray(), toText(args.getOrNull(1)).encodeToByteArray()),
+                    )
+                }
+                "desEcbDecrypt" -> cryptoCall("desEcbDecrypt") {
+                    CampusCrypto.desEcbDecrypt(CampusCrypto.base64Decode(toText(args.getOrNull(0))), toText(args.getOrNull(1)).encodeToByteArray()).decodeToString()
+                }
+                "desCbcEncrypt" -> cryptoCall("desCbcEncrypt") {
+                    CampusCrypto.base64Encode(
+                        CampusCrypto.desCbcEncrypt(
+                            toText(args.getOrNull(0)).encodeToByteArray(),
+                            toText(args.getOrNull(1)).encodeToByteArray(),
+                            toText(args.getOrNull(2)).encodeToByteArray(),
+                        ),
+                    )
+                }
+                "desCbcDecrypt" -> cryptoCall("desCbcDecrypt") {
+                    CampusCrypto.desCbcDecrypt(
+                        CampusCrypto.base64Decode(toText(args.getOrNull(0))),
+                        toText(args.getOrNull(1)).encodeToByteArray(),
+                        toText(args.getOrNull(2)).encodeToByteArray(),
+                    ).decodeToString()
+                }
+                "tripleDesEcbEncrypt" -> cryptoCall("tripleDesEcbEncrypt") {
+                    CampusCrypto.base64Encode(
+                        CampusCrypto.tripleDesEcbEncrypt(toText(args.getOrNull(0)).encodeToByteArray(), toText(args.getOrNull(1)).encodeToByteArray()),
+                    )
+                }
+                "tripleDesEcbDecrypt" -> cryptoCall("tripleDesEcbDecrypt") {
+                    CampusCrypto.tripleDesEcbDecrypt(CampusCrypto.base64Decode(toText(args.getOrNull(0))), toText(args.getOrNull(1)).encodeToByteArray()).decodeToString()
+                }
+                "tripleDesCbcEncrypt" -> cryptoCall("tripleDesCbcEncrypt") {
+                    CampusCrypto.base64Encode(
+                        CampusCrypto.tripleDesCbcEncrypt(
+                            toText(args.getOrNull(0)).encodeToByteArray(),
+                            toText(args.getOrNull(1)).encodeToByteArray(),
+                            toText(args.getOrNull(2)).encodeToByteArray(),
+                        ),
+                    )
+                }
+                "tripleDesCbcDecrypt" -> cryptoCall("tripleDesCbcDecrypt") {
+                    CampusCrypto.tripleDesCbcDecrypt(
+                        CampusCrypto.base64Decode(toText(args.getOrNull(0))),
+                        toText(args.getOrNull(1)).encodeToByteArray(),
+                        toText(args.getOrNull(2)).encodeToByteArray(),
+                    ).decodeToString()
+                }
                 "captcha" -> {
                     val bytes = args.getOrNull(0) as? ByteArray
                     if (bytes == null) {

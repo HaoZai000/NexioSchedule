@@ -145,4 +145,69 @@ class CampusCryptoExprTest {
         val longPlain = "x".repeat(200)
         assertFailsWith<CampusEvalException> { eval("rsaEncrypt('$longPlain', '$testSpki')") }
     }
+
+    // ── SHA-1 / SHA-256（hashlib 已知答案向量）──
+
+    @Test
+    fun shaKnownAnswerVectors() {
+        assertEquals("a9993e364706816aba3e25717850c26c9cd0d89d", eval("sha1('abc')"))
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", eval("sha256('abc')"))
+        assertEquals("da39a3ee5e6b4b0d3255bfef95601890afd80709", eval("sha1('')"))
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", eval("sha256('')"))
+        val long = "The quick brown fox jumps over the lazy dog. 0123456789"
+        assertEquals("d0d5ad028867acbbc045a1ae9d89b95de538370d", eval("sha1('$long')"))
+        assertEquals("d855d0c9a3d559a7e9d91c56c02c4e28d18cde27b747648e3d6ddbeabbddfbc3", eval("sha256('$long')"))
+    }
+
+    // ── AES-ECB（openssl 已知答案向量，PKCS7）──
+
+    private fun b64(hex: String): String = CampusCrypto.base64Encode(CampusCrypto.hexDecode(hex))
+
+    @Test
+    fun aesEcbKnownAnswerAndRoundTrip() {
+        assertEquals(b64("e121ed131babada265208face7f286a1"), eval("aesEcbEncrypt('Passw0rd!test', '0123456789abcdef')"))
+        assertEquals(b64("71ec75557dadf44677149dc012112ec4"), eval("aesEcbEncrypt('Passw0rd!test', '0123456789abcdef0123456789abcdef')"))
+        // 明文恰为整块时应追加整块填充（16 → 32 字节）
+        val exact = eval("aesEcbEncrypt('0123456789abcdef', '0123456789abcdef')") as String
+        assertEquals(32, CampusCrypto.base64Decode(exact).size)
+        assertEquals(b64("72727e881edcfd0100a718687909b565377222e061a924c591cd9c27ea163ed4"), exact)
+        assertEquals("Passw0rd!test", eval("aesEcbDecrypt(aesEcbEncrypt('Passw0rd!test', '0123456789abcdef'), '0123456789abcdef')"))
+        assertEquals("0123456789abcdef", eval("aesEcbDecrypt('$exact', '0123456789abcdef')"))
+    }
+
+    // ── DES / 3DES（openssl 已知答案向量 + 教科书裸块向量）──
+
+    @Test
+    fun desKnownAnswerAndRoundTrip() {
+        // 教科书向量：key=133457799BBCDFF1，明文块 0123456789ABCDEF → 85E813540F0AB405（首块不受填充影响）
+        val raw = CampusCrypto.desEcbEncrypt(CampusCrypto.hexDecode("0123456789abcdef"), CampusCrypto.hexDecode("133457799bbcdff1"))
+        assertEquals("85e813540f0ab405", CampusCrypto.hexEncode(raw.copyOfRange(0, 8)))
+        assertEquals(b64("ca66fcbff4b4911279a40bf50fffb7d4"), eval("desEcbEncrypt('Passw0rd!test', 'abcdefgh')"))
+        assertEquals(b64("2f63f956c2450c43871253c34a7e1d58"), eval("desCbcEncrypt('Passw0rd!test', 'abcdefgh', '12345678')"))
+        assertEquals("Passw0rd!test", eval("desEcbDecrypt(desEcbEncrypt('Passw0rd!test', 'abcdefgh'), 'abcdefgh')"))
+        assertEquals("Passw0rd!test", eval("desCbcDecrypt(desCbcEncrypt('Passw0rd!test', 'abcdefgh', '12345678'), 'abcdefgh', '12345678')"))
+    }
+
+    @Test
+    fun tripleDesKnownAnswerAndRoundTrip() {
+        val key24 = "abcdefgh12345678ABCDEFGH"
+        assertEquals(b64("3d40945d32a98577a80354687d73934f"), eval("tripleDesEcbEncrypt('Passw0rd!test', '$key24')"))
+        assertEquals(b64("5b75d7a6e2ffe3ca366b11a2bb2cb290"), eval("tripleDesCbcEncrypt('Passw0rd!test', '$key24', '12345678')"))
+        // 16 字节双密钥（K1K2K1）
+        assertEquals(b64("4026b9d354b3999bf0882ed7d6ff56fd"), eval("tripleDesEcbEncrypt('Passw0rd!test', 'abcdefgh12345678')"))
+        assertEquals("Passw0rd!test", eval("tripleDesEcbDecrypt(tripleDesEcbEncrypt('Passw0rd!test', '$key24'), '$key24')"))
+        assertEquals("Passw0rd!test", eval("tripleDesCbcDecrypt(tripleDesCbcEncrypt('Passw0rd!test', '$key24', '12345678'), '$key24', '12345678')"))
+        assertEquals("Passw0rd!test", eval("tripleDesEcbDecrypt(tripleDesEcbEncrypt('Passw0rd!test', 'abcdefgh12345678'), 'abcdefgh12345678')"))
+    }
+
+    @Test
+    fun newCryptoBuiltinsRejectBadInputs() {
+        assertFailsWith<CampusEvalException> { eval("desEcbEncrypt('x', 'short')") }
+        assertFailsWith<CampusEvalException> { eval("tripleDesEcbEncrypt('x', 'abcdefgh')") }
+        assertFailsWith<CampusEvalException> { eval("desCbcEncrypt('x', 'abcdefgh', '123')") }
+        assertFailsWith<CampusEvalException> { eval("aesEcbDecrypt('not-base64!!', '0123456789abcdef')") }
+        // 错误密钥解密应报填充无效，而不是返回乱码
+        assertFailsWith<CampusEvalException> { eval("desEcbDecrypt(desEcbEncrypt('Passw0rd!test', 'abcdefgh'), 'abcdefgh'.reverse())") }
+        assertFailsWith<CampusEvalException> { eval("aesEcbDecrypt(aesEcbEncrypt('Passw0rd!test', '0123456789abcdef'), 'fedcba9876543210')") }
+    }
 }
