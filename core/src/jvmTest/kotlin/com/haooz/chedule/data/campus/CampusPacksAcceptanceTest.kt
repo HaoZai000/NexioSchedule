@@ -1419,4 +1419,278 @@ class CampusPacksAcceptanceTest {
         assertEquals((1..18).toList(), courses.single().selectedWeeks)
         assertTrue(calendarBodiesMatch(http, "xnm=$autoYear", "xqm=$autoTerm"), "校历预请求应使用自动推断的学年学期")
     }
+
+    // ── HAUST（树维 EAMS + aTrust WebVPN + CAS RSA）──
+
+    private class HaustTestUrls {
+        val eams = "https://jwgl-haust-edu-cn-s.haust.edu.cn/eams"
+        val casLogin = "https://cas.haust.edu.cn/cas/login?service=https%3A%2F%2Fvpn.haust.edu.cn%3A443%2Fpassport%2Fv1%2Fauth%2Fcas%3FsfDomain%3Dxkp"
+        val publicKey = "https://cas.haust.edu.cn/cas/jwt/publicKey"
+        val shortcut = "https://vpn.haust.edu.cn/portal/shortcut.html?source=auth_cas"
+        val reportEnv = "https://vpn.haust.edu.cn/controller/v1/public/reportEnv?clientType=SDPBrowserClient&platform=Mac&lang=zh-CN"
+        val authCheck = "https://vpn.haust.edu.cn/passport/v1/auth/authCheck?clientType=SDPBrowserClient&platform=Mac&lang=zh-CN"
+        val casEams = "https://cas.haust.edu.cn/cas/login?service=https%3A%2F%2Fjwgl-haust-edu-cn-s.haust.edu.cn%2Feams%2Fsso%2Flogin.action"
+        val ssoTicket = "$eams/sso/login.action?targetUrl=%2FhomeExt.action&ticket=ST-haust-1"
+        val home = "$eams/homeExt.action"
+    }
+
+    /** CAS 登录表单校验：execution/fp 来自同次登录页，RSA 密文可用测试私钥还原（含末尾标点）。 */
+    private fun haustAssertCasPost(r: Req, username: String, password: String) {
+        val body = java.net.URLDecoder.decode(r.body.orEmpty(), "UTF-8")
+        assertTrue(body.contains("username=$username"), body)
+        assertTrue(body.contains("execution=e1") && body.contains("fpVisitorId=fp1"), "execution/fp 必须取自同次登录页：$body")
+        assertTrue(body.contains("_eventId=submit") && body.contains("captcha="), body)
+        val cipherB64 = Regex("password=__RSA__([^&]+)").find(body)?.groupValues?.get(1).orEmpty()
+        assertTrue(cipherB64.isNotEmpty(), "缺少 __RSA__ 前缀密文：$body")
+        val emTail = CampusCrypto.rsaRawModPow(
+            CampusCrypto.base64Decode(cipherB64),
+            CampusCrypto.hexDecode(xuptTestModulusHex),
+            CampusCrypto.hexDecode(xuptTestPrivateExponentHex),
+        )
+        val em = byteArrayOf(0) + emTail
+        assertEquals(2, em[1].toInt(), "PKCS#1 v1.5 块类型应为 02")
+        var sep = -1
+        for (i in 2 until em.size) {
+            if (em[i].toInt() == 0) { sep = i; break }
+        }
+        assertTrue(sep >= 10, "PS 至少 8 字节")
+        assertEquals(password, em.copyOfRange(sep + 1, em.size).decodeToString(), "RSA 密文应还原出原始密码（含末尾标点）")
+    }
+
+    /**
+     * HAUST 全链路 fake：CAS 登录页/公钥 → RSA 登录 302 shortcut（种 TGC）→ reportEnv/authCheck →
+     * loginExt 302 CAS（凭 TGC 免登）→ sso 带 ticket 302 homeExt（种 JSESSIONID）。
+     * 课表/校历按学期 id 分支，供空课表回退用例复用。
+     */
+    private fun haustHttp(
+        urls: HaustTestUrls,
+        username: String,
+        password: String,
+        timetableBySemester: Map<String, String>,
+        calendarBySemester: Map<String, String>,
+        gradesHtml: String = "",
+        examsHtml: String = "",
+    ): FakeHttp {
+        val loginHtml = """<html><body><form id="fm1"><input type="hidden" name="execution" value="e1"/><input type="hidden" name="fpVisitorId" value="fp1"/></form></body></html>"""
+        val pem = "-----BEGIN PUBLIC KEY-----\n$xuptTestSpki\n-----END PUBLIC KEY-----"
+        val homeHtml = """<html><body><div id="homeExt">首页</div><a href="logoutExt.action">退出</a><a href="loginExt.action">重新登录</a></body></html>"""
+        val semestersJs = """var semesters = {180:{id:180,schoolYear:"2025-2026",name:"1"},200:{id:200,schoolYear:"2025-2026",name:"2"},220:{id:220,schoolYear:"2026-2027",name:"1"},240:{id:240,schoolYear:"2026-2027",name:"2"}};"""
+        val idsPage = """<html><script>bg.form.addInput(form, "ids", "546715");</script></html>"""
+        var doLoginDone = false
+        val http = FakeHttp({ r ->
+            val cookie = r.headers["Cookie"].orEmpty()
+            when {
+                r.url == urls.casLogin && r.method == "GET" -> loginHtml
+                r.url == urls.publicKey -> pem
+                r.url == urls.reportEnv -> {
+                    val body = r.body.orEmpty()
+                    assertTrue(body.contains("\"env\":{\"endpoint\":{\"device_id\":"), "reportEnv 应为嵌套 JSON（bodyJson）：$body")
+                    assertTrue(body.contains("\"device\":{\"type\":\"browser\"}"), body)
+                    val ids = Regex("\"(?:deviceId|device_id)\":\"([0-9a-f]{64})\"").findAll(body).map { it.groupValues[1] }.toList()
+                    assertEquals(2, ids.size, "deviceId/device_id 应为同一个 64 位 hex：$body")
+                    assertEquals(ids[0], ids[1])
+                    """{"code":0,"message":"OK","data":null}"""
+                }
+                r.url == urls.authCheck -> {
+                    assertTrue(cookie.contains("TGC=t1"), "authCheck 需带 CAS 种下的 TGC：$cookie")
+                    """{"code":0,"message":"成功","data":{"sidTicket":"s1"}}"""
+                }
+                r.url == "${urls.eams}/dataQuery.action" && r.body.orEmpty().contains("dataType=semesterCalendar") -> semestersJs
+                r.url == "${urls.eams}/dataQuery.action" && r.body.orEmpty().contains("dataType=projectId") -> "42"
+                r.url == "${urls.eams}/courseTableForStd.action" -> {
+                    assertTrue(cookie.contains("JSESSIONID=h1"), "教务请求应复用登录会话 Cookie：$cookie")
+                    idsPage
+                }
+                r.url.startsWith("${urls.eams}/base/calendar-info.action") -> {
+                    val sid = Regex("semesterId=(\\d+)").find(r.url)?.groupValues?.get(1).orEmpty()
+                    calendarBySemester[sid] ?: "404"
+                }
+                r.url == "${urls.eams}/courseTableForStd!courseTable.action" -> {
+                    val body = r.body.orEmpty()
+                    assertTrue(cookie.contains("JSESSIONID=h1"), "课表请求应复用登录会话 Cookie：$cookie")
+                    assertTrue(body.contains("setting.kind=std") && body.contains("ids=546715"), body)
+                    val sid = Regex("semester\\.id=(\\d+)").find(body)?.groupValues?.get(1).orEmpty()
+                    timetableBySemester[sid] ?: "404"
+                }
+                r.url == "${urls.eams}/teach/grade/course/person!historyCourseGrade.action" -> {
+                    assertTrue(cookie.contains("JSESSIONID=h1"), "成绩请求应复用登录会话 Cookie：$cookie")
+                    assertTrue(r.body.orEmpty().contains("projectType=MAJOR"), r.body.orEmpty())
+                    gradesHtml.ifEmpty { "404" }
+                }
+                r.url.startsWith("${urls.eams}/stdExamTable!print.action") -> {
+                    assertTrue(cookie.contains("JSESSIONID=h1"), "考试请求应复用登录会话 Cookie：$cookie")
+                    assertTrue(r.url.contains("semester.id=220") && r.url.contains("project.id=42"), "考试应按学期+项目查询：${r.url}")
+                    examsHtml.ifEmpty { "404" }
+                }
+                else -> "404"
+            }
+        })
+        http.exHandler = { r ->
+            val cookie = r.headers["Cookie"].orEmpty()
+            when {
+                r.url == urls.casLogin && r.method == "POST" -> {
+                    haustAssertCasPost(r, username, password)
+                    doLoginDone = true
+                    HttpResult(302, ByteArray(0), setCookies = listOf("TGC=t1; Path=/cas"), finalUrl = r.url, location = urls.shortcut)
+                }
+                r.url == urls.shortcut ->
+                    HttpResult(200, "<html><script src='shortcut_main.js'></script></html>".encodeToByteArray(), finalUrl = r.url)
+                r.url == "${urls.eams}/loginExt.action" ->
+                    HttpResult(302, ByteArray(0), finalUrl = r.url, location = urls.casEams)
+                r.url == urls.casEams -> {
+                    assertTrue(cookie.contains("TGC=t1"), "CAS 免登回跳需带 TGC：$cookie")
+                    if (doLoginDone) HttpResult(302, ByteArray(0), finalUrl = r.url, location = urls.ssoTicket)
+                    else HttpResult(200, loginHtml.encodeToByteArray(), finalUrl = r.url)
+                }
+                r.url == urls.ssoTicket ->
+                    HttpResult(302, ByteArray(0), setCookies = listOf("JSESSIONID=h1; Path=/eams"), finalUrl = r.url, location = urls.home)
+                r.url == urls.home ->
+                    HttpResult(200, homeHtml.encodeToByteArray(), finalUrl = r.url)
+                r.url == "${urls.eams}/sso/login.action" -> {
+                    assertTrue(cookie.contains("JSESSIONID=h1"), "sso 复查需带教务会话：$cookie")
+                    HttpResult(302, ByteArray(0), finalUrl = r.url, location = urls.home)
+                }
+                else -> null
+            }
+        }
+        return http
+    }
+
+    private val haustSemester220Timetable = """
+        var unitCount = 14;
+        table0.marshalTable(1,1,20);
+        var teachers = [];
+        var actTeachers = [{name:"王平"}];
+        index = 4*unitCount+6;
+        index += 2;
+        table0.activities[index] = new TaskActivity(actTeacherName.join(","),"38483(rjxy_5112042.012)","算法设计与分析<sup style='color:#333fff;'>（双语）</sup>(rjxy_5112042.012)","王平","开元公教4-306多媒体","11111111111111110000","7","8");
+        var teachers = [];
+        var actTeachers = [{name:"和凌云"}];
+        index = 2*unitCount+2;
+        table0.activities[index] = new TaskActivity(actTeacherName.join(","),"10120(rjxy_1012049.012)","线性代数B(rjxy_1012049.012)","和凌云","","01010101010100000000","3","4");
+        var teachers = [];
+        var actTeachers = [{name:"和凌云"}];
+        index = 2*unitCount+4;
+        table0.activities[index] = new TaskActivity(actTeacherName.join(","),"10120(rjxy_1012049.012)","线性代数B(rjxy_1012049.012)","和凌云","","01010101010100000000","5","6");
+        var teachers = [];
+        var actTeachers = [{name:"坏课程"}];
+        index = 0*unitCount+0;
+        table0.activities[index] = new TaskActivity(actTeacherName.join(","),"00000(BAD001)","无效课程(BAD001)","坏课程","X101","00000000000000000000","1","2");
+    """.trimIndent()
+
+    @Test
+    fun haustLogsInViaWebVpnAndSyncsTimetableGradesExams() = runTest {
+        val pack = pack("haust")
+        val urls = HaustTestUrls()
+        val username = "20260001"
+        val password = "HaustTest#2026."
+        val gradesHtml = """
+            <div class="grid"><table id="grid1" class="gridtable">
+            <thead class="gridhead"><tr><th>学年学期</th><th>课程代码</th><th>课程名称</th><th>课程类别</th><th>学分</th><th>过程性成绩</th><th>结果性成绩</th><th>最终</th><th>绩点</th><th>学分绩点</th></tr></thead>
+            <tbody>
+            <tr><td>2025-2026 1</td><td>rjxy_5112042</td><td>算法设计与分析</td><td>基础教育课程平台</td><td>2.5</td><td>90</td><td>85</td><td>88</td><td>3.8</td><td>9.5</td></tr>
+            <tr><td>2025-2026 1</td><td>rjxy_1012049</td><td>线性代数B</td><td>基础教育课程平台</td><td>2.5</td><td>92</td><td>88</td><td>90</td><td>4.0</td><td>10.0</td></tr>
+            <tr><td></td><td></td><td>合计</td><td></td><td>5</td><td></td><td></td><td></td><td></td><td>19.5</td></tr>
+            </tbody></table></div>
+            <table id="other" class="gridtable"><tr><th>统计时间</th><td>2026-12-17</td></tr></table>
+        """.trimIndent()
+        val examsHtml = """
+            <table align="center"><tr><td>姓名:测试</td><td>学号:20260001</td></tr></table>
+            <table class="tableStyle" align="center">
+            <tr><td class="tableStyleTd">课程序号</td><td class="tableStyleTd">课程名称</td><td class="tableStyleTd">考试类别</td><td class="tableStyleTd">考试日期</td><td class="tableStyleTd">考试地点</td><td class="tableStyleTd">考场座位号</td></tr>
+            <tr><td class="tableStyleTd">rjxy_5112042.012</td><td class="tableStyleTd">算法设计与分析</td><td class="tableStyleTd">期末考试</td><td class="tableStyleTd">2027-01-05 08:00</td><td class="tableStyleTd">开元公教4-306</td><td class="tableStyleTd">12</td></tr>
+            <tr><td class="tableStyleTd">rjxy_2611001.008</td><td class="tableStyleTd">马克思主义基本原理</td><td class="tableStyleTd">期末考试</td><td class="tableStyleTd"><font color="BBC4C3">时间未安排</font></td><td class="tableStyleTd"><font color="BBC4C3">地点未安排</font></td><td class="tableStyleTd"><font color="BBC4C3">地点未安排</font></td></tr>
+            </table>
+        """.trimIndent()
+        val http = haustHttp(
+            urls, username, password,
+            timetableBySemester = mapOf("220" to haustSemester220Timetable),
+            calendarBySemester = mapOf("220" to "Aug 31, 2026~Jan 17, 2027 (20)"),
+            gradesHtml = gradesHtml,
+            examsHtml = examsHtml,
+        )
+        val creds = credentials(pack, mapOf("username" to username, "password" to password))
+        val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
+
+        // 1) 7 步登录链：CAS RSA → WebVPN reportEnv/authCheck → EAMS SSO
+        runtime.testLogin(pack, creds)
+
+        // 2) 课表：学期/校历/位图周次/sup 标签/空教室/相邻合并/坏行过滤
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("2026-2027-1", result.term)
+        assertEquals(20, result.totalWeeks)
+        assertEquals("2026-08-31", result.startDate)
+        assertEquals(2, courses.size, "courses=$courses")
+        val algo = courses.single { it.name.startsWith("算法设计与分析") }
+        assertEquals("算法设计与分析（双语）", algo.name, "sup 标签应被剥离且课程名后缀 (code) 应去除")
+        assertEquals(5, algo.dayOfWeek, "index=4*unitCount 应为周五，index+=2 干扰项不应计入")
+        assertEquals(7, algo.startSection)
+        assertEquals(8, algo.endSection)
+        assertEquals((1..16).toList(), algo.selectedWeeks, "位图前 16 位为 1 → 1-16 周")
+        assertEquals("王平", algo.teacher)
+        assertEquals("开元公教4-306多媒体", algo.classroom)
+        val math = courses.single { it.name == "线性代数B" }
+        assertEquals(3, math.dayOfWeek)
+        assertEquals(3, math.startSection)
+        assertEquals(6, math.endSection, "3-4 与 5-6 相邻应合并为 3-6")
+        assertEquals(listOf(2, 4, 6, 8, 10, 12), math.selectedWeeks, "隔周位图")
+        assertEquals("", math.classroom, "空教室应保留为空")
+
+        // 3) 成绩：动态列定位 + 合计行过滤 + 干扰表排除
+        val grades = runtime.loadRecords(pack, pack.recordsCapabilities().first { it.id == "grades" }, creds)
+        assertEquals(2, grades.size, "grades=$grades")
+        assertEquals("算法设计与分析", grades[0].title)
+        assertEquals("88", grades[0].fields["score"])
+        assertEquals("90 / 85 / 9.5", grades[0].fields["note"])
+        assertEquals("2025-2026 1", grades[0].fields["term"])
+
+        // 4) 考试：准考证表（含未排考占位），按学期+项目查询
+        val exams = runtime.loadRecords(pack, pack.recordsCapabilities().first { it.id == "exams" }, creds)
+        assertEquals(2, exams.size, "exams=$exams")
+        assertEquals("算法设计与分析", exams[0].title)
+        assertEquals("2027-01-05 08:00", exams[0].fields["time"])
+        assertEquals("开元公教4-306", exams[0].fields["location"])
+        assertEquals("12", exams[0].fields["seat"])
+        assertEquals("期末考试", exams[0].fields["examType"])
+        assertEquals("马克思主义基本原理", exams[1].title)
+        assertEquals("考试时间地点尚未安排", exams[1].fields["note"])
+        assertTrue(!exams[1].fields.containsKey("time"), "未排考不应输出时间字段：${exams[1].fields}")
+
+        // 5) 会话复用：全程只登录一次
+        assertEquals(1, http.requests.count { it.method == "POST" && it.url == urls.casLogin }, "会话缓存应避免重复登录")
+    }
+
+    @Test
+    fun haustEmptyTimetableFallsBackToCandidateSemester() = runTest {
+        val pack = pack("haust")
+        val urls = HaustTestUrls()
+        val emptyBody = "var unitCount = 14;\ntable0.marshalTable(1,1,20);\nvar teachers = [];"
+        val sem200Body = """
+            var unitCount = 14;
+            table0.marshalTable(1,1,19);
+            var teachers = [];
+            var actTeachers = [{name:"张老师"}];
+            index = 0*unitCount+0;
+            table0.activities[index] = new TaskActivity(actTeacherName.join(","),"20001(MATH201)","高等数学(MATH201)","张老师","A101","11111111111111111110","1","2");
+        """.trimIndent()
+        val http = haustHttp(
+            urls, "20260002", "HaustFallback#1",
+            timetableBySemester = mapOf("220" to emptyBody, "240" to emptyBody, "200" to sem200Body),
+            calendarBySemester = mapOf(
+                "220" to "Aug 31, 2026~Jan 17, 2027 (20)",
+                "240" to "Mar 1, 2027~Jul 11, 2027 (20)",
+                "200" to "Feb 23, 2026~Jul 5, 2026 (19)",
+            ),
+        )
+        val creds = credentials(pack, mapOf("username" to "20260002", "password" to "HaustFallback#1"))
+        val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("2025-2026-2", result.term, "当前学期空课表应回退到上年第 2 学期（候选顺序：同年2→上年2）")
+        assertEquals(19, result.totalWeeks)
+        assertEquals("2026-02-23", result.startDate)
+        assertEquals((1..19).toList(), courses.single().selectedWeeks)
+        val semesterPosts = http.requests.count { it.url.endsWith("/dataQuery.action") && it.body.orEmpty().contains("dataType=semesterCalendar") }
+        assertTrue(semesterPosts >= 3, "回退应重跑 prepare（初始+候选240+候选200）：$semesterPosts")
+        assertEquals(1, http.requests.count { it.method == "POST" && it.url == urls.casLogin }, "回退不应重新登录")
+    }
 }
