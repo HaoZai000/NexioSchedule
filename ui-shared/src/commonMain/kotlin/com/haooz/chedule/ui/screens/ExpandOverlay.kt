@@ -126,6 +126,7 @@ import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.icon.extended.More
 import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_OPEN_TRANS_MILLIS
 import com.haooz.nexioui.motion.OobeFifthpowerOutEasing
@@ -547,6 +548,7 @@ internal fun CourseExpandOverlay(
         )
     }
 
+    val dimDark = NexioTheme.isDark
     // 录制层在下，按钮最上层始终可点
     Box(
         modifier = Modifier
@@ -563,7 +565,7 @@ internal fun CourseExpandOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        drawRect(dimColor.copy(alpha = backdropProgress * 0.5f))
+                        drawRect(dimColor.copy(alpha = backdropProgress * if (dimDark) 0.5f else 0.32f))
                     },
             )
 

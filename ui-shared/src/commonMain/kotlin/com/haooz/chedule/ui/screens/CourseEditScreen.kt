@@ -76,6 +76,7 @@ import com.haooz.chedule.ui.utils.NativeDocumentEditorEffect
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.nexioui.motion.MorphTransition
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
@@ -374,7 +375,7 @@ fun CourseEditScreen(
             // 收起途中点源卡片可触控区域：退出倒着走回全屏；点区外交给宿主尝试点开下层卡片
             .morphReopenOnCardTap(morph, onMiss = onExitTapOutsideCard)
             .drawBehind {
-                val alpha = morph.state.value.bgAlpha
+                val alpha = morph.state.value.bgAlpha.morphDimAlpha(isDark)
                 drawRect(
                     if (isDark) ComposeColor(0xFF2C2C2C).copy(alpha = alpha)
                     else ComposeColor.Black.copy(alpha = alpha)

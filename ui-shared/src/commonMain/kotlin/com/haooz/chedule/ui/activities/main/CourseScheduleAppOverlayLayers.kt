@@ -94,6 +94,7 @@ import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
@@ -1634,7 +1635,7 @@ private fun SettingsMorphOverlay(
             .drawBehind {
                 drawRect(
                     if (isDark) Color(0xFF2C2C2C).copy(alpha = morph.state.value.bgAlpha)
-                    else Color.Black.copy(alpha = morph.state.value.bgAlpha),
+                    else Color.Black.copy(alpha = morph.state.value.bgAlpha.morphDimAlpha(false)),
                 )
             }
             .blockTouchPassThrough(),

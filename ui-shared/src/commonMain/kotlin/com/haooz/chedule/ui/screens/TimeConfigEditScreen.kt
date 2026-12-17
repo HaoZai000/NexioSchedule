@@ -73,6 +73,7 @@ import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
@@ -547,7 +548,7 @@ fun TimeConfigEditScreen(
             // 收起途中点源卡片可触控区域：退出倒着走回全屏
             .morphReopenOnCardTap(morph)
             .drawBehind {
-                val alpha = morph.state.value.bgAlpha
+                val alpha = morph.state.value.bgAlpha.morphDimAlpha(isDark)
                 drawRect(
                     if (isDark) ComposeColor(0xFF2C2C2C).copy(alpha = alpha)
                     else ComposeColor.Black.copy(alpha = alpha)

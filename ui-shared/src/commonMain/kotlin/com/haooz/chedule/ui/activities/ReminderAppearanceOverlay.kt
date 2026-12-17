@@ -76,6 +76,8 @@ import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
+import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.arrowpreference.ArrowPreference
@@ -365,7 +367,8 @@ private fun MorphingPanel(
     }
 
     // 压暗色值与其它形变页一致：深色用 0xFF2C2C2C。
-    val dimColor = if (isAppDarkTheme()) Color(0xFF2C2C2C) else Color.Black
+    val dimDark = isAppDarkTheme()
+    val dimColor = if (dimDark) Color(0xFF2C2C2C) else Color.Black
     // 面板底色与 bottomsheet 一致：莫奈取 surfaceContainer，否则沿用硬编码。
     val panelColor = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainer
     else if (isAppDarkTheme()) Color(0xFF1E1E1E) else Color(0xFFF2F2F2)
@@ -373,7 +376,7 @@ private fun MorphingPanel(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                val alpha = morph.state.value.bgAlpha
+                val alpha = morph.state.value.bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD)
                 if (alpha > 0.001f) drawRect(dimColor.copy(alpha = alpha))
             }
             .pointerInput(Unit) { detectTapGestures { host.close() } },

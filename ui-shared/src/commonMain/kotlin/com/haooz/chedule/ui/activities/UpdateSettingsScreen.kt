@@ -132,6 +132,7 @@ import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.nexioui.motion.ArcBendAxis
 import com.haooz.nexioui.motion.ArcBendShape
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT
 import com.haooz.nexioui.motion.arcBend
 import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.nexioui.scaffold.Scaffold
@@ -1105,7 +1106,9 @@ internal fun UpdateChangelogMorphLayer(
     val maxCurvePx = with(densityScope) { HeroChangelogBackCurveDp.dp.toPx() }
     val frontCardGone by remember { derivedStateOf { flip() >= 0.5f } }
     // 与其它形变页一致：深色用 0xFF2C2C2C。
-    val dimColor = if (isAppDarkTheme()) ComposeColor(0xFF2C2C2C) else ComposeColor.Black
+    val dimDark = isAppDarkTheme()
+    val dimColor = if (dimDark) ComposeColor(0xFF2C2C2C) else ComposeColor.Black
+    val dimMax = if (dimDark) MORPH_BACKGROUND_DIM else MORPH_BACKGROUND_DIM_LIGHT
     var originInRoot by remember { mutableStateOf<Offset?>(null) }
 
 
@@ -1131,7 +1134,7 @@ internal fun UpdateChangelogMorphLayer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (flip() * MORPH_BACKGROUND_DIM).coerceIn(0f, MORPH_BACKGROUND_DIM) }
+                .graphicsLayer { alpha = (flip() * dimMax).coerceIn(0f, dimMax) }
                 .background(dimColor)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },

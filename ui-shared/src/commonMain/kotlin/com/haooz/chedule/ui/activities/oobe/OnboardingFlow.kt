@@ -47,6 +47,8 @@ import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.nexioui.motion.LocalMorphSourceExclusions
+import com.haooz.nexioui.motion.morphDimAlpha
+import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.nexioui.motion.rememberMorphSourceExclusions
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
@@ -401,6 +403,7 @@ private fun OobeSetupMorphLayer(
     // 卸载时一定要复位，否则返回语言页后下层还是停绘状态
     DisposableEffect(Unit) { onDispose { onSettled(false) } }
 
+    val dimDark = isAppDarkTheme()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -418,7 +421,7 @@ private fun OobeSetupMorphLayer(
                 // 压暗随进度单调加深；铺满那一帧直接不画（页面已不透明盖住全屏）
                 val s = morph.state.value
                 if (s.progress < 1f && s.bgAlpha > 0.001f) {
-                    drawRect(Color.Black.copy(alpha = s.bgAlpha))
+                    drawRect(Color.Black.copy(alpha = s.bgAlpha.morphDimAlpha(dimDark)))
                 }
             },
     ) {

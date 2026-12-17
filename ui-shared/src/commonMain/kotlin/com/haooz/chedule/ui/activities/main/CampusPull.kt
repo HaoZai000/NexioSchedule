@@ -68,9 +68,11 @@ import com.haooz.chedule.ui.theme.AppThemeColors
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.consumeAllTouches
+import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.nexioui.theme.NexioDarkColorScheme
+import com.haooz.nexioui.theme.NexioLightColorScheme
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import com.haooz.nexioui.window.addScreenCornerRect
@@ -275,12 +277,26 @@ internal val CampusColors = AppThemeColors(
     isDark = true,
     isDynamicColor = false,
     colorScheme = NexioDarkColorScheme.copy(
-        surface = Color(0xFF23272C),
-        surfaceContainer = Color(0xFF3D444C),
-        onSurfaceVariantSummary = Color(0xFFCBD1D8),
-        primary = Color(0xFFB2D1EF),
+        surface = Color(0xFF1E1E1E),
+        surfaceContainer = Color(0xFF404040),
     ),
 )
+
+internal val CampusLightColors = AppThemeColors(
+    isDark = false,
+    isDynamicColor = false,
+    colorScheme = NexioLightColorScheme.copy(
+        surface = Color(0xFFEAEAEA),
+        surfaceContainer = Color(0xFFF8F8F8),
+    ),
+)
+
+/** 校园首页深浅色跟随应用主题解析。 */
+@Composable
+internal fun rememberCampusColors(): AppThemeColors {
+    val dark = isAppDarkTheme()
+    return remember(dark) { if (dark) CampusColors else CampusLightColors }
+}
 
 @Composable
 internal fun CampusPullLayer(
@@ -300,21 +316,23 @@ internal fun CampusReveal(pull: CampusPullState, content: @Composable () -> Unit
     // 到位开放交互不重启协程，否则入场弹簧刚越过 1 就会被取消。
     LaunchedEffect(if (interactive) CampusPhase.Entering else pull.phase) { pull.settle() }
     val layer = if (interactive) Modifier.blockTouchPassThrough() else Modifier.zIndex(-1f).clearAndSetSemantics {}
+    val surface = rememberCampusColors().colorScheme.surface
     Box(Modifier.fillMaxSize().then(layer).drawWithContent {
         // 首页整页向上过冲时，露出的下沿由外壳底色承接，不再绘制校园页。
         if (pull.fraction > 0f) drawContent()
-    }.background(CampusColors.colorScheme.surface)) {
+    }.background(surface)) {
         content()
-        if (!pull.showingCampus) AppNexioTheme(CampusColors) { CampusPullHint(pull) }
+        if (!pull.showingCampus) AppNexioTheme(rememberCampusColors()) { CampusPullHint(pull) }
     }
     if (pull.showingCampus && !interactive) Box(Modifier.fillMaxSize().consumeAllTouches())
 }
 
 @Composable
 internal fun CampusHomeFrame(pull: CampusPullState, content: @Composable () -> Unit) {
-    // 仅校园首页固定配色，服务详情和弹窗直接继承外层应用主题。
-    AppNexioTheme(CampusColors) {
-        CompositionLocalProvider(LocalForcedDarkTheme provides true) {
+    // 仅校园首页使用专属配色，服务详情和弹窗直接继承外层应用主题。
+    val colors = rememberCampusColors()
+    AppNexioTheme(colors) {
+        CompositionLocalProvider(LocalForcedDarkTheme provides colors.isDark) {
             CampusHomeContent(pull, content)
         }
     }
@@ -324,46 +342,57 @@ internal fun CampusHomeFrame(pull: CampusPullState, content: @Composable () -> U
 private fun CampusHomeContent(pull: CampusPullState, content: @Composable () -> Unit) {
     val blurSupported = remember { isRenderEffectSupported() }
     val reduceMotion = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    Box(
-        Modifier.fillMaxSize().drawWithContent {
-            // 只变换画面，避免服务卡记录到缩放中的 positionInRoot，点开时形变起点偏移。
-            val depth = if (reduceMotion) 0f else 1f - pull.fraction
-            val travel = minOf(80.dp.toPx(), size.height * 0.20f)
-            val zoom = if (pull.phase == CampusPhase.Campus) 1f else 1f - 0.22f * depth.coerceIn(0f, 1f)
-            translate(top = -travel * depth) {
-                scale(zoom, pivot = Offset(size.width / 2f, 0f)) {
-                    this@drawWithContent.drawContent()
+    // 与 morph 背景同款压暗色：深色 #2C2C2C，浅色黑。
+    val dim = if (NexioTheme.isDark) Color(0xFF2C2C2C) else Color.Black
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                // 只变换画面，避免服务卡记录到缩放中的 positionInRoot，点开时形变起点偏移。
+                val depth = if (reduceMotion) 0f else 1f - pull.fraction
+                val travel = minOf(80.dp.toPx(), size.height * 0.20f)
+                val zoom = if (pull.phase == CampusPhase.Campus) 1f else 1f - 0.22f * depth.coerceIn(0f, 1f)
+                translate(top = -travel * depth) {
+                    scale(zoom, pivot = Offset(size.width / 2f, 0f)) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            }.graphicsLayer {
+                val progress = pull.fraction.coerceIn(0f, 1f)
+                // 预览亮度按露出的实际高度算，长屏上也能在松手前看到卡片。
+                val peek = (size.height * progress / 100.dp.toPx()).coerceAtMost(1f)
+                alpha = (0.48f * peek + 0.8f * progress).coerceAtMost(1f)
+                val blur = 8.dp.toPx() * (1f - progress) * (1f - progress)
+                renderEffect = if (blurSupported && blur > 0.5f) BlurEffect(blur, blur, TileMode.Clamp) else null
+            },
+        ) { content() }
+        // 全屏压暗/压灰层：不随页面缩放位移，页面还没放大时也铺满整个屏幕
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                val dimAlpha = (1f - pull.fraction.coerceIn(0f, 1f)) * 0.32f
+                if (dimAlpha > 0f) drawRect(dim, alpha = dimAlpha)
+            },
+        )
+        // 留在校园首页快照内，打开服务详情时跟随整页退到背景，不覆盖详情页。
+        if (pull.showingCampus) {
+            val bars = WindowInsets.navigationBars
+            val corners = rememberScreenCornerRadiiPx()
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    translationY = homeTop(size.height, CampusReturnHeight.toPx() + bars.getBottom(this), pull.fraction)
+                    shape = corners.campusCorners(CampusTopRadius.toPx(), pull.fraction).toShape(this)
+                    clip = true
+                }.background(if (NexioTheme.isDark) Color(0xFF484D53) else Color.White)
+                    .clickable(enabled = pull.phase == CampusPhase.Campus, role = Role.Button, onClick = pull::close),
+            ) {
+                Box(Modifier.fillMaxWidth().height(CampusReturnHeight), contentAlignment = Alignment.Center) {
+                    Text(
+                        CampusStr.returnHome(),
+                        modifier = Modifier.graphicsLayer { alpha = ((pull.fraction - 0.9f) * 10f).coerceIn(0f, 1f) },
+                        fontSize = 17.sp,
+                        color = NexioTheme.colorScheme.onSurface,
+                    )
                 }
             }
-        }.graphicsLayer {
-            val progress = pull.fraction.coerceIn(0f, 1f)
-            // 预览亮度按露出的实际高度算，长屏上也能在松手前看到卡片。
-            val peek = (size.height * progress / 100.dp.toPx()).coerceAtMost(1f)
-            alpha = (0.48f * peek + 0.8f * progress).coerceAtMost(1f)
-            val blur = 8.dp.toPx() * (1f - progress) * (1f - progress)
-            renderEffect = if (blurSupported && blur > 0.5f) BlurEffect(blur, blur, TileMode.Clamp) else null
-        },
-    ) { content() }
-
-    // 留在校园首页快照内，打开服务详情时跟随整页退到背景，不覆盖详情页。
-    if (!pull.showingCampus) return
-    val bars = WindowInsets.navigationBars
-    val corners = rememberScreenCornerRadiiPx()
-    Box(
-        Modifier.fillMaxSize().graphicsLayer {
-            translationY = homeTop(size.height, CampusReturnHeight.toPx() + bars.getBottom(this), pull.fraction)
-            shape = corners.campusCorners(CampusTopRadius.toPx(), pull.fraction).toShape(this)
-            clip = true
-        }.background(Color(0xFF484D53))
-            .clickable(enabled = pull.phase == CampusPhase.Campus, role = Role.Button, onClick = pull::close),
-    ) {
-        Box(Modifier.fillMaxWidth().height(CampusReturnHeight), contentAlignment = Alignment.Center) {
-            Text(
-                CampusStr.returnHome(),
-                modifier = Modifier.graphicsLayer { alpha = ((pull.fraction - 0.9f) * 10f).coerceIn(0f, 1f) },
-                fontSize = 17.sp,
-                color = NexioTheme.colorScheme.onSurface,
-            )
         }
     }
 }

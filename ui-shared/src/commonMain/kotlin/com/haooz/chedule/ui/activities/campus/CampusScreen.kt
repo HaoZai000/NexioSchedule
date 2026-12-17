@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -124,13 +125,30 @@ internal enum class CampusService(
     val icon: ImageVector,
     val emptyHint: L10n,
     val emptyTitle: L10n = CampusStr.unavailable,
+    /** 图标颜色：深浅模式共用同一套高饱和色。 */
+    val accent: Color,
 ) {
     /** 学校登录：入口卡单独渲染在服务网格上方，不在网格里重复出现。 */
-    Login(CampusStr.school, NexioIcons.ContactsCircle, CampusStr.loginMethods),
-    Exams(CampusStr.exams, CampusIcons.exams, CampusStr.examsHint, CampusStr.empty),
-    Grades(CampusStr.grades, CampusIcons.grades, CampusStr.gradesHint),
-    Update(CampusStr.update, CampusIcons.update, CampusStr.updateHint),
-    Credits(CampusStr.credits, CampusIcons.credits, CampusStr.creditsHint),
+    Login(
+        CampusStr.school, NexioIcons.ContactsCircle, CampusStr.loginMethods,
+        accent = Color(0xFF4F95FF)
+    ),
+    Exams(
+        CampusStr.exams, CampusIcons.exams, CampusStr.examsHint, CampusStr.empty,
+        accent = Color(0xFFFF8E52)
+    ),
+    Grades(
+        CampusStr.grades, CampusIcons.grades, CampusStr.gradesHint,
+        accent = Color(0xFF2CD68F)
+    ),
+    Update(
+        CampusStr.update, CampusIcons.update, CampusStr.updateHint,
+        accent = Color(0xFFF5BC33)
+    ),
+    Credits(
+        CampusStr.credits, CampusIcons.credits, CampusStr.creditsHint,
+        accent = Color(0xFF9E87FF)
+    ),
     ;
 
     companion object {
@@ -429,7 +447,7 @@ private fun SchoolEntry(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(NexioIcons.ContactsCircle, null, Modifier.size(40.dp), tint = colors.primary)
+            Icon(NexioIcons.ContactsCircle, null, Modifier.size(40.dp), tint = CampusService.Login.accent)
             Column(Modifier.weight(1f)) {
                 val loggedIn = summary.configured && summary.packName.isNotBlank()
                 Text(
@@ -509,7 +527,7 @@ private fun ServiceEntry(
             Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(service.icon, null, Modifier.size(26.dp), tint = colors.primary)
+            Icon(service.icon, null, Modifier.size(26.dp), tint = service.accent)
             Icon(
                 NexioIcons.ChevronForward,
                 null,

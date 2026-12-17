@@ -162,7 +162,7 @@ internal fun SwitchMorphOverlay(
             .fillMaxSize()
             .background(
                 if (isDark) Color(0xFF2C2C2C).copy(alpha = (p * 0.5f).coerceIn(0f, 0.5f))
-                else Color.Black.copy(alpha = (p * 0.5f).coerceIn(0f, 0.5f))
+                else Color.Black.copy(alpha = (p * 0.4f).coerceIn(0f, 0.4f))
             )
     )
     Box(

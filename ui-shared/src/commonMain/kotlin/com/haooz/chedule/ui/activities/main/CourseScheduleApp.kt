@@ -387,10 +387,9 @@ fun CourseScheduleApp(
         val campusActive = campusPull.phase != CampusPhase.Home
         val statusDark = when {
             !campusActive -> effectiveIsDark
-            campusPull.selectedService != null -> appSettingDark
-            else -> true
+            else -> appSettingDark
         }
-        val navDark = (campusPull.showingCampus && campusPull.selectedService == null) || appSettingDark
+        val navDark = appSettingDark
         LaunchedEffect(statusDark, navDark, showOnboarding) {
             // 引导层锁浅色主题，系统栏图标也锁深色，否则白底栏上会浮出白图标。
             if (showOnboarding) {

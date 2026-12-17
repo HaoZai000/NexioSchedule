@@ -19,12 +19,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import com.haooz.chedule.ui.activities.main.CampusColors
+import com.haooz.chedule.ui.activities.main.rememberCampusColors
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
+import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.nexioui.motion.HalfResBlurBox
 import com.haooz.nexioui.motion.ParallelMorphCoordinator
 import com.haooz.nexioui.motion.ParallelMorphSession
@@ -58,7 +60,7 @@ internal class CampusPagePayload(
 @Composable
 internal fun CampusMorphBackdrop(
     morph: ParallelMorphCoordinator<CampusPagePayload>,
-    backgroundColor: Color = CampusColors.colorScheme.surface,
+    backgroundColor: Color = rememberCampusColors().colorScheme.surface,
     blurTargetPx: Float = with(LocalDensity.current) { 12.dp.toPx() },
 ) {
     morph.backgroundSnapshot?.let { snapshot ->
@@ -127,7 +129,8 @@ private fun CampusSessionOverlay(
     // 形变包装每帧是新建实例，内部 state 稳定；交给协调器时按 state 判等，避免自触发重组。
     // 漏掉这一步，backdropScale()/backdropBlur() 就一直读到默认值 1/0，背景不会缩放/模糊。
     SideEffect { session.attachMorph(transition) }
-    val dim = if (isAppDarkTheme()) Color(0xFF2C2C2C) else Color.Black
+    val dimDark = isAppDarkTheme()
+    val dim = if (dimDark) Color(0xFF2C2C2C) else Color.Black
     HalfResBlurBox(
         blurRadiusPx = { if (session.exiting) morph.otherBackdropBlur(session) * blurTarget else 0f },
     ) {
@@ -146,7 +149,7 @@ private fun CampusSessionOverlay(
                     onMiss = { tap -> if (session.exiting) onClickBackgroundCard(tap) },
                 )
                 .blockTouchPassThrough()
-                .drawBehind { drawRect(dim, alpha = transition.state.value.bgAlpha) },
+                .drawBehind { drawRect(dim, alpha = transition.state.value.bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD)) },
         ) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
@@ -159,9 +162,9 @@ private fun CampusSessionOverlay(
                 }.morphClip(transition).morphSnapshotBackground(
                     transition,
                     data.source.card,
-                    NexioTheme.colorScheme.surface,
+                    Color.Transparent,
                     ContinuousRoundedRectangle(CampusEntryRadius),
-                    sourceBackground = CampusColors.colorScheme.surfaceContainer,
+                    sourceBackground = rememberCampusColors().colorScheme.surfaceContainer,
                 ),
             ) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.state.value.contentAlpha }) {
