@@ -1,6 +1,8 @@
 package com.haooz.chedule.data.platform
 
+import java.io.ByteArrayInputStream
 import java.io.File
+import javax.imageio.ImageIO
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
@@ -99,3 +101,15 @@ actual fun decodeBytesWithCharset(bytes: ByteArray, charset: String): String =
 
 actual fun encodeStringWithCharset(text: String, charset: String): ByteArray =
     runCatching { text.toByteArray(charset(charset)) }.getOrElse { text.encodeToByteArray() }
+
+/** 桌面端走 ImageIO；JPEG/PNG 等由 JDK 解码，GIF 仍由 commonMain 处理以保持透明色语义一致。 */
+internal actual fun decodePlatformImage(bytes: ByteArray): PlatformImage? {
+    if (bytes.isEmpty()) return null
+    val image = runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull() ?: return null
+    val width = image.width
+    val height = image.height
+    if (width <= 0 || height <= 0 || width.toLong() * height > 4_000_000L) return null
+    val pixels = IntArray(width * height)
+    image.getRGB(0, 0, width, height, pixels, 0, width)
+    return PlatformImage(width, height, pixels)
+}

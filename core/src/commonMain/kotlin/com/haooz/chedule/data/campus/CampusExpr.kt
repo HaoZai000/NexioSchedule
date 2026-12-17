@@ -720,8 +720,8 @@ internal object CampusBuiltins {
                     ).decodeToString()
                 }
                 "captcha" -> {
-                    val bytes = args.getOrNull(0) as? ByteArray
-                    if (bytes == null) {
+                    val image = args.getOrNull(0)
+                    if (image == null) {
                         ""
                     } else {
                         val requested = args.getOrNull(1)?.let { toText(it).trim() }.orEmpty()
@@ -735,7 +735,7 @@ internal object CampusBuiltins {
                                 if (requested.isEmpty()) "未声明验证码模型" else "验证码模型不存在：$requested"
                             )
                         }
-                        LinearCaptchaRecognizer.recognize(bytes, model)
+                        CaptchaRecognizer.recognize(image, model)
                     }
                 }
                 else -> throw CampusEvalException("未知函数：$name")

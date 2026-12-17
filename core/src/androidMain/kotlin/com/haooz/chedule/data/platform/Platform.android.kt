@@ -1,6 +1,7 @@
 package com.haooz.chedule.data.platform
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.provider.Settings
 import java.security.MessageDigest
@@ -97,3 +98,19 @@ actual fun decodeBytesWithCharset(bytes: ByteArray, charset: String): String =
 
 actual fun encodeStringWithCharset(text: String, charset: String): ByteArray =
     runCatching { text.toByteArray(charset(charset)) }.getOrElse { text.encodeToByteArray() }
+
+/** Android 侧走 BitmapFactory；JPEG/PNG 由系统解码器处理，结果统一成 ARGB 像素数组。 */
+internal actual fun decodePlatformImage(bytes: ByteArray): PlatformImage? {
+    if (bytes.isEmpty()) return null
+    val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return null
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width <= 0 || height <= 0 || width.toLong() * height > 4_000_000L) {
+        bitmap.recycle()
+        return null
+    }
+    val pixels = IntArray(width * height)
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    bitmap.recycle()
+    return PlatformImage(width, height, pixels)
+}

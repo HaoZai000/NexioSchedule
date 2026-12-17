@@ -40,7 +40,19 @@ import platform.Security.kSecMatchLimit
 import platform.Security.kSecMatchLimitOne
 import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
+import platform.CoreGraphics.CGBitmapContextCreate
+import platform.CoreGraphics.CGColorSpaceCreateDeviceRGB
+import platform.CoreGraphics.CGColorSpaceRelease
+import platform.CoreGraphics.CGContextDrawImage
+import platform.CoreGraphics.CGContextRelease
+import platform.CoreGraphics.CGImageGetHeight
+import platform.CoreGraphics.CGImageGetWidth
+import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.kCGBitmapByteOrder32Big
+import platform.CoreGraphics.kCGImageAlphaPremultipliedLast
+import platform.UIKit.UIImage
 import platform.posix.size_tVar
+
 
 // sysctl 系列已从 Apple 平台库移除且直接绑头文件会被弃用标注滤掉，
 // 由自定义 cinterop 的 static inline 包装（apple-sysctl.def）暴露
@@ -163,4 +175,47 @@ actual fun decodeBytesWithCharset(bytes: ByteArray, charset: String): String {
 actual fun encodeStringWithCharset(text: String, charset: String): ByteArray {
     val data = NSString.create(string = text).dataUsingEncoding(nsStringEncoding(charset))
     return data?.toByteArray() ?: text.encodeToByteArray()
+}
+
+/** iOS 侧走 UIImage（系统支持 JPEG/PNG 等格式），再画进 RGBA8888 位图上下文读回 ARGB 像素。 */
+@OptIn(ExperimentalForeignApi::class)
+internal actual fun decodePlatformImage(bytes: ByteArray): PlatformImage? {
+    if (bytes.isEmpty()) return null
+    val data = bytes.toNSData()
+    val image = UIImage.imageWithData(data) ?: UIImage(data = data) ?: return null
+    val cgImage = image.CGImage ?: return null
+    val width = CGImageGetWidth(cgImage).toInt()
+    val height = CGImageGetHeight(cgImage).toInt()
+    if (width <= 0 || height <= 0 || width.toLong() * height > 4_000_000L) return null
+    val colorSpace = CGColorSpaceCreateDeviceRGB() ?: return null
+    val buffer = ByteArray(width * height * 4)
+    val ok = buffer.usePinned { pinned ->
+        val context = CGBitmapContextCreate(
+            pinned.addressOf(0),
+            width.toULong(),
+            height.toULong(),
+            8u,
+            (width * 4).toULong(),
+            colorSpace,
+            kCGImageAlphaPremultipliedLast or kCGBitmapByteOrder32Big,
+        )
+        if (context == null) {
+            false
+        } else {
+            CGContextDrawImage(context, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()), cgImage)
+            CGContextRelease(context)
+            true
+        }
+    }
+    CGColorSpaceRelease(colorSpace)
+    if (!ok) return null
+    val pixels = IntArray(width * height)
+    for (i in pixels.indices) {
+        val r = buffer[i * 4].toInt() and 0xFF
+        val g = buffer[i * 4 + 1].toInt() and 0xFF
+        val b = buffer[i * 4 + 2].toInt() and 0xFF
+        val a = buffer[i * 4 + 3].toInt() and 0xFF
+        pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+    return PlatformImage(width, height, pixels)
 }

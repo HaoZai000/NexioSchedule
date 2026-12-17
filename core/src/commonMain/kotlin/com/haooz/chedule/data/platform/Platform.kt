@@ -73,3 +73,12 @@ expect fun decodeBytesWithCharset(bytes: ByteArray, charset: String): String
 
 /** 按指定字符集编码文本（老教务表单的 GBK 中文参数）；不支持时由实现回退 UTF-8。 */
 expect fun encodeStringWithCharset(text: String, charset: String): ByteArray
+
+/**
+ * 平台图像解码结果（行优先 ARGB，0xAARRGGBB）。
+ * 验证码识别等像素级能力只认这一中间格式，不把平台 Bitmap/UIImage 泄漏进 commonMain。
+ */
+internal class PlatformImage(val width: Int, val height: Int, val pixels: IntArray)
+
+/** 解码 JPEG / PNG 等平台支持的图片字节；失败返回 null。GIF 走 commonMain 的纯 Kotlin 解码。 */
+internal expect fun decodePlatformImage(bytes: ByteArray): PlatformImage?

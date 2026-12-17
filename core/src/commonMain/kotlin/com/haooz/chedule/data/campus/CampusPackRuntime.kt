@@ -278,14 +278,20 @@ class CampusPackRuntime(
                 fatal = login.stop?.let {
                     runCatching { truthy(it.evalIn(pack, successEnv)) }.getOrDefault(false)
                 } ?: false
-            } else if (login.message != null && lastBody != null) {
+            } else if (lastBody != null) {
                 val failEnv = HashMap(attemptEnv).apply {
                     put("body", lastBody)
                     put("finalUrl", lastUrl)
                     put("httpStatus", lastStatus.toLong())
                 }
-                val serverMessage = runCatching { toText(login.message.evalIn(pack, failEnv)).trim() }.getOrNull().orEmpty()
-                if (serverMessage.isNotEmpty()) attemptError = serverMessage
+                if (login.message != null) {
+                    val serverMessage = runCatching { toText(login.message.evalIn(pack, failEnv)).trim() }.getOrNull().orEmpty()
+                    if (serverMessage.isNotEmpty()) attemptError = serverMessage
+                }
+                // step check 失败也按失败响应评估 stop（密码错误/账号锁定不再重试）
+                fatal = login.stop?.let {
+                    runCatching { truthy(it.evalIn(pack, failEnv)) }.getOrDefault(false)
+                } ?: false
             }
             if (!attemptError.isNullOrBlank()) lastError = attemptError
             if (fatal) break

@@ -1,8 +1,5 @@
 package com.haooz.chedule.data.campus
 
-/** 解码后的位图（行优先 ARGB）；验证码识别只需要基础 GIF 解码，避免依赖平台图像库。 */
-internal class GifBitmap(val width: Int, val height: Int, val pixels: IntArray)
-
 /** 极简 GIF87a/89a 解码器：单帧/多帧覆盖、全局/局部调色板、透明色、隔行扫描。 */
 internal object GifDecoder {
     private const val MAX_PIXELS = 4_000_000
