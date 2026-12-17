@@ -32,8 +32,6 @@ import com.haooz.chedule.data.campus.CampusUpdateStore
 import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
-import com.haooz.chedule.data.repo.CourseRepository
-import com.haooz.chedule.data.util.localDateTimeAt
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.ui.components.DocumentPageScaffold
@@ -50,7 +48,12 @@ import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.theme.NexioTheme
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.number
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.draw.alpha
+import kotlin.time.Clock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 internal object CampusUpdateRuntime {
     var screenVisible by mutableStateOf(false)
@@ -235,7 +238,7 @@ private fun UpdateOverviewCard(source: ConfiguredTimetablePack, state: CampusUpd
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
     val hasHistory = state.lastUpdatedAt > 0L
-    val lastText = if (hasHistory) formatTimestamp(state.lastUpdatedAt) else CampusStr.updateNever()
+    val lastText = if (hasHistory) campusTimestamp(state.lastUpdatedAt) else CampusStr.updateNever()
     val changesText = when {
         !hasHistory -> CampusStr.updateNever()
         state.lastAdded == 0 && state.lastRemoved == 0 && state.lastChanged == 0 -> CampusStr.updateNoChanges()
@@ -244,7 +247,7 @@ private fun UpdateOverviewCard(source: ConfiguredTimetablePack, state: CampusUpd
     val nextText = when {
         state.intervalHours <= 0 -> CampusStr.updateManualMode()
         !hasHistory -> CampusStr.updateNextPending()
-        else -> formatTimestamp(CampusUpdateStore.nextUpdateAt(state) ?: 0L)
+        else -> campusTimestamp(CampusUpdateStore.nextUpdateAt(state) ?: 0L)
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -351,11 +354,68 @@ internal fun PackAutoUpdateRunner(
     }
 }
 
-private fun formatTimestamp(epochMillis: Long): String {
-    if (epochMillis <= 0L) return ""
-    val time = localDateTimeAt(epochMillis)
-    fun Int.pad2() = toString().padStart(2, '0')
-    return "${time.year}-${time.month.number.pad2()}-${time.day.pad2()} " +
-        "${time.hour.pad2()}:${time.minute.pad2()}"
-}
+private data class HiddenUpdateRun(
+    val source: ConfiguredTimetablePack,
+    val targetScheduleId: String,
+    val id: Int,
+)
 
+private const val RETRY_INTERVAL_MS = 30L * 60L * 1000L
+
+/**
+ * 根布局常驻的校园课表后台更新器：不打开「课表更新」页也会按频率自动执行。
+ * 直接走功能包运行时同步课表，不依赖 WebView。
+ */
+@Composable
+internal fun CampusAutoUpdateHost(courseViewModel: CourseViewModel, resumeCount: Int) {
+    val scheduleVm = scheduleViewModel()
+    val scheduleNames by scheduleVm.scheduleNames.collectAsState()
+    val currentScheduleName by scheduleVm.currentScheduleName.collectAsState()
+    var request by remember { mutableStateOf<HiddenUpdateRun?>(null) }
+    var lastAttemptAt by remember { mutableLongStateOf(0L) }
+    var tick by remember { mutableLongStateOf(0L) }
+    var nextRunId by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(resumeCount) {
+        while (isActive) {
+            tick = Clock.System.now().toEpochMilliseconds()
+            delay(30_000L)
+        }
+    }
+
+    LaunchedEffect(tick, resumeCount, scheduleNames, currentScheduleName, CampusUpdateRuntime.screenVisible) {
+        if (CampusUpdateRuntime.screenVisible || request != null) return@LaunchedEffect
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (lastAttemptAt > 0L && now - lastAttemptAt < RETRY_INTERVAL_MS) return@LaunchedEffect
+        val state = CampusUpdateStore.load()
+        if (!CampusUpdateStore.needsUpdate(state, now)) return@LaunchedEffect
+        // 先记尝试时间再解析来源：没有可用来源时也不要每 30 秒重复联网刷新
+        lastAttemptAt = now
+        val source = withContext(ioDispatcher) { runCatching { resolveUpdateSource() }.getOrNull() }
+            ?: return@LaunchedEffect
+        val target = state.targetScheduleId.takeIf { it in scheduleNames }
+            ?: currentScheduleName.takeIf { it in scheduleNames }
+            ?: scheduleNames.firstOrNull().orEmpty()
+        request = HiddenUpdateRun(source, target, nextRunId++)
+    }
+
+    val run = request
+    if (run != null) {
+        LaunchedEffect(run.id) {
+            delay(180_000L)
+            if (request?.id == run.id) request = null
+        }
+        Box(Modifier.size(1.dp).alpha(0f)) {
+            key(run.id) {
+                val clear = { if (request?.id == run.id) request = null }
+                PackAutoUpdateRunner(
+                    source = run.source,
+                    targetScheduleId = run.targetScheduleId,
+                    courseViewModel = courseViewModel,
+                    hidden = true,
+                    onDone = clear,
+                )
+            }
+        }
+    }
+}

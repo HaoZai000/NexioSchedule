@@ -617,6 +617,31 @@ class CampusPackTest {
     }
 
     @Test
+    fun onceTimetableInfersTotalWeeksFromCourseWeeks() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"infer_test","version":"1","fields":[{"key":"baseUrl","kind":"url"}],
+             "capabilities":[
+               {"id":"timetable","kind":"timetable","title":"课表",
+                "request":{"method":"GET","url":"baseUrl + '/kb'"},
+                "once":true,"probe":false,"term":"'2026-2027-1'","maxSections":"12",
+                "rows":"[{'name':'高数','day':1,'weeks':[1,16]}]",
+                "row":{"name":"pick(row, ['name'])","code":"''","sections":"[1, 2]","day":"pick(row, ['day'])","weeks":"row['weeks']"}}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
+                HttpResult(200, "ok".encodeToByteArray())
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, "ok".encodeToByteArray())
+        }
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"), emptyList())
+        assertEquals(16, result.totalWeeks)
+        assertEquals(listOf(1, 16), courses.single().selectedWeeks)
+    }
+
+    @Test
     fun objectLiteralsFlatMapAndIndexParam() {
         val eval = { src: String -> CampusExpr.parse(src).eval(emptyMap()) }
         assertEquals(mapOf("a" to 1L, "b" to "x"), eval("{ a: 1, 'b': 'x' }"))

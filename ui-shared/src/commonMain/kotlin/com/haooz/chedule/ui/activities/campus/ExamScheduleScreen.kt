@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.campus.CampusSyncTime
+import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.TodayStr
@@ -72,8 +73,11 @@ internal fun ExamScheduleScreen(
             try {
                 syncExamsFromPacks(viewModel)
                 CampusSyncTime.markSynced(CampusSyncTime.EXAMS)
+                showToast(CampusStr.examsUpdated())
             } catch (e: Exception) {
-                refreshError = CampusStr.refreshFailed(e.message ?: e.toString())
+                val message = CampusStr.refreshFailed(e.message ?: e.toString())
+                refreshError = message
+                showToast(message)
             } finally {
                 refreshing = false
             }
@@ -95,20 +99,14 @@ internal fun ExamScheduleScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (refreshing) {
-                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                } else {
-                    IconButton(
-                        onClick = ::refresh,
-                        backdrop = backdrop,
-                        icon = NexioIcons.Normal.Refresh,
-                        contentDescription = CampusStr.refreshExams(),
-                        backdropAlpha = alpha,
-                        shadowAlpha = shadow,
-                    )
-                }
+                CampusRefreshAction(
+                    loading = refreshing,
+                    backdrop = backdrop,
+                    backdropAlpha = alpha,
+                    shadowAlpha = shadow,
+                    contentDescription = CampusStr.refreshExams(),
+                    onClick = ::refresh,
+                )
                 IconButton(
                     onClick = { edit(null) },
                     backdrop = backdrop,

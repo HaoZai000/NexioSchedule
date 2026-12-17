@@ -361,6 +361,7 @@ class CampusPacksAcceptanceTest {
         val pack = pack("fafu")
         val spec = pack.timetableCapability() ?: error("fafu timetable missing")
         assertEquals(null, spec.startDate, "FAFU should leave start date to the user")
+        assertEquals(null, spec.totalWeeks, "FAFU should infer total weeks from course weeks")
         val slots = spec.timeSlots?.eval(emptyMap(), pack.defs) as? List<*>
         assertNotNull(slots)
         assertEquals(12, slots.size)
@@ -475,4 +476,113 @@ class CampusPacksAcceptanceTest {
         assertEquals(listOf("2025-2026 第1学期", "2025-2026 第2学期"), parsed.map { it["term"] })
     }
 
+    @Test
+    fun fafuJsxyInfersTotalWeeksFromCourseWeeksAndParsesTimetable() {
+        val pack = pack("fafu_jsxy")
+        val spec = pack.timetableCapability() ?: error("fafu_jsxy timetable missing")
+        assertEquals(null, spec.totalWeeks, "金山学院应与本科教务一致，由课程周次推断总周数")
+        assertEquals(null, spec.startDate, "金山学院不内置开学日")
+        val slots = spec.timeSlots?.eval(emptyMap(), pack.defs) as? List<*>
+        assertNotNull(slots, "金山学院应内置与本部一致的作息时间")
+        assertEquals(12, slots.size)
+        assertEquals("08:00-08:45", slots.first())
+        assertEquals("20:05-20:50", slots.last())
+        val html = """
+            <html><body><table id="kbtable">
+            <tr><td>时间</td><td>星期一</td><td>星期二</td></tr>
+            <tr><td>1-2节</td><td><div class="kbcontent">高等数学<br/>1-16周<br/>张老师<br/>A101</div></td><td></td></tr>
+            </table></body></html>
+        """.trimIndent()
+        val parsed = (spec.rows!!.eval(mapOf("body" to html), pack.defs) as List<*>).filterIsInstance<Map<*, *>>()
+        assertEquals(1, parsed.size)
+        val row = parsed.single()
+        assertEquals("高等数学", row["name"])
+        assertEquals(1, (row["day"] as Number).toInt())
+        assertEquals(1, (row["startSection"] as Number).toInt())
+        assertEquals(2, (row["endSection"] as Number).toInt())
+        assertEquals((1..16).toList(), (row["weeks"] as List<*>).map { (it as Number).toInt() })
+        assertEquals("张老师", row["teacher"])
+        assertEquals("A101", row["room"])
+    }
+
+    @Test
+    fun fafuJsxySharesGuardDefsAndLoginMessage() {
+        val pack = pack("fafu_jsxy")
+        val alert = "<script language='javascript'>alert('你还没有进行本学期的教学质量评价，完成评价后才能进入系统。');</script>"
+        for (id in listOf("grades", "exams", "credits")) {
+            val spec = pack.recordsCapabilities().first { it.id == id }
+            assertNotNull(spec.check, "fafu_jsxy $id missing check")
+            assertTrue(spec.check!!.eval(mapOf("body" to alert), pack.defs) == false, "fafu_jsxy $id should reject alert page")
+            val message = (spec.message?.eval(mapOf("body" to alert), pack.defs) as? String).orEmpty()
+            assertTrue(message.contains("教学质量评价"), "fafu_jsxy $id message=$message")
+            assertTrue(spec.check!!.eval(mapOf("body" to "<table><tr><td>课程</td></tr></table>"), pack.defs) == true)
+        }
+        val login = pack.login ?: error("fafu_jsxy login missing")
+        val env = mapOf<String, Any?>(
+            "body" to "<script language='javascript'>alert('密码错误，请重试');</script>",
+            "finalUrl" to "http://jsxyjwgl.fafu.edu.cn/(tok)/default2.aspx",
+        )
+        val message = (login.message?.eval(env, pack.defs) as? String).orEmpty()
+        assertTrue(message.contains("密码错误"), "message=$message")
+    }
+
+    @Test
+    fun swuSyncsTimetableFromPrepareOutputsAndLoadsRecords() = runTest {
+        val pack = pack("swu")
+        val semesters = """{"code":"40001","message":"ok","content":{"list":[{"code":"2026-2027_1","label":"2026-2027学年第一学期","isCurrent":"YES"}]}}"""
+        val weekInfo = """{"code":"40001","message":"ok","content":{"totalWeeks":2,"startDate":"2026-09-01"}}"""
+        val periods = """{"code":"40001","message":"ok","content":{"list":[{"periodNo":1,"startTime":"08:00:00","endTime":"08:45:00"},{"periodNo":2,"startTime":"08:50:00","endTime":"09:35:00"}]}}"""
+        fun schedule(week: Int) = if (week == 1) {
+            """{"code":"40001","message":"ok","content":{"weekNo":1,"academicSemesterCode":"2026-2027_1","list":[{"dayOfWeek":1,"courseName":"高等数学","courseSelectCode":"MATH101","teachingClassName":"1班","teacherName":"张老师","classroomName":"A101","startPeriod":1,"endPeriod":2}]}}"""
+        } else {
+            """{"code":"40001","message":"ok","content":{"weekNo":$week,"academicSemesterCode":"2026-2027_1","list":[]}}"""
+        }
+        val grades = """{"code":"40001","message":"ok","content":{"list":[{"academicSemesterName":"2026-2027学年第一学期","courseCode":"MATH101","courseName":"高等数学","scoreDisplay":"95","credit":"4.0","gradePoint":"4.0","courseCategoryName":"必修","scoreNatureName":"考试","teachingClassName":"1班","teacherName":"张老师"}]}}"""
+        val exams = """{"code":"40001","message":"ok","content":[{"academicSemesterName":"2026-2027学年第一学期","courseName":"高等数学","courseCode":"MATH101","startTime":"2026-12-20T09:00:00","endTime":"2026-12-20T11:00:00","buildingName":"一教","roomName":"101","examTypeName":"期末考试","examStatus":"pending"}]}"""
+        val http = FakeHttp { r ->
+            when {
+                r.url.contains("/basic/academicSemesterList") -> semesters
+                r.url.contains("/basic/weekInfo") -> weekInfo
+                r.url.contains("/basic/periodList") -> periods
+                r.url.contains("/schedule/query") -> {
+                    val week = Regex("""weekNo=(\d+)""").find(r.url)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    schedule(week)
+                }
+                r.url.contains("/stuScore/pageList") -> grades
+                r.url.contains("/exam/pageList") -> exams
+                else -> "404"
+            }
+        }
+        val creds = credentials(pack, mapOf("cookie" to "SESSION=test", "baseUrl" to "https://ywtb.swu.edu.cn", "semester" to ""))
+        val runtime = CampusPackRuntime(http)
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals(1, courses.size)
+        val c = courses.single()
+        assertEquals("高等数学", c.name)
+        assertEquals(1, c.dayOfWeek)
+        assertEquals(1, c.startSection)
+        assertEquals(2, c.endSection)
+        assertEquals("A101", c.classroom)
+        assertEquals("张老师", c.teacher)
+        assertEquals(listOf(1), c.selectedWeeks)
+        assertEquals("2026-2027_1", result.term)
+        assertEquals(2, result.totalWeeks)
+        assertEquals("2026-09-01", result.startDate)
+        assertEquals(listOf("08:00-08:45", "08:50-09:35"), result.timeSlots.map { it.range })
+
+        val gradesSpec = pack.recordsCapabilities().first { it.id == "grades" }
+        val gradeRecords = runtime.loadRecords(pack, gradesSpec, creds)
+        assertEquals(1, gradeRecords.size)
+        assertEquals("高等数学", gradeRecords.single().title)
+        assertEquals("95", gradeRecords.single().value("score"))
+        assertEquals("4.0", gradeRecords.single().value("credits"))
+        assertEquals("2026-2027学年第一学期", gradeRecords.single().value("term"))
+
+        val examsSpec = pack.recordsCapabilities().first { it.id == "exams" }
+        val examRecords = runtime.loadRecords(pack, examsSpec, creds)
+        assertEquals(1, examRecords.size)
+        assertEquals("2026-12-20 09:00-11:00", examRecords.single().value("time"))
+        assertEquals("一教 101", examRecords.single().value("location"))
+        assertEquals("期末考试", examRecords.single().value("examName"))
+    }
 }

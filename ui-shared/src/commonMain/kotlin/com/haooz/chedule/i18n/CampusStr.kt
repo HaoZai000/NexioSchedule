@@ -11,13 +11,13 @@ internal object CampusStr {
     val exams = L("考试安排", "Exam schedule", "考試安排", "考試安排", "試験日程")
     val grades = L("成绩查询", "Grades", "成績查詢", "成績查詢", "成績照会")
     val update = L("课表更新", "Timetable updates", "課表更新", "課表更新", "時間割の更新")
-    val credits = L("选修学分查询", "Elective credits", "選修學分查詢", "選修學分查詢", "選択科目の単位")
+    val credits = L("学分查询", "Credits", "學分查詢", "學分查詢", "単位照会")
     val unavailable = L("暂未开放", "Coming soon", "尚未開放", "尚未開放", "準備中")
     val preview = L("功能预览", "Preview", "功能預覽", "功能預覽", "プレビュー")
     val examsHint = L("同步显示在「今日」和「课程表」", "Exams also appear in Today and Timetable.", "同步顯示在「今日」和「課程表」", "同步顯示在「今日」和「課程表」", "試験は「今日」と「時間割」にも表示されます")
     val gradesHint = L("按学期查看各科成绩", "View grades by term.", "按學期查看各科成績", "按學期查看各科成績", "学期ごとに成績を確認")
     val updateHint = L("同步教务系统的最新课表", "Sync your timetable with your school.", "同步教務系統的最新課表", "同步教務系統的最新課表", "学校の最新の時間割を同期")
-    val creditsHint = L("查看已修和剩余选修学分", "Check earned and remaining elective credits.", "查看已修及剩餘選修學分", "查看已修及剩餘選修學分", "選択科目の修得単位と残りを確認")
+    val creditsHint = L("查看已修和剩余学分", "Check earned and remaining credits.", "查看已修及剩餘學分", "查看已修及剩餘學分", "修得単位と残りを確認")
 
     val academicTerm = L("%d-%d 第%d学期", "%d-%d Semester %d", "%d-%d 第%d學期", "%d-%d 第%d學期", "%d-%d 第%d学期")
 
@@ -25,7 +25,7 @@ internal object CampusStr {
     val ongoing = L("正在考试", "In progress", "正在考試", "正在考試", "試験中")
     val upcoming = L("待考", "Upcoming", "待考", "待考", "これからの試験")
     val empty = L("还没有考试安排", "No exams yet", "還沒有考試安排", "暫無考試安排", "試験の予定はありません")
-    val addFirst = L("手动添加第一场考试", "Add your first exam", "手動新增第一場考試", "手動新增首場考試", "最初の試験を追加")
+    val addFirst = L("添加第一场考试", "Add your first exam", "新增第一場考試", "新增首場考試", "最初の試験を追加")
     val allEnded = L("暂无待考科目", "No upcoming exams", "暫無待考科目", "暫無待考科目", "今後の試験はありません")
 
     // 仅在卡片上标注类型与座位，编辑、保存仍使用原始科目和座位号。
@@ -74,10 +74,11 @@ internal object CampusStr {
     val packDownload = L("下载", "Download", "下載", "下載", "ダウンロード")
     val packDownloading = L("正在下载", "Downloading", "正在下載", "正在下載", "ダウンロード中")
     val packInstalled = L("已下载", "Downloaded", "已下載", "已下載", "ダウンロード済み")
+    val packConfigured = L("已配置", "Configured", "已設定", "已設定", "設定済み")
+    val packNotConfigured = L("待填写账号", "Account not set", "待填寫帳號", "待填寫帳號", "アカウント未設定")
     val packUninstall = L("删除适配", "Delete adapter", "刪除適配", "刪除適配", "アダプターを削除")
     val packVersion = L("版本 %s", "Version %s", "版本 %s", "版本 %s", "バージョン %s")
     val packMaintainer = L("贡献者：%s", "Contributor: %s", "貢獻者：%s", "貢獻者：%s", "提供者：%s")
-    val packCapabilities = L("支持功能", "Capabilities", "支援功能", "支援功能", "対応機能")
     val packDebug = L("调试功能包", "Debug pack", "除錯功能包", "除錯功能包", "デバッグ用パック")
     val packDebugHint = L(
         "选择本地 JSON 功能包临时加载，重启应用后失效",
@@ -90,6 +91,8 @@ internal object CampusStr {
     val packDebugActive = L("调试中", "Debug", "除錯中", "除錯中", "デバッグ中")
     val packLoadFailed = L("加载失败：%s", "Failed to load: %s", "載入失敗：%s", "載入失敗：%s", "読み込みに失敗しました：%s")
     val packDownloadFailed = L("下载失败：%s", "Download failed: %s", "下載失敗：%s", "下載失敗：%s", "ダウンロードに失敗しました：%s")
+    val packUpdateSuccess = L("更新成功", "Updated", "更新成功", "更新成功", "更新しました")
+    val packUpdateFailed = L("更新失败：%s", "Update failed: %s", "更新失敗：%s", "更新失敗：%s", "更新に失敗しました：%s")
     val packEmpty = L("暂无可用的登录方式", "No sign-in methods yet", "暫無可用的登入方式", "暫無可用的登入方式", "利用できるログイン方法はまだありません")
     val packEmptyHint = L(
         "联网刷新后显示可下载的校园功能包",
@@ -151,7 +154,10 @@ internal object CampusStr {
     )
     val creditsFailedCount = L("未通过 %d 门", "%d failed", "未通過 %d 門", "未通過 %d 門", "単位未修得 %d 件")
     val creditsValue = L("%s 学分", "%s credits", "%s 學分", "%s 學分", "%s 単位")
-    val refreshCredits = L("刷新选修学分", "Refresh elective credits", "重新整理選修學分", "重新整理選修學分", "選択科目の単位を更新")
+    val refreshCredits = L("刷新学分", "Refresh credits", "重新整理學分", "重新整理學分", "単位を更新")
+    val examsUpdated = L("考试安排已更新", "Exam schedule updated", "考試安排已更新", "考試安排已更新", "試験日程を更新しました")
+    val gradesUpdated = L("成绩已更新", "Grades updated", "成績已更新", "成績已更新", "成績を更新しました")
+    val creditsUpdated = L("学分已更新", "Credits updated", "學分已更新", "學分已更新", "単位を更新しました")
     val creditRequirementSummary = L(
         "已修 %s / 要求 %s 学分", "Earned %s / required %s",
         "已修 %s / 要求 %s 學分", "已修 %s / 要求 %s 學分", "修得 %s / 必要 %s 単位",
@@ -175,6 +181,7 @@ internal object CampusStr {
     val updateIntervalTitle = L("自动更新频率", "Auto-update frequency", "自動更新頻率", "自動更新頻率", "自動更新の頻度")
     val updateSource = L("更新来源", "Update source", "更新來源", "更新來源", "更新元")
     val updateLastTime = L("上次更新", "Last updated", "上次更新", "上次更新", "前回の更新")
+    val updateLastAt = L("上次更新 %s", "Last updated %s", "上次更新 %s", "上次更新 %s", "前回の更新 %s")
     val updateLastChanges = L("上次变化", "Last changes", "上次變化", "上次變化", "前回の変更")
     val updateNext = L("下次自动更新", "Next auto update", "下次自動更新", "下次自動更新", "次回の自動更新")
     val updateNever = L("尚未更新", "Never updated", "尚未更新", "尚未更新", "未更新")

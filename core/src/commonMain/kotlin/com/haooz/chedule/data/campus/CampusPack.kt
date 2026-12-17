@@ -37,13 +37,6 @@ data class CampusLocalizedText(val values: Map<String, String>) {
     }
 }
 
-object CampusCapabilities {
-    const val TIMETABLE = "timetable"
-    const val GRADES = "grades"
-    const val EXAMS = "exams"
-    const val CREDITS = "credits"
-}
-
 /** 应用认识的通用能力类型：周期课表接口、行记录列表接口。 */
 object CampusCapabilityKind {
     const val TIMETABLE = "timetable"
@@ -142,7 +135,8 @@ data class CampusTimetableSpec(
     val mergeAdjacent: Boolean = false,
     /** 先不带 week 调一次探测接口拿总周数 */
     val probe: Boolean,
-    val totalWeeks: CampusExpr,
+    /** 可选：总周数表达式；once 模式省略时按课程周次自动推断 */
+    val totalWeeks: CampusExpr? = null,
     /** 响应回显的周次校验，可省略表示响应不带周次信息 */
     val weekNumber: CampusExpr?,
     val term: CampusExpr,
@@ -420,6 +414,8 @@ object CampusPackParser {
         val rowDay = row.optString("day").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
         require(rowsExpr == null || rowDay != null) { "平铺模式需要 row.day" }
         val once = obj.optBoolean("once", false)
+        val totalWeeksExpr = obj.optString("totalWeeks").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
+        require(once || totalWeeksExpr != null) { "非 once 模式需要 totalWeeks" }
         val rowWeeks = row.optString("weeks").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
         require(!once || (rowsExpr != null && rowWeeks != null)) { "once 模式需要 rows 与 row.weeks" }
         val weekNumber = obj.optString("weekNumber").trim().takeIf { it.isNotEmpty() }?.let { CampusExpr.parse(it) }
@@ -429,7 +425,7 @@ object CampusPackParser {
             once = once,
             mergeAdjacent = obj.optBoolean("mergeAdjacent", false),
             probe = obj.optBoolean("probe", true),
-            totalWeeks = expr(obj.optString("totalWeeks"), "totalWeeks"),
+            totalWeeks = totalWeeksExpr,
             weekNumber = weekNumber,
             term = expr(obj.optString("term"), "term"),
             maxSections = expr(obj.optString("maxSections"), "maxSections"),

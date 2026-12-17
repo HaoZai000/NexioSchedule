@@ -218,7 +218,7 @@ private class CampusExprParser(private val source: String) {
             }
             skipSpace()
             return peekChar() == ':'
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             return false
         } finally {
             pos = saved
@@ -290,8 +290,7 @@ private class CampusExprParser(private val source: String) {
         }
         if (peekChar().isDigit()) return LiteralNode(readNumber())
         if (peekChar().isLetter() || peekChar() == '_') {
-            val word = readIdentifier()
-            return when (word) {
+            return when (val word = readIdentifier()) {
                 "true" -> LiteralNode(true)
                 "false" -> LiteralNode(false)
                 "null" -> LiteralNode(null)
@@ -321,8 +320,7 @@ private class CampusExprParser(private val source: String) {
         val out = StringBuilder()
         while (true) {
             if (pos >= source.length) throw CampusEvalException("字符串未闭合：$source")
-            val c = source[pos++]
-            when (c) {
+            when (val c = source[pos++]) {
                 quote -> return out.toString()
                 '\\' -> {
                     if (pos >= source.length) throw CampusEvalException("字符串转义不完整：$source")
@@ -461,21 +459,20 @@ internal class CampusEvaluator(
         }
         is ObjectNode -> node.entries.associate { (key, valueNode) -> key to eval(valueNode, env) }
         is BlockNode -> {
-            var current = env
             var last: Any? = null
-            for (statement in node.statements) last = eval(statement, current)
+            for (statement in node.statements) last = eval(statement, env)
             last
         }
     }
 
-    private fun evalBinary(node: BinaryNode, env: Map<String, Any?>): Any? {
+    private fun evalBinary(node: BinaryNode, env: Map<String, Any?>): Any {
         if (node.op == "&&") {
             val left = eval(node.left, env)
-            return if (!truthy(left)) false else truthy(eval(node.right, env))
+            return truthy(left) && truthy(eval(node.right, env))
         }
         if (node.op == "||") {
             val left = eval(node.left, env)
-            return if (truthy(left)) true else truthy(eval(node.right, env))
+            return truthy(left) || truthy(eval(node.right, env))
         }
         val left = eval(node.left, env)
         val right = eval(node.right, env)
@@ -561,15 +558,15 @@ internal object CampusBuiltins {
                 "len" -> len(args.getOrNull(0))
                 "str" -> toText(args.getOrNull(0))
                 "int" -> toLong(args.getOrNull(0))
-                "charAt" -> charAt(args.getOrNull(0), args.getOrNull(1), evaluator)
-                "charCodeAt" -> charCodeAt(args.getOrNull(0), args.getOrNull(1), evaluator)
-                "substring" -> substring(args, evaluator)
+                "charAt" -> charAt(args.getOrNull(0), args.getOrNull(1))
+                "charCodeAt" -> charCodeAt(args.getOrNull(0), args.getOrNull(1))
+                "substring" -> substring(args)
                 "padStart" -> padStart(toText(args.getOrNull(0)), toLong(args.getOrNull(1)).toInt(), toText(args.getOrNull(2).takeIf { it != null } ?: " "))
                 "takeLast" -> takeLast(toText(args.getOrNull(0)), toLong(args.getOrNull(1)).toInt())
                 "chunk" -> chunk(toText(args.getOrNull(0)), toLong(args.getOrNull(1)).toInt())
-                "join" -> join(args, evaluator)
-                "map" -> map(args, evaluator)
-                "range" -> range(args, evaluator)
+                "join" -> join(args)
+                "map" -> map(args)
+                "range" -> range(args)
                 "md5" -> md5Hex(toText(args.getOrNull(0)))
                 "base36" -> base36(args.getOrNull(0))
                 "pick" -> pick(args.getOrNull(0), args.getOrNull(1))
@@ -642,19 +639,19 @@ internal object CampusBuiltins {
         else -> throw CampusEvalException("len 不支持该类型")
     }
 
-    private fun charAt(value: Any?, index: Any?, evaluator: CampusEvaluator): Any? {
+    private fun charAt(value: Any?, index: Any?): Any? {
         val s = toText(value)
         val i = toLong(index).toInt()
         return if (i in s.indices) s[i].toString() else null
     }
 
-    private fun charCodeAt(value: Any?, index: Any?, evaluator: CampusEvaluator): Any? {
+    private fun charCodeAt(value: Any?, index: Any?): Any? {
         val s = toText(value)
         val i = toLong(index).toInt()
         return if (i in s.indices) s[i].code.toLong() else null
     }
 
-    private fun substring(args: List<Any?>, evaluator: CampusEvaluator): Any? {
+    private fun substring(args: List<Any?>): Any {
         val s = toText(args.getOrNull(0))
         val start = toLong(args.getOrNull(1)).toInt().coerceIn(0, s.length)
         val end = if (args.size >= 3) toLong(args[2]).toInt().coerceIn(start, s.length) else s.length
@@ -687,21 +684,21 @@ internal object CampusBuiltins {
         return out
     }
 
-    private fun join(args: List<Any?>, evaluator: CampusEvaluator): Any? {
+    private fun join(args: List<Any?>): Any {
         val list = args.getOrNull(0) as? List<*> ?: throw CampusEvalException("join 需要数组")
         if (list.size > MAX_LIST_SIZE) throw CampusEvalException("数组过大")
         val sep = toText(args.getOrNull(1))
         return list.joinToString(sep) { toText(it) }
     }
 
-    private fun map(args: List<Any?>, evaluator: CampusEvaluator): Any? {
+    private fun map(args: List<Any?>): Any {
         val list = args.getOrNull(0) as? List<*> ?: throw CampusEvalException("map 需要数组")
         val fn = args.getOrNull(1) as? CampusCallable ?: throw CampusEvalException("map 需要函数")
         if (list.size > MAX_LIST_SIZE) throw CampusEvalException("数组过大")
         return list.mapIndexed { index, item -> fn.call(listOf(item, index.toLong())) }
     }
 
-    private fun flatMap(args: List<Any?>): Any? {
+    private fun flatMap(args: List<Any?>): Any {
         val list = args.getOrNull(0) as? List<*> ?: throw CampusEvalException("flatMap 需要数组")
         val fn = args.getOrNull(1) as? CampusCallable ?: throw CampusEvalException("flatMap 需要函数")
         if (list.size > MAX_LIST_SIZE) throw CampusEvalException("数组过大")
@@ -715,7 +712,7 @@ internal object CampusBuiltins {
         return out
     }
 
-    private fun filter(args: List<Any?>): Any? {
+    private fun filter(args: List<Any?>): Any {
         val list = args.getOrNull(0) as? List<*> ?: throw CampusEvalException("filter 需要数组")
         val fn = args.getOrNull(1) as? CampusCallable ?: throw CampusEvalException("filter 需要函数")
         if (list.size > MAX_LIST_SIZE) throw CampusEvalException("数组过大")
@@ -741,7 +738,7 @@ internal object CampusBuiltins {
     private fun regexReplace(args: List<Any?>): String {
         val regex = try {
             Regex(toText(args.getOrNull(1)))
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             throw CampusEvalException("正则表达式无效")
         }
         return regex.replace(toText(args.getOrNull(0)), toText(args.getOrNull(2)))
@@ -753,7 +750,7 @@ internal object CampusBuiltins {
     private fun regexFirst(args: List<Any?>): String {
         val regex = try {
             Regex(toText(args.getOrNull(1)))
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             throw CampusEvalException("正则表达式无效")
         }
         val group = regexArg(args)
@@ -764,7 +761,7 @@ internal object CampusBuiltins {
     private fun regexAll(args: List<Any?>): List<String> {
         val regex = try {
             Regex(toText(args.getOrNull(1)))
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             throw CampusEvalException("正则表达式无效")
         }
         val group = regexArg(args)
@@ -782,7 +779,7 @@ internal object CampusBuiltins {
         return groups[group]?.value ?: ""
     }
 
-    private fun range(args: List<Any?>, evaluator: CampusEvaluator): Any? {
+    private fun range(args: List<Any?>): Any {
         val (start, end) = if (args.size >= 2) {
             toLong(args[0]) to toLong(args[1])
         } else {
@@ -851,7 +848,7 @@ internal object CampusBuiltins {
         if (parts.size != 2) return null
         val start = parts[0].toLongOrNull() ?: return null
         val end = parts[1].toLongOrNull() ?: return null
-        return if (start > 0 && end >= start) listOf(start, end) else null
+        return if (start in 1..end) listOf(start, end) else null
     }
 
     private fun has(listValue: Any?, item: Any?): Boolean {
@@ -874,7 +871,7 @@ internal object CampusBuiltins {
             val cells = gridCells(inner)
             if (cells.isEmpty()) return@mapNotNull null
             val rows = cells.groupBy { toLong(it["row"]) }.toSortedMap().values.map { it.toList() }
-            mapOf<String, Any>(
+            mapOf(
                 "id" to (Regex("(?i)\\bid\\s*=\\s*[\"']([^\"']+)[\"']").find(attrs)?.groupValues?.getOrNull(1).orEmpty()),
                 "attrs" to attrs,
                 "cells" to cells,
@@ -947,7 +944,7 @@ internal object CampusBuiltins {
             if (bounds.size > 2) return emptyList()
             val start = bounds.first().toLongOrNull() ?: return emptyList()
             val end = bounds.last().toLongOrNull() ?: return emptyList()
-            if (start < 1 || end < start) return emptyList()
+            if (start !in 1..end) return emptyList()
             for (w in start..end) {
                 if (parity == 1 && w % 2 == 0L) continue
                 if (parity == 2 && w % 2 != 0L) continue

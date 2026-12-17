@@ -12,6 +12,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlinx.coroutines.withContext
+import com.haooz.chedule.data.platform.displayText
 
 /**
  * 校园功能包仓库：负责目录索引拉取、功能包按需下载、本地读取与卸载。
@@ -41,7 +42,9 @@ class CampusPackRepository(
         private const val KEY_INSTALLED = "installed"
         private const val KEY_SELECTED = "selected_pack"
         private const val KEY_CATALOGUE_UPDATED_AT = "catalogue_updated_at"
-        private const val KEY_PACK_CHECKED_AT = "script_checked_at"
+        private const val KEY_PACK_CHECKED_AT = "pack_checked_at"
+        /** 旧版沿用脚本库时代的键名，只读一次做迁移。 */
+        private const val KEY_LEGACY_PACK_CHECKED_AT = "script_checked_at"
         const val AUTO_UPDATE_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
 
         fun catalogueFile(): AppFile = AppFiles.root.resolve("campus/$CATALOGUE_NAME")
@@ -65,10 +68,6 @@ class CampusPackRepository(
         require(pack.id.isNotBlank()) { "功能包 id 不合法" }
         debugPack = pack
         return pack
-    }
-
-    fun clearDebugPack(id: String? = null) {
-        if (id == null || debugPack?.id == id) debugPack = null
     }
 
     private fun orderedRemotes(): List<String> {
@@ -154,13 +153,18 @@ class CampusPackRepository(
         } else current
         AppStorage.store(PREFS_NAME).edit {
             putLong(KEY_PACK_CHECKED_AT, Clock.System.now().toEpochMilliseconds())
+            remove(KEY_LEGACY_PACK_CHECKED_AT)
         }
         latest
     }
 
     /** 距上次检查功能包更新超过 7 天或从未检查过时需要自动检查。 */
     fun packCheckNeedsRefresh(now: Long = Clock.System.now().toEpochMilliseconds()): Boolean {
-        val last = AppStorage.store(PREFS_NAME).getLong(KEY_PACK_CHECKED_AT, 0L)
+        val prefs = AppStorage.store(PREFS_NAME)
+        val last = maxOf(
+            prefs.getLong(KEY_PACK_CHECKED_AT, 0L),
+            prefs.getLong(KEY_LEGACY_PACK_CHECKED_AT, 0L),
+        )
         return last <= 0L || now - last > AUTO_UPDATE_INTERVAL_MS
     }
 
@@ -181,10 +185,6 @@ class CampusPackRepository(
     fun selectPack(id: String) {
         if (!CampusPackParser.isValidId(id) || id !in installedIds()) return
         AppStorage.store(PREFS_NAME).edit { putString(KEY_SELECTED, id) }
-    }
-
-    fun clearSelectedPack() {
-        AppStorage.store(PREFS_NAME).edit { remove(KEY_SELECTED) }
     }
 
     fun installedIds(): Set<String> {
@@ -230,7 +230,79 @@ class CampusPackRepository(
         if (response.isSuccessful && !response.truncated && response.bytes.isNotEmpty()) response.bytes else null
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         null
+    }
+}
+
+/**
+ * 功能包账号配置的通用存储：不关心字段含义，按「包 id + 字段 key」原样存取。
+ * 字段定义（key、标签、是否必填、是否密钥）全部来自云端包清单。
+ */
+object CampusPackStore {
+    private const val PREFS_NAME = "campus_packs"
+    private const val VALUE_PREFIX = "v:"
+
+    private val prefs get() = AppStorage.store(PREFS_NAME)
+
+    fun get(packId: String): Map<String, String> {
+        val prefix = "$VALUE_PREFIX$packId:"
+        return prefs.all().mapNotNull { (key, value) ->
+            if (!key.startsWith(prefix) || value !is String) return@mapNotNull null
+            key.removePrefix(prefix) to value
+        }.toMap()
+    }
+
+    fun save(packId: String, values: Map<String, String>) {
+        prefs.edit {
+            for ((key, value) in values) putString("$VALUE_PREFIX$packId:$key", value)
+        }
+    }
+
+    fun clear(packId: String) {
+        val prefix = "$VALUE_PREFIX$packId:"
+        val keys = prefs.all().keys.filter { it.startsWith(prefix) }
+        prefs.edit { keys.forEach { remove(it) } }
+    }
+
+    /** 是否已保存了该包的全部必填字段（自动拉取成绩/考试前用来跳过未配置的包）。 */
+    fun isConfigured(pack: CampusPack): Boolean {
+        val values = get(pack.id)
+        return pack.fields.filter { it.required }.all { values[it.key].orEmpty().isNotBlank() }
+    }
+
+    /**
+     * 合并已保存值与本次输入（密钥类字段留空表示沿用旧值），校验必填与 URL 格式。
+     * 不合法抛 [IllegalArgumentException]，消息可直接展示。
+     */
+    fun resolve(pack: CampusPack, stored: Map<String, String>, draft: Map<String, String>): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        for ((key, label1, kind, required, defaultValue) in pack.fields) {
+            val input = draft[key]?.trim().orEmpty()
+            val value = when {
+                kind == CampusFieldKind.SECRET && input.isEmpty() -> stored[key].orEmpty()
+                input.isEmpty() && defaultValue.isNotEmpty() -> defaultValue
+                else -> input
+            }
+            val label = label1.resolve()
+            if (required && value.isBlank()) {
+                throw IllegalArgumentException(
+                    displayText("请填写：$label", "Fill in: $label", "請填寫：$label", "請填寫：$label", "入力してください：$label")
+                )
+            }
+            if (kind == CampusFieldKind.URL && value.isNotBlank() &&
+                !Regex("""https?://[^/?#\s]+(?:/[^?#\s]*)?""").matches(value.trimEnd('/'))
+            ) {
+                throw IllegalArgumentException(
+                    displayText(
+                        "请输入完整的 HTTP 或 HTTPS 地址", "Enter a full HTTP or HTTPS URL",
+                        "請輸入完整的 HTTP 或 HTTPS 位址", "請輸入完整的 HTTP 或 HTTPS 位址",
+                        "完全な HTTP または HTTPS の URL を入力してください",
+                    )
+                )
+            }
+            result[key] = value
+        }
+        return result
     }
 }

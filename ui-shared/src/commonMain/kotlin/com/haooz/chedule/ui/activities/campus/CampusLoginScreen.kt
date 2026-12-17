@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,8 +48,8 @@ import com.haooz.chedule.data.campus.CampusPackSummary
 import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.campus.CampusRecordsSpec
 import com.haooz.chedule.data.platform.DisplayLang
-import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.platform.ioDispatcher
+import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.components.DocumentPageScaffold
@@ -59,31 +57,31 @@ import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.SettingInputRow
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
-import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.smalltitle.SmallTitle
+import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
+import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
-import com.haooz.nexioui.icon.extended.Update
-import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.searchbar.InputField
 import com.haooz.nexioui.searchbar.SearchBar
+import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.surface.Surface
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
+import com.haooz.nexioui.topbarmaterial.LocalTopBarMaterial
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 校园登录方式页：版式与「教务导入」一致（折叠顶栏 + 右上角更新 + 搜索 + 分类标签 + 文本列表）。
@@ -124,8 +122,11 @@ internal fun CampusLoginScreen(
             try {
                 val next = withContext(ioDispatcher) { repository.refreshCatalogue() }
                 catalogue = next.packs
+                showToast(CampusStr.packUpdateSuccess())
             } catch (e: Exception) {
-                error = CampusStr.packLoadFailed(e.message ?: e.toString())
+                val message = CampusStr.packUpdateFailed(e.message ?: e.toString())
+                error = message
+                showToast(message)
                 if (catalogue == null) catalogue = repository.cachedCatalogue()?.packs
             } finally {
                 refreshing = false
@@ -188,8 +189,11 @@ internal fun CampusLoginScreen(
                     val next = withContext(ioDispatcher) { repository.refreshCatalogue() }
                     catalogue = next.packs
                 }
+                showToast(CampusStr.packUpdateSuccess())
             } catch (e: Exception) {
-                error = CampusStr.packLoadFailed(e.message ?: e.toString())
+                val message = CampusStr.packUpdateFailed(e.message ?: e.toString())
+                error = message
+                showToast(message)
             } finally {
                 refreshing = false
             }
@@ -229,6 +233,10 @@ internal fun CampusLoginScreen(
         } },
         headerOverlay = if (!isDetail) {
             { backdrop, _ ->
+                val glassDisabled = AppMaterialSettings.isNoneTier()
+                val material = LocalTopBarMaterial.current
+                val glassAlpha: () -> Float = if (glassDisabled) { { 0f } } else material?.alpha ?: { 0f }
+                val searchBackdrop = if (glassDisabled) null else backdrop
                 Column(Modifier.fillMaxWidth()) {
                     SearchBar(
                         modifier = Modifier.padding(
@@ -245,7 +253,9 @@ internal fun CampusLoginScreen(
                                 expanded = searchExpanded,
                                 onExpandedChange = { searchExpanded = it },
                                 label = CampusStr.packSearch(),
-                                backdrop = backdrop,
+                                backdrop = searchBackdrop,
+                                backdropAlpha = glassAlpha(),
+                                shadowAlpha = glassAlpha(),
                                 isLightTheme = { searchIsLightTheme },
                             )
                         },
@@ -256,7 +266,8 @@ internal fun CampusLoginScreen(
                             searchExpanded = false
                             searchQuery = ""
                         },
-                        backdrop = backdrop,
+                        backdrop = searchBackdrop,
+                        backdropAlpha = glassAlpha(),
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -350,24 +361,14 @@ private fun RefreshAction(
     shadowAlpha: Float,
     onClick: () -> Unit,
 ) {
-    if (loading) {
-        Box(
-            modifier = Modifier.offset(x = (-6).dp, y = (-4).dp).size(40.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp))
-        }
-    } else {
-        IconButton(
-            onClick = onClick,
-            backdrop = backdrop,
-            icon = NexioIcons.Normal.Update,
-            contentDescription = CommonStr.update(),
-            iconSize = 28.dp,
-            backdropAlpha = backdropAlpha,
-            shadowAlpha = shadowAlpha,
-        )
-    }
+    CampusRefreshAction(
+        loading = loading,
+        backdrop = backdrop,
+        backdropAlpha = backdropAlpha,
+        shadowAlpha = shadowAlpha,
+        contentDescription = CommonStr.update(),
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -414,6 +415,7 @@ private fun PackList(
                         pageTopExtra(tablet, hasSmallTitle = false) + HEADER_EXTRA,
                     bottom = padding.calculateBottomPadding() + 60.dp,
                 ),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (error != null) {
                     item(key = "error") {
@@ -434,14 +436,14 @@ private fun PackList(
                         val summary = packs[index]
                         val installed = summary.id in installedIds
                         val downloading = downloadingId == summary.id
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
-                                .clip(ContinuousRoundedRectangle(20.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                    if (installed) onOpen(summary.id) else onDownload(summary)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 18.dp),
+                        Card(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                if (installed) onOpen(summary.id) else onDownload(summary)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                            showIndication = true,
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -472,6 +474,14 @@ private fun PackList(
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
+                            if (summary.capabilities.isNotEmpty()) {
+                                Text(
+                                    text = summary.capabilities.joinToString(" · ") { it.title.resolve(lang) },
+                                    fontSize = 12.sp,
+                                    color = colors.primary,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
                             if (summary.maintainer.isNotBlank()) {
                                 Text(
                                     text = CampusStr.packMaintainer(summary.maintainer),
@@ -484,21 +494,20 @@ private fun PackList(
                     }
                 }
                 item(key = "debug_pack") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(top = 12.dp)
-                            .clip(ContinuousRoundedRectangle(20.dp))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                onPickDebugPack()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 16.dp),
+                    Card(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                            onPickDebugPack()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        showIndication = true,
                     ) {
                         Text(
                             text = CampusStr.packDebug(),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
-                            color = colors.primary,
+                            color = colors.onSurface,
                         )
                         Text(
                             text = CampusStr.packDebugHint(),
@@ -536,13 +545,37 @@ private fun CampusPackDetail(
                         color = colors.onSurfaceVariantActions,
                     )
                 }
-                if (pack.maintainer.isNotBlank()) {
+                if (pack.capabilities.isNotEmpty()) {
                     Text(
-                        text = CampusStr.packMaintainer(pack.maintainer),
+                        text = pack.capabilities.joinToString(" · ") { it.title.resolve(lang) },
                         fontSize = 12.sp,
                         color = colors.primary,
                         modifier = Modifier.padding(top = 4.dp),
                     )
+                }
+                if (pack.maintainer.isNotBlank() || pack.version.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (pack.maintainer.isNotBlank()) {
+                            Text(
+                                text = CampusStr.packMaintainer(pack.maintainer),
+                                fontSize = 12.sp,
+                                color = colors.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (pack.version.isNotBlank()) {
+                            Text(
+                                text = CampusStr.packVersion(pack.version),
+                                fontSize = 12.sp,
+                                color = colors.onSurfaceVariantActions,
+                            )
+                        }
+                    }
                 }
                 if (CampusPackRepository.shared.isDebugPack(pack.id)) {
                     Text(
@@ -556,7 +589,7 @@ private fun CampusPackDetail(
         }
         item(key = "runner") {
             PackRunnerPanel(
-                originalPack = pack,
+                pack = pack,
                 capturedCookie = capturedCookie,
                 onRequestCookieCapture = { cookieCapture = it },
             )
@@ -590,12 +623,11 @@ private fun CampusPackDetail(
 
 @Composable
 private fun PackRunnerPanel(
-    originalPack: CampusPack,
+    pack: CampusPack,
     capturedCookie: Pair<String, String>? = null,
     onRequestCookieCapture: (CampusCookieCaptureRequest) -> Unit = {},
 ) {
     // 字段完全由功能包声明驱动，应用侧不裁剪任何学校/字段
-    val pack = originalPack
     val colors = NexioTheme.colorScheme
     val lang = DisplayLang.tag
     val runtime = remember { CampusPackRuntime() }
@@ -609,7 +641,6 @@ private fun PackRunnerPanel(
         }
     }
     var testState by remember(pack.id) { mutableStateOf<PackTestState>(PackTestState.Idle) }
-    val repository = remember { CampusPackRepository.shared }
 
     fun save(): Map<String, String> {
         val resolved = CampusPackStore.resolve(pack, stored, draft.toMap())

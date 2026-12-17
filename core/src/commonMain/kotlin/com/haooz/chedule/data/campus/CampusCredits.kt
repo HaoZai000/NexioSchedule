@@ -55,10 +55,10 @@ object CampusCredits {
      */
     fun requirements(requirementRecords: List<CampusRecord>, gradeRecords: List<CampusRecord>): List<RequirementProgress> {
         return requirementRecords.mapNotNull { record ->
-            val required = field(record, "required", listOf("要求学分", "Required")).replace(",", "").trim().toDoubleOrNull()
+            val required = record.value("required", listOf("要求学分", "Required")).replace(",", "").trim().toDoubleOrNull()
                 ?: return@mapNotNull null
-            val group = field(record, "group", listOf("类别", "Group")).ifBlank { "毕业学分要求" }
-            val explicitMatch = field(record, "match", emptyList())
+            val group = record.value("group", listOf("类别", "Group")).ifBlank { "毕业学分要求" }
+            val explicitMatch = record.fields["match"].orEmpty().trim()
             val matchField = explicitMatch.ifEmpty { if (group.contains("公选")) "category" else "type" }
             val title = record.title.trim()
             val earned = gradeRecords.sumOf { grade ->
@@ -85,12 +85,12 @@ object CampusCredits {
     }
 
     fun creditsOf(record: CampusRecord): Double? {
-        val raw = field(record, "credits", listOf("学分", "Credits", "Credit"))
+        val raw = record.value("credits", listOf("学分", "Credits", "Credit"))
         return raw.replace(",", "").trim().toDoubleOrNull()?.takeIf { it >= 0 }
     }
 
     fun scoreOf(record: CampusRecord): String =
-        field(record, "score", listOf("成绩", "Score", "Grade"))
+        record.value("score", listOf("成绩", "Score", "Grade"))
 
     fun isFailed(score: String): Boolean {
         val text = score.trim()
@@ -106,15 +106,5 @@ object CampusCredits {
     fun formatCredit(value: Double): String {
         val rounded = (value * 100).toLong() / 100.0
         return if (abs(rounded - rounded.toLong()) < 1e-9) rounded.toLong().toString() else rounded.toString()
-    }
-
-    private fun field(record: CampusRecord, key: String, labels: List<String>): String {
-        record.fields[key]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        for (label in labels) {
-            val detail = record.details.firstOrNull { it.startsWith("$label ") } ?: continue
-            val value = detail.removePrefix("$label ").trim()
-            if (value.isNotEmpty()) return value
-        }
-        return ""
     }
 }

@@ -57,9 +57,15 @@ import com.haooz.chedule.data.campus.CampusCredits
 import com.haooz.chedule.data.backup.NoopScheduleFileController
 import com.haooz.chedule.data.backup.ScheduleFileController
 import com.haooz.chedule.data.campus.CampusCreditsStore
+import com.haooz.chedule.data.campus.CampusFieldKind
 import com.haooz.chedule.data.campus.CampusGradeStore
+import com.haooz.chedule.data.campus.CampusPackRepository
+import com.haooz.chedule.data.campus.CampusPackStore
 import com.haooz.chedule.data.campus.CampusRecord
+import com.haooz.chedule.data.campus.CampusUpdateStore
 import com.haooz.chedule.data.model.CampusTerm
+import com.haooz.chedule.data.platform.DisplayLang
+import com.haooz.chedule.data.util.localDateTimeAt
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.L10n
@@ -92,6 +98,26 @@ import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
 import com.haooz.nexioui.window.isTabletWidth
 import kotlinx.datetime.LocalDate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.PathParser
+import com.haooz.chedule.data.model.AgendaItem
+import com.haooz.chedule.data.util.parseHmMinutes
+import com.haooz.chedule.i18n.ChromeStr
+import kotlinx.datetime.number
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.haooz.nexioui.icon.extended.Refresh
+import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.softglass.backdrop.GlassBackdrop
+import kotlinx.coroutines.isActive
+import kotlin.math.ceil
+import kotlin.math.floor
 
 internal enum class CampusService(
     val title: L10n,
@@ -126,6 +152,8 @@ internal fun CampusScreen(
     val cacheKey = pull.selectedService
     val cachedGrades = remember(cacheKey) { CampusGradeStore.load() }
     val cachedCredits = remember(cacheKey) { CampusCreditsStore.load() }
+    val cachedUpdatedAt = remember(cacheKey) { CampusUpdateStore.load().lastUpdatedAt }
+    val schoolSummary = remember(cacheKey) { loadSchoolSummary() }
     val exams = remember(items, today, minute) { examSchedule(items, today, minute) }
     // 图层由页面持有，避免列表项离开可视区域时释放返回动画的源卡。
     val sources = CampusService.entries.associateWith { service ->
@@ -160,7 +188,8 @@ internal fun CampusScreen(
     }
 
     // 会话列表由 NexioUI 并行协调器管理；这里同步最上层仍存在的服务给外壳做主题/状态栏判定。
-    val coordinatorHolder = remember { arrayOfNulls<ParallelMorphCoordinator<CampusPagePayload>>(1) }
+    val coordinatorHolder =
+        remember { arrayOfNulls<ParallelMorphCoordinator<CampusPagePayload>>(1) }
     val morph = rememberParallelMorphCoordinator<CampusPagePayload>(
         captureBackdrop = { exclude -> capturePageSnapshot(exclude) },
         onSessionRemoved = { _ ->
@@ -201,7 +230,7 @@ internal fun CampusScreen(
         openService(hit)
     }
 
-    val pageKey = Triple(exams, today, windowSize)
+    val pageKey = listOf(exams, today, windowSize, cachedUpdatedAt, schoolSummary)
     NavigationBackHandlerFor(
         enabled = pull.showingCampus && !hasSessions,
         onBackCompleted = onClose,
@@ -236,14 +265,22 @@ internal fun CampusScreen(
                         recordKey = pageKey,
                         fixedTitleOnly = true,
                     ) { behavior, _ ->
-                        CampusList(behavior, Modifier.closeAtEnd(onClose), extraBottom = CampusReturnHeight) {
+                        CampusList(
+                            behavior,
+                            Modifier.closeAtEnd(onClose),
+                            extraBottom = CampusReturnHeight
+                        ) {
                             item {
                                 CampusEntries(
                                     exams = exams,
                                     today = today,
                                     grades = cachedGrades,
                                     creditRequirements = cachedCredits,
-                                    entryModifier = { service -> sources.getValue(service).entryModifier() },
+                                    lastUpdatedAt = cachedUpdatedAt,
+                                    school = schoolSummary,
+                                    entryModifier = { service ->
+                                        sources.getValue(service).entryModifier()
+                                    },
                                     onOpen = { service -> openService(service) },
                                 )
                             }
@@ -260,7 +297,13 @@ internal fun CampusScreen(
             ) { service, back ->
                 when (service) {
                     CampusService.Login -> CampusLoginScreen(onBack = back, filePicker = filePicker)
-                    CampusService.Exams -> ExamScheduleScreen(viewModel, exams, today, onBack = back)
+                    CampusService.Exams -> ExamScheduleScreen(
+                        viewModel,
+                        exams,
+                        today,
+                        onBack = back
+                    )
+
                     CampusService.Grades -> CampusGradesScreen(onBack = back)
                     CampusService.Credits -> CampusCreditsScreen(onBack = back)
                     CampusService.Update -> CampusUpdateScreen(viewModel, onBack = back)
@@ -289,30 +332,75 @@ internal fun LazyListScope.campusEmptyState(service: CampusService) {
     }
 }
 
+internal data class SchoolSummary(
+    val packName: String = "",
+    val account: String = "",
+    val configured: Boolean = false,
+)
+
+/** 学校登录卡的外显：优先当前选中的功能包，其次已配置、已安装的第一个。 */
+internal fun loadSchoolSummary(): SchoolSummary {
+    val repository = CampusPackRepository.shared
+    val installed = repository.installedPacks()
+    if (installed.isEmpty()) return SchoolSummary()
+    val selectedId = repository.selectedPackId()
+    val pack = installed.firstOrNull { it.id == selectedId }
+        ?: installed.firstOrNull { CampusPackStore.isConfigured(it) }
+        ?: installed.first()
+    val stored = CampusPackStore.get(pack.id)
+    val field = pack.fields.firstOrNull {
+        it.required && it.kind == CampusFieldKind.TEXT && stored[it.key].orEmpty().isNotBlank()
+    }
+        ?: pack.fields.firstOrNull {
+            it.kind == CampusFieldKind.TEXT && stored[it.key].orEmpty().isNotBlank()
+        }
+    val account = field?.let {
+        val label = it.label.resolve(DisplayLang.tag)
+        val value = stored[it.key].orEmpty().trim()
+        if (label.isBlank()) value else "$label $value"
+    }.orEmpty()
+    return SchoolSummary(
+        packName = pack.name.resolve(DisplayLang.tag).ifBlank { pack.id },
+        account = account,
+        configured = CampusPackStore.isConfigured(pack),
+    )
+}
+
 @Composable
 internal fun CampusEntries(
     exams: List<ExamSlot>,
     today: LocalDate,
     grades: List<CampusRecord> = emptyList(),
     creditRequirements: List<CampusRecord> = emptyList(),
+    lastUpdatedAt: Long = 0L,
+    school: SchoolSummary = SchoolSummary(),
     entryModifier: @Composable (CampusService) -> Modifier,
     onOpen: (CampusService) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SchoolEntry(entryModifier(CampusService.Login), onClick = { onOpen(CampusService.Login) })
+        SchoolEntry(
+            school,
+            entryModifier(CampusService.Login),
+            onClick = { onOpen(CampusService.Login) })
         // 按列独立排版，考试预览变高时只推开它下方的课表更新。
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             repeat(2) { column ->
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (index in column until CampusService.gridEntries.size step 2) {
                         val service = CampusService.gridEntries[index]
-                        ServiceEntry(service, entryModifier(service), onClick = { onOpen(service) }) {
+                        ServiceEntry(
+                            service,
+                            entryModifier(service),
+                            onClick = { onOpen(service) }) {
                             when (service) {
                                 CampusService.Exams -> ExamPreview(exams, today)
                                 CampusService.Grades -> GradePreview(grades, today)
                                 CampusService.Credits -> CreditPreview(creditRequirements, grades)
-                                else -> Text(CampusStr.preview(), style = NexioTheme.textStyles.footnote1,
-                                    color = NexioTheme.colorScheme.onSurfaceVariantSummary)
+                                CampusService.Update -> UpdatePreview(lastUpdatedAt)
+                                else -> Text(
+                                    CampusStr.preview(), style = NexioTheme.textStyles.footnote1,
+                                    color = NexioTheme.colorScheme.onSurfaceVariantSummary
+                                )
                             }
                         }
                     }
@@ -323,24 +411,83 @@ internal fun CampusEntries(
 }
 
 @Composable
-private fun SchoolEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SchoolEntry(
+    summary: SchoolSummary,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val colors = NexioTheme.colorScheme
+    val styles = NexioTheme.textStyles
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(18.dp),
+        insideMargin = PaddingValues(start = 14.dp, end = 18.dp, top = 16.dp, bottom = 16.dp),
         showIndication = true,
         cornerRadius = CampusEntryRadius,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(NexioIcons.ContactsCircle, null, Modifier.size(28.dp), tint = colors.primary)
-            Text(CampusStr.school(), Modifier.weight(1f), style = NexioTheme.textStyles.headline1,
-                fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-            Text(CampusStr.loginMethods(), style = NexioTheme.textStyles.footnote1,
-                color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(NexioIcons.ChevronForward, null, Modifier.size(18.dp), tint = colors.onSurfaceVariantSummary)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(NexioIcons.ContactsCircle, null, Modifier.size(40.dp), tint = colors.primary)
+            Column(Modifier.weight(1f)) {
+                val loggedIn = summary.configured && summary.packName.isNotBlank()
+                Text(
+                    if (loggedIn) summary.packName else CampusStr.school(),
+                    style = styles.headline1,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                val detail = when {
+                    summary.packName.isBlank() -> CampusStr.loginMethods()
+                    !summary.configured -> CampusStr.packNotConfigured()
+                    summary.account.isNotBlank() -> summary.account
+                    else -> CampusStr.packConfigured()
+                }
+                Text(
+                    detail,
+                    style = styles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                NexioIcons.ChevronForward,
+                null,
+                Modifier.size(18.dp),
+                tint = colors.onSurfaceVariantSummary
+            )
         }
     }
+}
+
+@Composable
+private fun UpdatePreview(lastUpdatedAt: Long) {
+    val colors = NexioTheme.colorScheme
+    val styles = NexioTheme.textStyles
+    if (lastUpdatedAt <= 0L) {
+        Text(CampusStr.updateNever(), style = styles.body2, color = colors.onSurfaceVariantSummary)
+        return
+    }
+    Text(
+        text = CampusStr.updateLastAt(campusTimestamp(lastUpdatedAt)),
+        style = styles.body2,
+        color = colors.onSurface,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+internal fun campusTimestamp(epochMillis: Long): String {
+    if (epochMillis <= 0L) return ""
+    val time = localDateTimeAt(epochMillis)
+    fun Int.pad2() = toString().padStart(2, '0')
+    return "${time.year}-${time.month.number.pad2()}-${time.day.pad2()} " +
+            "${time.hour.pad2()}:${time.minute.pad2()}"
 }
 
 @Composable
@@ -358,14 +505,25 @@ private fun ServiceEntry(
         showIndication = true,
         cornerRadius = CampusEntryRadius,
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Icon(service.icon, null, Modifier.size(26.dp), tint = colors.primary)
-            Icon(NexioIcons.ChevronForward, null, Modifier.size(18.dp), tint = colors.onSurfaceVariantSummary)
+            Icon(
+                NexioIcons.ChevronForward,
+                null,
+                Modifier.size(18.dp),
+                tint = colors.onSurfaceVariantSummary
+            )
         }
         Spacer(Modifier.height(14.dp))
-        Text(service.title(), style = NexioTheme.textStyles.headline1, fontWeight = FontWeight.SemiBold,
-            color = colors.onSurface)
+        Text(
+            service.title(),
+            style = NexioTheme.textStyles.headline1,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface
+        )
         Spacer(Modifier.height(4.dp))
         preview()
     }
@@ -377,8 +535,10 @@ private fun ExamPreview(exams: List<ExamSlot>, today: LocalDate) {
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
     if (next == null) {
-        Text(if (exams.isEmpty()) CampusStr.addFirst() else CampusStr.allEnded(),
-            style = styles.footnote1, color = colors.onSurfaceVariantSummary)
+        Text(
+            if (exams.isEmpty()) CampusStr.addFirst() else CampusStr.allEnded(),
+            style = styles.footnote1, color = colors.onSurfaceVariantSummary
+        )
         return
     }
     val ongoing = next.status == ExamStatus.Ongoing
@@ -386,18 +546,30 @@ private fun ExamPreview(exams: List<ExamSlot>, today: LocalDate) {
         if (ongoing) append(CampusStr.now() + " ")
         withStyle(SpanStyle(color = colors.primary)) { append(next.item.title) }
     }
-    Text(title, style = styles.body2, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(
+        title,
+        style = styles.body2,
+        color = colors.onSurface,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
     val term = CampusTerm.of(next.date)
     if (term != CampusTerm.of(today)) {
-        Text(term.label(), Modifier.padding(top = 4.dp), style = styles.footnote1,
-            color = colors.onSurfaceVariantSummary)
+        Text(
+            term.label(), Modifier.padding(top = 4.dp), style = styles.footnote1,
+            color = colors.onSurfaceVariantSummary
+        )
     }
     val time = if (ongoing) next.timeRange else "${next.dateLabel(today)}\n${next.timeRange}"
-    Text(time, Modifier.padding(top = 4.dp), style = styles.footnote1,
-        color = colors.onSurfaceVariantSummary)
+    Text(
+        time, Modifier.padding(top = 4.dp), style = styles.footnote1,
+        color = colors.onSurfaceVariantSummary
+    )
     if (next.item.location.isNotBlank()) {
-        Text(next.item.location, style = styles.footnote1, color = colors.onSurfaceVariantSummary,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            next.item.location, style = styles.footnote1, color = colors.onSurfaceVariantSummary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -407,14 +579,20 @@ private fun GradePreview(records: List<CampusRecord>, today: LocalDate) {
     val styles = NexioTheme.textStyles
     val latest = remember(records, today) { gradeSections(records, today).firstOrNull() }
     if (latest == null) {
-        Text(CampusStr.gradesHint(), style = styles.footnote1, color = colors.onSurfaceVariantSummary)
+        Text(
+            CampusStr.gradesHint(),
+            style = styles.footnote1,
+            color = colors.onSurfaceVariantSummary
+        )
         return
     }
     val scores = remember(latest) {
         latest.records.mapNotNull { CampusCredits.scoreOf(it).trim().toDoubleOrNull() }
     }
-    Text(latest.label, style = styles.body2, color = colors.onSurface, maxLines = 1,
-        overflow = TextOverflow.Ellipsis)
+    Text(
+        latest.label, style = styles.body2, color = colors.onSurface, maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
     val summary = buildString {
         append(CampusStr.gradesCount(latest.records.size))
         if (scores.isNotEmpty()) {
@@ -422,18 +600,25 @@ private fun GradePreview(records: List<CampusRecord>, today: LocalDate) {
             append(CampusStr.gradesAverage(CampusCredits.formatCredit(scores.average())))
         }
     }
-    Text(summary, Modifier.padding(top = 4.dp), style = styles.footnote1,
-        color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(
+        summary, Modifier.padding(top = 4.dp), style = styles.footnote1,
+        color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable
 private fun CreditPreview(requirements: List<CampusRecord>, grades: List<CampusRecord>) {
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
-    val progress = remember(requirements, grades) { CampusCredits.requirements(requirements, grades) }
+    val progress =
+        remember(requirements, grades) { CampusCredits.requirements(requirements, grades) }
     if (progress.isEmpty()) {
         if (grades.isEmpty()) {
-            Text(CampusStr.creditsHint(), style = styles.footnote1, color = colors.onSurfaceVariantSummary)
+            Text(
+                CampusStr.creditsHint(),
+                style = styles.footnote1,
+                color = colors.onSurfaceVariantSummary
+            )
         } else {
             val summary = remember(grades) { CampusCredits.summarize(grades) }
             Text(
@@ -452,6 +637,7 @@ private fun CreditPreview(requirements: List<CampusRecord>, grades: List<CampusR
     val publicElective = progress.filter { it.group == "公选课学分要求" }
     fun earned(items: List<CampusCredits.RequirementProgress>) =
         CampusCredits.formatCredit(items.sumOf { it.earned })
+
     fun required(items: List<CampusCredits.RequirementProgress>) =
         CampusCredits.formatCredit(items.sumOf { it.required })
     when {
@@ -474,6 +660,7 @@ private fun CreditPreview(requirements: List<CampusRecord>, grades: List<CampusR
                 )
             }
         }
+
         primaryGroup == "公选课学分要求" -> Text(
             CampusStr.creditPreviewPublic(earned(primary), required(primary)),
             style = styles.body2,
@@ -483,7 +670,11 @@ private fun CreditPreview(requirements: List<CampusRecord>, grades: List<CampusR
         )
         // 非标准分组名（其他学校自定义学分要求）直接按包内分组文案展示第一组
         else -> Text(
-            CampusStr.creditPreviewGroup(creditGroupLabel(primaryGroup), earned(primary), required(primary)),
+            CampusStr.creditPreviewGroup(
+                creditGroupLabel(primaryGroup),
+                earned(primary),
+                required(primary)
+            ),
             style = styles.body2,
             color = colors.onSurface,
             maxLines = 1,
@@ -510,7 +701,7 @@ internal fun CampusList(
             contentPadding = PaddingValues(
                 start = side, end = side,
                 top = padding.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
-                    pageTopExtra(tablet, hasSmallTitle = false),
+                        pageTopExtra(tablet, hasSmallTitle = false),
                 bottom = padding.calculateBottomPadding() + 32.dp + extraBottom,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -532,7 +723,11 @@ private fun Modifier.closeAtEnd(onClose: () -> Unit): Modifier {
                 return Offset.Zero
             }
 
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
                 if (source == NestedScrollSource.UserInput && available.y < 0) distance -= available.y
                 return Offset.Zero
             }
@@ -544,4 +739,165 @@ private fun Modifier.closeAtEnd(onClose: () -> Unit): Modifier {
             }
         }
     })
+}
+
+/** 入口和空态共用同一组轮廓，着色由各自的 Icon 提供。 */
+internal object CampusIcons {
+    val exams = outline(
+        "ExamTicket",
+        "M5 4.5 H19 Q22 4.5 22 7.5 V9.5 C18.8 9.9 18.8 14.1 22 14.5 V16.5 " +
+                "Q22 19.5 19 19.5 H5 Q2 19.5 2 16.5 V14.5 C5.2 14.1 5.2 9.9 2 9.5 V7.5 Q2 4.5 5 4.5 Z " +
+                "M16.4 12 A4.4 4.4 0 1 1 7.6 12 A4.4 4.4 0 1 1 16.4 12 Z M12 9.7 V12 L13.6 13",
+    )
+
+    val grades = outline(
+        "GradeLookup",
+        "M18.2 10.5 A7.7 7.7 0 1 1 2.8 10.5 A7.7 7.7 0 1 1 18.2 10.5 Z " +
+                "M16 16 L21.2 21.2 M7.2 13.4 V11.3 M10.5 13.4 V7.6 M13.8 13.4 V9.4",
+    )
+
+    val update = outline(
+        "TimetableUpdate",
+        "M10.3 20.5 H6.5 Q3 20.5 3 17 V8 Q3 4.5 6.5 4.5 H17.5 Q21 4.5 21 8 V10 " +
+                "M7.5 2.5 V6.5 M16.5 2.5 V6.5 M3 9.5 H21 M6.7 13 H9.6 M6.7 16.7 H8.3 " +
+                "M21.4 15.8 A4.4 4.4 0 1 0 21.2 19 M21.4 12.9 V15.8 H18.5",
+    )
+
+    val credits = outline(
+        "ElectiveCredits",
+        "M2.5 9 Q1.5 8.5 2.5 8 L11 3.9 Q12 3.4 13 3.9 L21.5 8 Q22.5 8.5 21.5 9 " +
+                "L13 13.1 Q12 13.6 11 13.1 Z M5.5 10.6 V15.8 C5.5 19.8 18.5 19.8 18.5 15.8 V10.6 " +
+                "M21.5 8.6 V16.2 M21.5 18.8 V19.8",
+    )
+
+    private fun outline(name: String, path: String): ImageVector = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathParser().parsePathString(path).toNodes(),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.7f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+    ).build()
+}
+
+internal fun CampusTerm.label(): String = when (season) {
+    CampusTerm.Season.SpringSummer -> CampusStr.academicTerm(year - 1, year, 2)
+    CampusTerm.Season.AutumnWinter -> CampusStr.academicTerm(year, year + 1, 1)
+}
+
+internal data class CampusSection<T>(
+    val term: CampusTerm,
+    val isCurrent: Boolean,
+    val records: List<T>
+) {
+    val heading: String? get() = if (isCurrent) null else term.label()
+}
+
+/** 先展示本学期和后续安排，再从近到远回看历史。组内保留各功能自己的排序。 */
+internal fun <T> campusSections(
+    records: List<T>,
+    today: LocalDate,
+    dateOf: (T) -> LocalDate,
+): List<CampusSection<T>> {
+    val current = CampusTerm.of(today)
+    val grouped = records.groupBy { CampusTerm.of(dateOf(it)) }
+    val (history, upcoming) = grouped.keys.partition { it < current }
+    return (upcoming.sorted() + history.sortedDescending()).map { term ->
+        CampusSection(term, term == current, grouped.getValue(term))
+    }
+}
+
+internal enum class ExamStatus { Ongoing, Upcoming, Ended }
+
+internal data class ExamSlot(val item: AgendaItem, val date: LocalDate, val status: ExamStatus) {
+    val timeRange: String get() = "${item.startTime}–${item.endTime}"
+
+    fun dateLabel(today: LocalDate): String =
+        ChromeStr.dayTitle(
+            date.year,
+            date.month.number,
+            date.day,
+            date.dayOfWeek.ordinal + 1,
+            today.year
+        )
+}
+
+internal fun examSchedule(items: List<AgendaItem>, today: LocalDate, minute: Int): List<ExamSlot> {
+    val slots = items.mapNotNull { item ->
+        if (item.exam == null) return@mapNotNull null
+        val date = item.anchorDate() ?: return@mapNotNull null
+        val start = parseHmMinutes(item.startTime) ?: return@mapNotNull null
+        val end = parseHmMinutes(item.endTime) ?: return@mapNotNull null
+        val status = when {
+            date < today || (date == today && minute >= end) -> ExamStatus.Ended
+            date > today || minute < start -> ExamStatus.Upcoming
+            else -> ExamStatus.Ongoing
+        }
+        ExamSlot(item, date, status)
+    }
+    // 下一场离现在最近；已结束的考试则从最近一场往回查。
+    val byStart = compareBy<ExamSlot>({ it.date }, { parseHmMinutes(it.item.startTime) })
+    return slots.sortedWith(compareBy<ExamSlot> { it.status }.thenComparator { a, b ->
+        if (a.status == ExamStatus.Ended) byStart.compare(b, a) else byStart.compare(a, b)
+    })
+}
+
+@Composable
+internal fun CampusRefreshAction(
+    loading: Boolean,
+    backdrop: GlassBackdrop,
+    backdropAlpha: Float,
+    shadowAlpha: Float,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 26.dp,
+) {
+    val rotation = remember { Animatable(0f) }
+    LaunchedEffect(loading) {
+        if (loading) {
+            while (isActive) {
+                val start = rotation.value
+                val target = (floor(start / 360f) + 1f) * 360f
+                rotation.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = 700, easing = LinearEasing),
+                )
+            }
+        } else {
+            val current = rotation.value
+            if (current % 360f != 0f) {
+                val target = ceil(current / 360f) * 360f
+                rotation.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                )
+            }
+            if (rotation.value != 0f) rotation.snapTo(0f)
+        }
+    }
+    val tint =
+        if (NexioTheme.isDark) Color.White.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.85f)
+    IconButton(
+        onClick = { if (!loading) onClick() },
+        backdrop = backdrop,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        backdropAlpha = backdropAlpha,
+        shadowAlpha = shadowAlpha,
+    ) {
+        Icon(
+            imageVector = NexioIcons.Normal.Refresh,
+            contentDescription = null,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer { rotationZ = rotation.value },
+            tint = tint,
+        )
+    }
 }
