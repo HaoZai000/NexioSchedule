@@ -844,16 +844,13 @@ class CampusPacksAcceptanceTest {
             "username" to username,
             "password" to password,
             "baseUrl" to baseUrl,
-            "xnm" to "",
-            "xqm" to "",
-            "weeks" to "2",
         ))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
 
         // 1) 账号密码自动登录 + prepare（下拉选项识别 + 校历）
         runtime.testLogin(pack, creds)
 
-        // 2) 课表同步：自动学期按日期推断（忽略页面默认选中的 2025/3），总周数与开学日来自包字段/校历
+        // 2) 课表同步：自动学期按日期推断（忽略页面默认选中的 2025/3），总周数与开学日来自校历
         val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
         assertEquals("$autoYear-$autoTerm", result.term)
         assertEquals(2, result.totalWeeks)
@@ -968,7 +965,7 @@ class CampusPacksAcceptanceTest {
               <option value="12" selected="selected">2</option>
             </select>
         """.trimIndent()
-        val weekJson = """[{"zcmc":"第一周","zs":"1","rq":"2026-09-01/周一"}]"""
+        val weekJson = """[{"zcmc":"第一周","zs":"1","rq":"2026-09-01/周一"},{"zcmc":"第二周","zs":"2","rq":"2026-09-08/周一"}]"""
         val kbFallback = """{"kbList":[{"kcmc":"离散数学","xm":"孙老师","cdmc":"C303","jcs":"1-2","xqj":"2","zcd":"1-2周"}]}"""
         val timetableBodies = mutableListOf<String>()
         val calendarBodies = mutableListOf<String>()
@@ -995,9 +992,6 @@ class CampusPacksAcceptanceTest {
             "username" to "20250002",
             "password" to "FallbackTest1!",
             "baseUrl" to urls.baseUrl,
-            "xnm" to "",
-            "xqm" to "",
-            "weeks" to "2",
         ))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
         val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
@@ -1017,9 +1011,10 @@ class CampusPacksAcceptanceTest {
     }
 
     @Test
-    fun lyuManualXnmXqmOverridesAutoInference() = runTest {
+    fun lyuTotalWeeksDerivedFromCalendarNotCourseMaxWeek() = runTest {
         val pack = pack("lyu")
         val urls = LyuTestUrls()
+        val (autoYear, autoTerm) = expectedAutoTerm()
         val loginKey = "0123456789abcdef"
         val casSalt = "SALT1234567890ab"
         val casHtml = """<html><body><form><input type="hidden" id="execution" name="execution" value="e1s1" /><input type="hidden" id="pwdEncryptSalt" value="$casSalt" /></form></body></html>"""
@@ -1027,37 +1022,34 @@ class CampusPacksAcceptanceTest {
             <select id="xnm"><option value="2026" selected="selected">2026-2027</option></select>
             <select id="xqm"><option value="3" selected="selected">1</option><option value="12">2</option></select>
         """.trimIndent()
-        val weekJson = """[{"zcmc":"第一周","zs":"1","rq":"2020-09-01/周一"}]"""
-        val kbJson = """{"kbList":[{"kcmc":"大学物理","xm":"周老师","cdmc":"D404","jcs":"3-4","xqj":"3","zcd":"1-2周"}]}"""
-        val timetableBodies = mutableListOf<String>()
+        // 校历 20 周，但课程只上到 18 周：总周数应取校历的 20，而不是课程最大周次 18
+        val weekJson = (1..20).joinToString(",", "[", "]") {
+            """{"zcmc":"第${it}周","zs":"$it","rq":"2026-09-${"%02d".format((it - 1) % 28 + 1)}/周一"}"""
+        }
+        val kbJson = """{"kbList":[{"kcmc":"大学物理","xm":"周老师","cdmc":"D404","jcs":"3-4","xqj":"3","zcd":"1-18周"}]}"""
         val exHandler = lyuLoginExHandler(urls, loginKey, casHtml)
         val http = FakeHttp({ r ->
             when {
                 r.url.contains("xskbcx_cxXskbcxIndex.html") -> indexHtml
                 r.url.contains("xskbcxZccx_cxZcByXnxq.html") -> weekJson
-                r.url.contains("xskbcx_cxXsgrkb.html") -> {
-                    timetableBodies += r.body.orEmpty()
-                    kbJson
-                }
+                r.url.contains("xskbcx_cxXsgrkb.html") -> kbJson
                 else -> "404"
             }
         })
         http.exHandler = exHandler
         val creds = credentials(pack, mapOf(
             "username" to "20250003",
-            "password" to "ManualTest1!",
+            "password" to "CalendarTest1!",
             "baseUrl" to urls.baseUrl,
-            "xnm" to "2020",
-            "xqm" to "12",
-            "weeks" to "2",
         ))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
         val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
-        assertEquals("2020-12", result.term)
-        assertEquals("大学物理", courses.single().name)
-        assertEquals(1, timetableBodies.size)
-        assertTrue(timetableBodies[0].contains("xnm=2020") && timetableBodies[0].contains("xqm=12"), timetableBodies[0])
-        assertTrue(calendarBodiesMatch(http, "xnm=2020", "xqm=12"), "手动 xnm/xqm 应传给校历预请求")
+        assertEquals("$autoYear-$autoTerm", result.term)
+        assertEquals(20, result.totalWeeks, "总周数应来自校历周数，而非课程最大周次")
+        val course = courses.single()
+        assertEquals("大学物理", course.name)
+        assertEquals((1..18).toList(), course.selectedWeeks)
+        assertTrue(calendarBodiesMatch(http, "xnm=$autoYear", "xqm=$autoTerm"), "校历预请求应使用自动推断的学年学期")
     }
 
     private fun calendarBodiesMatch(http: FakeHttp, vararg parts: String): Boolean {
