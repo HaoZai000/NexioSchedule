@@ -1,6 +1,9 @@
 package com.haooz.chedule.data.platform
 
+import java.io.EOFException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -35,6 +38,43 @@ private fun clientFor(timeouts: HttpTimeouts, followRedirects: Boolean = true): 
     }
 
 actual fun createPlatformHttpService(timeouts: HttpTimeouts): HttpService = OkHttpHttpService(timeouts)
+
+/**
+ * WebVPN 网关会返回缺少 gzip 尾部的截断 gzip 流（数据完整但无 CRC/ISIZE 尾），
+ * 浏览器与 zlib 容错可读，而 OkHttp/Okio 的 GzipSource 会抛 "source exhausted prematurely"。
+ * 这里自行读取原始字节并宽容 EOF；只有真正连响应头都不完整时才会抛异常。
+ */
+private class LenientGzipInputStream(raw: InputStream) : InputStream() {
+    private val delegate = GZIPInputStream(raw)
+    private var done = false
+
+    override fun read(): Int {
+        if (done) return -1
+        return try {
+            delegate.read()
+        } catch (_: EOFException) {
+            done = true
+            -1
+        }
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (done) return -1
+        return try {
+            delegate.read(b, off, len)
+        } catch (_: EOFException) {
+            done = true
+            -1
+        }
+    }
+
+    override fun close() {
+        try {
+            delegate.close()
+        } catch (_: Exception) {
+        }
+    }
+}
 
 private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpService {
 
@@ -111,6 +151,13 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         }
     }
 
+    private fun responseStream(response: okhttp3.Response, raw: InputStream): InputStream =
+        if (response.header("Content-Encoding").orEmpty().contains("gzip", ignoreCase = true)) {
+            LenientGzipInputStream(raw)
+        } else {
+            raw
+        }
+
     private suspend fun execute(
         method: String,
         url: String,
@@ -122,6 +169,10 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
     ): HttpResult = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url)
         headers.forEach { (k, v) -> builder.header(k, v) }
+        // 显式设置 Accept-Encoding，禁用 OkHttp 的透明 gzip 解压，改由下方宽容解压处理 WebVPN 截断流
+        if (headers.keys.none { it.equals("Accept-Encoding", ignoreCase = true) }) {
+            builder.header("Accept-Encoding", "gzip")
+        }
 
         // OkHttp 要求 GET/HEAD 不能带 body；其余方法按需构造。
         val requestBody = when {
@@ -143,7 +194,7 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
                     truncated = true
                 } else {
                     // 流只能取一次，必须在 readAtMost 外面拿好
-                    val stream = responseBody.byteStream()
+                    val stream = responseStream(response, responseBody.byteStream())
                     try {
                         val (b, t) = readAtMost(maxBytes) { buf -> stream.read(buf) }
                         bytes = b
@@ -153,7 +204,12 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
                     }
                 }
             } else {
-                bytes = responseBody.bytes()
+                val stream = responseStream(response, responseBody.byteStream())
+                bytes = try {
+                    stream.readBytes()
+                } finally {
+                    stream.close()
+                }
             }
             HttpResult(
                 code = response.code,

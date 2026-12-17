@@ -1,5 +1,7 @@
 package com.haooz.chedule.data.platform
 
+import java.io.EOFException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.zip.GZIPInputStream
@@ -12,6 +14,39 @@ import kotlinx.coroutines.withContext
  * 与 Android 的差异：`PROPFIND`/`MKCOL` 等方法可能抛 `ProtocolException`，4xx/5xx 走 `errorStream`。
  */
 actual fun createPlatformHttpService(timeouts: HttpTimeouts): HttpService = UrlConnectionHttpService(timeouts)
+
+/** WebVPN 等网关会返回缺少 gzip 尾部的截断 gzip 流，数据完整时宽容 EOF（与 Android 实现对齐）。 */
+private class LenientGzipInputStream(raw: InputStream) : InputStream() {
+    private val delegate = GZIPInputStream(raw)
+    private var done = false
+
+    override fun read(): Int {
+        if (done) return -1
+        return try {
+            delegate.read()
+        } catch (_: EOFException) {
+            done = true
+            -1
+        }
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (done) return -1
+        return try {
+            delegate.read(b, off, len)
+        } catch (_: EOFException) {
+            done = true
+            -1
+        }
+    }
+
+    override fun close() {
+        try {
+            delegate.close()
+        } catch (_: Exception) {
+        }
+    }
+}
 
 private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : HttpService {
 
@@ -115,7 +150,7 @@ private class UrlConnectionHttpService(private val timeouts: HttpTimeouts) : Htt
                 val rawStream = if (code in 200..299) conn.inputStream else conn.errorStream
                 // 部分网关（如 WebVPN）不协商也会回 gzip；OkHttp / NSURLSession 会自动解压，这里对齐
                 val stream = if (rawStream != null && conn.contentEncoding.orEmpty().contains("gzip", ignoreCase = true)) {
-                    GZIPInputStream(rawStream)
+                    LenientGzipInputStream(rawStream)
                 } else {
                     rawStream
                 }
