@@ -49,14 +49,14 @@ import com.haooz.nexioui.theme.NexioTheme
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.draw.alpha
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 internal object CampusUpdateRuntime {
     var screenVisible by mutableStateOf(false)
+    /** 自动更新频率（小时）；0 = 仅手动，不常驻后台更新器。与 CampusUpdateStore 保持同步。 */
+    var intervalHours by mutableStateOf(CampusUpdateStore.load().intervalHours)
 }
 
 /** 校园「更新」页：展示上次更新时间/变化，可设置自动更新频率，并自动同步功能包课表。 */
@@ -82,6 +82,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
         val resolved = resolveUpdateSource()
         source = resolved
         state = CampusUpdateStore.load()
+        CampusUpdateRuntime.intervalHours = state.intervalHours
         loaded = true
     }
 
@@ -219,6 +220,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                                         selected = hours == state.intervalHours,
                                         onClick = {
                                             CampusUpdateStore.setIntervalHours(hours)
+                                            CampusUpdateRuntime.intervalHours = hours
                                             state = CampusUpdateStore.load()
                                         },
                                     )
@@ -360,37 +362,27 @@ private data class HiddenUpdateRun(
     val id: Int,
 )
 
-private const val RETRY_INTERVAL_MS = 30L * 60L * 1000L
-
 /**
- * 根布局常驻的校园课表后台更新器：不打开「课表更新」页也会按频率自动执行。
- * 直接走功能包运行时同步课表，不依赖 WebView。
+ * 校园课表更新入口：不打开「课表更新」页也会工作，但不做定时轮询。
+ * 仅在应用回到前台（resumeCount 变化）或设置/页面状态变化时判断一次：
+ * 当前时间距离上次更新已达到设定频率就立即后台同步，直接走功能包运行时，不依赖 WebView。
  */
 @Composable
 internal fun CampusAutoUpdateHost(courseViewModel: CourseViewModel, resumeCount: Int) {
+    val intervalHours = CampusUpdateRuntime.intervalHours
+    // 仅手动模式不常驻：不启动检查、也不保留任何后台更新状态
+    if (intervalHours <= 0) return
     val scheduleVm = scheduleViewModel()
     val scheduleNames by scheduleVm.scheduleNames.collectAsState()
     val currentScheduleName by scheduleVm.currentScheduleName.collectAsState()
     var request by remember { mutableStateOf<HiddenUpdateRun?>(null) }
-    var lastAttemptAt by remember { mutableLongStateOf(0L) }
-    var tick by remember { mutableLongStateOf(0L) }
     var nextRunId by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(resumeCount) {
-        while (isActive) {
-            tick = Clock.System.now().toEpochMilliseconds()
-            delay(30_000L)
-        }
-    }
-
-    LaunchedEffect(tick, resumeCount, scheduleNames, currentScheduleName, CampusUpdateRuntime.screenVisible) {
+    LaunchedEffect(resumeCount, intervalHours, scheduleNames, currentScheduleName, CampusUpdateRuntime.screenVisible) {
         if (CampusUpdateRuntime.screenVisible || request != null) return@LaunchedEffect
         val now = Clock.System.now().toEpochMilliseconds()
-        if (lastAttemptAt > 0L && now - lastAttemptAt < RETRY_INTERVAL_MS) return@LaunchedEffect
         val state = CampusUpdateStore.load()
         if (!CampusUpdateStore.needsUpdate(state, now)) return@LaunchedEffect
-        // 先记尝试时间再解析来源：没有可用来源时也不要每 30 秒重复联网刷新
-        lastAttemptAt = now
         val source = withContext(ioDispatcher) { runCatching { resolveUpdateSource() }.getOrNull() }
             ?: return@LaunchedEffect
         val target = state.targetScheduleId.takeIf { it in scheduleNames }

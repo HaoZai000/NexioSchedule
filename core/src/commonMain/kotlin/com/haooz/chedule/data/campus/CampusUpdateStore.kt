@@ -6,7 +6,7 @@ import kotlin.time.Clock
 
 /** 校园课表自动更新设置与上次更新结果。 */
 data class CampusUpdateState(
-    val intervalHours: Int = 24,
+    val intervalHours: Int = 0,
     val targetScheduleId: String = "",
     val lastUpdatedAt: Long = 0L,
     val lastAdded: Int = 0,
@@ -38,7 +38,7 @@ object CampusUpdateStore {
     fun load(): CampusUpdateState {
         val prefs = AppStorage.store(PREFS_NAME)
         return CampusUpdateState(
-            intervalHours = prefs.getInt(KEY_INTERVAL, 24),
+            intervalHours = prefs.getInt(KEY_INTERVAL, 0),
             targetScheduleId = prefs.getString(KEY_TARGET_SCHEDULE, ""),
             lastUpdatedAt = prefs.getLong(KEY_LAST_AT, 0L),
             lastAdded = prefs.getInt(KEY_ADDED, 0),
