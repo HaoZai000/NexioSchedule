@@ -369,6 +369,8 @@ class CampusPackRuntime(
         } else rawUrl
         val bodyText: String? = when {
             method == "GET" -> null
+            // 结构化 JSON 请求体（嵌套对象/数组）：表达式直接求值为 Map/List 后序列化，不做逐值字符串化
+            spec.bodyJson != null -> toJsonElement(spec.bodyJson.evalIn(pack, env)).toString()
             bodyPairs.isEmpty() -> null
             spec.contentType.contains("json", ignoreCase = true) ->
                 toJsonElement(bodyPairs.toMap()).toString()

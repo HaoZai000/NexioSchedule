@@ -70,6 +70,12 @@ data class CampusRequestSpec(
     val contentType: String,
     val vars: List<Pair<String, CampusExpr>>,
     val body: List<Pair<String, CampusExpr>>,
+    /**
+     * 可选：整个请求体的结构化表达式（对象/数组字面量或 toMap），按 JSON 序列化发送，
+     * 用于嵌套 JSON 接口（如统一认证 doLogin 的 dataField 子对象）。
+     * 声明后优先于 [body]，仅对非 GET 且 contentType 含 json 的请求生效。
+     */
+    val bodyJson: CampusExpr? = null,
     val headers: List<Pair<String, CampusExpr>>,
     /** 为 true 时响应按纯文本返回（不解析 JSON），供抓取 HTML 页面再用 regexFirst 等提取 */
     val raw: Boolean = false,
@@ -538,6 +544,7 @@ object CampusPackParser {
             contentType = obj.optString("contentType").trim().ifBlank { "application/x-www-form-urlencoded" },
             vars = parsePairs(obj, "vars"),
             body = parsePairs(obj, "body"),
+            bodyJson = obj.optString("bodyJson").trim().takeIf { it.isNotEmpty() }?.let { expr(it, "request.bodyJson") },
             headers = parsePairs(obj, "headers"),
             raw = obj.optBoolean("raw", false),
             charset = obj.optString("charset").trim(),

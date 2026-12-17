@@ -2,10 +2,12 @@ package com.haooz.chedule.data.campus
 
 /**
  * 纯 Kotlin 的密码学小工具（commonMain，无平台依赖），供功能包表达式构造登录参数：
- * Base64 / Hex 编解码、AES-CBC（PKCS7 填充）加解密、随机串。
+ * Base64 / Hex 编解码、AES-CBC（PKCS7 填充）加解密、RSA（PKCS#1 v1.5）加密、随机串。
  *
  * AES 按 FIPS-197 实现 AES-128/192/256（密钥 16/24/32 字节，IV 固定 16 字节），
  * S 盒与逆 S 盒由 GF(2^8) 乘法逆 + 仿射变换现场推导，不依赖平台 JCA / CryptoJS。
+ * RSA 用 base-65536 大整数模幂实现（支持 1024–4096 位模数），公钥接受 DER 编码的
+ * X.509 SubjectPublicKeyInfo 或 PKCS#1 RSAPublicKey（Base64 解码后传入）。
  * 只做「按包声明加密一段文本」这类用途，不提供常量时间等安全加固。
  */
 internal object CampusCrypto {
@@ -305,5 +307,239 @@ internal object CampusCrypto {
             if (round != 0) invMixColumns(state)
         }
         return ByteArray(AES_BLOCK_SIZE) { state[it].toByte() }
+    }
+
+    // ── RSA / PKCS#1 v1.5 ──
+    //
+    // 大整数用 base-65536 小端 limb 表示（空数组 = 0），只做加密所需的模幂，
+    // 不实现解密 / 签名。模数常见 1024–2048 位，指数多为 65537，模幂开销很小。
+
+    /** RSA 加密：[publicKeyDer] 为 DER 编码公钥（X.509 SubjectPublicKeyInfo 或 PKCS#1 RSAPublicKey）。 */
+    fun rsaEncrypt(plain: ByteArray, publicKeyDer: ByteArray): ByteArray {
+        val (modulus, exponent) = parseRsaPublicKeyDer(publicKeyDer)
+        return rsaEncryptPkcs1(plain, modulus, exponent)
+    }
+
+    /** PKCS#1 v1.5 加密；[padding] 仅供测试注入确定性的非零填充串，正常调用传 null 用随机填充。 */
+    internal fun rsaEncryptPkcs1(plain: ByteArray, modulus: ByteArray, exponent: ByteArray, padding: ByteArray? = null): ByteArray {
+        val n = bigFromBytes(modulus)
+        require(n.isNotEmpty()) { "RSA 公钥模数为空" }
+        val k = bigToBytes(n).size
+        require(plain.size <= k - 11) { "RSA 明文过长（${plain.size} 字节，上限 ${k - 11}）" }
+        val psLen = k - plain.size - 3
+        val ps = padding ?: ByteArray(psLen) {
+            var b = 0
+            while (b == 0) b = kotlin.random.Random.Default.nextInt(1, 256)
+            b.toByte()
+        }
+        require(ps.size == psLen) { "RSA 填充长度不匹配" }
+        require(ps.all { it.toInt() != 0 }) { "RSA 填充必须为非零字节" }
+        val em = ByteArray(k)
+        em[1] = 2
+        ps.copyInto(em, 2)
+        plain.copyInto(em, 3 + psLen)
+        val cipher = bigModPow(bigFromBytes(em), bigFromBytes(exponent), n)
+        return bigToBytes(cipher, k)
+    }
+
+    /** 裸模幂 data^exp mod n（测试用私钥指数还原密文验证）。 */
+    internal fun rsaRawModPow(data: ByteArray, modulus: ByteArray, exponent: ByteArray): ByteArray =
+        bigToBytes(bigModPow(bigFromBytes(data), bigFromBytes(exponent), bigFromBytes(modulus)))
+
+    /** 解析 DER 公钥，返回 (模数, 指数) 的大端字节（去掉 DER INTEGER 的符号前导 0）。 */
+    internal fun parseRsaPublicKeyDer(der: ByteArray): Pair<ByteArray, ByteArray> {
+        val outer = DerReader(der, 0).readTlv()
+        require(outer.tag == 0x30) { "RSA 公钥必须是 DER SEQUENCE" }
+        val body = DerReader(der, outer.contentStart)
+        val first = body.readTlv()
+        val keySeq: DerReader = if (first.tag == 0x30) {
+            // X.509 SubjectPublicKeyInfo：SEQUENCE { AlgorithmIdentifier, BIT STRING { RSAPublicKey } }
+            val bit = body.readTlv()
+            require(bit.tag == 0x03) { "SubjectPublicKeyInfo 缺少 BIT STRING" }
+            require(der[bit.contentStart].toInt() == 0) { "RSA BIT STRING 未用位必须为 0" }
+            val inner = DerReader(der, bit.contentStart + 1).readTlv()
+            require(inner.tag == 0x30) { "RSAPublicKey 必须是 SEQUENCE" }
+            DerReader(der, inner.contentStart)
+        } else {
+            // 裸 PKCS#1 RSAPublicKey：SEQUENCE { INTEGER n, INTEGER e }
+            require(first.tag == 0x02) { "RSA 公钥结构无法识别" }
+            body.pos = first.contentStart
+            body
+        }
+        val n = keySeq.readTlv()
+        val e = keySeq.readTlv()
+        require(n.tag == 0x02 && e.tag == 0x02) { "RSA 公钥缺少模数/指数 INTEGER" }
+        return derIntegerBytes(der, n) to derIntegerBytes(der, e)
+    }
+
+    private fun derIntegerBytes(der: ByteArray, tlv: DerTlv): ByteArray {
+        var start = tlv.contentStart
+        val end = start + tlv.contentLen
+        while (start < end - 1 && der[start].toInt() == 0) start++
+        return der.copyOfRange(start, end)
+    }
+
+    private class DerTlv(val tag: Int, val contentStart: Int, val contentLen: Int)
+
+    private class DerReader(val data: ByteArray, var pos: Int) {
+        fun readTlv(): DerTlv {
+            require(pos + 2 <= data.size) { "DER 数据不完整" }
+            val tag = data[pos].toInt() and 0xFF
+            pos++
+            var len = data[pos].toInt() and 0xFF
+            pos++
+            if (len and 0x80 != 0) {
+                val n = len and 0x7F
+                require(n in 1..4 && pos + n <= data.size) { "DER 长度字段非法" }
+                len = 0
+                repeat(n) {
+                    len = (len shl 8) or (data[pos].toInt() and 0xFF)
+                    pos++
+                }
+            }
+            val start = pos
+            require(len >= 0 && start + len <= data.size) { "DER 内容越界" }
+            pos = start + len
+            return DerTlv(tag, start, len)
+        }
+    }
+
+    // ── 大整数（base-65536 小端 limb）──
+
+    private fun bigFromBytes(bytes: ByteArray): IntArray {
+        var start = 0
+        while (start < bytes.size && bytes[start].toInt() == 0) start++
+        val sig = bytes.size - start
+        if (sig == 0) return IntArray(0)
+        val limbs = IntArray((sig + 1) / 2)
+        for (i in 0 until sig) {
+            val b = bytes[bytes.size - 1 - i].toInt() and 0xFF
+            limbs[i / 2] = limbs[i / 2] or (b shl (8 * (i % 2)))
+        }
+        return limbs
+    }
+
+    private fun bigToBytes(v: IntArray, minLen: Int = 0): ByteArray {
+        if (v.isEmpty()) return ByteArray(minLen)
+        val top = v.last()
+        val len = (v.size - 1) * 2 + (if (top > 0xFF) 2 else 1)
+        val out = ByteArray(maxOf(len, minLen))
+        for (i in v.indices) {
+            var x = v[i]
+            var j = out.size - 1 - 2 * i
+            while (x != 0 && j >= 0) {
+                out[j] = (x and 0xFF).toByte()
+                x = x shr 8
+                j--
+            }
+        }
+        return out
+    }
+
+    private fun bigTrim(v: IntArray): IntArray {
+        var n = v.size
+        while (n > 0 && v[n - 1] == 0) n--
+        return if (n == v.size) v else v.copyOf(n)
+    }
+
+    private fun bigCmp(a: IntArray, b: IntArray): Int {
+        if (a.size != b.size) return if (a.size > b.size) 1 else -1
+        for (i in a.size - 1 downTo 0) {
+            if (a[i] != b[i]) return if (a[i] > b[i]) 1 else -1
+        }
+        return 0
+    }
+
+    /** a - b（要求 a >= b）。 */
+    private fun bigSub(a: IntArray, b: IntArray): IntArray {
+        val out = IntArray(a.size)
+        var borrow = 0
+        for (i in a.indices) {
+            val bi = if (i < b.size) b[i] else 0
+            var cur = a[i] - bi - borrow
+            if (cur < 0) {
+                cur += 65536
+                borrow = 1
+            } else {
+                borrow = 0
+            }
+            out[i] = cur
+        }
+        return bigTrim(out)
+    }
+
+    /** v * 2 + bit。 */
+    private fun bigShiftLeft1AddBit(v: IntArray, bit: Int): IntArray {
+        if (v.isEmpty()) return if (bit == 0) v else intArrayOf(1)
+        val out = IntArray(v.size + 1)
+        var carry = bit
+        for (i in v.indices) {
+            val cur = (v[i] shl 1) or carry
+            out[i] = cur and 0xFFFF
+            carry = cur ushr 16
+        }
+        out[v.size] = carry
+        return bigTrim(out)
+    }
+
+    private fun bigMul(a: IntArray, b: IntArray): IntArray {
+        if (a.isEmpty() || b.isEmpty()) return IntArray(0)
+        val out = IntArray(a.size + b.size)
+        for (i in a.indices) {
+            var carry = 0L
+            val ai = a[i].toLong()
+            for (j in b.indices) {
+                val cur = out[i + j].toLong() + ai * b[j].toLong() + carry
+                out[i + j] = (cur and 0xFFFF).toInt()
+                carry = cur shr 16
+            }
+            var k = i + b.size
+            while (carry != 0L) {
+                val cur = out[k].toLong() + carry
+                out[k] = (cur and 0xFFFF).toInt()
+                carry = cur shr 16
+                k++
+            }
+        }
+        return bigTrim(out)
+    }
+
+    /** 逐位取模：r = r*2 + bit，r >= m 时减 m（r 始终 < m，无需试商）。 */
+    private fun bigMod(a: IntArray, m: IntArray): IntArray {
+        require(m.isNotEmpty()) { "RSA 模数不能为 0" }
+        if (a.isEmpty()) return a
+        var r = IntArray(0)
+        val topBits = (a.size - 1) * 16 + (16 - leadingZeros16(a.last()))
+        for (bit in topBits - 1 downTo 0) {
+            val b = (a[bit / 16] ushr (bit % 16)) and 1
+            r = bigShiftLeft1AddBit(r, b)
+            if (bigCmp(r, m) >= 0) r = bigSub(r, m)
+        }
+        return r
+    }
+
+    private fun leadingZeros16(x: Int): Int {
+        var n = 0
+        var mask = 0x8000
+        while (mask != 0 && (x and mask) == 0) {
+            n++
+            mask = mask ushr 1
+        }
+        return n
+    }
+
+    /** 从左到右二进制模幂：result = result² mod m，位为 1 时再乘 base。 */
+    private fun bigModPow(base: IntArray, exp: IntArray, m: IntArray): IntArray {
+        if (exp.isEmpty()) return bigFromBytes(byteArrayOf(1))
+        var result = bigFromBytes(byteArrayOf(1))
+        val b = bigMod(base, m)
+        val topBits = (exp.size - 1) * 16 + (16 - leadingZeros16(exp.last()))
+        for (bit in topBits - 1 downTo 0) {
+            result = bigMod(bigMul(result, result), m)
+            if ((exp[bit / 16] ushr (bit % 16)) and 1 == 1) {
+                result = bigMod(bigMul(result, b), m)
+            }
+        }
+        return result
     }
 }

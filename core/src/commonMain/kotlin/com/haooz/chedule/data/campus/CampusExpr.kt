@@ -550,7 +550,7 @@ internal object CampusBuiltins {
         "trim", "replace", "today", "has", "max", "min", "filter", "stripTags", "regexFirst", "regexAll", "contains", "split", "flatMap",
         "indexOf", "htmlGrid", "htmlGrids", "regexReplace", "urlEncode", "captcha", "toMap",
         "reverse", "base64Encode", "base64Decode", "hexEncode", "hexDecode",
-        "aesCbcEncrypt", "aesCbcDecrypt", "randomString",
+        "aesCbcEncrypt", "aesCbcDecrypt", "rsaEncrypt", "randomString",
     )
 
     fun create(name: String, evaluator: CampusEvaluator): CampusCallable? {
@@ -640,6 +640,15 @@ internal object CampusBuiltins {
                     decrypted.decodeToString()
                 } catch (e: IllegalArgumentException) {
                     throw CampusEvalException("aesCbcDecrypt 失败：${e.message}")
+                }
+                "rsaEncrypt" -> try {
+                    val encrypted = CampusCrypto.rsaEncrypt(
+                        plain = toText(args.getOrNull(0)).encodeToByteArray(),
+                        publicKeyDer = CampusCrypto.base64Decode(toText(args.getOrNull(1))),
+                    )
+                    CampusCrypto.base64Encode(encrypted)
+                } catch (e: IllegalArgumentException) {
+                    throw CampusEvalException("rsaEncrypt 失败：${e.message}")
                 }
                 "randomString" -> randomString(toText(args.getOrNull(0)), toLong(args.getOrNull(1)).toInt())
                 "captcha" -> {

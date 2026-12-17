@@ -1056,4 +1056,367 @@ class CampusPacksAcceptanceTest {
         val body = http.requests.firstOrNull { it.url.contains("xskbcxZccx_cxZcByXnxq.html") }?.body.orEmpty()
         return parts.all { body.contains(it) }
     }
+
+    // ── XUPT（西安邮电大学：正方 V9 + 派拉 esc-sso RSA 加密 + CAS service 回跳）──
+    // RSA 测试密钥与 CampusCryptoExprTest 相同（离线生成的 1024 位密钥，与真实学校无关）。
+
+    private val xuptTestSpki =
+        "MIGeMA0GCSqGSIb3DQEBAQUAA4GMADCBiAKBgHV+vXPY7uVe0nt4KaPrU3D6SMG1X2N/svKCwwD55DOb3abbf2fmkY64WXShEIBnuyHyvC4QG+8l8wSrr06JnYRLyChT4y5gf2loqkq7k5vuOFJC7fwxVaEIhhU84hGvzux24FZrM6jvY42+rV9z4VZpRQ/rnzlbe+jTwjKaLfq1AgMBAAE="
+    private val xuptTestModulusHex =
+        "757ebd73d8eee55ed27b7829a3eb5370fa48c1b55f637fb2f282c300f9e4339bdda6db7f67e6918eb85974a1108067bb21f2bc2e101bef25f304abaf4e899d844bc82853e32e607f6968aa4abb939bee385242edfc3155a10886153ce211afceec76e0566b33a8ef638dbead5f73e15669450feb9f395b7be8d3c2329a2dfab5"
+    private val xuptTestPrivateExponentHex =
+        "3f0300817f86e7360a35b344c9a72bf1bc1886e2494ce8304504c1a5e55e701b182d232c59c17ab08ac756d8062c86f50208d6c8f154b9d5a5560ce9107a97219c8398680d9ab636985865884f2fb98ba3fca97993616f798972852145a0b500e1094f2b789999b26e05dc63ddd6654b5fbc0dd7981dbc822289c29401e5af85"
+
+    private class XuptTestUrls {
+        val baseUrl = "https://zfjw.xupt.edu.cn/jwglxt"
+        val ssoEntry = "https://zfjw.xupt.edu.cn/sso/xiyoulogin"
+        val authLogin = "https://auth.xupt.edu.cn/esc-sso/login?service=" + java.net.URLEncoder.encode(ssoEntry, "UTF-8")
+        val loginPage = "https://auth.xupt.edu.cn/esc-sso/login/page"
+        val policyUrl = "https://auth.xupt.edu.cn/esc-sso/api/v3/auth/policy"
+        val doLoginUrl = "https://auth.xupt.edu.cn/esc-sso/api/v3/auth/doLogin"
+        val ticketUrl = "$ssoEntry?ticket=ST-1"
+        val indexMenuUrl = "$baseUrl/xtgl/index_initMenu.html"
+    }
+
+    /** 最小可用的 xupt 登录链：sso 入口 → esc-sso login?service → 登录页；登录后 CAS 回跳带 ticket。 */
+    private fun xuptLoginExHandler(
+        urls: XuptTestUrls,
+        loginHtml: String,
+        loggedIn: () -> Boolean,
+    ): (Req) -> HttpResult? = { r ->
+        val cookie = r.headers["Cookie"].orEmpty()
+        when {
+            r.url == urls.ssoEntry && !cookie.contains("route=r1") ->
+                HttpResult(
+                    302, ByteArray(0),
+                    setCookies = listOf("route=r1; Path=/"),
+                    finalUrl = r.url,
+                    location = urls.authLogin,
+                )
+            r.url == urls.authLogin && !loggedIn() ->
+                HttpResult(
+                    302, ByteArray(0),
+                    setCookies = listOf("SESSION=s1; Path=/esc-sso"),
+                    finalUrl = r.url,
+                    location = urls.loginPage,
+                )
+            r.url == urls.loginPage ->
+                HttpResult(200, loginHtml.encodeToByteArray(), finalUrl = r.url)
+            r.url == urls.authLogin && loggedIn() ->
+                HttpResult(302, ByteArray(0), finalUrl = r.url, location = urls.ticketUrl)
+            r.url == urls.ticketUrl ->
+                HttpResult(
+                    302, ByteArray(0),
+                    setCookies = listOf("JSESSIONID=j1; Path=/jwglxt"),
+                    finalUrl = r.url,
+                    location = urls.indexMenuUrl,
+                )
+            r.url == urls.indexMenuUrl ->
+                HttpResult(
+                    200,
+                    "<html><title>教学管理信息服务平台</title><script>index_initMenu</script><div>我的应用</div></html>".encodeToByteArray(),
+                    finalUrl = r.url,
+                )
+            else -> null
+        }
+    }
+
+    /** doLogin 请求体校验：嵌套 JSON（bodyJson）+ RSA 密文可用测试私钥还原 + 同次 policy 的 publicKeyId。 */
+    private fun xuptAssertDoLogin(r: Req, username: String, password: String) {
+        val body = r.body.orEmpty()
+        assertTrue(body.contains("\"authType\":\"webLocalAuth\""), body)
+        assertTrue(body.contains("\"dataField\":{"), "doLogin 应为嵌套 JSON（bodyJson）：$body")
+        assertTrue(body.contains("\"username\":\"$username\""), body)
+        assertTrue(body.contains("\"publicKeyId\":\"kid-1\""), "publicKeyId 必须取自同次 policy 响应：$body")
+        assertTrue(r.headers["Cookie"].orEmpty().contains("SESSION=s1"), "doLogin 需带登录页种下的 SESSION：${r.headers}")
+        val cipherB64 = Regex("\"password\":\"([^\"]+)\"").find(body)?.groupValues?.get(1).orEmpty()
+        assertTrue(cipherB64.isNotEmpty(), "缺少 RSA 密文：$body")
+        val emTail = CampusCrypto.rsaRawModPow(
+            CampusCrypto.base64Decode(cipherB64),
+            CampusCrypto.hexDecode(xuptTestModulusHex),
+            CampusCrypto.hexDecode(xuptTestPrivateExponentHex),
+        )
+        val em = byteArrayOf(0) + emTail
+        assertEquals(2, em[1].toInt(), "PKCS#1 v1.5 块类型应为 02")
+        var sep = -1
+        for (i in 2 until em.size) {
+            if (em[i].toInt() == 0) { sep = i; break }
+        }
+        assertTrue(sep >= 10, "PS 至少 8 字节")
+        assertEquals(password, em.copyOfRange(sep + 1, em.size).decodeToString(), "RSA 密文应还原出原始密码")
+    }
+
+    @Test
+    fun xuptLogsInWithRsaCasAndSyncsTimetableAndRecords() = runTest {
+        val pack = pack("xupt")
+        val urls = XuptTestUrls()
+        val username = "13800000000"
+        val password = "XuptTest#2026"
+        val (autoYear, autoTerm) = expectedAutoTerm()
+        var doLoginDone = false
+        val loginHtml = """<html><head><title>西安邮电大学统一身份认证</title></head><body><div data-login-button="true">账号登录</div></body></html>"""
+        // 页面默认选中值与日期推断冲突（页面 2025/3），自动模式应优先按日期推断
+        val indexHtml = """
+            <select id="xnm">
+              <option value="2024">2024-2025</option>
+              <option value="2025" selected="selected">2025-2026</option>
+            </select>
+            <select id="xqm">
+              <option value="12">12</option>
+              <option value="3" selected="selected">3</option>
+              <option value="16">16</option>
+            </select>
+        """.trimIndent()
+        val weekJson = """[{"zs":"1","rq":"2026-08-31/周一"},{"zs":"2","rq":"2026-09-07/周一"}]"""
+        val rjcJson = """[{"jcmc":"1","qssj":"08:00","jssj":"08:50"},{"jcmc":"2","qssj":"08:55","jssj":"09:45"}]"""
+        // 与 resources/XUPT/xupt.js 语义对齐的混合课表：
+        // - 操作系统两行同教师/教室/天/周次，jcor 1-2 与 3-4 相邻 → 合并 1-4（坏分段跳过）
+        // - 高等数学两行同教师/教室/天/节次，kch 不同但周次单[1]与[2] → 周次并集 [1,2]
+        // - 大学英语周次全坏 → 丢弃；大学体育 cdmc=未排地点 → 保留且教室置空（xupt.js 不要求教室/教师）
+        // - 军事理论缺 xm → 仍保留（教师可空）
+        val kbJson = """{"kbList":[
+            {"kcmc":"操作系统","kch":"CS301","jxbmc":"计算机1班","xm":"李老师","cdmc":"B101","jcor":"1-2","xqj":"1","zcd":"1-2周,坏分段","xqmc":"长安校区西区"},
+            {"kcmc":"操作系统","kch":"CS301","jxbmc":"计算机1班","xm":"李老师","cdmc":"B101","jcor":"3-4","xqj":"1","zcd":"1-2周,待定","xqmc":"长安校区西区"},
+            {"kcmc":"高等数学","kch":"MATH101","xm":"张老师","cdmc":"A201","jcor":"3-4","xqj":"3","zcd":"1-2周(单)"},
+            {"kcmc":"高等数学","kch":"MATH102","xm":"张老师","cdmc":"A201","jcor":"3-4","xqj":"3","zcd":"2周"},
+            {"kcmc":"大学英语","kch":"ENG101","xm":"王老师","cdmc":"C301","jcor":"1-2","xqj":"2","zcd":"待定"},
+            {"kcmc":"大学体育","kch":"PE101","xm":"赵老师","cdmc":"未排地点","jcor":"1-2","xqj":"4","zcd":"1-2周"},
+            {"kcmc":"军事理论","kch":"MIL101","cdmc":"D101","jcor":"5-6","xqj":"5","zcd":"1周"}
+        ]}"""
+        val gradesPage1 = """{"totalResult":3,"items":[
+            {"kcmc":"操作系统","kch":"CS301","cj":"92","jd":"4.0","xf":"3.0","xnmmc":"2025-2026","xqmmc":"1","kcxzmc":"必修","kclbmc":"专业课"},
+            {"kcmc":"高等数学","kch":"MATH101","cj":"88","jd":"3.7","xf":"5.0","xnmmc":"2025-2026","xqmmc":"2","kcxzmc":"必修","kclbmc":"公共基础"}
+        ]}"""
+        val gradesPage2 = """{"totalResult":3,"items":[
+            {"kcmc":"大学英语","kch":"ENG101","cj":"优秀","jd":"4.5","xf":"2.0","xnmmc":"2026-2027","xqmmc":"1","kcxzmc":"选修","kclbmc":"通识"}
+        ]}"""
+        val examsJson = """{"totalResult":1,"items":[{"kcmc":"操作系统","ksmc":"期末考试","kssj":"2027-01-05 08:00","cdmc":"B101","zwh":"12"}]}"""
+        val gradeBodies = mutableListOf<String>()
+
+        val http = FakeHttp({ r ->
+            when {
+                r.url == urls.policyUrl ->
+                    """{"code":"0","data":{"param":{"publicKey":"$xuptTestSpki","publicKeyId":"kid-1"}}}"""
+                r.url == urls.doLoginUrl -> {
+                    xuptAssertDoLogin(r, username, password)
+                    doLoginDone = true
+                    """{"code":"0","msg":"success","data":{"redirect":"/esc-sso/login","failedLogins":0}}"""
+                }
+                r.url.contains("xskbcx_cxXskbcxIndex.html") -> {
+                    val c = r.headers["Cookie"].orEmpty()
+                    assertTrue(c.contains("JSESSIONID=j1") && c.contains("route=r1"), "登录后会话 Cookie 应沿用到教务请求：$c")
+                    indexHtml
+                }
+                r.url.contains("xskbcxZccx_cxZcByXnxq.html") -> weekJson
+                r.url.contains("xskbcx_cxRjc.html") -> rjcJson
+                r.url.contains("xskbcx_cxXsgrkb.html") -> kbJson
+                r.url.contains("cjcx_cxXsgrcj.html") -> {
+                    val body = r.body.orEmpty()
+                    gradeBodies += body
+                    assertTrue(r.headers["Cookie"].orEmpty().contains("JSESSIONID=j1"), "成绩查询应复用登录会话 Cookie")
+                    assertTrue(Regex("(^|&)xnm=(&|$)").containsMatchIn(body), "全学期成绩查询应清空 xnm：$body")
+                    assertTrue(Regex("(^|&)xqm=(&|$)").containsMatchIn(body), "全学期成绩查询应清空 xqm：$body")
+                    assertTrue(body.contains("queryModel.showCount=100"), body)
+                    when (Regex("queryModel\\.currentPage=(\\d+)").find(body)?.groupValues?.get(1)) {
+                        "1" -> gradesPage1
+                        "2" -> gradesPage2
+                        else -> "404"
+                    }
+                }
+                r.url.contains("kscx_cxXsksxxIndex.html") -> {
+                    val body = r.body.orEmpty()
+                    assertTrue(body.contains("xnm=$autoYear") && body.contains("xqm=$autoTerm"), "考试按自动推断学期查询：$body")
+                    examsJson
+                }
+                else -> "404"
+            }
+        })
+        http.exHandler = xuptLoginExHandler(urls, loginHtml) { doLoginDone }
+        val creds = credentials(pack, mapOf(
+            "username" to username,
+            "password" to password,
+            "baseUrl" to urls.baseUrl,
+        ))
+        val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
+
+        // 1) 账号密码自动登录（RSA + CAS）+ prepare（下拉选项 + 校历 + 作息）
+        runtime.testLogin(pack, creds)
+
+        // 2) 课表同步：日期推断学期、校历开学日/总周数、作息来自 rjc 接口
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("$autoYear-$autoTerm", result.term)
+        assertEquals(2, result.totalWeeks)
+        assertEquals("2026-08-31", result.startDate)
+        assertEquals(2, result.timeSlots.size, "作息应来自 xskbcx_cxRjc 接口：${result.timeSlots}")
+        assertEquals(1, result.timeSlots[0].number)
+        assertEquals("08:00", result.timeSlots[0].start)
+        assertEquals("08:50", result.timeSlots[0].end)
+
+        // 3) 合并语义与 xupt.js 对齐：相邻节次合并、周次并集、坏周次丢弃、未排地点/缺教师保留
+        assertEquals(4, courses.size, "courses=$courses")
+        val os = courses.single { it.name == "操作系统" }
+        assertEquals(1, os.dayOfWeek)
+        assertEquals(1, os.startSection)
+        assertEquals(4, os.endSection, "jcor 1-2 与 3-4 相邻应合并为 1-4")
+        assertEquals(listOf(1, 2), os.selectedWeeks)
+        assertEquals("李老师", os.teacher)
+        assertEquals("B101", os.classroom)
+        val math = courses.single { it.name == "高等数学" }
+        assertEquals(listOf(1, 2), math.selectedWeeks, "单双周应合并周次并集，不因 kch 不同拆卡")
+        val pe = courses.single { it.name == "大学体育" }
+        assertEquals("", pe.classroom, "未排地点应置空但保留课程（xupt.js 语义）")
+        assertEquals("赵老师", pe.teacher)
+        val mil = courses.single { it.name == "军事理论" }
+        assertEquals("", mil.teacher, "xupt.js 不要求教师字段，缺 xm 仍保留")
+        assertTrue(courses.none { it.name == "大学英语" }, "整行周次不可识别应被跳过")
+
+        // 4) 课表请求 URL / 表单 / 会话 Cookie
+        val kbReq = http.requests.first { it.url.contains("xskbcx_cxXsgrkb.html") }
+        assertTrue(kbReq.url.contains("${urls.baseUrl}/kbcx/xskbcx_cxXsgrkb.html"), kbReq.url)
+        assertTrue(kbReq.url.contains("gnmkdm=N2151"), kbReq.url)
+        assertTrue(kbReq.body.orEmpty().contains("xnm=$autoYear"), kbReq.body)
+        assertTrue(kbReq.body.orEmpty().contains("xqm=$autoTerm"), kbReq.body)
+        assertTrue(kbReq.body.orEmpty().contains("kzlx=ck"), kbReq.body)
+        assertTrue(kbReq.headers["Cookie"].orEmpty().contains("JSESSIONID=j1"), kbReq.headers.toString())
+
+        // 5) 全学期成绩（分页 2 页共 3 条）与跨学期学分汇总
+        val grades = runtime.loadRecords(pack, pack.recordsCapabilities().first { it.id == "grades" }, creds)
+        assertEquals(3, grades.size, "grades=$grades")
+        val grade = grades.single { it.title == "操作系统" }
+        assertEquals("92", grade.fields["score"])
+        assertEquals("3.0", grade.fields["credits"])
+        assertEquals("2025-2026 1", grade.fields["term"])
+        assertEquals(listOf("1", "2"), gradeBodies.map { Regex("queryModel\\.currentPage=(\\d+)").find(it)?.groupValues?.get(1).orEmpty() })
+        val credits = CampusCredits.summarize(grades)
+        assertEquals(10.0, credits.earned)
+        assertEquals(3, credits.courseCount)
+
+        // 6) 考试记录（当前自动学期）
+        val exams = runtime.loadRecords(pack, pack.recordsCapabilities().first { it.id == "exams" }, creds)
+        assertEquals(1, exams.size)
+        assertEquals("期末考试", exams.single().fields["examName"])
+        assertEquals("B101", exams.single().fields["location"])
+        assertEquals("12", exams.single().fields["seat"])
+
+        // 7) 登录请求顺序：sso 入口 → authLogin → 登录页 → policy → doLogin → CAS 回跳 → ticket → 菜单
+        val loginRequests = http.requests.takeWhile { it.url != urls.indexMenuUrl } + http.requests.first { it.url == urls.indexMenuUrl }
+        assertEquals(
+            listOf(urls.ssoEntry, urls.authLogin, urls.loginPage, urls.policyUrl, urls.doLoginUrl, urls.authLogin, urls.ticketUrl, urls.indexMenuUrl),
+            loginRequests.map { it.url },
+        )
+        assertEquals("POST", loginRequests[4].method)
+        assertEquals("GET", loginRequests[5].method)
+        assertTrue(loginRequests[5].headers["Cookie"].orEmpty().contains("SESSION=s1"), "CAS 回跳需带 esc-sso 会话 Cookie")
+
+        // 8) 同一会话缓存内只登录一次
+        assertEquals(1, http.requests.count { it.url == urls.policyUrl }, "同一轮刷新应只登录一次")
+        assertEquals(1, http.requests.count { it.url == urls.doLoginUrl }, "同一轮刷新应只登录一次")
+    }
+
+    @Test
+    fun xuptAutoTermFallsBackToOtherCandidateSemesterWhenPrimaryEmpty() = runTest {
+        val pack = pack("xupt")
+        val urls = XuptTestUrls()
+        val (autoYear, autoTerm) = expectedAutoTerm()
+        val otherTerm = if (autoTerm == "3") "12" else "3"
+        var doLoginDone = false
+        var loginCount = 0
+        val loginHtml = "<html><body>西安邮电大学统一身份认证<div data-login-button>账号登录</div></body></html>"
+        val indexHtml = """
+            <select id="xnm"><option value="2025" selected="selected">2025-2026</option></select>
+            <select id="xqm">
+              <option value="">全部</option>
+              <option value="3">1</option>
+              <option value="12" selected="selected">2</option>
+            </select>
+        """.trimIndent()
+        val weekJson = """[{"zs":"1","rq":"2026-08-31/周一"},{"zs":"2","rq":"2026-09-07/周一"}]"""
+        val kbFallback = """{"kbList":[{"kcmc":"离散数学","xm":"孙老师","cdmc":"C303","jcor":"1-2","xqj":"2","zcd":"1-2周"}]}"""
+        val timetableBodies = mutableListOf<String>()
+        val calendarBodies = mutableListOf<String>()
+        val http = FakeHttp({ r ->
+            when {
+                r.url == urls.policyUrl -> """{"code":"0","data":{"param":{"publicKey":"$xuptTestSpki","publicKeyId":"kid-1"}}}"""
+                r.url == urls.doLoginUrl -> {
+                    loginCount++
+                    doLoginDone = true
+                    """{"code":"0","msg":"success"}"""
+                }
+                r.url.contains("xskbcx_cxXskbcxIndex.html") -> indexHtml
+                r.url.contains("xskbcxZccx_cxZcByXnxq.html") -> {
+                    calendarBodies += r.body.orEmpty()
+                    weekJson
+                }
+                r.url.contains("xskbcx_cxRjc.html") -> "[]"
+                r.url.contains("xskbcx_cxXsgrkb.html") -> {
+                    val body = r.body.orEmpty()
+                    timetableBodies += body
+                    val xqm = Regex("(^|&)xqm=([^&]*)").find(body)?.groupValues?.get(2).orEmpty()
+                    if (xqm == autoTerm) """{"kbList":[]}""" else kbFallback
+                }
+                else -> "404"
+            }
+        })
+        http.exHandler = xuptLoginExHandler(urls, loginHtml) { doLoginDone }
+        val creds = credentials(pack, mapOf(
+            "username" to "13800000001",
+            "password" to "XuptFallback#1",
+            "baseUrl" to urls.baseUrl,
+        ))
+        val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("$autoYear-$otherTerm", result.term, "主学期空课表时应回退到 select#xqm 候选学期")
+        assertEquals("离散数学", courses.single().name)
+        assertEquals(2, timetableBodies.size, "应先查自动推断学期，再查候选学期：$timetableBodies")
+        assertTrue(timetableBodies[0].contains("xnm=$autoYear") && timetableBodies[0].contains("xqm=$autoTerm"), timetableBodies[0])
+        assertTrue(timetableBodies[1].contains("xnm=$autoYear") && timetableBodies[1].contains("xqm=$otherTerm"), timetableBodies[1])
+        assertEquals(2, calendarBodies.size, "回退学期应重跑预请求（校历按候选学期重取）")
+        assertTrue(calendarBodies[1].contains("xnm=$autoYear") && calendarBodies[1].contains("xqm=$otherTerm"), calendarBodies[1])
+        assertEquals("2026-08-31", result.startDate)
+        assertEquals(1, loginCount, "同一次同步内的回退不重复登录")
+    }
+
+    @Test
+    fun xuptTotalWeeksDerivedFromCalendarNotCourseMaxWeek() = runTest {
+        val pack = pack("xupt")
+        val urls = XuptTestUrls()
+        val (autoYear, autoTerm) = expectedAutoTerm()
+        var doLoginDone = false
+        val loginHtml = "<html><body>西安邮电大学统一身份认证</body></html>"
+        val indexHtml = """
+            <select id="xnm"><option value="2026" selected="selected">2026-2027</option></select>
+            <select id="xqm"><option value="3" selected="selected">1</option><option value="12">2</option></select>
+        """.trimIndent()
+        // 校历 20 周，课程只上到 18 周：总周数取校历 20
+        val weekJson = (1..20).joinToString(",", "[", "]") {
+            """{"zs":"$it","rq":"2026-08-${"%02d".format((it - 1) % 28 + 1)}/周一"}"""
+        }
+        val kbJson = """{"kbList":[{"kcmc":"大学物理","xm":"周老师","cdmc":"D404","jcor":"3-4","xqj":"3","zcd":"1-18周"}]}"""
+        val http = FakeHttp({ r ->
+            when {
+                r.url == urls.policyUrl -> """{"code":"0","data":{"param":{"publicKey":"$xuptTestSpki","publicKeyId":"kid-1"}}}"""
+                r.url == urls.doLoginUrl -> {
+                    doLoginDone = true
+                    """{"code":"0","msg":"success"}"""
+                }
+                r.url.contains("xskbcx_cxXskbcxIndex.html") -> indexHtml
+                r.url.contains("xskbcxZccx_cxZcByXnxq.html") -> weekJson
+                r.url.contains("xskbcx_cxRjc.html") -> "[]"
+                r.url.contains("xskbcx_cxXsgrkb.html") -> kbJson
+                else -> "404"
+            }
+        })
+        http.exHandler = xuptLoginExHandler(urls, loginHtml) { doLoginDone }
+        val creds = credentials(pack, mapOf(
+            "username" to "13800000002",
+            "password" to "XuptCalendar#1",
+            "baseUrl" to urls.baseUrl,
+        ))
+        val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
+        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        assertEquals("$autoYear-$autoTerm", result.term)
+        assertEquals(20, result.totalWeeks, "总周数应来自校历周数，而非课程最大周次")
+        assertEquals((1..18).toList(), courses.single().selectedWeeks)
+        assertTrue(calendarBodiesMatch(http, "xnm=$autoYear", "xqm=$autoTerm"), "校历预请求应使用自动推断的学年学期")
+    }
 }
