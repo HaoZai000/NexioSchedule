@@ -173,6 +173,9 @@ class CampusCryptoExprTest {
         assertEquals(b64("72727e881edcfd0100a718687909b565377222e061a924c591cd9c27ea163ed4"), exact)
         assertEquals("Passw0rd!test", eval("aesEcbDecrypt(aesEcbEncrypt('Passw0rd!test', '0123456789abcdef'), '0123456789abcdef')"))
         assertEquals("0123456789abcdef", eval("aesEcbDecrypt('$exact', '0123456789abcdef')"))
+        // 密钥为 Base64 编码的随机二进制字节（统一身份认证登录页下发 croypto 的场景），向量来自真实登录页
+        assertEquals("ha+nOdqJuBCZ5Qu2Y68yMQ==", eval("aesEcbEncryptB64Key('wrongpass123', '1mcPSH/ZqOj0jk2wqciiwg==')"))
+        assertFailsWith<CampusEvalException> { eval("aesEcbEncryptB64Key('x', 'not-base64!!')") }
     }
 
     // ── DES / 3DES（openssl 已知答案向量 + 教科书裸块向量）──
