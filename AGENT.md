@@ -171,7 +171,7 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 
 ### 4.10 验证码模型原语
 
-验证码模型由功能包 `captcha_models` 声明、客户端通用执行：`CampusCaptcha.kt` 解析 `linear_char` / `cnn_char`，`CnnCaptchaRecognizer.kt` 执行通用层（`conv` / `maxpool` / `avgpool` / `global_pool` / `dropout` / `flatten` / `dense`，激活 `linear` / `relu` / `leaky_relu` / `sigmoid` / `tanh`，`split_slots`），`CaptchaPreprocess.kt` 执行通用预处理（`invert` / `auto_contrast` / `threshold`）；`captcha()` 接受图片字节或 Base64/data URI。新增识别能力只扩展通用算子或预处理参数，不写学校专属分支；平台图像解码收在 `Platform.kt` 的 `decodePlatformImage`。
+验证码模型由功能包 `captcha_models` 声明、客户端通用执行：`CampusCaptcha.kt` 解析 `linear_char` / `cnn_char`，`CnnCaptchaRecognizer.kt` 执行通用层（`conv` / `maxpool` / `avgpool` / `global_pool` / `dropout` / `flatten` / `dense`，激活 `linear` / `relu` / `leaky_relu` / `sigmoid` / `tanh`，`split_slots`），`CaptchaPreprocess.kt` 执行通用预处理（`invert` / `auto_contrast` / `threshold`）；权重支持 `weights_dtype`: `float32` / `float16`；`captcha()` 接受图片字节或 Base64/data URI。新增识别能力只扩展通用算子或预处理参数，不写学校专属分支；平台图像解码收在 `Platform.kt` 的 `decodePlatformImage`。
 
 ## 5. 常见坑
 

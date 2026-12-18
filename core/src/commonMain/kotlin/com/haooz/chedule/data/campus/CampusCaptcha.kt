@@ -62,6 +62,8 @@ class CampusCaptchaModel internal constructor(
     /** null=不二值化；-1=Otsu 自动阈值；0..255=固定阈值。 */
     val threshold: Int?,
     val autoContrast: Boolean,
+    /** 权重精度：`float32`（默认）或 `float16`。 */
+    val weightsDtype: String,
     internal val layers: List<CnnLayer>,
     internal val weights: FloatArray,
 ) {
@@ -97,6 +99,7 @@ class CampusCaptchaModel internal constructor(
         private fun parseLinear(name: String, obj: JsonObject): CampusCaptchaModel {
             val (alphabet, charCount) = parseCommon(name, obj)
             val (invert, threshold, autoContrast) = parsePreprocess(name, obj)
+            val weightsDtype = parseWeightsDtype(name, obj)
             val marginX = obj.optInt("margin_x", 0).also { require(it in 0..256) }
             val pad = obj.optInt("pad", 0).also { require(it in 0..32) }
             val top = obj.optInt("top", 0).also { require(it in 0..64) }
@@ -104,13 +107,14 @@ class CampusCaptchaModel internal constructor(
             val raw = obj.optString("weights_base64").trim()
             require(raw.isNotEmpty()) { "验证码模型 $name 缺少 weights_base64" }
             val bytes = runCatching { Base64.decode(raw) }.getOrElse { throw IllegalArgumentException("验证码模型 $name 的权重不是合法 base64") }
-            require(bytes.isNotEmpty() && bytes.size <= MAX_WEIGHTS_BYTES && bytes.size % 4 == 0) {
+            val elementSize = if (weightsDtype == WEIGHT_FLOAT16) 2 else 4
+            require(bytes.isNotEmpty() && bytes.size <= MAX_WEIGHTS_BYTES && bytes.size % elementSize == 0) {
                 "验证码模型 $name 的权重长度不合法"
             }
-            val totalFloats = bytes.size / 4
+            val totalFloats = bytes.size / elementSize
             require(totalFloats % alphabet.length == 0) { "验证码模型 $name 的权重数量与 alphabet 不匹配" }
             require(totalFloats / alphabet.length >= 2) { "验证码模型 $name 的权重过少" }
-            val weights = decodeFloatWeights(bytes)
+            val weights = decodeFloatWeights(bytes, weightsDtype)
             return CampusCaptchaModel(
                 name = name,
                 type = TYPE_LINEAR_CHAR,
@@ -126,6 +130,7 @@ class CampusCaptchaModel internal constructor(
                 invert = invert,
                 threshold = threshold,
                 autoContrast = autoContrast,
+                weightsDtype = weightsDtype,
                 layers = emptyList(),
                 weights = weights,
             )
@@ -134,6 +139,7 @@ class CampusCaptchaModel internal constructor(
         private fun parseCnn(name: String, obj: JsonObject): CampusCaptchaModel {
             val (alphabet, charCount) = parseCommon(name, obj)
             val (invert, threshold, autoContrast) = parsePreprocess(name, obj)
+            val weightsDtype = parseWeightsDtype(name, obj)
             val splitSlots = obj.optBoolean("split_slots", false)
             val inputWidth = obj.optInt("input_width", 0)
             val inputHeight = obj.optInt("input_height", 0)
@@ -251,10 +257,11 @@ class CampusCaptchaModel internal constructor(
             val raw = obj.optString("weights_base64").trim()
             require(raw.isNotEmpty()) { "验证码模型 $name 缺少 weights_base64" }
             val bytes = runCatching { Base64.decode(raw) }.getOrElse { throw IllegalArgumentException("验证码模型 $name 的权重不是合法 base64") }
-            require(bytes.isNotEmpty() && bytes.size <= MAX_WEIGHTS_BYTES && bytes.size % 4 == 0) {
+            val elementSize = if (weightsDtype == WEIGHT_FLOAT16) 2 else 4
+            require(bytes.isNotEmpty() && bytes.size <= MAX_WEIGHTS_BYTES && bytes.size % elementSize == 0) {
                 "验证码模型 $name 的权重长度不合法"
             }
-            val totalFloats = (bytes.size / 4).toLong()
+            val totalFloats = (bytes.size / elementSize).toLong()
             require(totalFloats == expectedFloats) {
                 "验证码模型 $name 的权重数量不匹配：期望 $expectedFloats，实际 $totalFloats"
             }
@@ -273,8 +280,9 @@ class CampusCaptchaModel internal constructor(
                 invert = invert,
                 threshold = threshold,
                 autoContrast = autoContrast,
+                weightsDtype = weightsDtype,
                 layers = layers,
-                weights = decodeFloatWeights(bytes),
+                weights = decodeFloatWeights(bytes, weightsDtype),
             )
         }
 
@@ -287,6 +295,16 @@ class CampusCaptchaModel internal constructor(
         }
 
         private val ACTIVATIONS = setOf("linear", "relu", "leaky_relu", "sigmoid", "tanh")
+        private const val WEIGHT_FLOAT32 = "float32"
+        private const val WEIGHT_FLOAT16 = "float16"
+
+        private fun parseWeightsDtype(name: String, obj: JsonObject): String {
+            val dtype = obj.optString("weights_dtype").trim().lowercase().ifBlank { WEIGHT_FLOAT32 }
+            require(dtype == WEIGHT_FLOAT32 || dtype == WEIGHT_FLOAT16) {
+                "验证码模型 $name 不支持的 weights_dtype：$dtype"
+            }
+            return dtype
+        }
 
         private fun parsePreprocess(name: String, obj: JsonObject): Triple<Boolean, Int?, Boolean> {
             val pre = obj["preprocess"] ?: return Triple(false, null, false)
@@ -311,7 +329,17 @@ class CampusCaptchaModel internal constructor(
             return Triple(invert, threshold, autoContrast)
         }
 
-        private fun decodeFloatWeights(bytes: ByteArray): FloatArray {
+        private fun decodeFloatWeights(bytes: ByteArray, dtype: String): FloatArray {
+            if (dtype == WEIGHT_FLOAT16) {
+                val total = bytes.size / 2
+                val weights = FloatArray(total)
+                for (i in 0 until total) {
+                    val offset = i * 2
+                    val bits = (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+                    weights[i] = halfToFloat(bits)
+                }
+                return weights
+            }
             val totalFloats = bytes.size / 4
             val weights = FloatArray(totalFloats)
             for (i in 0 until totalFloats) {
@@ -323,6 +351,31 @@ class CampusCaptchaModel internal constructor(
                 weights[i] = Float.fromBits(bits)
             }
             return weights
+        }
+
+        private fun halfToFloat(half: Int): Float {
+            val sign = (half ushr 15) and 1
+            val exp = (half ushr 10) and 0x1F
+            val mant = half and 0x3FF
+            val bits: Int = when {
+                exp == 0 -> {
+                    if (mant == 0) {
+                        sign shl 31
+                    } else {
+                        var m = mant
+                        var e = -14
+                        while ((m and 0x400) == 0) {
+                            m = m shl 1
+                            e--
+                        }
+                        m = m and 0x3FF
+                        (sign shl 31) or ((e + 127) shl 23) or (m shl 13)
+                    }
+                }
+                exp == 31 -> (sign shl 31) or (if (mant == 0) 0x7F800000 else 0x7FC00000)
+                else -> (sign shl 31) or ((exp - 15 + 127) shl 23) or (mant shl 13)
+            }
+            return Float.fromBits(bits)
         }
     }
 }

@@ -218,4 +218,33 @@ class CampusCaptchaImageTest {
         val model = CampusCaptchaModel.parse("ops", Json.parseToJsonElement(json).jsonObject)
         assertEquals("A", CaptchaRecognizer.recognize(out.toByteArray(), model))
     }
+
+    @Test
+    fun cnnCharSupportsFloat16Weights() {
+        val image = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB)
+        val g = image.createGraphics()
+        g.color = Color.WHITE
+        g.fillRect(0, 0, 8, 8)
+        g.dispose()
+        val out = ByteArrayOutputStream()
+        ImageIO.write(image, "png", out)
+        // flatten(64) -> dense(2)，权重全 0，偏置 A=1.0(0x3C00)、B=0.0
+        val bytes = ByteArray(2 * (2 * 64 + 2))
+        bytes[2 * 128] = 0x00
+        bytes[2 * 128 + 1] = 0x3C
+        val json = """
+            {
+              "type": "cnn_char",
+              "alphabet": "AB",
+              "char_count": 1,
+              "input_width": 8,
+              "input_height": 8,
+              "weights_dtype": "float16",
+              "layers": [{"op":"flatten"},{"op":"dense","out_size":2,"activation":"linear"}],
+              "weights_base64": "${Base64.getEncoder().encodeToString(bytes)}"
+            }
+        """.trimIndent()
+        val model = CampusCaptchaModel.parse("f16", Json.parseToJsonElement(json).jsonObject)
+        assertEquals("A", CaptchaRecognizer.recognize(out.toByteArray(), model))
+    }
 }
