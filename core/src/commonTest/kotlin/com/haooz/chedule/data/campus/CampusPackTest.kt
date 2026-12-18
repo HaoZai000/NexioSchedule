@@ -249,16 +249,11 @@ class CampusPackTest {
         val runtime = CampusPackRuntime(http)
         val creds = mapOf("baseUrl" to "https://jw.example", "userId" to "2024001", "key" to "k")
 
-        val manual = Course(
-            id = "manual_1", name = "手工课", classroom = "", teacher = "", dayOfWeek = 3,
-            startSection = 5, endSection = 6, startWeek = 1, endWeek = 16, weekType = 0, colorRes = 1L,
-        )
-        val (first, result) = runtime.syncTimetable(pack, creds, listOf(manual))
+        val (first, result) = runtime.syncTimetable(pack, creds)
         assertEquals(2, result.totalWeeks)
         assertEquals("2026-1", result.term)
         assertEquals(2, result.courseCount)
-        assertEquals(3, first.size)
-        assertTrue(first.any { it.id == "manual_1" })
+        assertEquals(2, first.size)
 
         val math = first.single { it.name == "高等数学" }
         assertEquals(1, math.dayOfWeek)
@@ -281,15 +276,6 @@ class CampusPackTest {
         assertTrue(planUrls.any { it.endsWith("week=1") })
         assertTrue(planUrls.any { it.endsWith("week=2") })
         assertTrue(planUrls.any { it.endsWith("week=") })
-
-        // 用户在同步课程上补的备注，下次同步保留
-        val annotated = first.map {
-            if (it.id == math.id) it.copy(note = "带课本", customStartTime = "08:00") else it
-        }
-        val (second, _) = runtime.syncTimetable(pack, creds, annotated)
-        val mathAgain = second.single { it.name == "高等数学" }
-        assertEquals("带课本", mathAgain.note)
-        assertEquals("08:00", mathAgain.customStartTime)
 
         val records = runtime.loadRecords(pack, pack.recordsCapabilities().single(), creds)
         assertEquals(listOf(CampusRecord("高等数学", listOf("成绩 95"))), records)
@@ -371,7 +357,7 @@ class CampusPackTest {
         val runtime = CampusPackRuntime(http)
         val creds = mapOf("baseUrl" to "https://jw.example/app.do", "xh" to "2024001", "pwd" to "secret")
 
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("2025-2026-1", result.term)
         assertEquals(3, result.totalWeeks)
         val course = courses.single()
@@ -407,7 +393,7 @@ class CampusPackTest {
         }
         val error = assertFailsWith<IllegalStateException> {
             CampusPackRuntime(http).syncTimetable(
-                pack, mapOf("baseUrl" to "https://jw.example/app.do", "xh" to "1", "pwd" to "bad"), emptyList(),
+                pack, mapOf("baseUrl" to "https://jw.example/app.do", "xh" to "1", "pwd" to "bad"),
             )
         }
         assertEquals("用户名或密码有误", error.message)
@@ -491,7 +477,7 @@ class CampusPackTest {
                 }
         }
         val creds = mapOf("baseUrl" to "https://jw.example", "xh" to "2024001", "cookie" to "JSESSIONID=ABC", "weeks" to "20")
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals(1, kbCalls)
         assertTrue(kbBody.contains("xnm=2026"))
         assertEquals("JSESSIONID=ABC", kbCookie)
@@ -536,7 +522,7 @@ class CampusPackTest {
         }
         val runtime = CampusPackRuntime(http)
         val creds = mapOf("baseUrl" to "https://x.edu", "term" to "")
-        val (courses, _) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, _) = runtime.syncTimetable(pack, creds)
         assertTrue(courses.any { it.name == "高数" && it.startSection == 1 && it.endSection == 2 }, "merged: ${courses.map { it.name + " " + it.startSection + "-" + it.endSection }}")
         assertTrue(courses.none { it.name.contains("<") }, "tags stripped")
         // 第 1-2 节与第 5 节不相邻，不合并
@@ -579,7 +565,7 @@ class CampusPackTest {
                 return get(url, headers, 0)
             }
         }
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"), emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"))
         assertEquals("202520", result.term)
         assertTrue(kbUrl.endsWith("/kb?term=202520"))
         assertEquals(listOf("高数"), courses.map { it.name })
@@ -607,7 +593,7 @@ class CampusPackTest {
             override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
                 HttpResult(200, "ok".encodeToByteArray())
         }
-        val (_, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"), emptyList())
+        val (_, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"))
         assertEquals("2026-08-31", result.startDate)
         assertEquals(
             listOf(CampusTimeSlot(1, "08:00", "08:45"), CampusTimeSlot(2, "09:00", "09:45")),
@@ -636,7 +622,7 @@ class CampusPackTest {
             override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
                 HttpResult(200, "ok".encodeToByteArray())
         }
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"), emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://x.edu"))
         assertEquals(16, result.totalWeeks)
         assertEquals(listOf(1, 16), courses.single().selectedWeeks)
     }
@@ -1024,7 +1010,7 @@ class CampusPackTest {
             override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
                 HttpResult(200, """{"rows":[{"day":1,"name":"高数","code":"M1","sections":[1,2]},{"day":1,"name":"超界课","code":"X1","sections":[5,6]}]}""".encodeToByteArray())
         }
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, emptyMap(), emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, emptyMap())
         assertEquals(1, courses.size)
         assertEquals("高数-4", courses.single().name)
         assertEquals("2026-1", result.term)
@@ -1037,15 +1023,6 @@ class CampusPackTest {
         )
         val item = CampusExamSync.toAgendaItems("p", records, now = 1L).single()
         assertEquals("闭卷", item.note)
-    }
-
-    @Test
-    fun timetableMergeReplacesPreviousPackCoursesAndKeepsManualOnes() {
-        val manual = Course("manual", "手工课", "", "", 1, 1, 2, 1, 16, 0, 1L)
-        val oldSynced = Course("cp_p_old", "已退课", "", "", 2, 1, 2, 1, 16, 0, 1L)
-        val newSynced = Course("cp_p_new", "高数", "", "", 1, 1, 2, 1, 16, 0, 1L)
-        val merged = CampusCourseMerger.merge("p", listOf(manual, oldSynced), listOf(newSynced))
-        assertEquals(setOf("manual", "cp_p_new"), merged.map { it.id }.toSet())
     }
 
     private fun weekJson(week: Int, withSports: Boolean): String {

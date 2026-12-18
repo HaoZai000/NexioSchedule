@@ -36,7 +36,6 @@ object CourseEditStr {
     val courseColor = L("课程颜色", "Course Color", "課程顏色", "課程顏色", "授業の色")
     val customColorLabel = L("自定义颜色", "Custom color", "自訂顏色", "自訂顏色", "カスタムカラー")
     val notSetTime = L("未设置时间", "Unscheduled", "未設定時間", "未設定時間", "時刻未設定")
-    val coursesShareConfig = L("包含 %d 个相同配置的课程", "%d courses share this configuration", "包含 %d 個相同配置的課程", "包含 %d 個相同配置的課程", "同じ設定の授業が %d 件含まれています")
 
     // ---- 节次/时间选择弹窗 ----
     val start = L("开始", "Start", "開始", "開始", "開始")

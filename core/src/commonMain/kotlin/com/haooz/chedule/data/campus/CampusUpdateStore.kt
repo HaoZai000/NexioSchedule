@@ -31,6 +31,7 @@ object CampusUpdateStore {
     private const val KEY_REMOVED = "last_removed"
     private const val KEY_CHANGED = "last_changed"
     private const val KEY_TOTAL = "last_total"
+    private const val KEY_SYNCED_SCHEDULES = "synced_schedules"
 
     /** 自动更新间隔选项（小时）；0 表示仅手动更新。 */
     val intervalOptions = listOf(0, 6, 12, 24, 72, 168)
@@ -57,14 +58,33 @@ object CampusUpdateStore {
         AppStorage.store(PREFS_NAME).edit { putString(KEY_TARGET_SCHEDULE, scheduleId) }
     }
 
-    fun markUpdated(diff: CampusCourseDiff, now: Long = Clock.System.now().toEpochMilliseconds()) {
-        AppStorage.store(PREFS_NAME).edit {
+    /** 该课表是否已经同步过：首次同步覆盖整张课表，之后只更新同步课程并保留手工内容。 */
+    fun hasSynced(scheduleId: String): Boolean {
+        if (scheduleId.isBlank()) return false
+        return syncedSchedules().contains(scheduleId)
+    }
+
+    fun markUpdated(
+        diff: CampusCourseDiff,
+        scheduleId: String? = null,
+        now: Long = Clock.System.now().toEpochMilliseconds(),
+    ) {
+        val prefs = AppStorage.store(PREFS_NAME)
+        prefs.edit {
             putLong(KEY_LAST_AT, now)
             putInt(KEY_ADDED, diff.added)
             putInt(KEY_REMOVED, diff.removed)
             putInt(KEY_CHANGED, diff.changed)
             putInt(KEY_TOTAL, diff.total)
+            if (!scheduleId.isNullOrBlank()) {
+                putString(KEY_SYNCED_SCHEDULES, (syncedSchedules() + scheduleId).joinToString("\n"))
+            }
         }
+    }
+
+    private fun syncedSchedules(): Set<String> {
+        val raw = AppStorage.store(PREFS_NAME).getString(KEY_SYNCED_SCHEDULES, "")
+        return raw.split('\n').filter { it.isNotBlank() }.toSet()
     }
 
     fun needsUpdate(
@@ -110,8 +130,8 @@ object CampusUpdateStore {
 }
 
 /**
- * 通用课表合并：只替换「本功能包此前的同步课程」，手工课、其他课表/其他功能包的课程原样保留，
- * 用户在这些同步课上补的备注/自定义时间/颜色也带回新课程。
+ * 课表合并：只替换「本功能包此前的同步课程」，手工课、其他功能包的课程原样保留，
+ * 用户在这些同步课上补的备注/自定义时间/颜色也带回新课程。首次同步不经过合并，直接覆盖。
  */
 object CampusCourseMerger {
     fun prefixFor(packId: String): String = "cp_${packId}_"
@@ -138,7 +158,6 @@ object CampusCourseMerger {
                 )
             }
         }
-        // 整份替换该功能包此前同步的课程；本次响应里已不存在的旧同步课程不再保留（手工课、其他包课程不受影响）
         return manual + synced
     }
 

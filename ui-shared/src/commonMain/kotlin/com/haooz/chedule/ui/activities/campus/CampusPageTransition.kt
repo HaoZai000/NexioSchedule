@@ -38,7 +38,7 @@ import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 
-internal val CampusEntryRadius = 16.dp
+internal val CampusEntryRadius = 20.dp
 
 @Stable
 internal class CampusSource(val service: CampusService, val card: TransitionLayerSnapshot) {

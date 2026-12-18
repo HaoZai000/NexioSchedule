@@ -278,7 +278,7 @@ internal val CampusColors = AppThemeColors(
     isDynamicColor = false,
     colorScheme = NexioDarkColorScheme.copy(
         surface = Color(0xFF1E1E1E),
-        surfaceContainer = Color(0xFF404040),
+        surfaceContainer = Color(0xFF40434B),
     ),
 )
 
@@ -286,7 +286,7 @@ internal val CampusLightColors = AppThemeColors(
     isDark = false,
     isDynamicColor = false,
     colorScheme = NexioLightColorScheme.copy(
-        surface = Color(0xFFEAEAEA),
+        surface = Color(0xFFEAECF0),
         surfaceContainer = Color(0xFFF8F8F8),
     ),
 )

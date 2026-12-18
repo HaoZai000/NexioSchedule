@@ -625,8 +625,8 @@ internal suspend fun resolveUpdateSource(): ConfiguredTimetablePack? =
     configuredTimetablePacks().firstOrNull()
 
 /**
- * 用声明式功能包的 timetable 能力同步课表并写入目标课表。
- * 合并由 [CampusPackRuntime.syncTimetable] 完成：只替换本功能包的同步课程，手工课与其他包课程保留。
+ * 用声明式功能包的 timetable 能力同步课表并写入选中课表。
+ * 首次同步整表覆盖；后续同步只更新同步课程，保留手动添加的课程及备注等用户修改。
  */
 internal suspend fun syncTimetableFromPack(
     courseViewModel: CourseViewModel,
@@ -641,14 +641,19 @@ internal suspend fun syncTimetableFromPack(
     val oldCourses = withContext(ioDispatcher) {
         runCatching { repository.getCoursesForSchedule(writeId) }.getOrDefault(emptyList())
     }
-    val [merged, result] = try {
+    val firstSync = !CampusUpdateStore.hasSynced(writeId)
+    val [synced, result] = try {
         withContext(ioDispatcher) {
-            CampusPackRuntime().syncTimetable(source.pack, source.credentials, oldCourses)
+            CampusPackRuntime().syncTimetable(
+                source.pack,
+                source.credentials,
+                existingCourses = if (firstSync) emptyList() else oldCourses,
+            )
         }
     } catch (e: CancellationException) {
         throw e
     }
-    writeScheduleCourses(courseViewModel, scheduleViewModel, writeId, merged)
+    writeScheduleCourses(courseViewModel, scheduleViewModel, writeId, synced)
     // 功能包可声明 startDate：写入目标课表的开学日与总周数，避免同步完课程但周次对不上日历
     val isCurrentSchedule = writeId == repository.getCurrentScheduleId()
     val normalizedStart = CourseRepository.normalizeClassStartDate(result.startDate)
@@ -670,7 +675,7 @@ internal suspend fun syncTimetableFromPack(
         applyCampusTimeSlots(settingsViewModel, repository, writeId, isCurrentSchedule, result.timeSlots)
     }
     if (recordUpdate) {
-        CampusUpdateStore.markUpdated(CampusUpdateStore.diff(oldCourses, merged))
+        CampusUpdateStore.markUpdated(CampusUpdateStore.diff(oldCourses, synced), scheduleId = writeId)
     }
     return result
 }

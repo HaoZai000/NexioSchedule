@@ -120,43 +120,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
 
-// ===================== Course Grouping Helpers =====================
-
-data class CourseGroupKey(
-    val dayOfWeek: Int,
-    val startSection: Int,
-    val endSection: Int,
-    val weekType: Int,
-    val startWeek: Int,
-    val endWeek: Int,
-    val selectedWeeks: List<Int> = emptyList(),
-    // 自定义时间的课程按实际起止时间分组，避免同名师不同时段被误合并
-    val isCustomTime: Boolean = false,
-    val customStartTime: String? = null,
-    val customEndTime: String? = null
-) {
-    // 包含全部区分字段，避免 LazyStaggeredGrid key 冲突；构造期拼一次，列表 key 与删除态比较不再重复拼串
-    val uniqueKey: String = buildString {
-        append(dayOfWeek).append('_')
-        append(startSection).append('_')
-        append(endSection).append('_')
-        append(weekType).append('_')
-        append(startWeek).append('_')
-        append(endWeek).append('_')
-        if (selectedWeeks.isNotEmpty()) append(selectedWeeks)
-        if (isCustomTime) {
-            append("_t_").append(customStartTime).append('-').append(customEndTime)
-        }
-    }
-}
-
-data class CourseGroup(
-    val key: CourseGroupKey,
-    val courses: List<Course>
-)
-
-// 列表排序键：建组时算一次，比较器不再逐次解析时间字符串
-private data class CourseGroupSortKey(
+// 列表排序键：每条课程算一次，比较器不再逐次解析时间字符串。
+// 课程记录按条展示、不按时间配置聚合：同槽位但教室/教师不同的课要分别可见可改。
+private data class CourseRecordSortKey(
+    val course: Course,
     val scheduled: Boolean,
     val dayOfWeek: Int,
     val startMinutes: Int,
@@ -164,8 +131,8 @@ private data class CourseGroupSortKey(
     val endSection: Int,
     val startWeek: Int,
     val endWeek: Int,
-) : Comparable<CourseGroupSortKey> {
-    override fun compareTo(other: CourseGroupSortKey): Int = compareValuesBy(
+) : Comparable<CourseRecordSortKey> {
+    override fun compareTo(other: CourseRecordSortKey): Int = compareValuesBy(
         this, other,
         { if (it.scheduled) 0 else 1 },
         { it.dayOfWeek },
@@ -290,10 +257,9 @@ fun CourseEditScreen(
     val isDark = isAppDarkTheme()
     val scrollBehavior = rememberSharedScrollBehavior()
 
-    var deletingGroupId by remember { mutableStateOf<String?>(null) }
+    var deletingCourseId by remember { mutableStateOf<String?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var pendingDeleteGroup by remember { mutableStateOf<CourseGroup?>(null) }
-    var pendingDeleteCourseIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingDeleteCourse by remember { mutableStateOf<Course?>(null) }
 
     var showAddCourseSheet by remember { mutableStateOf(false) }
     var showEditCourseSheet by remember { mutableStateOf(false) }
@@ -319,18 +285,17 @@ fun CourseEditScreen(
             },
         )
     }
-    var editingGroup by remember { mutableStateOf<CourseGroup?>(null) }
+    var editingCourse by remember { mutableStateOf<Course?>(null) }
     // 待添加课程（弹窗关闭后再添加，触发淡入动画）
     var pendingAddCourse by remember { mutableStateOf<Course?>(null) }
 
     // 动画结束后执行删除
-    LaunchedEffect(deletingGroupId) {
-        val courseIds = pendingDeleteCourseIds
-        if (deletingGroupId != null && courseIds.isNotEmpty()) {
+    LaunchedEffect(deletingCourseId) {
+        val courseId = deletingCourseId
+        if (courseId != null) {
             delay(300.milliseconds)
-            courseIds.forEach { onDeleteCourse(it) }
-            pendingDeleteCourseIds = emptyList()
-            deletingGroupId = null
+            onDeleteCourse(courseId)
+            deletingCourseId = null
         }
     }
 
@@ -465,9 +430,9 @@ fun CourseEditScreen(
                     // 课程数据/颜色/删除态进指纹，改动补录一帧。
                     val gridState = rememberLazyStaggeredGridState()
                     val recordKey = remember(
-                        courses, sectionTimes, selectedColor, deletingGroupId, isDark,
+                        courses, sectionTimes, selectedColor, deletingCourseId, isDark,
                     ) {
-                        listOf(courses, sectionTimes, selectedColor, deletingGroupId, isDark)
+                        listOf(courses, sectionTimes, selectedColor, deletingCourseId, isDark)
                     }
                     val mustRecord: () -> Boolean = remember(gridState, scrollBehavior) {
                         var lastIndex = -1
@@ -487,7 +452,7 @@ fun CourseEditScreen(
                             lastContentOffset = contentOffset
                             // 收拢动画在 AnimatedVisibility 内部，读不到进度值，只能在删除窗口内持续补录；
                             // isScrollInProgress 兜住越界回弹这类不改位移值的滚动帧。
-                            moved || gridState.isScrollInProgress || deletingGroupId != null
+                            moved || gridState.isScrollInProgress || deletingCourseId != null
                         }
                     }
                     Box(
@@ -516,32 +481,19 @@ fun CourseEditScreen(
                                 contentColor = NexioTheme.colorScheme.onSurface
                             )
                         ) {
-                        val courseGroups = remember(courses, sectionTimes) {
-                            courses.groupBy { course ->
-                                CourseGroupKey(
+                        val sortedCourses = remember(courses, sectionTimes) {
+                            courses.map { course ->
+                                CourseRecordSortKey(
+                                    course = course,
+                                    scheduled = CourseSorting.hasScheduledTime(course),
                                     dayOfWeek = course.dayOfWeek,
+                                    startMinutes = CourseSorting.startMinutesOf(course, sectionTimes),
                                     startSection = course.startSection,
                                     endSection = course.endSection,
-                                    weekType = course.weekType,
                                     startWeek = course.startWeek,
                                     endWeek = course.endWeek,
-                                    selectedWeeks = course.selectedWeeks,
-                                    isCustomTime = course.isCustomTime,
-                                    customStartTime = course.customStartTime,
-                                    customEndTime = course.customEndTime
                                 )
-                            }.map { [key, groupCourses] ->
-                                val first = groupCourses.first()
-                                CourseGroup(key = key, courses = groupCourses) to CourseGroupSortKey(
-                                    scheduled = CourseSorting.hasScheduledTime(first),
-                                    dayOfWeek = key.dayOfWeek,
-                                    startMinutes = CourseSorting.startMinutesOf(first, sectionTimes),
-                                    startSection = key.startSection,
-                                    endSection = key.endSection,
-                                    startWeek = key.startWeek,
-                                    endWeek = key.endWeek,
-                                )
-                            }.sortedBy { it.second }.map { it.first }
+                            }.sortedBy { it }.map { it.course }
                         }
 
                             LazyVerticalStaggeredGrid(
@@ -704,12 +656,11 @@ fun CourseEditScreen(
                                 }
 
                                 items(
-                                    items = courseGroups,
-                                    key = { it.key.uniqueKey },
-                                    contentType = { "CourseGroupCard" }
-                                ) { group ->
-                                    val groupKey = group.key.uniqueKey
-                                    val isDeleting = deletingGroupId == groupKey
+                                    items = sortedCourses,
+                                    key = { it.id },
+                                    contentType = { "CourseRecordCard" }
+                                ) { course ->
+                                    val isDeleting = deletingCourseId == course.id
 
                                     AnimatedVisibility(
                                         visible = !isDeleting,
@@ -718,10 +669,10 @@ fun CourseEditScreen(
                                             fadeOut(tween(CardExpandDefaults.FadeMillis)),
                                     ) {
                                         Column(modifier = Modifier.fillMaxWidth()) {
-                                            CourseGroupCard(
-                                                group = group,
-                                                onEdit = { g ->
-                                                    editingGroup = g
+                                            CourseRecordCard(
+                                                course = course,
+                                                onEdit = {
+                                                    editingCourse = it
                                                     showEditCourseSheet = true
                                                 }
                                             )
@@ -734,7 +685,7 @@ fun CourseEditScreen(
                                                     hapticFeedback.performHapticFeedback(
                                                         HapticFeedbackType.Confirm
                                                     )
-                                                    pendingDeleteGroup = group
+                                                    pendingDeleteCourse = course
                                                     showDeleteDialog = true
                                                 },
                                                 colors = if (isDark) ButtonDefaults.buttonColors(
@@ -816,7 +767,7 @@ fun CourseEditScreen(
                     OverlayDialog(
                         title = CourseEditStr.deleteCourse(),
                         summary = CourseEditStr.deleteCourseConfirm(
-                            pendingDeleteGroup?.courses?.firstOrNull()?.name ?: ""
+                            pendingDeleteCourse?.name ?: ""
                         ),
                         show = showDeleteDialog,
                         liquidGlassBackdrop = dialogGlass,
@@ -841,9 +792,8 @@ fun CourseEditScreen(
                                 onClick = {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                                     showDeleteDialog = false
-                                    pendingDeleteGroup?.let { group ->
-                                        pendingDeleteCourseIds = group.courses.map { it.id }
-                                        deletingGroupId = group.key.uniqueKey
+                                    pendingDeleteCourse?.let { course ->
+                                        deletingCourseId = course.id
                                     }
                                 },
                                 textColor = Color(0xFFF44336),
@@ -869,15 +819,15 @@ fun CourseEditScreen(
 
                     AddEditCourseBottomSheet(
                         show = showEditCourseSheet,
-                        courses = editingGroup?.courses ?: emptyList(),
+                        courses = listOfNotNull(editingCourse),
                         liquidGlassBackdrop = dialogGlass,
-                        editCourse = editingGroup?.courses?.first(),
+                        editCourse = editingCourse,
                         onDismissRequest = {
                             showEditCourseSheet = false
-                            editingGroup = null
+                            editingCourse = null
                         },
                         onConfirm = { updatedCourse ->
-                            editingGroup?.courses?.forEach { old ->
+                            editingCourse?.let { old ->
                                 onCourseUpdated(
                                     old.copy(
                                         classroom = updatedCourse.classroom,
@@ -906,7 +856,7 @@ fun CourseEditScreen(
                                 )
                             }
                             showEditCourseSheet = false
-                            editingGroup = null
+                            editingCourse = null
                         },
                         getConflictHints = { dow, ss, es, weeks, excludeIds, startTime, endTime ->
                             getConflictHints(dow, ss, es, weeks, excludeIds, startTime, endTime)
@@ -920,7 +870,7 @@ fun CourseEditScreen(
     }
 }
 
-// ===================== Course Group Card =====================
+// ===================== Course Record Card =====================
 
 /** 周几文案按需取：只查当前这一天，不再为每张卡构建并求值整张 7 项表。 */
 @Composable
@@ -936,11 +886,10 @@ private fun weekdayLabel(dayOfWeek: Int): String = when (dayOfWeek) {
 }
 
 @Composable
-private fun CourseGroupCard(
-    group: CourseGroup,
-    onEdit: (CourseGroup) -> Unit
+private fun CourseRecordCard(
+    course: Course,
+    onEdit: (Course) -> Unit
 ) {
-    val course = group.courses.first()
     val dayLabel = if (course.dayOfWeek in 1..7) weekdayLabel(course.dayOfWeek) else ""
     val weekText = course.weekTextLocalized().ifEmpty { CommonStr.notSet() }
     val sectionText = course.timeDisplayTextLocalized().ifEmpty { CommonStr.notSet() }
@@ -948,7 +897,7 @@ private fun CourseGroupCard(
     val noteText = course.note
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // 分组标题用「周几 + 时间」而非周次：列表按时段排序，
+        // 卡片标题用「周几 + 时间」而非周次：列表按时段排序，
         // 周次作标题会连续重名、看不出是哪天的课
         SmallTitle(
             text = if (course.dayOfWeek in 1..7) {
@@ -960,7 +909,7 @@ private fun CourseGroupCard(
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            onClick = { onEdit(group) }
+            onClick = { onEdit(course) }
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -1094,19 +1043,10 @@ private fun CourseGroupCard(
                 }
             }
         }
-
-        if (group.courses.size > 1) {
-            Text(
-                text = CourseEditStr.coursesShareConfig(group.courses.size),
-                fontSize = 12.sp,
-                color = NexioTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                modifier = Modifier.padding(start = 32.dp, top = 4.dp)
-            )
-        }
     }
 }
 
-// ===================== Course Group Card + Delete (Tablet) =====================
+// ===================== Course Record Card + Delete (Tablet) =====================
 
 
 

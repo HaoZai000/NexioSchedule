@@ -110,7 +110,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
         title = CampusService.Update.title(),
         onBack = onBack,
         recordKey = listOf(source?.pack?.id, loaded),
-    ) { behavior, _ ->
+    ) { behavior, backdrop ->
         val current = source
         when {
             !loaded -> Unit
@@ -150,6 +150,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                                 ),
                                 enabled = !running,
                                 collapseOnSelection = true,
+                                liquidGlassBackdrop = backdrop,
                             )
                         }
                     }
@@ -227,6 +228,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                                 },
                             ),
                             collapseOnSelection = true,
+                            liquidGlassBackdrop = backdrop,
                         )
                     }
                 }

@@ -578,10 +578,14 @@ class CampusPackRuntime(
 
     // ── 课表能力 ──
 
+    /**
+     * 同步课表。首次同步传 `existingCourses = emptyList()` 直接覆盖；
+     * 后续同步传入现有课程，由 [CampusCourseMerger] 保留手工添加课程与备注/颜色等用户修改，只更新同步课程。
+     */
     suspend fun syncTimetable(
         pack: CampusPack,
         credentials: Map<String, String>,
-        existingCourses: List<Course>,
+        existingCourses: List<Course> = emptyList(),
     ): Pair<List<Course>, CampusTimetableSyncResult> {
         val spec = pack.timetableCapability()
             ?: throw IllegalStateException(

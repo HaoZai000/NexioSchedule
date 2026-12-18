@@ -82,7 +82,7 @@ class CampusPacksAcceptanceTest {
             }
         }
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/", "key" to "test-key", "userId" to "2024001"))
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals(1, courses.size, "courses=$courses bodies=${http.requests.map { it.body }}")
         val c = courses.single()
         assertEquals("高等数学", c.name); assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
@@ -111,7 +111,7 @@ class CampusPacksAcceptanceTest {
         }
         val pack = pack("qiangzhi")
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/app.do", "xh" to "2024001", "pwd" to "secret", "weeks" to "2"))
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals("2025-2026-1", result.term)
         assertEquals(2, courses.size)
         val c = courses.single { it.name == "数据结构" }
@@ -138,7 +138,7 @@ class CampusPacksAcceptanceTest {
         }
         val pack = pack("zfsoft")
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/jwglxt", "xh" to "2024001", "cookie" to "JSESSIONID=x", "xnm" to "2025", "xqm" to "3", "weeks" to "2"))
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals("2025-3", result.term)
         val c = courses.single()
         assertEquals("操作系统", c.name); assertEquals(listOf(1, 2), c.selectedWeeks); assertEquals("B101", c.classroom)
@@ -167,7 +167,7 @@ class CampusPacksAcceptanceTest {
         }
         val pack = pack("chaoxing")
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/admin", "xh" to "2024001", "cookie" to "JSESSIONID=y", "weeks" to "2"))
-        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds)
         val c = courses.single()
         assertEquals("线性代数", c.name); assertEquals(1, c.startSection); assertEquals(2, c.endSection); assertEquals("C201", c.classroom)
         assertTrue(!c.name.contains("<"))
@@ -193,7 +193,7 @@ class CampusPacksAcceptanceTest {
         }
         val pack = pack("chengfang")
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example", "cookie" to "JSESSIONID=z", "weeks" to "2"))
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals("202501", result.term)
         val c = courses.single()
         assertEquals("微观经济学", c.name); assertEquals(2, c.dayOfWeek); assertEquals(listOf(1, 2), c.selectedWeeks); assertEquals("D101", c.classroom)
@@ -234,7 +234,7 @@ class CampusPacksAcceptanceTest {
         }
         val pack = pack("eams")
         val creds = credentials(pack, mapOf("baseUrl" to "https://eams.example/eams", "cookie" to "JSESSIONID=e", "weeks" to "2"))
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals("202501", result.term)
         val c = courses.single()
         assertEquals("高等数学", c.name); assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
@@ -257,7 +257,7 @@ class CampusPacksAcceptanceTest {
         }
         val pack = pack("jinzhi")
         val creds = credentials(pack, mapOf("baseUrl" to "https://neweas.example", "token" to "X-T", "weeks" to "2"))
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals("202501", result.term)
         val c = courses.single()
         assertEquals("数字营销", c.name); assertEquals(listOf(1, 2), c.selectedWeeks); assertEquals("赵老师", c.teacher); assertEquals("E201", c.classroom)
@@ -287,7 +287,7 @@ class CampusPacksAcceptanceTest {
         }
         val pack = pack("zf_old")
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example", "username" to "2024001", "cookie" to "JSESSIONID=o", "weeks" to "2"))
-        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds)
         val c = courses.single()
         assertEquals("高等数学", c.name); assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
         assertEquals(listOf(1, 2), c.selectedWeeks); assertEquals("张老师", c.teacher); assertEquals("A101", c.classroom)
@@ -314,7 +314,7 @@ class CampusPacksAcceptanceTest {
         val http = FakeHttp { r -> if (r.url.endsWith("/xskb/xskb_list.do")) kb else "404" }
         val pack = pack("jsxsd")
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/jsxsd", "cookie" to "JSESSIONID=q", "xnxqid" to "2025-2026-1", "weeks" to "2"))
-        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals("2025-2026-1", result.term)
         assertTrue(courses.any { it.name == "课程甲" }, "courses=$courses")
         val a = courses.single { it.name == "课程甲" }
@@ -342,7 +342,7 @@ class CampusPacksAcceptanceTest {
         val http = FakeHttp { r -> if (r.url.contains("xs_main.aspx")) main else if (r.url.contains("xskbcx.aspx")) kb else "404" }
         val pack = pack("zf_old")
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example", "username" to "2024001", "cookie" to "JSESSIONID=o", "weeks" to "2"))
-        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds)
         val c = courses.single()
         assertEquals("大学物理", c.name); assertEquals(1, c.dayOfWeek); assertEquals(1, c.startSection); assertEquals(2, c.endSection)
         assertEquals(listOf(1, 2), c.selectedWeeks); assertEquals("刘老师", c.teacher); assertEquals("S101", c.classroom)
@@ -359,7 +359,7 @@ class CampusPacksAcceptanceTest {
         }
         val pack = pack("chengfang")
         val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example", "cookie" to "JSESSIONID=z", "weeks" to "2"))
-        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds, emptyList())
+        val (courses, _) = CampusPackRuntime(http).syncTimetable(pack, creds)
         assertEquals(2, courses.size)
         val a = courses.single { it.classroom == "A101" }
         val b = courses.single { it.classroom == "B202" }
@@ -566,7 +566,7 @@ class CampusPacksAcceptanceTest {
         }
         val creds = credentials(pack, mapOf("cookie" to "SESSION=test", "baseUrl" to "https://ywtb.swu.edu.cn", "semester" to ""))
         val runtime = CampusPackRuntime(http)
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals(1, courses.size)
         val c = courses.single()
         assertEquals("高等数学", c.name)
@@ -851,7 +851,7 @@ class CampusPacksAcceptanceTest {
         runtime.testLogin(pack, creds)
 
         // 2) 课表同步：自动学期按日期推断（忽略页面默认选中的 2025/3），总周数与开学日来自校历
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("$autoYear-$autoTerm", result.term)
         assertEquals(2, result.totalWeeks)
         assertEquals("2026-09-01", result.startDate)
@@ -994,7 +994,7 @@ class CampusPacksAcceptanceTest {
             "baseUrl" to urls.baseUrl,
         ))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("$autoYear-$otherTerm", result.term, "主学期空课表时应回退到 select#xqm 候选学期")
         val course = courses.single()
         assertEquals("离散数学", course.name)
@@ -1043,7 +1043,7 @@ class CampusPacksAcceptanceTest {
             "baseUrl" to urls.baseUrl,
         ))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("$autoYear-$autoTerm", result.term)
         assertEquals(20, result.totalWeeks, "总周数应来自校历周数，而非课程最大周次")
         val course = courses.single()
@@ -1243,7 +1243,7 @@ class CampusPacksAcceptanceTest {
         runtime.testLogin(pack, creds)
 
         // 2) 课表同步：日期推断学期、校历开学日/总周数、作息来自 rjc 接口
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("$autoYear-$autoTerm", result.term)
         assertEquals(2, result.totalWeeks)
         assertEquals("2026-08-31", result.startDate)
@@ -1364,7 +1364,7 @@ class CampusPacksAcceptanceTest {
             "baseUrl" to urls.baseUrl,
         ))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("$autoYear-$otherTerm", result.term, "主学期空课表时应回退到 select#xqm 候选学期")
         assertEquals("离散数学", courses.single().name)
         assertEquals(2, timetableBodies.size, "应先查自动推断学期，再查候选学期：$timetableBodies")
@@ -1413,7 +1413,7 @@ class CampusPacksAcceptanceTest {
             "baseUrl" to urls.baseUrl,
         ))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("$autoYear-$autoTerm", result.term)
         assertEquals(20, result.totalWeeks, "总周数应来自校历周数，而非课程最大周次")
         assertEquals((1..18).toList(), courses.single().selectedWeeks)
@@ -1616,7 +1616,7 @@ class CampusPacksAcceptanceTest {
         runtime.testLogin(pack, creds)
 
         // 2) 课表：学期/校历/位图周次/sup 标签/空教室/相邻合并/坏行过滤
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("2026-2027-1", result.term)
         assertEquals(20, result.totalWeeks)
         assertEquals("2026-08-31", result.startDate)
@@ -1684,7 +1684,7 @@ class CampusPacksAcceptanceTest {
         )
         val creds = credentials(pack, mapOf("username" to "20260002", "password" to "HaustFallback#1"))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
-        val (courses, result) = runtime.syncTimetable(pack, creds, emptyList())
+        val (courses, result) = runtime.syncTimetable(pack, creds)
         assertEquals("2025-2026-2", result.term, "当前学期空课表应回退到上年第 2 学期（候选顺序：同年2→上年2）")
         assertEquals(19, result.totalWeeks)
         assertEquals("2026-02-23", result.startDate)
