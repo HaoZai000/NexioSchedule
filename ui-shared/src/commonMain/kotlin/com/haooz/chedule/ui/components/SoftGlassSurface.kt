@@ -33,10 +33,6 @@ import com.haooz.softglass.glass.softGlass
 import com.haooz.softglass.glass.wallpaperTexMap
 import com.haooz.softglass.platform.isSoftGlassShaderAvailable
 
-/** 玻璃控件的拖动手感常量，按钮 / 菜单 / 底栏共用。 */
-internal const val GlassDragStretchRatio = 0.012f
-internal const val GlassDragTranslationDamping = 0.032f
-
 /**
  * 柔光玻璃的绘制能力，供 commonMain 卡片调用。
  *
@@ -54,6 +50,8 @@ interface SoftGlassSurface {
         origin: () -> Offset,
         radiusPx: Float?,
         redraw: () -> Unit = {},
+        /** 是否参与融球；默认 false 关闭，需要融球的组件显式传 true。 */
+        melt: Boolean = false,
     ): Modifier
 }
 
@@ -87,6 +85,8 @@ fun Modifier.softGlassBackdrop(
     radiusPx: Float,
     redraw: () -> Unit = {},
     blurSigmaPx: Float? = null,
+    /** 是否参与融球；默认 false 关闭，需要融球的组件显式传 true。 */
+    melt: Boolean = false,
 ): Modifier {
     val styleState = rememberUpdatedState(style)
     val redrawState = rememberUpdatedState(redraw)
@@ -124,6 +124,7 @@ fun Modifier.softGlassBackdrop(
         effects = effects,
         // 网格卡片那条静态路径没有投影，浮层要当同一块材质就不能自带一层默认阴影
         onDrawSurface = redrawInDraw,
+        melt = melt,
     )
 }
 
@@ -196,6 +197,7 @@ private class DefaultSoftGlassSurface(
         origin: () -> Offset,
         radiusPx: Float?,
         redraw: () -> Unit,
+        melt: Boolean,
     ): Modifier = Modifier.softGlass(
         backdrop = backdrop,
         styleProvider = { styleState.value },
@@ -205,5 +207,6 @@ private class DefaultSoftGlassSurface(
         texMapProvider = { texMapState.value },
         radiusPx = radiusPx,
         redraw = redraw,
+        meltEnabled = melt,
     )
 }

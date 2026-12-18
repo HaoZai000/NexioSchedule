@@ -36,6 +36,7 @@ import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.softglass.melt.GlassMeltGroup
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 
 internal val CampusEntryRadius = 20.dp
@@ -87,12 +88,14 @@ internal fun CampusMorphSessionHost(
     val sessions = morph.sessions
     sessions.forEach { session ->
         key(session.id) {
-            CampusSessionOverlay(
-                session = session,
-                morph = morph,
-                onClickBackgroundCard = onClickBackgroundCard,
-                content = content,
-            )
+            GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
+                CampusSessionOverlay(
+                    session = session,
+                    morph = morph,
+                    onClickBackgroundCard = onClickBackgroundCard,
+                    content = content,
+                )
+            }
         }
     }
 }

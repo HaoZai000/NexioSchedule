@@ -42,8 +42,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.haooz.chedule.ui.components.GlassDragStretchRatio
-import com.haooz.chedule.ui.components.GlassDragTranslationDamping
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
@@ -217,11 +215,7 @@ fun ShortcutMenu(
                     fraction = 1f,
                     pressProgress = interactiveHighlight.pressProgress,
                     offset = interactiveHighlight.offset,
-                    density = this,
                     shapeAspectRatio = 1f,
-                    stretchRatio = GlassDragStretchRatio,
-                    translationDamping = GlassDragTranslationDamping,
-                    pressScaleDp = 2f,
                 )
                 // 拉伸交给 drawBackdrop 的 layerBlock（源库采样时自动逆缩放），这里只留进场缩放
                 scaleX = scale.value
@@ -290,11 +284,7 @@ fun ShortcutMenu(
                             fraction = 1f,
                             pressProgress = interactiveHighlight.pressProgress,
                             offset = interactiveHighlight.offset,
-                            density = this,
                             shapeAspectRatio = 1f,
-                            stretchRatio = GlassDragStretchRatio,
-                            translationDamping = GlassDragTranslationDamping,
-                            pressScaleDp = 2f,
                         )
                         scaleX = drag.scaleX
                         scaleY = drag.scaleY

@@ -93,6 +93,7 @@ import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.nexioui.divider.VerticalDivider
+import com.haooz.nexioui.dropdown.computeDragTransform
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Album
 import com.haooz.nexioui.icon.extended.Background
@@ -912,12 +913,18 @@ private fun GlassCapsuleButton(
                 shape = shape,
                 effects = effects,
                 layerBlock = {
-                    val scale = 1f + 2.dp.toPx() / 40.dp.toPx() * highlight.pressProgress
-                    scaleX = scale
-                    scaleY = scale
-                    val offset = highlight.offset
-                    translationX = size.minDimension * 0.05f * offset.x / size.maxDimension
-                    translationY = size.minDimension * 0.05f * offset.y / size.maxDimension
+                    val drag = computeDragTransform(
+                        width = size.width,
+                        height = size.height,
+                        fraction = 1f,
+                        pressProgress = highlight.pressProgress,
+                        offset = highlight.offset,
+                        shapeAspectRatio = 1f,
+                    )
+                    scaleX = drag.scaleX
+                    scaleY = drag.scaleY
+                    translationX = drag.translationX
+                    translationY = drag.translationY
                 },
                 // 柔光自绘玻璃色；无材质档必须保留实色底
                 onDrawSurface = onDrawSurface,

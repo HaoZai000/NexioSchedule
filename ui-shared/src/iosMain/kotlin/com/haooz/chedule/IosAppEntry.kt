@@ -88,6 +88,7 @@ import com.haooz.chedule.uishared.resources.Res
 import com.haooz.chedule.uishared.resources.about_app_icon
 import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.softglass.glass.SoftGlassBackdropAccelerator
+import com.haooz.softglass.melt.GlassMeltGroup
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.G2Continuity
 import org.jetbrains.compose.resources.imageResource
@@ -310,134 +311,133 @@ internal fun NexioIosNavigation(host: IosAppHost) {
 /** Shared by native documents and the retained Compose stack, including platform injections. */
 @Composable
 internal fun NexioIosRouteContent(router: AppRouter, route: AppRoute) {
-    when (route) {
-        // 设置二级页（原主 pager 第三页）：iOS 走原生文档壳，标题/返回由 NavigationBar 给
-        AppRoute.Settings -> SettingsRoute(
-            router = router,
-            // iOS 走 App Store 更新 → 「更新」入口整个不渲染
-            showUpdateSettings = false,
-            settingsPane = { args ->
-                com.haooz.chedule.ui.screens.IosSettingsScreen(
-                    args = args,
-                    scheduleFileController = fileController,
-                    backupFileController = backupFileController,
-                    reminderController = reminderController,
-                    onHolidayDataChanged = onHolidayDataChanged,
-                )
-            },
-        )
-
-        AppRoute.About -> AboutRoute(
-            router = router,
-            appVersion = AppInfo.version,
-            appIcon = imageResource(Res.drawable.about_app_icon),
-            appIconShape = ContinuousRoundedRectangle(20.dp, continuity = G2Continuity()),
-            // 「撤回同意」确认后退出应用：iOS 无 finishAffinity 等价物，与拒绝路径一致用 exit(0)；
-            // 不传则默认空实现，撤回只清状态不退出，语义丢失。
-            onExitApp = { platform.posix.exit(0) },
-        )
-        // 纯文档壳路由，iOS 直接可用
-        AppRoute.ScheduleSettings -> ScheduleSettingsRoute(router)
-        AppRoute.Changelog -> ChangelogRoute(router)
-        AppRoute.Weather -> WeatherRoute(router)
-        AppRoute.License -> LicenseRoute(router)
-        AppRoute.PrivacyPolicy -> PrivacyPolicyRoute(router)
-        AppRoute.Communication -> CommunicationRoute(router)
-        AppRoute.Feedback -> FeedbackRoute(router)
-        AppRoute.FeedbackHistory -> FeedbackHistoryRoute(router)
-        AppRoute.FeedbackRoadmap -> FeedbackRoadmapRoute(router)
-        AppRoute.AiFeatures -> AiFeaturesRoute(router)
-        AppRoute.McpService -> McpServiceRoute(
-            router = router,
-            onCopyToClipboard = { text ->
-                UIPasteboard.generalPasteboard.string = text
-            },
-        )
-        AppRoute.AppreciateAuthor -> AppreciateAuthorRoute(router)
-        // 带注入的文档壳：iOS 用默认 Noop 能力，剪贴板注入 UIPasteboard
-        AppRoute.PreferenceSettings -> PreferenceSettingsRoute(router)
-        AppRoute.UpdateSettings -> UpdateSettingsRoute(router)
-        AppRoute.UpdatePreferences -> UpdatePreferencesRoute(router)
-        // 备份中心：目录扫描+选文件都需原生文件能力，不传会落到 Noop 控制器。
-        AppRoute.ScheduleBackup -> BackupCenterRoute(
-            router = router,
-            backupFileController = backupFileController,
-            onHolidayDataChanged = onHolidayDataChanged,
-        )
-        AppRoute.AiImport -> AiImportRoute(
-            router = router,
-            onCopyToClipboard = { text ->
-                UIPasteboard.generalPasteboard.string = text
-            },
-        )
-        // 节假日：网络拉取走跨平台 HttpService（iOS = NSURLSession）
-        AppRoute.HolidaySettings -> HolidaySettingsRoute(
-            router = router,
-            onHolidayDataChanged = onHolidayDataChanged,
-        )
-        AppRoute.WidgetIntro -> WidgetIntroRoute(
-            router,
-            onRequestWidgetRefresh = { IosWidgetSnapshot.refresh() },
-        )
-        // 课程提醒：课前通知与次日汇总。与 Android 的差异（docs/KMP_IOS_MIGRATION_PLAN.md §7）：
-        // 无 setAlarmClock 对应物（课前通知可能迟到）；灵动岛只能从点击或前台启动；
-        // DND/精确闹钟/电量/Shizuku 无系统 API，对应入口隐藏。
-        AppRoute.CourseReminder -> {
-            val islandNotification by settingsViewModel().islandNotification.collectAsState()
-            CourseReminderRoute(
+    GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
+        when (route) {
+            // 设置二级页（原主 pager 第三页）：iOS 走原生文档壳，标题/返回由 NavigationBar 给
+            AppRoute.Settings -> SettingsRoute(
                 router = router,
-                reminderController = reminderController,
-                testActionLabel = if (islandNotification) L("测试灵动岛", "Test Dynamic Island", "測試靈動島", "測試靈動島", "ダイナミックアイランドをテスト")() else L("测试通知", "Test Notification", "測試通知", "測試通知", "テスト通知")(),
-                onSendTestNotification = {
-                    if (islandNotification) {
-                        IosCourseLiveActivity.startTest()
-                        showToast(L("已启动灵动岛测试", "Dynamic Island test started", "已啟動靈動島測試", "已啓動靈動島測試", "ダイナミックアイランドのテストを開始しました")())
-                    } else {
-                        IosCourseNotifier.sendTestNotification()
-                        showToast(L("已发送测试通知", "Test notification sent", "已傳送測試通知", "已發送測試通知", "テスト通知を送信しました")())
-                    }
+                // iOS 走 App Store 更新 → 「更新」入口整个不渲染
+                showUpdateSettings = false,
+                settingsPane = { args ->
+                    com.haooz.chedule.ui.screens.IosSettingsScreen(
+                        args = args,
+                        scheduleFileController = fileController,
+                        backupFileController = backupFileController,
+                        reminderController = reminderController,
+                        onHolidayDataChanged = onHolidayDataChanged,
+                    )
                 },
             )
+
+            AppRoute.About -> AboutRoute(
+                router = router,
+                appVersion = AppInfo.version,
+                appIcon = imageResource(Res.drawable.about_app_icon),
+                appIconShape = ContinuousRoundedRectangle(20.dp, continuity = G2Continuity()),
+                // 「撤回同意」确认后退出应用：iOS 无 finishAffinity 等价物，与拒绝路径一致用 exit(0)；
+                // 不传则默认空实现，撤回只清状态不退出，语义丢失。
+                onExitApp = { platform.posix.exit(0) },
+            )
+            // 纯文档壳路由，iOS 直接可用
+            AppRoute.ScheduleSettings -> ScheduleSettingsRoute(router)
+            AppRoute.Changelog -> ChangelogRoute(router)
+            AppRoute.Weather -> WeatherRoute(router)
+            AppRoute.License -> LicenseRoute(router)
+            AppRoute.PrivacyPolicy -> PrivacyPolicyRoute(router)
+            AppRoute.Communication -> CommunicationRoute(router)
+            AppRoute.Feedback -> FeedbackRoute(router)
+            AppRoute.FeedbackHistory -> FeedbackHistoryRoute(router)
+            AppRoute.FeedbackRoadmap -> FeedbackRoadmapRoute(router)
+            AppRoute.AiFeatures -> AiFeaturesRoute(router)
+            AppRoute.McpService -> McpServiceRoute(
+                router = router,
+                onCopyToClipboard = { text ->
+                    UIPasteboard.generalPasteboard.string = text
+                },
+            )
+            AppRoute.AppreciateAuthor -> AppreciateAuthorRoute(router)
+            // 带注入的文档壳：iOS 用默认 Noop 能力，剪贴板注入 UIPasteboard
+            AppRoute.PreferenceSettings -> PreferenceSettingsRoute(router)
+            AppRoute.UpdateSettings -> UpdateSettingsRoute(router)
+            AppRoute.UpdatePreferences -> UpdatePreferencesRoute(router)
+            // 备份中心：目录扫描+选文件都需原生文件能力，不传会落到 Noop 控制器。
+            AppRoute.ScheduleBackup -> BackupCenterRoute(
+                router = router,
+                backupFileController = backupFileController,
+                onHolidayDataChanged = onHolidayDataChanged,
+            )
+            AppRoute.AiImport -> AiImportRoute(
+                router = router,
+                onCopyToClipboard = { text ->
+                    UIPasteboard.generalPasteboard.string = text
+                },
+            )
+            // 节假日：网络拉取走跨平台 HttpService（iOS = NSURLSession）
+            AppRoute.HolidaySettings -> HolidaySettingsRoute(
+                router = router,
+                onHolidayDataChanged = onHolidayDataChanged,
+            )
+            AppRoute.WidgetIntro -> WidgetIntroRoute(
+                router,
+                onRequestWidgetRefresh = { IosWidgetSnapshot.refresh() },
+            )
+            AppRoute.CourseReminder -> {
+                val islandNotification by settingsViewModel().islandNotification.collectAsState()
+                CourseReminderRoute(
+                    router = router,
+                    reminderController = reminderController,
+                    testActionLabel = if (islandNotification) L("测试灵动岛", "Test Dynamic Island", "測試靈動島", "測試靈動島", "ダイナミックアイランドをテスト")() else L("测试通知", "Test Notification", "測試通知", "測試通知", "テスト通知")(),
+                    onSendTestNotification = {
+                        if (islandNotification) {
+                            IosCourseLiveActivity.startTest()
+                            showToast(L("已启动灵动岛测试", "Dynamic Island test started", "已啟動靈動島測試", "已啓動靈動島測試", "ダイナミックアイランドのテストを開始しました")())
+                        } else {
+                            IosCourseNotifier.sendTestNotification()
+                            showToast(L("已发送测试通知", "Test notification sent", "已傳送測試通知", "已發送測試通知", "テスト通知を送信しました")())
+                        }
+                    },
+                )
+            }
+            // WebDAV：备份/恢复本体已在 :core；恢复成功后要重排提醒
+            AppRoute.WebDavSettings -> WebDavSettingsRoute(
+                router = router,
+                backupFileController = backupFileController,
+                onHolidayDataChanged = onHolidayDataChanged,
+            )
+            // iOS 文件选择器（UIDocumentPicker）+ 三条口令导入
+            // 口令取回与星链是纯 HTTP（共享 HttpService = NSURLSession），WakeUp 走无头
+            // WKWebView（IosWakeUpImport）。口令**导出**与手环推送仍是 Android 专有。
+            AppRoute.ImportExport -> BackupAndMigrationRoute(
+                router = router,
+                mode = ScheduleDataManageMode.Import,
+                switchableModes = listOf(ScheduleDataManageMode.Import, ScheduleDataManageMode.Export),
+                scheduleFileController = fileController,
+                onFetchShareCode = { code -> ShareCodeImport.fetchShareCode(code) },
+                onImportThirdParty = { source, code -> ShareCodeImport.importThirdParty(source, code) },
+            )
+            // 上课时间 / 课程管理：iOS 没有自由小窗，传 false
+            AppRoute.CourseTimeSettings -> CourseTimeSettingsRoute(router)
+            AppRoute.CourseManage -> CourseManageRoute(router)
+            // 教务导入（学校选择）：外壳全在 :ui-shared，无需平台能力（索引更新走共享 HttpService）。
+            AppRoute.EducationalImport -> EducationalImportRoute(router = router)
+            // 网页导入：独立一层（右侧推入），网页宿主用 WKWebView + JS 桥 shim（见 IosWebHost）。
+            AppRoute.WebImport -> WebImportRoute(
+                router = router,
+                webHostFactory = { config, events -> rememberIosWebHost(config, events) },
+            )
+            AppRoute.CampusCookieCapture -> CampusCookieCaptureRoute(
+                router = router,
+                webHostFactory = { config, events -> rememberIosWebHost(config, events) },
+            )
+            // AI 教务导入：第一步输入网址（内嵌），第二步全屏网页
+            AppRoute.AiEduUrlEntry -> AiEduUrlEntryRoute(router = router)
+            // 同一套 WKWebView 宿主，脚本由模型现场写
+            AppRoute.AiEduImport -> AiEduImportRoute(
+                router = router,
+                webHostFactory = { config, events -> rememberIosWebHost(config, events) },
+            )
+            AppRoute.AiEduImportHistory -> AiEduImportHistoryRoute(router)
+            AppRoute.AiEduPreview -> AiEduPreviewRoute(router)
         }
-        // WebDAV：备份/恢复本体已在 :core；恢复成功后要重排提醒
-        AppRoute.WebDavSettings -> WebDavSettingsRoute(
-            router = router,
-            backupFileController = backupFileController,
-            onHolidayDataChanged = onHolidayDataChanged,
-        )
-        // iOS 文件选择器（UIDocumentPicker）+ 三条口令导入
-        // 口令取回与星链是纯 HTTP（共享 HttpService = NSURLSession），WakeUp 走无头
-        // WKWebView（IosWakeUpImport）。口令**导出**与手环推送仍是 Android 专有。
-        AppRoute.ImportExport -> BackupAndMigrationRoute(
-            router = router,
-            mode = ScheduleDataManageMode.Import,
-            switchableModes = listOf(ScheduleDataManageMode.Import, ScheduleDataManageMode.Export),
-            scheduleFileController = fileController,
-            onFetchShareCode = { code -> ShareCodeImport.fetchShareCode(code) },
-            onImportThirdParty = { source, code -> ShareCodeImport.importThirdParty(source, code) },
-        )
-        // 上课时间 / 课程管理：iOS 没有自由小窗，传 false
-        AppRoute.CourseTimeSettings -> CourseTimeSettingsRoute(router)
-        AppRoute.CourseManage -> CourseManageRoute(router)
-        // 教务导入（学校选择）：外壳全在 :ui-shared，无需平台能力（索引更新走共享 HttpService）。
-        AppRoute.EducationalImport -> EducationalImportRoute(router = router)
-        // 网页导入：独立一层（右侧推入），网页宿主用 WKWebView + JS 桥 shim（见 IosWebHost）。
-        AppRoute.WebImport -> WebImportRoute(
-            router = router,
-            webHostFactory = { config, events -> rememberIosWebHost(config, events) },
-        )
-        AppRoute.CampusCookieCapture -> CampusCookieCaptureRoute(
-            router = router,
-            webHostFactory = { config, events -> rememberIosWebHost(config, events) },
-        )
-        // AI 教务导入：第一步输入网址（内嵌），第二步全屏网页
-        AppRoute.AiEduUrlEntry -> AiEduUrlEntryRoute(router = router)
-        // 同一套 WKWebView 宿主，脚本由模型现场写
-        AppRoute.AiEduImport -> AiEduImportRoute(
-            router = router,
-            webHostFactory = { config, events -> rememberIosWebHost(config, events) },
-        )
-        AppRoute.AiEduImportHistory -> AiEduImportHistoryRoute(router)
-        AppRoute.AiEduPreview -> AiEduPreviewRoute(router)
     }
 }

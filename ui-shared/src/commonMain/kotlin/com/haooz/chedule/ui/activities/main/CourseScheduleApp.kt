@@ -112,6 +112,7 @@ import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
+import com.haooz.softglass.melt.GlassMeltGroup
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.CompletableDeferred
@@ -942,26 +943,34 @@ fun CourseScheduleApp(
                     CompositionLocalProvider(
                         LocalMorphSourceExclusions provides morphSourceExclusions,
                     ) {
-                        CourseScheduleAppMainContent(
-                            state = state,
-                            displayAppearance = displayAppearance,
-                            chromeBackdrop = mainContentBackdrop,
-                            liquidGlassRecordKey = liquidGlassRecordKey,
-                            pageMustRecord = pageMustRecord,
-                            wallpaperImage = wallpaperBitmap,
-                            originalWallpaperImage = originalWallpaperBitmap,
-                            softGlassSurface = scheduleGlassSurface,
-                        )
-                        CourseScheduleAppOverlayLayers(
-                            state = state,
-                            displayAppearance = displayAppearance,
-                            isEntryAnimating = showSwitchSchedule && switchAnimForward && switchAnimRunning,
-                            scheduleGlassStyle = scheduleGlassStyle,
-                            softGlassSurface = scheduleGlassSurface,
-                        )
+                        GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
+                            CourseScheduleAppMainContent(
+                                state = state,
+                                displayAppearance = displayAppearance,
+                                chromeBackdrop = mainContentBackdrop,
+                                liquidGlassRecordKey = liquidGlassRecordKey,
+                                pageMustRecord = pageMustRecord,
+                                wallpaperImage = wallpaperBitmap,
+                                originalWallpaperImage = originalWallpaperBitmap,
+                                softGlassSurface = scheduleGlassSurface,
+                            )
+                        }
+                        // 浮层组与主界面、校园二级层各自独立注册表，互相不会把不可见的节点当成融球邻居。
+                        GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
+                            CourseScheduleAppOverlayLayers(
+                                state = state,
+                                displayAppearance = displayAppearance,
+                                isEntryAnimating = showSwitchSchedule && switchAnimForward && switchAnimRunning,
+                                scheduleGlassStyle = scheduleGlassStyle,
+                                softGlassSurface = scheduleGlassSurface,
+                            )
+                        }
                     }
                 }
                 CompositionLocalProvider(LocalWebHostFactory provides webHostFactory) {
+                    // CampusPullLayer 不能包 Box 分组：入场靠 Modifier.zIndex(-1f) 退到主界面后面，
+                    // 包 Box 会重建层叠上下文，下拉一露出就盖住主界面。
+                    // 主界面 / 浮层已是独立注册表，校园层用默认注册表即隔离；内部各会话在 CampusMorphSessionHost 分组。
                     CampusPullLayer(campusPull, viewModel, scheduleFileController)
                     CampusAutoUpdateHost(viewModel, resumeCount)
                 }

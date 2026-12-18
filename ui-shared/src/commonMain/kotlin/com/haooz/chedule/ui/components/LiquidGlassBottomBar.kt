@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
+import com.haooz.nexioui.dropdown.GlassDragPressScale
 import com.haooz.nexioui.interaction.DampedDragAnimation
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.softglass.GlassEnvironment
@@ -296,11 +297,13 @@ fun LiquidGlassBottomBar(
                     shadow = null,
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
-                        val scale = lerp(1f, 1f + 16f.dp.toPx() / size.width, progress)
+                        val scale = 1f + GlassDragPressScale * progress
                         scaleX = scale
                         scaleY = scale
                     },
                     onDrawSurface = if (glassEffectsOn) null else surface,
+                    // 可见底栏控件参与融球；上面的录制副本不参与
+                    melt = true,
                 )
                 .then(interactiveHighlight.modifier)
                 .height(barHeight)
@@ -338,6 +341,8 @@ fun LiquidGlassBottomBar(
                     val progress = dampedDragAnimation.pressProgress
                     if (progress > 0.001f) Shadow(alpha = progress) else null
                 },
+                // 选中滑块也是控件层（嵌在底栏里，嵌套不互融）
+                melt = true,
                 layerBlock = {
                     scaleX = dampedDragAnimation.scaleX
                     scaleY = dampedDragAnimation.scaleY

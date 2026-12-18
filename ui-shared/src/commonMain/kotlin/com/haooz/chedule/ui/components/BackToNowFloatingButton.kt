@@ -32,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
-import com.haooz.chedule.ui.components.GlassDragStretchRatio
-import com.haooz.chedule.ui.components.GlassDragTranslationDamping
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.softglass.GlassEnvironment
@@ -50,6 +48,7 @@ import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.shape.ContinuousCapsule
 import kotlin.math.roundToInt
 import kotlin.math.tanh
+import com.haooz.nexioui.dropdown.GlassDragTranslationDamping
 import com.haooz.nexioui.dropdown.computeDragTransform
 import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.theme.NexioTheme
@@ -208,18 +207,13 @@ fun BackToNowFloatingButton(
                             fraction = 1f,
                             pressProgress = interactiveHighlight.pressProgress,
                             offset = interactiveHighlight.offset,
-                            density = this,
                             shapeAspectRatio = 1f,
-                            stretchRatio = GlassDragStretchRatio,
-                            translationDamping = GlassDragTranslationDamping,
-                            pressScaleDp = 2f,
                         )
                         scaleX = drag.scaleX
                         scaleY = drag.scaleY
                     },
-                    // 柔光自己画玻璃色与方向光，再叠容器色会把折射盖住；
-                    // 无材质档不跑 shader，必须留容器色，否则按钮变成透空圆孔。
-                    onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface
+                    onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
+                    melt = true,
                 )
                 .then(interactiveHighlight.modifier)
                 .then(interactiveHighlight.gestureModifier)

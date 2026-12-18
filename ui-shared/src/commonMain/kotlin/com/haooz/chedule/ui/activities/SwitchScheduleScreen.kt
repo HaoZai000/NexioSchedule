@@ -173,6 +173,8 @@ import com.haooz.nexioui.checkboxpreference.CheckboxPreference
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.card.PressFeedbackType
+import com.haooz.nexioui.dropdown.GlassDragPressScale
+import com.haooz.nexioui.pressfeedback.DefaultSinkScale
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.scrolledge.scrollEdge
 import kotlin.math.abs
@@ -866,7 +868,7 @@ fun SwitchScheduleScreen(
                             modifier = Modifier
                                 .fillMaxWidth(0.72f)
                                 .height(56.dp)
-                                // 与主页底栏同一套形变：按住放大 16dp/宽，左右滑按栏宽归一化后
+                                // 与主页底栏同一套形变：按压微放大，左右滑按栏宽归一化后
                                 // EaseOut 压到 ±4dp。放在 drawBackdrop 之前 = 包住材质、高光与条目一起动。
                                 .graphicsLayer {
                                     val fraction =
@@ -874,7 +876,7 @@ fun SwitchScheduleScreen(
                                     translationX = 4f.dp.toPx() * fraction.sign *
                                         EaseOut.transform(abs(fraction))
                                     val press = interactiveHighlight.pressProgress
-                                    val s = 1f + 16f.dp.toPx() / size.width * press
+                                    val s = 1f + GlassDragPressScale * press
                                     scaleX = s
                                     scaleY = s
                                 }
@@ -2043,7 +2045,7 @@ private fun RowScope.BottomBarItem(
         label = "pressAlpha"
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
+        targetValue = if (isPressed) DefaultSinkScale else 1f,
         animationSpec = tween(150),
         label = "pressScale"
     )

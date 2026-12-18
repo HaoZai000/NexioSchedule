@@ -126,6 +126,7 @@ import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.cardexpand.CardExpand
+import com.haooz.nexioui.dropdown.computeDragTransform
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.interaction.InteractiveHighlight
@@ -164,12 +165,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.number
 import org.jetbrains.compose.resources.painterResource
 import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.tanh
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 
@@ -829,12 +826,13 @@ private fun UpdateActionButton(
             .graphicsLayer {
                 // 长条必须传 shapeAspectRatio = 1f，否则纵向拉伸会被比例惩罚吃掉。
                 clip = false
-                val drag = pressDragTransform(
+                val drag = computeDragTransform(
                     width = size.width,
                     height = size.height,
+                    fraction = 1f,
                     pressProgress = highlight.pressProgress,
                     offset = highlight.offset,
-                    density = this,
+                    shapeAspectRatio = 1f,
                 )
                 scaleX = drag.scaleX
                 scaleY = drag.scaleY
@@ -1811,43 +1809,4 @@ private fun ChangelogLink(onClick: () -> Unit) {
             tint = summary
         )
     }
-}
-
-/** 按压形变结果，口径同 nexioui `DragTransform`。 */
-private class PressDragTransform(
-    val scaleX: Float,
-    val scaleY: Float,
-    val translationX: Float,
-    val translationY: Float,
-)
-
-/**
- * 按压缩放 + 沿拖动方向拉伸 + tanh 阻尼位移，参数与 nexioui `computeDragTransform` 一致。
- *
- * 那边是模块内 internal，跨模块拿不到，这里照抄一份，保证手感与 TextButton 完全相同。
- */
-private fun pressDragTransform(
-    width: Float,
-    height: Float,
-    pressProgress: Float,
-    offset: Offset,
-    density: Density,
-    stretchRatio: Float = 0.012f,
-    translationDamping: Float = 0.032f,
-    pressScaleDp: Float = 2f,
-): PressDragTransform {
-    val selfH = height.coerceAtLeast(1f)
-    val minDim = minOf(width, selfH).coerceAtLeast(1f)
-    val pressScale = 1f + with(density) { pressScaleDp.dp.toPx() } / selfH * pressProgress.coerceAtLeast(0f)
-    // 纵向参考高度取 0.6×短边：与 nexioui 一致，长条纵向拉伸才明显
-    val refY = minDim * 0.6f
-    val angle = atan2(offset.y, offset.x)
-    // 长条按 1f 归一：横纵惩罚都吃满，才拉得动
-    val penalty = 0.97f
-    return PressDragTransform(
-        scaleX = pressScale + stretchRatio * abs(cos(angle) * offset.x / minDim) * penalty,
-        scaleY = pressScale + stretchRatio * abs(sin(angle) * offset.y / refY) * penalty,
-        translationX = minDim * tanh(translationDamping * offset.x / minDim),
-        translationY = minDim * tanh(translationDamping * offset.y / minDim),
-    )
 }

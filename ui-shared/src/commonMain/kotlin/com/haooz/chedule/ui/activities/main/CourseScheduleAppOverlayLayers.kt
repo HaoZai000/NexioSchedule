@@ -1106,7 +1106,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 }
                 // 切换课表：p 在卡片↔全屏之间形变；进入 p:1→0，退出 p:0→1
                 if (showSwitchSchedule) {
-
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1518,7 +1517,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             }
                             settingsPressFrozen = false
                             settingsMorphActive = false
-                            settingsButtonRect = null
+                            if (plainExit) settingsButtonRect = null
                             settingsCardSnapshot = null
                             settingsBackgroundSnapshot = null
                             settingsExitAlphaProgress.snapTo(0f)

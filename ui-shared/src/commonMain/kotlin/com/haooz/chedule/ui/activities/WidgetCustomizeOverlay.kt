@@ -73,6 +73,7 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
+import com.haooz.nexioui.dropdown.computeDragTransform
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.GridView
@@ -645,13 +646,18 @@ private fun WidgetChromeCapsule(
                 shape = { capsuleShape },
                 effects = capsuleEffects,
                 layerBlock = {
-                    val progress = highlight.pressProgress
-                    val scale = 1f + 2f.dp.toPx() / 40.dp.toPx() * progress
-                    scaleX = scale
-                    scaleY = scale
-                    val offset = highlight.offset
-                    translationX = size.minDimension * 0.05f * offset.x / size.maxDimension
-                    translationY = size.minDimension * 0.05f * offset.y / size.maxDimension
+                    val drag = computeDragTransform(
+                        width = size.width,
+                        height = size.height,
+                        fraction = 1f,
+                        pressProgress = highlight.pressProgress,
+                        offset = highlight.offset,
+                        shapeAspectRatio = 1f,
+                    )
+                    scaleX = drag.scaleX
+                    scaleY = drag.scaleY
+                    translationX = drag.translationX
+                    translationY = drag.translationY
                 },
                 onDrawSurface = capsuleSurface,
             )

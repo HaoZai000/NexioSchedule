@@ -2,7 +2,6 @@ package com.haooz.chedule.ui.activities.classschedule
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -89,6 +88,8 @@ import com.haooz.chedule.ui.utils.courseCardNoneTierBacking
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberCourseCardCapture
 import com.haooz.nexioui.material.LocalMaterialNoneEnabled
+import com.haooz.nexioui.pressfeedback.DefaultSinkScale
+import com.haooz.nexioui.pressfeedback.DefaultSinkSpec
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
@@ -283,8 +284,8 @@ fun CourseCard(
         if (!sinkPressed && !sinkActive) return@LaunchedEffect
         sinkActive = true
         anims.sinkScale.animateTo(
-            targetValue = if (sinkPressed) 0.94f else 1f,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
+            targetValue = if (sinkPressed) DefaultSinkScale else 1f,
+            animationSpec = DefaultSinkSpec,
         )
         if (!sinkPressed) sinkActive = false
     }

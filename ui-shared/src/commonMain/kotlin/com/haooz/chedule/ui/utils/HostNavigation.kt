@@ -16,9 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.softglass.melt.GlassMeltGroup
 
 /** Navigation chrome owned by a native host, scoped to one app instance. */
 class HostNavigationState {
@@ -150,6 +152,32 @@ internal class HostOverlayEntry {
 
 val LocalHostOverlays = staticCompositionLocalOf<HostOverlayState?> { null }
 
+// 预建两份：每次重组新建 layout / pointerInput lambda 会让节点判不等，重跑 measure 或重置手势协程。
+/**
+ * 页面层的统一可见性规则：inactive 时只测量、不放置。
+ * 不放置 = 不绘制、不参与命中测试，下层页面永远不会被隐藏层穿透点击。
+ */
+private val PresentInHostShown: Modifier = Modifier.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+private val PresentInHostHidden: Modifier = Modifier.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {}
+}
+
+/**
+ * 占住命中测试但不消费事件：整层页面存在时，空白区域点击不会落穿到下层页面；子控件仍正常收到手势。
+ */
+private val OwnTouchPassThrough: Modifier = Modifier.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent()
+        }
+    }
+}
+
 /** Registers once; content keeps its composition in the upper controller while idle. */
 @Composable
 fun BoxScope.HostedOverlay(
@@ -160,7 +188,10 @@ fun BoxScope.HostedOverlay(
 ) {
     val host = LocalHostOverlays.current
     if (host == null) {
-        content(this)
+        val present = if (active) PresentInHostShown else PresentInHostHidden
+        GlassMeltGroup(modifier = Modifier.fillMaxSize().then(present).then(OwnTouchPassThrough)) {
+            Box(Modifier.fillMaxSize(), content = content)
+        }
         return
     }
     val colors = NexioTheme.colorScheme
@@ -180,7 +211,12 @@ fun BoxScope.HostedOverlay(
                 isDynamicColor = isDynamicColor,
             ) {
                 CompositionLocalProvider(LocalForcedDarkTheme provides forcedDark) {
-                    Box(Modifier.fillMaxSize(), content = content)
+                    GlassMeltGroup(
+                        modifier = Modifier.fillMaxSize()
+                            .then(if (active) OwnTouchPassThrough else Modifier)
+                    ) {
+                        Box(Modifier.fillMaxSize(), content = content)
+                    }
                 }
             }
         }
