@@ -551,7 +551,7 @@ internal object CampusBuiltins {
         "indexOf", "htmlGrid", "htmlGrids", "regexReplace", "urlEncode", "captcha", "toMap",
         "reverse", "base64Encode", "base64Decode", "hexEncode", "hexDecode",
         "aesCbcEncrypt", "aesCbcDecrypt", "rsaEncrypt", "randomString",
-        "sha1", "sha256", "aesEcbEncrypt", "aesEcbDecrypt",
+        "sha1", "sha256", "aesEcbEncrypt", "aesEcbDecrypt", "aesEcbEncryptB64Key",
         "desEcbEncrypt", "desEcbDecrypt", "desCbcEncrypt", "desCbcDecrypt",
         "tripleDesEcbEncrypt", "tripleDesEcbDecrypt", "tripleDesCbcEncrypt", "tripleDesCbcDecrypt",
     )
@@ -670,6 +670,15 @@ internal object CampusBuiltins {
                 }
                 "aesEcbDecrypt" -> cryptoCall("aesEcbDecrypt") {
                     CampusCrypto.aesEcbDecrypt(CampusCrypto.base64Decode(toText(args.getOrNull(0))), toText(args.getOrNull(1)).encodeToByteArray()).decodeToString()
+                }
+                // 密钥为 Base64 编码的二进制字节（如统一身份认证下发的随机 AES 密钥）
+                "aesEcbEncryptB64Key" -> cryptoCall("aesEcbEncryptB64Key") {
+                    CampusCrypto.base64Encode(
+                        CampusCrypto.aesEcbEncrypt(
+                            toText(args.getOrNull(0)).encodeToByteArray(),
+                            CampusCrypto.base64Decode(toText(args.getOrNull(1))),
+                        ),
+                    )
                 }
                 "desEcbEncrypt" -> cryptoCall("desEcbEncrypt") {
                     CampusCrypto.base64Encode(
