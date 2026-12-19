@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
@@ -76,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1987,6 +1989,10 @@ private fun ExpandActionButton(
             backAppear.animateTo(0f, BackDropCollapseSpec)
         }
     }
+    val backValue = backAppear.value
+    val backSampleBackdrop = remember(backdrop, backAppear) {
+        ScaleCompensatedBackdrop(backdrop) { backAppear.value }
+    }
     Box(
         modifier = modifier
             .width(AddButtonSize * 2 + ActionButtonGap)
@@ -2018,11 +2024,10 @@ private fun ExpandActionButton(
                 alpha = { ((it - 0.38f) / 0.24f).coerceIn(0f, 1f) },
             )
         }
-        val backValue = backAppear.value
         if (hasOverlapPage && (backExpanded || backValue > 0.001f)) {
             IconButton(
                 onClick = onBack,
-                backdrop = backdrop,
+                backdrop = backSampleBackdrop,
                 contentDescription = CommonStr.back(),
                 buttonHeight = AddButtonSize,
                 modifier = Modifier
@@ -2061,6 +2066,30 @@ private fun ExpandActionButton(
                         ),
                 )
             }
+        }
+    }
+}
+
+/** 给被外层图层缩放的玻璃做采样补偿 */
+private class ScaleCompensatedBackdrop(
+    private val delegate: GlassBackdrop,
+    private val scale: () -> Float,
+) : GlassBackdrop {
+    override val isCoordinatesDependent: Boolean get() = delegate.isCoordinatesDependent
+    override val contentVersion: Int get() = delegate.contentVersion
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        val s = scale().coerceAtLeast(0.01f)
+        if (abs(s - 1f) <= 0.0001f) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
+            return
+        }
+        withTransform({ scale(1f / s, 1f / s, Offset.Zero) }) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
         }
     }
 }
