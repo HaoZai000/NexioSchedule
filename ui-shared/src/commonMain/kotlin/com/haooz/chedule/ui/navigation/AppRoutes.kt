@@ -486,9 +486,11 @@ fun CampusCookieCaptureRoute(
 fun WebImportRoute(
     router: AppRouter,
     webHostFactory: @Composable (WebHostConfig, WebHostEvents) -> WebHost,
+    autoRefreshAction: (() -> Unit)? = null,
 ) {
     WebImportScreen(
         webHostFactory = webHostFactory,
+        autoRefreshAction = autoRefreshAction,
         onFinish = { router.popBack() },
     )
 }

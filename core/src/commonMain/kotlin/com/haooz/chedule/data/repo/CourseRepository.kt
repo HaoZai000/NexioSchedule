@@ -544,6 +544,22 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun getAllCourses(): List<Course> = getCoursesForSchedule(getCurrentScheduleId())
 
+    /** Imports must never use the UI fallback that treats a failed read as an empty schedule. */
+    fun readCoursesForImport(scheduleId: String): List<Course> {
+        require(scheduleId in getScheduleNames())
+        return checkNotNull(CourseStorage.rows).load(scheduleId)
+    }
+
+    fun appendCoursesForImport(scheduleId: String, previous: List<Course>, additions: List<Course>) {
+        require(scheduleId in getScheduleNames())
+        val rows = checkNotNull(CourseStorage.rows)
+        rows.appendChecked(scheduleId, previous, additions)
+        synchronizedOn(cacheLock) {
+            courseCache = courseCache + (scheduleId to (previous + additions))
+        }
+        dispatchCourseChanged("bulk", "")
+    }
+
     /**
      * 保存整个课表的课程列表。调用方按「读全量 → 改内存 → 存全量」操作，差分由存储层完成，
      * 修改一门课只写一行。写失败直接抛出，不写入第二份副本。

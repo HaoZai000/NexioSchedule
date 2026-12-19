@@ -200,6 +200,23 @@ class CourseRowStoreTest {
         assertTrue(store.load("旧课表").isEmpty())
     }
 
+    @Test
+    fun checkedAppendProtectsManualDataAndRollsBackOnConflict() {
+        val manual = course("manual", "手动", note = "保留", weekNotes = mapOf(2 to "备注"))
+        store.replaceAll(anchor(), listOf(manual))
+        store.replaceAll(anchor("B"), listOf(course("busy", "其他", scheduleId = "B")))
+        val before = store.load(SCHEDULE)
+        val added = course("fresh", "新增", selectedWeeks = listOf(1, 3))
+        kotlin.test.assertFails {
+            store.appendChecked(SCHEDULE, before, listOf(added, course("busy", "冲突")))
+        }
+        assertEquals(before, store.load(SCHEDULE))
+        assertEquals("busy", store.load("B").single().id)
+        store.appendChecked(SCHEDULE, before, listOf(added))
+        kotlin.test.assertFails { store.appendChecked(SCHEDULE, before, listOf(course("stale", "旧快照"))) }
+        assertEquals(setOf(manual, added), store.load(SCHEDULE).toSet())
+    }
+
     // ── 工具 ──────────────────────────────────────────────────────────────────
 
     private fun anchor(scheduleId: String = SCHEDULE) = CourseRowAnchor(

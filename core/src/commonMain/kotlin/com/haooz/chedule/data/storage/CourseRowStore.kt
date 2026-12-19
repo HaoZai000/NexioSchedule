@@ -33,6 +33,10 @@ interface CourseRowStore {
     /** 行级差量写：只写 [previous] 与 [next] 之间变了的课。 */
     fun writeDiff(anchor: CourseRowAnchor, previous: List<Course>, next: List<Course>)
 
+    fun appendChecked(scheduleId: String, previous: List<Course>, additions: List<Course>) {
+        error("Checked import unavailable")
+    }
+
     /** 课表改名：把行数据搬到新名字下。删了等重新导入会丢掉改名后的全部改动。 */
     fun renameSchedule(oldId: String, newId: String)
 

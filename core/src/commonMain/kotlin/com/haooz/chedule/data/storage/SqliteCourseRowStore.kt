@@ -45,6 +45,21 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
         }
     }
 
+    override fun appendChecked(scheduleId: String, previous: List<Course>, additions: List<Course>) {
+        database.transactionWithResult {
+            check(q.selectScheduleBinding(scheduleId).executeAsOneOrNull() != null)
+            check(loadInTx(scheduleId) == previous)
+            for (course in additions) {
+                check(course.scheduleId == scheduleId)
+                check(q.importCourseOwner(course.id).executeAsOneOrNull() == null)
+                writeCourse(scheduleId, course)
+            }
+            val actual = loadInTx(scheduleId)
+            check(actual.size == previous.size + additions.size)
+            check(actual.associateBy { it.id } == (previous + additions).associateBy { it.id })
+        }
+    }
+
     override fun renameSchedule(oldId: String, newId: String) {
         // 同名等于 REPLACE 自己：课程被级联删光，课表永久变空
         if (oldId == newId) return

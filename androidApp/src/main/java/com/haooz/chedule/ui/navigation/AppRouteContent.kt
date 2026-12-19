@@ -445,9 +445,17 @@ private fun AndroidCampusCookieCaptureRoute(router: AppRouter) {
 /** 网页导入：教务导入的第二步，独立一层（返回先回学校选择页）。 */
 @Composable
 private fun AndroidWebImportRoute(router: AppRouter) {
+    val context = LocalContext.current
+    val school = com.haooz.chedule.ui.web.EduImportSelection.school
+    val adapter = com.haooz.chedule.ui.web.EduImportSelection.adapter
+    val supportsRefresh = school?.resourceFolder.equals("HNIU", ignoreCase = true) &&
+        adapter?.adapterId == "HNIU_01"
     WebImportRoute(
         router = router,
         webHostFactory = { config, events -> rememberAndroidWebHost(config, events) },
+        autoRefreshAction = if (supportsRefresh) ({
+            com.haooz.chedule.edu.showHniuRefreshDialog(context)
+        }) else null,
     )
 }
 

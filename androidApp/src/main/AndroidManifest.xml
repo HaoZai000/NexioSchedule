@@ -79,6 +79,8 @@
         <property
             android:name="miui.window.CVW_MODE"
             android:value="1" />
+        <activity android:name=".edu.HniuGradeActivity" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity
             android:name=".ui.activities.MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|mnc|colorMode|density|fontScale|fontWeightAdjustment|keyboard|layoutDirection|locale|mcc|navigation|smallestScreenSize|touchscreen|uiMode"
@@ -123,6 +125,11 @@
             </intent-filter>
         </activity-alias>
 
+
+        <service
+            android:name=".edu.HniuRefreshJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

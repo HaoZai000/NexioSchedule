@@ -6,6 +6,7 @@
 package com.haooz.chedule.ui.activities.eduimport
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -69,6 +70,7 @@ fun WebImportScreen(
     webHostFactory: @Composable (WebHostConfig, WebHostEvents) -> WebHost,
     /** 退出本页（回选择页） */
     onFinish: () -> Unit,
+    autoRefreshAction: (() -> Unit)? = null,
 ) {
     val school = EduImportSelection.school
     val adapter = EduImportSelection.adapter
@@ -235,20 +237,35 @@ fun WebImportScreen(
                         )
                     },
                     endAction = { backdropAlpha, shadowAlpha ->
-                        IconButton(
-                            onClick = {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                reloadWebViewAction?.invoke()
-                            },
-                            backdrop = liquidGlassBackdrop,
-                            icon = NexioIcons.Refresh,
-                            iconTint = webBarContentColor.copy(alpha = 0.85f),
-                            contentDescription = ImportStr.refresh(),
-                            performHapticFeedback = false,
-                            iconSize = 24.dp,
-                            backdropAlpha = backdropAlpha,
-                            shadowAlpha = shadowAlpha,
-                        )
+                        Row {
+                            if (autoRefreshAction != null) {
+                                IconButton(
+                                    onClick = autoRefreshAction,
+                                    backdrop = liquidGlassBackdrop,
+                                    icon = NexioIcons.Settings,
+                                    iconTint = webBarContentColor.copy(alpha = 0.85f),
+                                    contentDescription = "教务自动刷新设置",
+                                    performHapticFeedback = false,
+                                    iconSize = 22.dp,
+                                    backdropAlpha = backdropAlpha,
+                                    shadowAlpha = shadowAlpha,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                    reloadWebViewAction?.invoke()
+                                },
+                                backdrop = liquidGlassBackdrop,
+                                icon = NexioIcons.Refresh,
+                                iconTint = webBarContentColor.copy(alpha = 0.85f),
+                                contentDescription = ImportStr.refresh(),
+                                performHapticFeedback = false,
+                                iconSize = 24.dp,
+                                backdropAlpha = backdropAlpha,
+                                shadowAlpha = shadowAlpha,
+                            )
+                        }
                     },
                 )
             }
