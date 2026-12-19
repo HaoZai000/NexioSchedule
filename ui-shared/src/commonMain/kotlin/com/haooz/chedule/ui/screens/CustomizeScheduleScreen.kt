@@ -102,6 +102,7 @@ import com.haooz.nexioui.icon.extended.GridView
 import com.haooz.nexioui.icon.extended.Image
 import com.haooz.nexioui.icon.extended.Months
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.motion.CustomizePageEasing
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.progressindicator.InfiniteProgressIndicator
@@ -121,6 +122,7 @@ import com.haooz.softglass.glass.BrightTone
 import com.haooz.softglass.glass.CustomizeFill
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.shape.ContinuousCapsule
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -163,7 +165,6 @@ private class CutoutPathCache {
     private var holeW = -1f
     private var holeH = -1f
     private var corners: ScreenCornerRadiiPx? = null
-
     fun obtain(
         screenW: Float,
         screenH: Float,
@@ -287,7 +288,6 @@ fun CustomizeScheduleScreen(
             .distinctUntilChanged()
             .collect { latestOnAppearanceChange(it) }
     }
-
     var themeModeValue by remember(currentCombinationIndex) { mutableStateOf(themeMode()) }
     // 无壁纸时档位无意义，复位为跟随壁纸
     LaunchedEffect(hasWallpaper) {
@@ -296,7 +296,6 @@ fun CustomizeScheduleScreen(
             onThemeModePersist(ThemeMode.FOLLOW_WALLPAPER)
         }
     }
-
     var showEffectSheet by remember { mutableStateOf(false) }
     var showCustomizeSheet by remember { mutableStateOf(false) }
     var showApplyLoading by remember { mutableStateOf(false) }
@@ -310,7 +309,6 @@ fun CustomizeScheduleScreen(
     var isPageAnimating by remember { mutableStateOf(true) }
     val buttonScale = remember { Animatable(1.5f) }
     val buttonAlpha = remember { Animatable(1f) }
-
     var isCutoutActive by remember { mutableStateOf(false) }
     var isCutoutAnimating by remember { mutableStateOf(false) }
     var cardHidden by remember { mutableStateOf(false) }
@@ -320,7 +318,6 @@ fun CustomizeScheduleScreen(
     val cutoutOffsetY = remember { Animatable(0f) }
     val sheetOffsetY = sheetOffsetShared
     val cutoutPathCache = remember { CutoutPathCache() }
-
     val toolAlpha = remember { Animatable(0f) }
     val toolOffsetY = remember { Animatable(toolOffsetTargetPx) }
     val toolBlur = remember { Animatable(8f) }
@@ -347,7 +344,6 @@ fun CustomizeScheduleScreen(
             launch { toolBlur.animateTo(0f, tween(ENTER_MILLIS, easing = CustomizePageEasing)) }
         }
     }
-
     LaunchedEffect(isExiting) {
         if (!isExiting) return@LaunchedEffect
         coroutineScope {
@@ -363,7 +359,6 @@ fun CustomizeScheduleScreen(
             }
         }
     }
-
     LaunchedEffect(isCutoutActive) {
         if (isCutoutActive) {
             isCutoutAnimating = true
@@ -402,7 +397,6 @@ fun CustomizeScheduleScreen(
             }
         }
     }
-
     val anySheetOpen = showEffectSheet || showCustomizeSheet
     LaunchedEffect(anySheetOpen) {
         if (anySheetOpen) {
@@ -430,7 +424,6 @@ fun CustomizeScheduleScreen(
             )
         }
     }
-
     NavigationBackHandlerFor(
         enabled = true,
         onBackCompleted = {
@@ -438,7 +431,6 @@ fun CustomizeScheduleScreen(
         },
         onBackCancelled = {},
     )
-
     Scaffold(modifier = Modifier.fillMaxSize(), containerColor = Color.Transparent) {
         BoxWithConstraints(
             modifier = Modifier
@@ -459,7 +451,6 @@ fun CustomizeScheduleScreen(
             val screenH = constraints.maxHeight.toFloat()
             val snapshotAspect =
                 (snapshot?.height?.toFloat() ?: screenH) / (snapshot?.width?.toFloat() ?: screenW)
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -505,7 +496,6 @@ fun CustomizeScheduleScreen(
                         screenHPx = screenH,
                     )
                 }
-
                 CustomizeTopBar(
                     backdrop = glassBackdrop,
                     previewPage = previewPage,
@@ -523,11 +513,9 @@ fun CustomizeScheduleScreen(
                         }
                     },
                 )
-
                 if (showApplyLoading) {
                     ApplyLoadingOverlay()
                 }
-
                 CustomizeToolbar(
                     modifier = Modifier.align(Alignment.BottomCenter),
                     visible = isCutoutActive && !isApplyingCustomize,
@@ -558,7 +546,6 @@ fun CustomizeScheduleScreen(
                         sheetOffsetY = sheetOffsetY,
                     )
                 }
-
                 CustomizeSheetHost(
                     isTablet = isTablet,
                     show = showEffectSheet,
@@ -579,7 +566,6 @@ fun CustomizeScheduleScreen(
                         fallbackBackdrop = glassBackdrop,
                     )
                 }
-
                 CustomizeSheetHost(
                     isTablet = isTablet,
                     show = showCustomizeSheet,
@@ -616,14 +602,12 @@ private fun Modifier.cutoutBackdrop(
     val snapshotH = snapshot?.height?.toFloat() ?: size.height
     val aspect = snapshotH / snapshotW
     val progress = scaleProgress(cardScale.value)
-
     val centerX = size.width / 2f + cutoutOffsetX.value * (1f - progress)
     val baseOffsetY = size.height * CARD_OFFSET_Y_RATIO + cutoutOffsetY.value + sheetOffsetY.value
     val centerY = size.height / 2f + baseOffsetY * (1f - progress)
     val holeW = size.width * cardScale.value
     val holeH = holeW * aspect
     val p = cutoutProgress.value
-
     if (p <= 0f) {
         drawRect(PageBackground)
     } else {
@@ -660,7 +644,6 @@ private fun PreviewCard(
     val previewShape = remember(density, screenCornerRadius, minCornerPx) {
         screenCornerRadius.coerceAtLeast(minCornerPx).toShape(density)
     }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -775,7 +758,6 @@ private fun CustomizeTopBar(
     val blurDp = AppMaterialSettings.glassBlurDp()
     val primaryColor = NexioTheme.colorScheme.primary
     val capsuleColor = CapsuleFill.copy(alpha = AppMaterialSettings.solidSurfaceAlpha(0.8f))
-
     val cancelStyle = AppMaterialSettings.chromeGlassStyle(
         base = ScheduleSoftGlassStyle,
         isDark = isDark,
@@ -789,7 +771,6 @@ private fun CustomizeTopBar(
         tone = BrightTone,
     )
     val capsuleShape = remember { { ContinuousCapsule() } }
-
     val cancelEffects: GlassEffectScope.() -> Unit = remember(blurDp, glassOn, cancelStyle) {
         {
             if (glassOn) {
@@ -818,12 +799,19 @@ private fun CustomizeTopBar(
             }
         }
     }
-
     val cancelHighlight = remember(scope) {
-        InteractiveHighlight(animationScope = scope, isDark = { GlassEnvironment.isDark })
+        InteractiveHighlight(
+            animationScope = scope,
+            isDark = { GlassEnvironment.isDark },
+            useGlassLight = { AppMaterialSettings.glassEffectsEnabled() },
+        )
     }
     val applyHighlight = remember(scope) {
-        InteractiveHighlight(animationScope = scope, isDark = { GlassEnvironment.isDark })
+        InteractiveHighlight(
+            animationScope = scope,
+            isDark = { GlassEnvironment.isDark },
+            useGlassLight = { AppMaterialSettings.glassEffectsEnabled() },
+        )
     }
     val cancelSurface: DrawScope.() -> Unit = remember(capsuleColor, cancelHighlight) {
         {
@@ -837,11 +825,10 @@ private fun CustomizeTopBar(
             drawRect(Color.Black.copy(alpha = 0.03f * applyHighlight.pressProgress))
         }
     }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer {
+            .glassTransform {
                 alpha = buttonAlpha.value
                 scaleX = buttonScale.value
                 scaleY = buttonScale.value
@@ -866,18 +853,17 @@ private fun CustomizeTopBar(
                 effects = cancelEffects,
                 onDrawSurface = if (glassOn) null else cancelSurface,
                 highlight = cancelHighlight,
+                melt = glassOn,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                     onCancel()
                 }
             )
-
             PreviewPageSwitch(
                 previewPage = previewPage,
                 onPreviewPageChange = onPreviewPageChange,
                 containerColor = capsuleColor,
             )
-
             GlassCapsuleButton(
                 text = SchedStr.applyChanges(),
                 backdrop = backdrop,
@@ -885,6 +871,7 @@ private fun CustomizeTopBar(
                 effects = applyEffects,
                 onDrawSurface = if (glassOn) null else applySurface,
                 highlight = applyHighlight,
+                melt = glassOn,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                     onApply()
@@ -902,44 +889,48 @@ private fun GlassCapsuleButton(
     effects: GlassEffectScope.() -> Unit,
     onDrawSurface: (DrawScope.() -> Unit)?,
     highlight: InteractiveHighlight,
+    melt: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .width(84.dp)
-            .height(40.dp)
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = shape,
-                effects = effects,
-                layerBlock = {
-                    val drag = computeDragTransform(
-                        width = size.width,
-                        height = size.height,
-                        fraction = 1f,
-                        pressProgress = highlight.pressProgress,
-                        offset = highlight.offset,
-                        shapeAspectRatio = 1f,
-                    )
-                    scaleX = drag.scaleX
-                    scaleY = drag.scaleY
-                    translationX = drag.translationX
-                    translationY = drag.translationY
-                },
-                // 柔光自绘玻璃色；无材质档必须保留实色底
-                onDrawSurface = onDrawSurface,
-            )
-            .clickable(
-                interactionSource = null,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
-            )
-            .then(highlight.modifier)
-            .then(highlight.gestureModifier),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text = text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+    ProvideGlassPressLight(highlight) {
+        Box(
+            modifier = Modifier
+                .width(84.dp)
+                .height(40.dp)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = shape,
+                    effects = effects,
+                    layerBlock = {
+                        val drag = computeDragTransform(
+                            width = size.width,
+                            height = size.height,
+                            fraction = 1f,
+                            pressProgress = highlight.pressProgress,
+                            offset = highlight.offset,
+                            shapeAspectRatio = 1f,
+                        )
+                        scaleX = drag.scaleX
+                        scaleY = drag.scaleY
+                        translationX = drag.translationX
+                        translationY = drag.translationY
+                    },
+                    // 柔光自绘玻璃色；无材质档必须保留实色底
+                    onDrawSurface = onDrawSurface,
+                    melt = melt,
+                )
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .then(highlight.modifier)
+                .then(highlight.gestureModifier),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
@@ -962,7 +953,6 @@ private fun PreviewPageSwitch(
             )
         )
     }
-
     Box(
         modifier = Modifier
             .width(120.dp)
@@ -1056,7 +1046,6 @@ private fun CustomizeToolbar(
     val density = LocalDensity.current
     // 工具栏实测高度（px）：用它将「洞底→屏底」的中点换算为底边距，避免写死尺寸
     var rowHeightPx by remember { mutableFloatStateOf(0f) }
-
     AnimatedVisibility(
         visible = visible,
         modifier = modifier.fillMaxWidth(),
@@ -1080,7 +1069,6 @@ private fun CustomizeToolbar(
         }
         val blurModifier =
             if (toolBlur.value > 0.01f) Modifier.blur(toolBlur.value.dp) else Modifier
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1213,10 +1201,8 @@ private fun WallpaperGestureLayer(
     val latestOnScale by rememberUpdatedState(onScaleChange)
     val latestOnOffset by rememberUpdatedState(onOffsetChange)
     val latestBitmap by rememberUpdatedState(wallpaperBitmap)
-
     var bounceBackTrigger by remember { mutableIntStateOf(0) }
     var gestureEndScale by remember { mutableFloatStateOf(1f) }
-
     LaunchedEffect(bounceBackTrigger) {
         if (bounceBackTrigger > 0 && gestureEndScale < latestMinScale) {
             animate(
@@ -1231,7 +1217,6 @@ private fun WallpaperGestureLayer(
             }
         }
     }
-
     Box(
         modifier = Modifier
             .fillMaxSize()

@@ -101,6 +101,7 @@ import com.haooz.chedule.ui.components.rememberCardRevealState
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.components.overlayCardColors
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.chedule.ui.navigation.NAV_BG_DIM
@@ -176,6 +177,7 @@ import com.haooz.nexioui.card.PressFeedbackType
 import com.haooz.nexioui.dropdown.GlassDragPressScale
 import com.haooz.nexioui.pressfeedback.DefaultSinkScale
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.nexioui.scrolledge.scrollEdge
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -277,7 +279,6 @@ fun SwitchScheduleScreen(
         if (!localBounds.overlaps(viewport)) return null
         return TransitionLayerSnapshot(screenGraphicsLayer, localBounds)
     }
-
     var scheduleNames by remember {
         mutableStateOf(
             initialScheduleNames ?: repository.getScheduleNames()
@@ -375,7 +376,6 @@ fun SwitchScheduleScreen(
     fun closePreview() {
         previewScheduleName = null
     }
-
     fun performShareSchedule(scheduleName: String) {
         if (isSharingSchedule) return
         onShareSchedule(scheduleName) { isSharingSchedule = it }
@@ -501,7 +501,6 @@ fun SwitchScheduleScreen(
         selectedSchedules = emptySet()
         selectedFolders = emptySet()
     }
-
     val focusRequester = remember { FocusRequester() }
     val editFocusRequester = remember { FocusRequester() }
     // 不挂未被消费的 layerBackdrop：其录制结果无 drawBackdrop 使用，只会每帧额外离屏录制整页。
@@ -510,21 +509,18 @@ fun SwitchScheduleScreen(
     val dialogBackdrop = overlayDialogBackdrop(liquidGlassBackdrop)
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
-
     LaunchedEffect(showAddDialog) {
         if (showAddDialog) {
             delay(180.milliseconds)
             focusRequester.requestFocus()
         }
     }
-
     LaunchedEffect(showEditDialog) {
         if (showEditDialog) {
             delay(180.milliseconds)
             editFocusRequester.requestFocus()
         }
     }
-
     LaunchedEffect(isEditMode) {
         if (isEditMode) {
             // 当前课表若在文件夹里，展开它，保证可见（用于主页卡片形变锚点）
@@ -541,25 +537,21 @@ fun SwitchScheduleScreen(
             selectedFolders = emptySet()
         }
     }
-
     NavigationBackHandlerFor(
         enabled = isEditMode,
         onBackCompleted = { exitEditMode() },
         onBackCancelled = { }
     )
-
     NavigationBackHandlerFor(
         enabled = !isEditMode && !embedded && previewScheduleName == null,
         onBackCompleted = { dismissKeepCurrent() },
         onBackCancelled = { }
     )
-
     val displayTitle = when {
         isEditMode -> SwitchStr.editSchedule()
         else -> SwitchStr.allSchedules()
     }
     val isPreviewing = previewScheduleName != null
-
     val modalActive = showAddDialog || showEditDialog || showDeleteDialog ||
         showAddFolderDialog || showEditFolderDialog || showMoveDialog ||
         showShareConfirmDialog || isSharingSchedule
@@ -655,7 +647,6 @@ fun SwitchScheduleScreen(
     val previewClipShape = remember(previewCornerRadii, density) {
         if (previewCornerRadii.maxRadius > 0f) previewCornerRadii.toShape(density) else null
     }
-
     Box(modifier = Modifier.fillMaxSize()) {
         // 预览打开时主页整体左移，模拟路由下层视差
         Box(
@@ -755,7 +746,6 @@ fun SwitchScheduleScreen(
                 LaunchedEffect(isEditMode) {
                     navBarVisible = isEditMode
                 }
-                
                 AnimatedVisibility(
                     visible = navBarVisible,
                     enter = EnterTransition.None,
@@ -774,7 +764,6 @@ fun SwitchScheduleScreen(
                         },
                         label = "BottomEditBarAppear"
                     ) { if (it == EnterExitState.Visible) 1f else 0f }
-
                     val bottombarBlur = remember { Animatable(8f) }
                     LaunchedEffect(isEditMode) {
                         bottombarBlur.animateTo(
@@ -836,12 +825,12 @@ fun SwitchScheduleScreen(
                         InteractiveHighlight(
                             animationScope = bottomBarScope,
                             isDark = { GlassEnvironment.isDark },
+                            useGlassLight = { AppMaterialSettings.glassEffectsEnabled() },
                         )
                     }
                     // 左右跟手推移的累计位移(px) —— 与主页底栏 LiquidBottomTabs 的
                     // offsetAnimation 同角色，归一化/回弹参数也逐字一致
                     val barDragOffset = remember { Animatable(0f) }
-
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -852,7 +841,7 @@ fun SwitchScheduleScreen(
                                     BlurEffect(null, blurRadiusPx, blurRadiusPx, TileMode.Clamp)
                                 } else null
                             }
-                            .graphicsLayer {
+                            .glassTransform {
                                 transformOrigin = TransformOrigin(0.5f, 1f)
                                 scaleX = 0.6f + 0.4f * appear
                                 scaleY = 0.6f + 0.4f * appear
@@ -863,6 +852,7 @@ fun SwitchScheduleScreen(
                             .padding(top = 28.dp, bottom = bottomFloatingPadding()),
                         contentAlignment = Alignment.Center
                     ) {
+                        ProvideGlassPressLight(interactiveHighlight) {
                         // 外面多套的动画 Box：整条胶囊作为它的内容被整体包住
                         Box(
                             modifier = Modifier
@@ -870,7 +860,7 @@ fun SwitchScheduleScreen(
                                 .height(56.dp)
                                 // 与主页底栏同一套形变：按压微放大，左右滑按栏宽归一化后
                                 // EaseOut 压到 ±4dp。放在 drawBackdrop 之前 = 包住材质、高光与条目一起动。
-                                .graphicsLayer {
+                                .glassTransform {
                                     val fraction =
                                         (barDragOffset.value / size.width).coerceIn(-1f, 1f)
                                     translationX = 4f.dp.toPx() * fraction.sign *
@@ -886,6 +876,7 @@ fun SwitchScheduleScreen(
                                     effects = bottomBarEffects,
                                     // 柔光自己画玻璃色与方向光；无材质档不跑 shader，必须留容器色
                                     onDrawSurface = if (bottomBarGlassOn) null else bottomBarOnDrawSurface,
+                                    melt = bottomBarGlassOn,
                                 )
                                 // 高光画在材质之上、条目之下（条目在 drawContent 里更靠内），
                                 // 且被 drawBackdrop 的 clipPath 裁进胶囊外形
@@ -906,7 +897,6 @@ fun SwitchScheduleScreen(
                                         fun hitAt(x: Float) = dragSelect.hitTest(
                                             ((x - contentLeft) / cellWidth).toInt()
                                         )
-
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         down.consume()
                                         var lastHit = hitAt(down.position.x)
@@ -1040,6 +1030,7 @@ fun SwitchScheduleScreen(
                                     }
                                 )
                             }
+                        }
                         }
                     }
                 }
@@ -1228,7 +1219,6 @@ fun SwitchScheduleScreen(
                     }
                 }
             }
-
             OverlayDialog(
                 title = SwitchStr.shareScheduleTitle(),
                 summary = SwitchStr.shareConfirmSummary(shareConfirmScheduleName.orEmpty()),
@@ -1270,7 +1260,6 @@ fun SwitchScheduleScreen(
                     )
                 }
             }
-
             OverlayDialog(
                 title = SwitchStr.newSchedule(),
                 show = showAddDialog,
@@ -1332,7 +1321,6 @@ fun SwitchScheduleScreen(
                     }
                 }
             }
-
             OverlayDialog(
                 title = SwitchStr.editSchedule(),
                 show = showEditDialog,
@@ -1406,7 +1394,6 @@ fun SwitchScheduleScreen(
                     }
                 }
             }
-
             val deleteFolderCount = selectedFolders.size
             val deleteScheduleCount = selectedSchedules.size
             val deleteDialogTitle = when {
@@ -1488,7 +1475,6 @@ fun SwitchScheduleScreen(
                     }
                 }
             }
-
             OverlayDialog(
                 title = SwitchStr.newFolder(),
                 show = showAddFolderDialog,
@@ -1550,7 +1536,6 @@ fun SwitchScheduleScreen(
                     }
                 }
             }
-
             OverlayDialog(
                 title = SwitchStr.renameFolder(),
                 show = showEditFolderDialog,
@@ -1614,7 +1599,6 @@ fun SwitchScheduleScreen(
                     }
                 }
             }
-
             OverlayDialog(
                 title = SwitchStr.moveTo(),
                 summary = SwitchStr.moveSelectedCount(selectedSchedules.size),
@@ -1997,22 +1981,18 @@ private class BottomBarDragSelectState {
 
     /** 参与换算的条目数（= 内容区格数） */
     val itemCount: Int get() = entries.size
-
     fun register(index: Int, entry: BottomBarItemEntry) {
         entries[index] = entry
     }
-
     fun unregister(index: Int, entry: BottomBarItemEntry) {
         if (entries[index] === entry) entries.remove(index)
         if (selected === entry) selected = null
     }
-
     fun hitTest(index: Int): BottomBarItemEntry? {
         val hit = entries[index]?.takeIf { it.enabled }
         selected = hit
         return hit
     }
-
     fun clear() {
         selected = null
     }
@@ -2119,4 +2099,3 @@ private fun RowScope.BottomBarItem(
         )
     }
 }
-

@@ -6,6 +6,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -153,6 +154,7 @@ import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.colorControls
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.platform.isRenderEffectSupported
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -172,6 +174,14 @@ import com.haooz.nexioui.overscroll.LocalOverScrollState
 
 /** 其余弹窗退场动画最长约 320ms；延迟 420ms 摘采样层，那时屏幕上已无玻璃 */
 private const val OVERLAY_GLASS_RELEASE_DELAY_MS = 420L
+
+// 「返回今日 / 本周」水滴登场。
+private const val BACK_TO_NOW_BUD_SEED_SCALE = 0.32f
+private const val BACK_TO_NOW_BUD_DIP_DP = 14f
+private const val BACK_TO_NOW_BUD_OUT_DAMPING = 0.75f
+private const val BACK_TO_NOW_BUD_OUT_STIFFNESS = 10.8f * 10.8f
+private const val BACK_TO_NOW_BUD_BACK_DAMPING = 0.92f
+private const val BACK_TO_NOW_BUD_BACK_STIFFNESS = 18f * 18f
 
 /**
  * 主内容层：整屏 Box（模糊/裁切/快照录制）+ Scaffold + 各页内容。
@@ -300,7 +310,6 @@ internal fun CourseScheduleAppMainContent(
         /** 展开：比请求晚一帧 关闭：**必须同帧生效**/
         val hiddenSourceIds = if (sourceHideIds.isEmpty()) emptySet() else lateHideIds
 
-
         // 下层实时模糊半径（dp）：长按菜单优先，其次设置页/展开 morph；与宿主口径一致
         fun currentBackdropBlurDp(): Float =
             if (shortcutMenuBlurRadius.value > 0.01f) shortcutMenuBlurRadius.value
@@ -380,7 +389,6 @@ internal fun CourseScheduleAppMainContent(
                 dismissFloatingCard()
             }
         }
-
         LaunchedEffect(mainTabPosition, weekPageState, todayPageState) {
             snapshotFlow {
                 Triple(mainTabPosition.currentPage, weekPageState.currentPage, todayPageState.currentPage)
@@ -889,7 +897,6 @@ internal fun CourseScheduleAppMainContent(
                                 )
                             }
                         }
-
                         Box(modifier = Modifier.fillMaxSize()) {
                             // 页内内容与顶栏同速，但共享壁纸固定在窗口上，要让糊层自己跟踪横移。
                             val barSampleTrack: () -> Float = remember(mainTabSwipe, showSharedWallpaperLayer) {
@@ -1085,7 +1092,6 @@ internal fun CourseScheduleAppMainContent(
                                                 }
                                             }
                                         }
-
                                         1 -> {
                                             // 内容避让右侧安全区；壁纸/页面背景仍铺到屏幕边缘
                                             Box(Modifier.fillMaxSize().then(pageInsetModifier)) {
@@ -1198,13 +1204,11 @@ internal fun CourseScheduleAppMainContent(
                                                                         anchorCenter = when {
                                                                             measuredAnchor ->
                                                                             Offset(left, top)
-
                                                                             bounds != null && bounds.size >= 3 ->
                                                                                 Offset(
                                                                                     left,
                                                                                     bounds[2] + topRel + fullH / 2f
                                                                                 )
-
                                                                             else ->
                                                                                 Offset(left, top)
                                                                         }
@@ -1396,7 +1400,6 @@ internal fun CourseScheduleAppMainContent(
                                                 }
                                             }
                                         }
-
                                         2 -> {
                                             // 设置页始终跟应用主题，不被壁纸锁深色
                                             val settingsDark = appSettingDark
@@ -1409,7 +1412,6 @@ internal fun CourseScheduleAppMainContent(
                                                     .then(pageContentLayer(settingsContentBackdrop))
                                             ) {
                                                 AppNexioTheme(colors = settingsThemeColors) {
-
                                                     CompositionLocalProvider(LocalForcedDarkTheme provides null) {
                                                         Box(
                                                             modifier = Modifier
@@ -1441,7 +1443,6 @@ internal fun CourseScheduleAppMainContent(
                                                 }
                                             }
                                         }
-
                                         3 -> {
                                             // 组合与否由平板页面宿主决定（按需 + 转场留住旧页）；
                                             // 这里不能按 currentPage 自裁，否则退场旧页变空白。
@@ -1457,7 +1458,6 @@ internal fun CourseScheduleAppMainContent(
                                                 )
                                             }
                                         }
-
                                         4 -> {
                                             val shareRepository =
                                                 remember { CourseRepository() }
@@ -1509,7 +1509,6 @@ internal fun CourseScheduleAppMainContent(
                                                     ),
                                                 )
                                         }
-
                                         1 -> Box(modifier = settingsPageClipModifier) {
                                             // 卡片面铺满整屏，列表内容再避让右侧安全区（口径同手机设置页）
                                             Box(
@@ -1658,23 +1657,26 @@ internal fun CourseScheduleAppMainContent(
                                 .padding(bottom = backToNowBottomPadding)
                                 .zIndex(20f)
                         ) {
-                            val appear by transition.animateFloat(
+                            val bud by transition.animateFloat(
                                 transitionSpec = {
                                     if (targetState == EnterExitState.Visible) {
-                                        tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                                        spring(
+                                            dampingRatio = BACK_TO_NOW_BUD_OUT_DAMPING,
+                                            stiffness = BACK_TO_NOW_BUD_OUT_STIFFNESS,
+                                            visibilityThreshold = 0.002f,
+                                        )
                                     } else {
-                                        tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                                        spring(
+                                            dampingRatio = BACK_TO_NOW_BUD_BACK_DAMPING,
+                                            stiffness = BACK_TO_NOW_BUD_BACK_STIFFNESS,
+                                            visibilityThreshold = 0.002f,
+                                        )
                                     }
                                 },
-                                label = "BackToNowAppear"
+                                label = "BackToNowBud"
                             ) { if (it == EnterExitState.Visible) 1f else 0f }
-
-                            // 与底栏同属底部 chrome：单独录一层进组合，弹窗采底栏时连带采到它；
-                            // 按钮自身采样源是 chromeBackdrop，不含本层。
-                            // 只在按钮自身变化时重录，否则 contentVersion 逐帧自增会让整页永不静止；
-                            // 出场进度按 1% 量化，避免弹簧尾段浮点抖动把 key 一直顶成“变了”。
-                            val backToNowRecordKey = remember(appear, backToNowLabel) {
-                                listOf((appear * 100f).toInt(), backToNowLabel)
+                            val backToNowRecordKey = remember(bud, backToNowLabel) {
+                                listOf((bud.coerceIn(0f, 1.1f) * 100f).toInt(), backToNowLabel)
                             }
                             Box(
                                 modifier = Modifier.then(
@@ -1688,11 +1690,16 @@ internal fun CourseScheduleAppMainContent(
                                 BackToNowFloatingButton(
                                     backdrop = chromeBackdrop,
                                     label = backToNowLabel,
-                                    modifier = Modifier.graphicsLayer {
-                                        transformOrigin = TransformOrigin(0.5f, 1f)
-                                        scaleX = 0.6f + 0.4f * appear
-                                        scaleY = 0.6f + 0.4f * appear
-                                        alpha = appear
+                                    budProgress = bud,
+                                    modifier = Modifier.glassTransform {
+                                        val progress = bud.coerceIn(0f, 1.1f)
+                                        val scale = BACK_TO_NOW_BUD_SEED_SCALE +
+                                            (1f - BACK_TO_NOW_BUD_SEED_SCALE) * progress
+                                        transformOrigin = TransformOrigin(0.5f, 1.5f)
+                                        scaleX = scale
+                                        scaleY = scale
+                                        translationY = BACK_TO_NOW_BUD_DIP_DP.dp.toPx() * (1f - progress)
+                                        alpha = (progress / 0.12f).coerceIn(0f, 1f)
                                         clip = false
                                     },
                                     onClick = {
@@ -1706,7 +1713,6 @@ internal fun CourseScheduleAppMainContent(
                                 )
                             }
                         }
-
                     }
 
                     // 宿主把分享 Intent 摊平成 SharedFileIntent，并提供读 uri 全文的回调
@@ -1731,7 +1737,6 @@ internal fun CourseScheduleAppMainContent(
                             updatePageRouter.navigate(AppRoute.UpdateSettings)
                         },
                     )
-
                     var jumpWeekTemp by remember { mutableIntStateOf(1) }
                     val hapticFeedback = LocalHapticFeedback.current
                     LaunchedEffect(showJumpWeekDialog) {
@@ -1789,7 +1794,6 @@ internal fun CourseScheduleAppMainContent(
                             }
                         }
                     }
-
                     DeleteWeekCourseDialog(
                         show = showDeleteConfirmDialog,
                         course = deleteConfirmCourse,
@@ -1978,7 +1982,6 @@ internal fun CourseScheduleAppMainContent(
                     scaffoldContent()
                 }
             }
-
         }
     }
 }
@@ -2010,13 +2013,11 @@ private fun PublishNativeTopBarButtons(
         else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // 折叠顶栏 collapsed 高 52，按钮在其中垂直居中 ⇒ 与 Compose 侧同一中线
     val top = statusBarHeight + (CollapsedHeight - buttonSize) / 2
-
     val page = position.currentPage
     val fraction = position.offsetFraction
     // 与顶栏同一套 delta：今日页 0、课程表页 1（排班模式只有课程表页）
     val todayDelta = (if (isShiftMode) -1f else 0f) - page - fraction
     val scheduleDelta = (if (isShiftMode) 0f else 1f) - page - fraction
-
     val todayMenu = remember {
         listOf(
             NativeTopBarMenuItem("todayViewWeek", SchedStr.viewAsDay()),
