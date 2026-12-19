@@ -228,7 +228,6 @@ fun ShortcutMenu(
                 color = Color.Black.copy(alpha = 0.1f),
                 offset = androidx.compose.ui.unit.DpOffset.Zero,
                 inset = ShortcutMenuShadowPadding,
-                cornerRadius = 20.dp,
                 padding = 36.dp,
             )
     ) {
