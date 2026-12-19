@@ -49,6 +49,35 @@ class CampusCryptoExprTest {
     }
 
     @Test
+    fun rawByteBuiltinsSupportBase64AndHexKeys() {
+        // 参考值由 Node.js crypto（AES-128-ECB/CBC + PKCS7）生成；key 为 Base64 的 00..0f 原始字节
+        val keyB64 = "AAECAwQFBgcICQoLDA0ODw=="
+        assertEquals("qNQPoXZPir5h1xI7OOHgcw==", eval("aesEcbEncrypt('password123', base64DecodeBytes('$keyB64'))"))
+        assertEquals("password123", eval("aesEcbDecrypt('qNQPoXZPir5h1xI7OOHgcw==', base64DecodeBytes('$keyB64'))"))
+        assertEquals("bJe2mWeesTp8sq5usr+pVQ==", eval("aesCbcEncrypt('hello 世界', base64DecodeBytes('$keyB64'), 'fedcba9876543210')"))
+        assertEquals("hello 世界", eval("aesCbcDecrypt('bJe2mWeesTp8sq5usr+pVQ==', base64DecodeBytes('$keyB64'), 'fedcba9876543210')"))
+        // hex 解码得到同一原始密钥
+        assertEquals("qNQPoXZPir5h1xI7OOHgcw==", eval("aesEcbEncrypt('password123', hexDecodeBytes('000102030405060708090a0b0c0d0e0f'))"))
+
+        assertEquals(4L, eval("len(base64DecodeBytes('YWJj/w=='))"))
+        assertEquals("YWJj/w==", eval("base64Encode(base64DecodeBytes('YWJj/w=='))"))
+        assertEquals("616263ff", eval("hexEncode(hexDecodeBytes('616263ff'))"))
+        assertEquals("93b885adfe0da089cdf634904fd59f71", eval("md5(hexDecodeBytes('00'))"))
+        assertEquals("5ba93c9db0cff93f52b521d7420e43f6eda2784f", eval("sha1(hexDecodeBytes('00'))"))
+        assertEquals("6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d", eval("sha256(hexDecodeBytes('00'))"))
+
+        // 解密入参也可以是 ByteArray（如 binary:true 响应）
+        val rawCipher = CampusCrypto.base64Decode("qNQPoXZPir5h1xI7OOHgcw==")
+        assertEquals(
+            "password123",
+            CampusExpr.parse("aesEcbDecrypt(raw, base64DecodeBytes('$keyB64'))").eval(mapOf("raw" to rawCipher)),
+        )
+        assertFailsWith<CampusEvalException> { eval("base64DecodeBytes('@@@')") }
+        assertFailsWith<CampusEvalException> { eval("hexDecodeBytes('zz')") }
+        assertFailsWith<CampusEvalException> { eval("aesEcbEncrypt('x', base64DecodeBytes('AAEC'))") }
+    }
+
+    @Test
     fun aesCbcRejectsBadKeyOrCiphertext() {
         assertFailsWith<CampusEvalException> { eval("aesCbcEncrypt('x', 'short', '0123456789abcdef')") }
         assertFailsWith<CampusEvalException> { eval("aesCbcEncrypt('x', '0123456789abcdef', 'short')") }

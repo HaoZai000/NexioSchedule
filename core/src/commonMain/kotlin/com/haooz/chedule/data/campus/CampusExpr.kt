@@ -549,7 +549,7 @@ internal object CampusBuiltins {
         "join", "map", "range", "md5", "base36", "pick", "largestRows", "sections", "weekRanges",
         "trim", "replace", "today", "has", "max", "min", "filter", "stripTags", "regexFirst", "regexAll", "contains", "split", "flatMap",
         "indexOf", "htmlGrid", "htmlGrids", "regexReplace", "urlEncode", "captcha", "toMap",
-        "reverse", "base64Encode", "base64Decode", "hexEncode", "hexDecode",
+        "reverse", "base64Encode", "base64Decode", "base64DecodeBytes", "hexEncode", "hexDecode", "hexDecodeBytes",
         "aesCbcEncrypt", "aesCbcDecrypt", "rsaEncrypt", "randomString",
         "sha1", "sha256", "aesEcbEncrypt", "aesEcbDecrypt",
         "desEcbEncrypt", "desEcbDecrypt", "desCbcEncrypt", "desCbcDecrypt",
@@ -579,7 +579,7 @@ internal object CampusBuiltins {
                 "join" -> join(args)
                 "map" -> map(args)
                 "range" -> range(args)
-                "md5" -> md5Hex(toText(args.getOrNull(0)))
+                "md5" -> md5Hex(toBytes(args.getOrNull(0)))
                 "base36" -> base36(args.getOrNull(0))
                 "pick" -> pick(args.getOrNull(0), args.getOrNull(1))
                 "largestRows" -> largestRows(args.getOrNull(0))
@@ -619,23 +619,33 @@ internal object CampusBuiltins {
                     args.getOrNull(1)?.let { toText(it) } ?: "utf-8",
                 )
                 "reverse" -> toText(args.getOrNull(0)).reversed()
-                "base64Encode" -> CampusCrypto.base64Encode(toText(args.getOrNull(0)).encodeToByteArray())
+                "base64Encode" -> CampusCrypto.base64Encode(toBytes(args.getOrNull(0)))
                 "base64Decode" -> try {
                     CampusCrypto.base64Decode(toText(args.getOrNull(0))).decodeToString()
                 } catch (e: IllegalArgumentException) {
                     throw CampusEvalException("base64Decode 失败：${e.message}")
                 }
-                "hexEncode" -> CampusCrypto.hexEncode(toText(args.getOrNull(0)).encodeToByteArray())
+                "base64DecodeBytes" -> try {
+                    CampusCrypto.base64Decode(toText(args.getOrNull(0)))
+                } catch (e: IllegalArgumentException) {
+                    throw CampusEvalException("base64DecodeBytes 失败：${e.message}")
+                }
+                "hexEncode" -> CampusCrypto.hexEncode(toBytes(args.getOrNull(0)))
                 "hexDecode" -> try {
                     CampusCrypto.hexDecode(toText(args.getOrNull(0))).decodeToString()
                 } catch (e: IllegalArgumentException) {
                     throw CampusEvalException("hexDecode 失败：${e.message}")
                 }
+                "hexDecodeBytes" -> try {
+                    CampusCrypto.hexDecode(toText(args.getOrNull(0)))
+                } catch (e: IllegalArgumentException) {
+                    throw CampusEvalException("hexDecodeBytes 失败：${e.message}")
+                }
                 "aesCbcEncrypt" -> try {
                     val encrypted = CampusCrypto.aesCbcEncrypt(
-                        plain = toText(args.getOrNull(0)).encodeToByteArray(),
-                        key = toText(args.getOrNull(1)).encodeToByteArray(),
-                        iv = toText(args.getOrNull(2)).encodeToByteArray(),
+                        plain = toBytes(args.getOrNull(0)),
+                        key = toBytes(args.getOrNull(1)),
+                        iv = toBytes(args.getOrNull(2)),
                     )
                     CampusCrypto.base64Encode(encrypted)
                 } catch (e: IllegalArgumentException) {
@@ -643,9 +653,9 @@ internal object CampusBuiltins {
                 }
                 "aesCbcDecrypt" -> try {
                     val decrypted = CampusCrypto.aesCbcDecrypt(
-                        cipher = CampusCrypto.base64Decode(toText(args.getOrNull(0))),
-                        key = toText(args.getOrNull(1)).encodeToByteArray(),
-                        iv = toText(args.getOrNull(2)).encodeToByteArray(),
+                        cipher = cipherBytes(args.getOrNull(0)),
+                        key = toBytes(args.getOrNull(1)),
+                        iv = toBytes(args.getOrNull(2)),
                     )
                     decrypted.decodeToString()
                 } catch (e: IllegalArgumentException) {
@@ -653,70 +663,70 @@ internal object CampusBuiltins {
                 }
                 "rsaEncrypt" -> try {
                     val encrypted = CampusCrypto.rsaEncrypt(
-                        plain = toText(args.getOrNull(0)).encodeToByteArray(),
-                        publicKeyDer = CampusCrypto.base64Decode(toText(args.getOrNull(1))),
+                        plain = toBytes(args.getOrNull(0)),
+                        publicKeyDer = cipherBytes(args.getOrNull(1)),
                     )
                     CampusCrypto.base64Encode(encrypted)
                 } catch (e: IllegalArgumentException) {
                     throw CampusEvalException("rsaEncrypt 失败：${e.message}")
                 }
                 "randomString" -> randomString(toText(args.getOrNull(0)), toLong(args.getOrNull(1)).toInt())
-                "sha1" -> CampusCrypto.hexEncode(CampusCrypto.sha1(toText(args.getOrNull(0)).encodeToByteArray()))
-                "sha256" -> CampusCrypto.hexEncode(CampusCrypto.sha256(toText(args.getOrNull(0)).encodeToByteArray()))
+                "sha1" -> CampusCrypto.hexEncode(CampusCrypto.sha1(toBytes(args.getOrNull(0))))
+                "sha256" -> CampusCrypto.hexEncode(CampusCrypto.sha256(toBytes(args.getOrNull(0))))
                 "aesEcbEncrypt" -> cryptoCall("aesEcbEncrypt") {
                     CampusCrypto.base64Encode(
-                        CampusCrypto.aesEcbEncrypt(toText(args.getOrNull(0)).encodeToByteArray(), toText(args.getOrNull(1)).encodeToByteArray()),
+                        CampusCrypto.aesEcbEncrypt(toBytes(args.getOrNull(0)), toBytes(args.getOrNull(1))),
                     )
                 }
                 "aesEcbDecrypt" -> cryptoCall("aesEcbDecrypt") {
-                    CampusCrypto.aesEcbDecrypt(CampusCrypto.base64Decode(toText(args.getOrNull(0))), toText(args.getOrNull(1)).encodeToByteArray()).decodeToString()
+                    CampusCrypto.aesEcbDecrypt(cipherBytes(args.getOrNull(0)), toBytes(args.getOrNull(1))).decodeToString()
                 }
                 "desEcbEncrypt" -> cryptoCall("desEcbEncrypt") {
                     CampusCrypto.base64Encode(
-                        CampusCrypto.desEcbEncrypt(toText(args.getOrNull(0)).encodeToByteArray(), toText(args.getOrNull(1)).encodeToByteArray()),
+                        CampusCrypto.desEcbEncrypt(toBytes(args.getOrNull(0)), toBytes(args.getOrNull(1))),
                     )
                 }
                 "desEcbDecrypt" -> cryptoCall("desEcbDecrypt") {
-                    CampusCrypto.desEcbDecrypt(CampusCrypto.base64Decode(toText(args.getOrNull(0))), toText(args.getOrNull(1)).encodeToByteArray()).decodeToString()
+                    CampusCrypto.desEcbDecrypt(cipherBytes(args.getOrNull(0)), toBytes(args.getOrNull(1))).decodeToString()
                 }
                 "desCbcEncrypt" -> cryptoCall("desCbcEncrypt") {
                     CampusCrypto.base64Encode(
                         CampusCrypto.desCbcEncrypt(
-                            toText(args.getOrNull(0)).encodeToByteArray(),
-                            toText(args.getOrNull(1)).encodeToByteArray(),
-                            toText(args.getOrNull(2)).encodeToByteArray(),
+                            toBytes(args.getOrNull(0)),
+                            toBytes(args.getOrNull(1)),
+                            toBytes(args.getOrNull(2)),
                         ),
                     )
                 }
                 "desCbcDecrypt" -> cryptoCall("desCbcDecrypt") {
                     CampusCrypto.desCbcDecrypt(
-                        CampusCrypto.base64Decode(toText(args.getOrNull(0))),
-                        toText(args.getOrNull(1)).encodeToByteArray(),
-                        toText(args.getOrNull(2)).encodeToByteArray(),
+                        cipherBytes(args.getOrNull(0)),
+                        toBytes(args.getOrNull(1)),
+                        toBytes(args.getOrNull(2)),
                     ).decodeToString()
                 }
                 "tripleDesEcbEncrypt" -> cryptoCall("tripleDesEcbEncrypt") {
                     CampusCrypto.base64Encode(
-                        CampusCrypto.tripleDesEcbEncrypt(toText(args.getOrNull(0)).encodeToByteArray(), toText(args.getOrNull(1)).encodeToByteArray()),
+                        CampusCrypto.tripleDesEcbEncrypt(toBytes(args.getOrNull(0)), toBytes(args.getOrNull(1))),
                     )
                 }
                 "tripleDesEcbDecrypt" -> cryptoCall("tripleDesEcbDecrypt") {
-                    CampusCrypto.tripleDesEcbDecrypt(CampusCrypto.base64Decode(toText(args.getOrNull(0))), toText(args.getOrNull(1)).encodeToByteArray()).decodeToString()
+                    CampusCrypto.tripleDesEcbDecrypt(cipherBytes(args.getOrNull(0)), toBytes(args.getOrNull(1))).decodeToString()
                 }
                 "tripleDesCbcEncrypt" -> cryptoCall("tripleDesCbcEncrypt") {
                     CampusCrypto.base64Encode(
                         CampusCrypto.tripleDesCbcEncrypt(
-                            toText(args.getOrNull(0)).encodeToByteArray(),
-                            toText(args.getOrNull(1)).encodeToByteArray(),
-                            toText(args.getOrNull(2)).encodeToByteArray(),
+                            toBytes(args.getOrNull(0)),
+                            toBytes(args.getOrNull(1)),
+                            toBytes(args.getOrNull(2)),
                         ),
                     )
                 }
                 "tripleDesCbcDecrypt" -> cryptoCall("tripleDesCbcDecrypt") {
                     CampusCrypto.tripleDesCbcDecrypt(
-                        CampusCrypto.base64Decode(toText(args.getOrNull(0))),
-                        toText(args.getOrNull(1)).encodeToByteArray(),
-                        toText(args.getOrNull(2)).encodeToByteArray(),
+                        cipherBytes(args.getOrNull(0)),
+                        toBytes(args.getOrNull(1)),
+                        toBytes(args.getOrNull(2)),
                     ).decodeToString()
                 }
                 "captcha" -> {
@@ -1111,6 +1121,12 @@ internal fun toText(value: Any?): String = when (value) {
     else -> value.toString()
 }
 
+/** 表达式里的“字节”统一入口：ByteArray 原样使用（binary 响应、base64DecodeBytes/hexDecodeBytes），其余按 UTF-8 文本转字节。 */
+internal fun toBytes(value: Any?): ByteArray = when (value) {
+    is ByteArray -> value
+    else -> toText(value).encodeToByteArray()
+}
+
 internal fun toLong(value: Any?): Long = when (value) {
     is Long -> value
     is Int -> value.toLong()
@@ -1124,8 +1140,16 @@ internal fun toLong(value: Any?): Long = when (value) {
 
 private fun negate(value: Any?): Any = -toLong(value)
 
+/** 解密/RSA 公钥参数：ByteArray 直接使用，字符串按 Base64 解码（与旧 `*Decrypt(base64, ...)` 语义一致）。 */
+private fun cipherBytes(value: Any?): ByteArray = when (value) {
+    is ByteArray -> value
+    else -> CampusCrypto.base64Decode(toText(value))
+}
+
 /** 纯 Kotlin MD5（小写 hex），供表达式 `md5()` 与课程 id 生成共用。 */
-internal fun md5Hex(input: String): String {
+internal fun md5Hex(input: String): String = md5Hex(input.encodeToByteArray())
+
+internal fun md5Hex(input: ByteArray): String {
     val shifts = intArrayOf(7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21)
     val constants = longArrayOf(
         0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
@@ -1137,7 +1161,7 @@ internal fun md5Hex(input: String): String {
         0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
         0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
     )
-    val bytes = input.encodeToByteArray()
+    val bytes = input
     val padded = bytes.copyOf((bytes.size + 8) / 64 * 64 + 64)
     padded[bytes.size] = 0x80.toByte()
     val bitLength = bytes.size * 8L
