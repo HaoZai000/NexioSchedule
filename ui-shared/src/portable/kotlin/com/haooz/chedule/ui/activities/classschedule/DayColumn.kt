@@ -1,14 +1,21 @@
 package com.haooz.chedule.ui.activities.classschedule
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -22,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -34,10 +42,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +56,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.CardContentAlignment
@@ -82,16 +95,43 @@ import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.addContinuousRoundRect
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 // ── 状态容器 ────────────────────────────────────────────────────────────────
 
-/** 待添加槽位的稳定容器：周页只持有不变对象，值变化只让本列重组。 */
+/**
+ * 待添加槽位：落在哪一天的哪几节（起止节次，含首尾）。
+ * 上下滑动加号卡会改起止节次。
+ */
+data class PendingSlotDraft(
+    val day: Int,
+    val startSection: Int,
+    val endSection: Int,
+) {
+    val isEmpty: Boolean
+        get() = day !in 1..7 || startSection <= 0 || endSection < startSection
+
+    companion object {
+        val Empty = PendingSlotDraft(-1, -1, -1)
+    }
+}
+
+/** 待添加槽位的稳定容器：周页只持有不变对象，值变化只让加号卡浮层重组。 */
 @Stable
 class PendingSlotState {
-    var slot: Pair<Int, Int> by mutableStateOf(-1 to -1)
+    var slot: PendingSlotDraft by mutableStateOf(PendingSlotDraft.Empty)
 }
+
+/** 加号卡示意横线的上下边位置。 */
+enum class PendingAddEdge { Top, Bottom }
+
+/** 拖动加号卡时的像素边界（与目标框同一坐标系）。 */
+data class PendingAddResizeLimits(
+    val minTop: Float,
+    val maxBottom: Float,
+)
 
 /** 拖拽中要隐藏的原卡集合；[update] 必须在组合期同步调用。 */
 @Stable
@@ -160,7 +200,6 @@ fun DayColumn(
     agenda: List<AgendaItem> = emptyList(),
     onAgendaClick: (AgendaItem, Rect) -> Unit = { _, _ -> },
     expandedCourseIds: Set<String> = emptySet(),
-    onEmptyClick: (Int) -> Unit,
     onEmptyLongPress: (section: Int, centerX: Float, cellTopY: Float, width: Float, height: Float) -> Unit = { _, _, _, _, _ -> },
     morningSections: Int = 4,
     afternoonSections: Int = 4,
@@ -172,7 +211,6 @@ fun DayColumn(
     holidayExemptCourseIds: Set<String> = emptySet(),
     holidayCancelledCourseIds: Set<String> = emptySet(),
     isWorkSwap: Boolean = false,
-    pendingSlot: PendingSlotState? = null,
     onPendingChange: (day: Int, section: Int) -> Unit = { _, _ -> },
     softGlassSurface: SoftGlassSurface? = null,
     solidBackingColor: Color? = null,
@@ -195,11 +233,6 @@ fun DayColumn(
     val totalSections = morningSections + afternoonSections + eveningSections
     val hapticFeedback = LocalHapticFeedback.current
     val density = LocalDensity.current
-
-    // 只订阅本列的待添加节次，点空格子时其余列不重组
-    val pendingSection by remember(dayOfWeek, pendingSlot) {
-        derivedStateOf { pendingSlot?.slot?.takeIf { it.first == dayOfWeek }?.second ?: -1 }
-    }
 
     val parsedSectionTimes = remember(sectionTimes, totalSections) {
         parseSectionTimes(sectionTimes, totalSections)
@@ -243,9 +276,14 @@ fun DayColumn(
     val latestBlockedSections by rememberUpdatedState(blockedSections)
     val latestOnPendingChange by rememberUpdatedState(onPendingChange)
     val latestOnEmptyLongPress by rememberUpdatedState(onEmptyLongPress)
-    val latestSectionAt by rememberUpdatedState(
-        { y: Float -> sectionAt(y, sectionTopPx, perSectionPx, totalSections) }
-    )
+    val latestSectionAt by rememberUpdatedState { y: Float ->
+        sectionAt(
+            y,
+            sectionTopPx,
+            perSectionPx,
+            totalSections
+        )
+    }
     val latestSectionTopPx by rememberUpdatedState(sectionTopPx)
     val latestPerSectionPx by rememberUpdatedState(perSectionPx)
 
@@ -310,29 +348,6 @@ fun DayColumn(
                     )
                 },
         )
-
-        // 加号卡直接显隐，点空格子要立刻响应
-        if (
-            pendingSection in 1..totalSections &&
-            pendingSection !in blockedSections
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(cardHeightPerSection.dp)
-                    .offset(y = (grid.sectionTop[pendingSection] ?: 0f).dp)
-            ) {
-                PendingAddCard(
-                    isDark = isDark,
-                    cardCornerRadius = cardCornerRadius,
-                    softGlassSurface = softGlassSurface,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onEmptyClick(pendingSection)
-                }
-            }
-        }
 
         // 这一列的叠压序：课程与日程一起算，走全应用同一份 cardLayerRanksOf。
         val layerRanks = remember(courses, agenda, currentWeek, sectionTimes) {
@@ -842,7 +857,7 @@ private fun buildCourseRenderData(
     courses
         .map { courseSlotKey(it, sectionTimes) to it }
         .groupBy({ it.first }, { it.second })
-        .forEach { [slotKey, slotCourses] ->
+        .forEach { [_, slotCourses] ->
             val [currentWeekCourses, otherCourses] = slotCourses.partition { it.isActiveInWeek(currentWeek) }
             if (currentWeekCourses.isNotEmpty()) {
                 // 露出的那张 = 这一摞的顶层（见 pickCardRepresentative）：课表里看到的就是摊开后最前面那张
@@ -1015,11 +1030,10 @@ private fun normalBreakSnapTopDp(
     grid: SpecialGridLayout,
 ): Float? {
     if (endMinute <= startMinute) return null
-    val lunchAfter = morningSections
     val dinnerAfter = morningSections + afternoonSections
     for (section in 1 until totalSections) {
         // 午/晚休分界交给虚拟行，不在这里贴顶
-        if (section == lunchAfter || section == dinnerAfter) continue
+        if (section == morningSections || section == dinnerAfter) continue
         val gapStart = sectionEndMinute(sectionTimes, section) ?: continue
         val gapEnd = sectionStartMinute(sectionTimes, section + 1) ?: continue
         if (gapEnd <= gapStart) continue
@@ -1072,20 +1086,263 @@ private fun computeCustomTimeLayout(
 
 // ── 加号卡与玻璃面板 ────────────────────────────────────────────────────────
 
+/** 落点遮罩与加号卡共用一条位移曲线：换格时像同一张牌连续滑过去，不重新出现。 */
+internal val CardMoveSpringSpec: SpringSpec<Float> = spring(dampingRatio = 0.95f, stiffness = 800f)
+
+/** 拖动加号卡跨档时的弹簧：档位离散变化，视觉上连续弹过去。 */
+private val DragSnapSpringSpec = spring<Float>(dampingRatio = 0.82f, stiffness = 1000f)
+internal val CardEnterEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+internal val CardExitEasing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+internal const val CARD_ANIM_MILLIS = 240
+/** 加号卡首次出现的起始缩放：轻微放大淡入。 */
+private const val PENDING_ADD_ENTER_SCALE = 0.92f
+
+/** 加号卡在父坐标系里的目标框（像素）。 */
+internal data class PendingAddCardBox(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float,
+)
+
+/**
+ * 加号卡的动画宿主：调用方只给目标框与点击回调。
+ * 首次出现轻微放大淡入；已有卡片时换目标复用落点遮罩的弹簧曲线连续滑过去；目标清空仅淡出。
+ * 给了 [resizeLimits] 与 [onResize] 时整张卡可上下滑动：[onResize] 按整节 / 5 分钟档位
+ * 回写宿主状态并返回吸附框，视觉框在档位切换时用弹簧连续弹过去。
+ */
+@Composable
+internal fun AnimatedPendingAddCard(
+    target: PendingAddCardBox?,
+    isDark: Boolean,
+    cardCornerRadius: Float,
+    softGlassSurface: SoftGlassSurface? = null,
+    resizeLimits: PendingAddResizeLimits? = null,
+    onResize: ((PendingAddCardBox) -> PendingAddCardBox)? = null,
+    onClick: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val left = remember { Animatable(0f) }
+    val top = remember { Animatable(0f) }
+    val width = remember { Animatable(0f) }
+    val height = remember { Animatable(0f) }
+    val alpha = remember { Animatable(0f) }
+    val scale = remember { Animatable(1f) }
+    var lastTarget by remember { mutableStateOf<PendingAddCardBox?>(null) }
+    // 拖动期间在离散吸附档位间用弹簧驱动视觉框；松手收口到最终吸附框
+    var dragBase by remember { mutableStateOf<PendingAddCardBox?>(null) }
+    var dragSnapped by remember { mutableStateOf<PendingAddCardBox?>(null) }
+    var dragging by remember { mutableStateOf(false) }
+
+    val hasTarget = target != null
+    val mounted by remember(hasTarget) {
+        derivedStateOf { hasTarget || alpha.value > 0.01f }
+    }
+    if (!mounted) return
+
+    LaunchedEffect(target) {
+        if (target == null) {
+            alpha.animateTo(0f, tween(CARD_ANIM_MILLIS, easing = CardExitEasing))
+            lastTarget = null
+        } else if (dragging) {
+            // 拖动中宿主随吸附结果更新 target，几何由拖动弹簧驱动，这里只记账
+            lastTarget = target
+        } else {
+            val wasVisible = lastTarget != null && alpha.value > 0.05f
+            if (!wasVisible) {
+                left.snapTo(target.left)
+                top.snapTo(target.top)
+                width.snapTo(target.width)
+                height.snapTo(target.height)
+                alpha.snapTo(0f)
+                scale.snapTo(PENDING_ADD_ENTER_SCALE)
+                launch { alpha.animateTo(1f, tween(CARD_ANIM_MILLIS, easing = CardEnterEasing)) }
+                launch { scale.animateTo(1f, tween(CARD_ANIM_MILLIS, easing = CardEnterEasing)) }
+            } else {
+                launch { left.animateTo(target.left, CardMoveSpringSpec) }
+                launch { top.animateTo(target.top, CardMoveSpringSpec) }
+                launch { width.animateTo(target.width, CardMoveSpringSpec) }
+                launch { height.animateTo(target.height, CardMoveSpringSpec) }
+                if (scale.value < 1f) {
+                    launch { scale.animateTo(1f, tween(CARD_ANIM_MILLIS, easing = CardEnterEasing)) }
+                }
+                if (alpha.value < 1f) {
+                    launch { alpha.animateTo(1f, tween(CARD_ANIM_MILLIS, easing = CardEnterEasing)) }
+                }
+            }
+            lastTarget = target
+        }
+    }
+
+    // 目标清空后的淡出期不响应点击/拖动：此时添加弹窗可能已经打开
+    val interactive = target != null
+    val resizable = interactive && resizeLimits != null && onResize != null
+    // 位置/透明度由 Animatable 每帧驱动，必须读进玻璃重绘信号
+    val motionRedraw: () -> Unit = remember {
+        {
+            left.value
+            top.value
+            width.value
+            height.value
+            alpha.value
+            scale.value
+        }
+    }
+    fun animateBoxTo(box: PendingAddCardBox, spec: AnimationSpec<Float>) {
+        scope.launch {
+            launch { left.animateTo(box.left, spec) }
+            launch { top.animateTo(box.top, spec) }
+            launch { width.animateTo(box.width, spec) }
+            launch { height.animateTo(box.height, spec) }
+        }
+    }
+    fun finishResize(openDialog: Boolean) {
+        val snapped = dragSnapped
+        dragBase = null
+        dragSnapped = null
+        dragging = false
+        if (snapped != null) {
+            lastTarget = snapped
+            animateBoxTo(snapped, CardMoveSpringSpec)
+        }
+        // 滑动松手即以那一刻的最终值打开添加弹窗
+        if (openDialog) onClick()
+    }
+    PendingAddCard(
+        isDark = isDark,
+        cardCornerRadius = cardCornerRadius,
+        softGlassSurface = softGlassSurface,
+        motionRedraw = motionRedraw,
+        resizable = resizable,
+        onResizeStart = {
+            val current = PendingAddCardBox(left.value, top.value, width.value, height.value)
+            dragBase = current
+            dragSnapped = current
+            dragging = true
+            scope.launch {
+                left.stop()
+                top.stop()
+                width.stop()
+                height.stop()
+            }
+        },
+        onResizeDrag = { totalDy ->
+            val base = dragBase
+            if (resizeLimits != null && base != null && onResize != null) {
+                // 以最初落点段为锚：往上滑向上长，往下滑向下长，不松手跨过锚点可以直接切到另一侧
+                val visual = clampPendingAddResize(base, totalDy, resizeLimits)
+                val snapped = onResize(visual)
+                // 高度只取离散档位（整节 / 5 分钟），档位切换时用弹簧连续弹到新档位
+                if (snapped != dragSnapped) {
+                    dragSnapped = snapped
+                    animateBoxTo(snapped, DragSnapSpringSpec)
+                }
+            }
+        },
+        onResizeEnd = { finishResize(openDialog = true) },
+        onResizeCancel = { finishResize(openDialog = false) },
+        modifier = Modifier
+            .offset { IntOffset(left.value.roundToInt(), top.value.roundToInt()) }
+            .layout { measurable, _ ->
+                val widthPx = width.value.roundToInt().coerceAtLeast(0)
+                val heightPx = height.value.roundToInt().coerceAtLeast(0)
+                val placeable = measurable.measure(Constraints.fixed(widthPx, heightPx))
+                layout(widthPx, heightPx) { placeable.place(0, 0) }
+            }
+            .graphicsLayer {
+                this.alpha = alpha.value
+                scaleX = scale.value
+                scaleY = scale.value
+                transformOrigin = TransformOrigin.Center
+            },
+        onClick = { if (interactive) onClick() },
+    )
+}
+
+/** 把拖动后的视觉框钳进允许的像素边界：往上滑只拉长上缘（下缘锚定原位置），往下滑只拉长下缘。 */
+private fun clampPendingAddResize(
+    base: PendingAddCardBox,
+    dy: Float,
+    limits: PendingAddResizeLimits,
+): PendingAddCardBox {
+    val bottom = base.top + base.height
+    return if (dy <= 0f) {
+        val minTop = limits.minTop.coerceAtMost(base.top)
+        val newTop = (base.top + dy).coerceIn(minTop, base.top)
+        base.copy(top = newTop, height = bottom - newTop)
+    } else {
+        val maxBottom = limits.maxBottom.coerceAtLeast(bottom)
+        val newBottom = (bottom + dy).coerceIn(bottom, maxBottom)
+        base.copy(height = newBottom - base.top)
+    }
+}
+
+/** 加号卡上下示意横线离卡片表面的距离。 */
+private val PENDING_ADD_LINE_INSET = 2.dp
+
 /** 加号卡：网格空槽与时间轴空白点击共用同一张，外观只在这里改。 */
 @Composable
 internal fun PendingAddCard(
     isDark: Boolean,
     cardCornerRadius: Float,
     softGlassSurface: SoftGlassSurface? = null,
+    motionRedraw: (() -> Unit)? = null,
+    resizable: Boolean = false,
+    onResizeStart: () -> Unit = {},
+    onResizeDrag: (Float) -> Unit = {},
+    onResizeEnd: () -> Unit = {},
+    onResizeCancel: () -> Unit = onResizeEnd,
     @Suppress("ModifierParameter") modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val pendingColor =
         (if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.primary else Color(0xFF9E9E9E))
             .copy(alpha = if (isDark) 0.13f else 0.15f)
+    // 横线颜色与加号图标同源（同一个 contentColor），不做额外加浓
+    val contentColor = when {
+        softGlassSurface != null -> if (isDark) {
+            Color(0xFFF0F0F0).copy(alpha = 0.64f)
+        } else {
+            Color(0xFF242424).copy(alpha = 0.5f)
+        }
+        NexioTheme.isDynamicColor -> NexioTheme.colorScheme.onSurfaceVariantActions
+        else -> Color(0xFF9E9E9E).copy(alpha = 0.5f)
+    }
+    // 拖动期间会重组，回调取最新值且手势识别不能因回调换实例而重启
+    val latestOnResizeStart by rememberUpdatedState(onResizeStart)
+    val latestOnResizeDrag by rememberUpdatedState(onResizeDrag)
+    val latestOnResizeEnd by rememberUpdatedState(onResizeEnd)
+    val latestOnResizeCancel by rememberUpdatedState(onResizeCancel)
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(
+        modifier = modifier.pointerInput(resizable) {
+            if (!resizable) return@pointerInput
+            var totalDy = 0f
+            detectDragGestures(
+                onDragStart = {
+                    totalDy = 0f
+                    latestOnResizeStart()
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    totalDy += dragAmount.y
+                    latestOnResizeDrag(totalDy)
+                },
+                onDragEnd = { latestOnResizeEnd() },
+                onDragCancel = { latestOnResizeCancel() },
+            )
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        // 卡片被拖短时同步缩小加号，给上下横线留出空间
+        val cardHeightDp = maxHeight
+        val boundedHeight = cardHeightDp.value.isFinite()
+        val iconSize = if (boundedHeight) {
+            (cardHeightDp - 14.dp).coerceIn(8.dp, 22.dp)
+        } else {
+            22.dp
+        }
+
         if (softGlassSurface != null) {
             val backdropShape = remember(cardCornerRadius) {
                 ContinuousRoundedRectangle(cardCornerRadius.dp)
@@ -1095,6 +1352,7 @@ internal fun PendingAddCard(
                 softGlassSurface = softGlassSurface,
                 cornerRadius = cardCornerRadius,
                 origin = { origin[0] },
+                onFrame = motionRedraw,
             )
             val surfaceColor = if (NexioTheme.isDynamicColor) {
                 NexioTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.64f else 0.5f)
@@ -1118,15 +1376,11 @@ internal fun PendingAddCard(
                     showIndication = true,
                     colors = CardDefaults.defaultColors(
                         color = Color.Transparent,
-                        contentColor = if (isDark) {
-                            Color(0xFFF0F0F0).copy(alpha = 0.64f)
-                        } else {
-                            Color(0xFF242424).copy(alpha = 0.5f)
-                        },
+                        contentColor = contentColor,
                     ),
                     onClick = onClick,
                 ) {
-                    AddIcon()
+                    PendingAddCardBody(iconSize, contentColor)
                 }
             }
         } else {
@@ -1140,27 +1394,57 @@ internal fun PendingAddCard(
                 showIndication = true,
                 colors = CardDefaults.defaultColors(
                     color = pendingColor,
-                    contentColor = if (NexioTheme.isDynamicColor) {
-                        NexioTheme.colorScheme.onSurfaceVariantActions
-                    } else {
-                        Color(0xFF9E9E9E).copy(alpha = 0.5f)
-                    },
+                    contentColor = contentColor,
                 ),
                 onClick = onClick,
             ) {
-                AddIcon()
+                PendingAddCardBody(iconSize, contentColor)
             }
         }
     }
 }
 
+/** 加号图标 + 上下示意横线：画在 Card 内容里，按压缩放时与卡片同层一起缩放、一起被轮廓裁剪。 */
 @Composable
-private fun AddIcon() {
+private fun PendingAddCardBody(iconSize: Dp, contentColor: Color) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        AddIcon(iconSize)
+        PendingAddLine(
+            edge = PendingAddEdge.Top,
+            lineColor = contentColor,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+        PendingAddLine(
+            edge = PendingAddEdge.Bottom,
+            lineColor = contentColor,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+/** 加号卡上下缘的示意横线。 */
+@Composable
+private fun PendingAddLine(
+    edge: PendingAddEdge,
+    lineColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val isTop = edge == PendingAddEdge.Top
+    Box(
+        modifier = modifier
+            .offset(y = if (isTop) PENDING_ADD_LINE_INSET else -PENDING_ADD_LINE_INSET)
+            .size(22.dp, 2.dp)
+            .background(lineColor, ContinuousRoundedRectangle(1.dp))
+    )
+}
+
+@Composable
+private fun AddIcon(size: Dp = 22.dp) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Icon(
             imageVector = NexioIcons.Add,
             contentDescription = CommonStr.add(),
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(size),
         )
     }
 }
@@ -1172,10 +1456,21 @@ internal fun rememberPanelGlassModifier(
     softGlassSurface: SoftGlassSurface?,
     cornerRadius: Float,
     origin: () -> Offset,
+    onFrame: (() -> Unit)? = null,
 ): Modifier? {
     val density = LocalDensity.current
     val radiusPx = remember(cornerRadius, density) { with(density) { cornerRadius.dp.toPx() } }
-    val redraw = LocalGlassRedrawSignal.current
+    val baseRedraw = LocalGlassRedrawSignal.current
+    val redraw = remember(baseRedraw, onFrame) {
+        if (onFrame == null) {
+            baseRedraw
+        } else {
+            {
+                baseRedraw()
+                onFrame()
+            }
+        }
+    }
     return remember(softGlassSurface, radiusPx, density, redraw) {
         softGlassSurface?.modifier(
             density = density,
