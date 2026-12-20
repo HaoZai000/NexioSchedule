@@ -242,32 +242,55 @@ class CampusPackRepository(
 object CampusPackStore {
     private const val PREFS_NAME = "campus_packs"
     private const val VALUE_PREFIX = "v:"
+    private const val SCOPED_VALUE_PREFIX = "s:"
 
     private val prefs get() = AppStorage.store(PREFS_NAME)
 
-    fun get(packId: String): Map<String, String> {
-        val prefix = "$VALUE_PREFIX$packId:"
+    private fun read(prefix: String): Map<String, String> {
         return prefs.all().mapNotNull { (key, value) ->
             if (!key.startsWith(prefix) || value !is String) return@mapNotNull null
             key.removePrefix(prefix) to value
         }.toMap()
     }
 
-    fun save(packId: String, values: Map<String, String>) {
+    fun get(pack: CampusPack): Map<String, String> {
+        val values = read(prefix(pack))
+        return if (matchesScope(pack, values)) values else emptyMap()
+    }
+
+    private fun prefix(pack: CampusPack): String =
+        (if (pack.cookieCapture != null) SCOPED_VALUE_PREFIX else VALUE_PREFIX) + pack.id + ":"
+
+    internal fun matchesScope(pack: CampusPack, values: Map<String, String>): Boolean =
+        values[CampusCookieCapturePolicy.SCOPE_KEY] == credentialScope(pack)
+
+    private fun credentialScope(pack: CampusPack): String? = pack.cookieCapture?.let { "${pack.id}\n${it.scope}" }
+
+    fun save(pack: CampusPack, values: Map<String, String>) {
+        require(matchesScope(pack, values))
+        val prefix = prefix(pack)
+        // Old clients only read v:. Never leave scoped credentials there.
+        val legacyPrefix = "$VALUE_PREFIX${pack.id}:"
+        val scopedPrefix = "$SCOPED_VALUE_PREFIX${pack.id}:"
+        val removeKeys = prefs.all().keys.filter {
+            (it.startsWith(legacyPrefix) || it.startsWith(scopedPrefix)) &&
+                (pack.cookieCapture != null || !it.startsWith(legacyPrefix))
+        }
         prefs.edit {
-            for ((key, value) in values) putString("$VALUE_PREFIX$packId:$key", value)
+            removeKeys.forEach { remove(it) }
+            for ((key, value) in values) putString(prefix + key, value)
         }
     }
 
     fun clear(packId: String) {
         val prefix = "$VALUE_PREFIX$packId:"
-        val keys = prefs.all().keys.filter { it.startsWith(prefix) }
+        val keys = prefs.all().keys.filter { it.startsWith(prefix) || it.startsWith("$SCOPED_VALUE_PREFIX$packId:") }
         prefs.edit { keys.forEach { remove(it) } }
     }
 
     /** 是否已保存了该包的全部必填字段（自动拉取成绩/考试前用来跳过未配置的包）。 */
     fun isConfigured(pack: CampusPack): Boolean {
-        val values = get(pack.id)
+        val values = get(pack)
         return pack.fields.filter { it.required }.all { values[it.key].orEmpty().isNotBlank() }
     }
 
@@ -277,10 +300,11 @@ object CampusPackStore {
      */
     fun resolve(pack: CampusPack, stored: Map<String, String>, draft: Map<String, String>): Map<String, String> {
         val result = LinkedHashMap<String, String>()
+        val previous = if (matchesScope(pack, stored)) stored else emptyMap()
         for ((key, label1, kind, required, defaultValue) in pack.fields) {
             val input = draft[key]?.trim().orEmpty()
             val value = when {
-                kind == CampusFieldKind.SECRET && input.isEmpty() -> stored[key].orEmpty()
+                kind == CampusFieldKind.SECRET && input.isEmpty() -> previous[key].orEmpty()
                 input.isEmpty() && defaultValue.isNotEmpty() -> defaultValue
                 else -> input
             }
@@ -303,6 +327,7 @@ object CampusPackStore {
             }
             result[key] = value
         }
+        credentialScope(pack)?.let { result[CampusCookieCapturePolicy.SCOPE_KEY] = it }
         return result
     }
 }

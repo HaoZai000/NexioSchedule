@@ -225,6 +225,8 @@ internal object CampusStr {
         "請先登入教務系統，完成後點擊右下角「導入」",
         "先に教務システムにログインし、完了後に右下の「取り込む」を押してください",
     )
+    val packCookieProfileUnsupported = L("当前 Android System WebView 不支持独立登录窗口，请更新后重试", "Update Android System WebView to use isolated sign-in", "請更新 Android System WebView 後再登入", "請更新 Android System WebView 後再登入", "Android System WebView を更新してください")
+    val packCookieHallHint = L("先登录办事大厅，打开「教务系统」后再点导入", "Sign in to the portal and open Academic Affairs before importing", "先登入辦事大廳，開啟教務系統後再匯入", "先登入服務大廳，開啟教務系統後再匯入", "ポータルから教務システムを開いた後に取り込んでください")
     val packCookieEmpty = L(
         "未获取到 Cookie，请确认已登录教务系统",
         "No Cookie found. Make sure you are signed in.",

@@ -78,7 +78,7 @@ class CampusPackRuntime(
         private const val MAX_REDIRECT_HOPS = 12
     }
 
-    private fun envFor(credentials: Map<String, String>): MutableMap<String, Any?> = HashMap(credentials)
+    private fun envFor(credentials: Map<String, String>): MutableMap<String, Any?> = HashMap<String, Any?>(credentials).apply { remove(CampusCookieCapturePolicy.SCOPE_KEY) }
 
     private fun CampusExpr.evalIn(pack: CampusPack, env: Map<String, Any?>): Any? =
         eval(env, pack.defs, pack.captchaModels)
@@ -138,7 +138,7 @@ class CampusPackRuntime(
     /** 按 功能包 id + 凭据指纹（哈希，不保存明文密码）生成会话缓存键。 */
     private fun sessionKey(pack: CampusPack, credentials: Map<String, String>): String {
         val canonical = credentials.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${it.value}" }
-        return md5Hex(pack.id + "\n" + canonical)
+        return md5Hex(pack.id + "\n" + (pack.cookieCapture?.let { pack.version + "\n" + it.scope + "\n" } ?: "") + canonical)
     }
 
     /**
@@ -176,6 +176,7 @@ class CampusPackRuntime(
         credentials: Map<String, String>,
         block: suspend (MutableMap<String, Any?>, CookieJar) -> T,
     ): T {
+        check(CampusPackStore.matchesScope(pack, credentials)) { "请从学校入口重新配置登录会话" }
         var retried = false
         while (true) {
             val env = envFor(credentials)
@@ -383,7 +384,20 @@ class CampusPackRuntime(
             // 老教务表单常用 GBK：先把中文按目标字符集转字节再做百分号编码，得到纯 ASCII 的请求体
             else -> encodeForm(bodyPairs, requestCharset)
         }
-        val result: HttpResult = if (spec.manualRedirect) {
+        val capturePolicy = pack.cookieCapture
+        val result: HttpResult = if (capturePolicy != null) {
+            // Cover every request, not just explicit Cookie headers: pack expressions can
+            // also put private input into a query, body or another header.
+            check(http.supportsStrictNoRedirect && capturePolicy.matchesTarget(url)) {
+                "当前客户端或请求地址不支持安全的教务会话"
+            }
+            check(headers.keys.none { it.equals("Host", true) || it.startsWith(":") })
+            http.requestEx(method, url, bodyText, spec.contentType.takeIf { bodyText != null },
+                headers, followRedirects = false).also {
+                check(it.code !in 300..399) { "教务请求已重定向，请重新从办事大厅登录" }
+                jar.absorb(it.setCookies)
+            }
+        } else if (spec.manualRedirect) {
             // 手动逐跳跟随：每一跳都先吸收 Set-Cookie，再按最新 Cookie 罐发下一跳（3xx 后改 GET、去 body）
             followRedirectsManually(
                 specHeaders = specHeaders,

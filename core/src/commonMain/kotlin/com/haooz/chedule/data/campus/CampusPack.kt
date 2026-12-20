@@ -261,6 +261,7 @@ data class CampusPack(
     /** 功能包自带的验证码识别模型（表达式函数 `captcha(image, name)` 使用）。 */
     val captchaModels: Map<String, CampusCaptchaModel> = emptyMap(),
     val category: String = CampusPackCategory.SCHOOL,
+    val cookieCapture: CampusCookieCapturePolicy? = null,
 ) {
     fun capability(id: String): CampusCapabilitySpec? = capabilities.firstOrNull { it.id == id }
 
@@ -295,7 +296,13 @@ object CampusPackParser {
     fun parsePack(text: String): CampusPack {
         val root = parseJsonObject(text)
         val protocolVersion = root.optInt("protocol_version", PROTOCOL_VERSION)
-        require(protocolVersion <= PROTOCOL_VERSION) { "功能包协议版本过高：$protocolVersion" }
+        // Keep the catalogue at v2. Only this explicit v3 pack capability is supported.
+        val capture = if ("cookie_capture" in root) {
+            require(protocolVersion == 3) { "独立登录入口需要协议 3" }
+            val value = requireNotNull(root.optJsonObject("cookie_capture"))
+            CampusCookieCapturePolicy(value.optString("entry_url"), value.optString("target_url"))
+        } else null
+        require(protocolVersion <= PROTOCOL_VERSION || (protocolVersion == 3 && capture != null)) { "功能包协议版本过高：$protocolVersion" }
         val id = root.optString("id").trim()
         require(isValidId(id)) { "功能包 id 不合法" }
         val version = root.optString("version").trim()
@@ -320,6 +327,7 @@ object CampusPackParser {
             version = version,
             maintainer = root.optString("maintainer").trim(),
             fields = fields,
+            cookieCapture = capture,
             login = login,
             prepare = prepare,
             defs = defs,

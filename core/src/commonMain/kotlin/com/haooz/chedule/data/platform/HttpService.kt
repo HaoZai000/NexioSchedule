@@ -5,6 +5,8 @@ package com.haooz.chedule.data.platform
  * 勿换 Ktor（会升级 coroutines）；网络异常照常抛出，响应体一次性读入内存。
  */
 interface HttpService {
+    /** True only on transports that enforce requestEx(followRedirects = false). */
+    val supportsStrictNoRedirect: Boolean get() = false
 
     /**
      * GET，返回状态码与响应体。
@@ -168,6 +170,7 @@ internal fun withAccessKey(url: String, headers: Map<String, String>): Map<Strin
 
 /** 透明代理：四个方法都只做「补请求头」，其余原样转发。 */
 private class AccessKeyHttpService(private val delegate: HttpService) : HttpService {
+    override val supportsStrictNoRedirect get() = delegate.supportsStrictNoRedirect
 
     override suspend fun get(
         url: String,
