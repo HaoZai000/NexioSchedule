@@ -17,6 +17,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.CourseStorage
 import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.platform.AndroidScheduleEffects
+import com.haooz.chedule.reminder.CourseReminderHelper
 import com.haooz.chedule.shizuku.ShizukuManager
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import java.io.File
@@ -115,6 +116,7 @@ class NexioApplication : Application() {
         warmUpStorage()
         cleanupTransientFiles()
         initWearableSync()
+        armReminderAndWidgetChain()
         // 云端 MCP（可选扩展）：只在本机加密保存配置，未启用时不会发起任何网络请求
         com.haooz.chedule.data.mcp.CloudMcpBridge.controller =
             com.haooz.chedule.mcp.AndroidCloudMcpController(this)
@@ -173,6 +175,20 @@ class NexioApplication : Application() {
             repo.addCourseChangedListener { _, _ ->
                 com.haooz.chedule.wearable.WearableScheduleSync.onScheduleChanged("course-change")
             }
+        }
+    }
+
+    /**
+     * 兜底排上提醒闹钟与小组件刷新链。
+     *
+     * 链原本只在 MainActivity 启动、开机/更新/改时间广播或课程变更后注册；桌面组件绑定、
+     * 后台接收器等非 Activity 入口拉起进程时不会重建。一旦闹钟被系统回收且没有进过 App，
+     * 小组件就停留在旧的上课状态，直到下次打开应用。Application 是所有进程的共同入口，
+     * 在这里后台线程幂等重排，保证未进 App 时小组件也能按时刷新。
+     */
+    private fun armReminderAndWidgetChain() {
+        CoroutineScope(Dispatchers.IO).launch {
+            ignoreFailure { CourseReminderHelper.startReminderService(applicationContext) }
         }
     }
 
