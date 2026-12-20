@@ -622,7 +622,9 @@ internal fun rememberCourseCardSurface(
     val color = remember(tint, backing, themeBackground, glassSourceReady, overlayColor) {
         val base = backing?.compositeOver(themeBackground) ?: themeBackground
         val surface = tint.compositeOver(base)
-        if (glassSourceReady) overlayColor.compositeOver(surface) else surface
+        // 玻璃采样源不可用（低版本安卓缺 AGSL shader）但有壁纸时表面膜仍要铺上：
+        // 否则不透明度滑杆在这些机型上只改得动特殊横带，课程卡纹丝不动
+        if (glassSourceReady || backing == null) overlayColor.compositeOver(surface) else surface
     }
     // 玻璃之上的表面色须与网格卡逐位一致：保留 alpha，把两层压成一层
     val layerColor = remember(overlayColor, tint, glassSourceReady) {
