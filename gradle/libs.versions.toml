@@ -6,8 +6,8 @@ kotlin = "2.5.0"
 composeMultiplatform = "1.13.0"
 sqldelight = "2.4.1"
 
-softglass = "0.1.10"
-nexioui = "0.1.12"
+softglass = "0.1.11"
+nexioui = "0.1.13"
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
 materialKolor = "6.1.0"
 compottie = "2.4.0"

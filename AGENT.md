@@ -40,7 +40,7 @@
 | Kotlin / AGP / Gradle | `2.5.0` / `9.5.3` / `9.9.3` |
 | Compose Multiplatform | `1.13.0` |
 | Android Compose BOM / Material3 | `2026.12.00` / `1.5.0` |
-| NexioUI / SoftGlass | `0.1.12` / `0.1.10` |
+| NexioUI / SoftGlass | `0.1.13` / `0.1.11` |
 | SQLDelight | `2.4.1` |
 | kotlinx-serialization / datetime / Gson | `1.13.0` / `0.8.0` / `2.15.0` |
 | OkHttp（仅 androidMain） | `5.5.1` |
