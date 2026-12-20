@@ -63,11 +63,11 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -89,8 +89,6 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
-import com.haooz.chedule.ui.screens.CourseExpandRequest
-import com.haooz.chedule.ui.screens.ExpandAxisMode
 import com.haooz.chedule.ui.activities.classschedule.AppMinuteClock
 import com.haooz.chedule.ui.activities.classschedule.LandRippleSpec
 import com.haooz.chedule.ui.activities.classschedule.LocalAppMinuteClock
@@ -103,26 +101,29 @@ import com.haooz.chedule.ui.activities.classschedule.nowMinuteOfDay
 import com.haooz.chedule.ui.activities.today.TodayCardCornerRadius
 import com.haooz.chedule.ui.activities.today.TodayPageChrome
 import com.haooz.chedule.ui.activities.today.TodayScreen
-import com.haooz.chedule.ui.components.HorizontalPageSwitch
-import com.haooz.chedule.ui.components.PageSwitchState
-import com.haooz.chedule.ui.components.SoftGlassSurface
-import com.haooz.chedule.ui.components.WALLPAPER_BRIGHTNESS_SETTLE_MS
 import com.haooz.chedule.ui.components.BackToNowFloatingButton
+import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LiquidNavigationRail
 import com.haooz.chedule.ui.components.LocalChromeStartInset
 import com.haooz.chedule.ui.components.LocalPageStartPadding
+import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.PublishNativeBottomBar
 import com.haooz.chedule.ui.components.ScheduleBottomBar
-import com.haooz.chedule.ui.components.scheduleBottomBarHeight
 import com.haooz.chedule.ui.components.ShareImportDialog
+import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.TabletNavSamplingTracker
 import com.haooz.chedule.ui.components.TabletNavSideState
 import com.haooz.chedule.ui.components.UpdateDialog
+import com.haooz.chedule.ui.components.WALLPAPER_BRIGHTNESS_SETTLE_MS
+import com.haooz.chedule.ui.components.scheduleBottomBarHeight
 import com.haooz.chedule.ui.components.tabletNavExpandSampleTrack
 import com.haooz.chedule.ui.components.tabletNavRailStartPadding
+import com.haooz.chedule.ui.glass.HwuiShaderWarmup
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.navigation.LocalMainLayerRedrawSignal
+import com.haooz.chedule.ui.screens.CourseExpandRequest
+import com.haooz.chedule.ui.screens.ExpandAxisMode
 import com.haooz.chedule.ui.screens.ShiftScheduleScreen
 import com.haooz.chedule.ui.screens.TabletCourseManagePane
 import com.haooz.chedule.ui.screens.TabletSwitchSchedulePane
@@ -132,23 +133,32 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.CourseCardSource
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.LocalCourseCardCaptures
-import com.haooz.chedule.ui.utils.captureCourseCards
-import com.haooz.chedule.ui.utils.courseCardRects
-import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalHostNavigation
-import com.haooz.chedule.ui.utils.LocalNativeTopBarHost
 import com.haooz.chedule.ui.utils.LocalNativeBottomBarHost
+import com.haooz.chedule.ui.utils.LocalNativeTopBarHost
 import com.haooz.chedule.ui.utils.NativeTopBarGroup
 import com.haooz.chedule.ui.utils.NativeTopBarHost
 import com.haooz.chedule.ui.utils.NativeTopBarMenuItem
 import com.haooz.chedule.ui.utils.NativeTopBarState
-import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.TodayViewMode
-import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
 import com.haooz.chedule.ui.utils.buildShareScheduleMap
+import com.haooz.chedule.ui.utils.captureCourseCards
+import com.haooz.chedule.ui.utils.courseCardRects
+import com.haooz.chedule.ui.utils.hostVerticalBarEdge
+import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
+import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
+import com.haooz.nexioui.numberpicker.NumberPicker
+import com.haooz.nexioui.overlaydialog.NexioPopupHost
+import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.nexioui.overscroll.LocalOverScrollState
+import com.haooz.nexioui.scaffold.Scaffold
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults.CollapsedHeight
+import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
@@ -156,21 +166,11 @@ import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.colorControls
 import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.platform.isRenderEffectSupported
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults.CollapsedHeight
-import com.haooz.nexioui.numberpicker.NumberPicker
-import com.haooz.nexioui.scaffold.Scaffold
-import com.haooz.nexioui.button.FlatTextButton
-import com.haooz.nexioui.overlaydialog.NexioPopupHost
-import com.haooz.nexioui.overlaydialog.OverlayDialog
-
-import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.LocalOverScrollState
 
 /** 其余弹窗退场动画最长约 320ms；延迟 420ms 摘采样层，那时屏幕上已无玻璃 */
 private const val OVERLAY_GLASS_RELEASE_DELAY_MS = 420L
@@ -715,7 +715,8 @@ internal fun CourseScheduleAppMainContent(
                                 onSidebarExpandedChange = {
                                     TabletNavSideState.expanded = it
                                 },
-                                showBackToNow = !isShiftMode &&
+                                showBackToNow = (HwuiShaderWarmup.pending && !isShiftMode) ||
+                                        !isShiftMode &&
                                         !showCustomizePage &&
                                         !showSwitchSchedule &&
                                         !isWindowCutoutActive &&
@@ -1624,7 +1625,24 @@ internal fun CourseScheduleAppMainContent(
                     // 仅手机端显示：不在当前周/天时常驻；
                     // Pad 顶栏已有返回按钮，不叠加
                     val isPhoneChrome = navBarStyle != "rail"
-                    val shouldShowBackToNowFab = isPhoneChrome &&
+                    // 首启预热：完整播放「今日」按钮入场 → 停留融球 → 出场动画
+                    var warmupFabVisible by remember { mutableStateOf(false) }
+                    LaunchedEffect(HwuiShaderWarmup.pending) {
+                        if (!HwuiShaderWarmup.pending) {
+                            warmupFabVisible = false
+                            return@LaunchedEffect
+                        }
+                        warmupFabVisible = true
+                        // 等待入场弹簧与融球完全展开。
+                        delay(1200.milliseconds)
+                        warmupFabVisible = false
+                        // 等待退场弹簧与融球回缩完成后再结束预热。
+                        delay(400.milliseconds)
+                        HwuiShaderWarmup.pending = false
+                    }
+                    val warmupTodayButton = warmupFabVisible && !isShiftMode
+                    val shouldShowBackToNowFab = (warmupTodayButton && isPhoneChrome) ||
+                            (isPhoneChrome &&
                             !isShiftMode &&
                             !showCustomizePage &&
                             !showSwitchSchedule &&
@@ -1635,7 +1653,7 @@ internal fun CourseScheduleAppMainContent(
                                 0 -> !todayIsToday
                                 1 -> !isViewingCurrentWeek
                                 else -> false
-                            }
+                            })
                     val backToNowLabel = ChromeStr.todayBadge()
                     // 沿用底栏的间距算法：按钮悬在底栏胶囊上方，底栏间距变了这里要跟着变。
                     // 沉浸模式没有底栏，直接贴安全区。

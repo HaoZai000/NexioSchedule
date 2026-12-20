@@ -31,9 +31,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import com.haooz.chedule.ui.activities.campus.CampusAutoUpdateHost
+import com.haooz.chedule.ui.glass.HwuiShaderWarmup
 import com.haooz.chedule.ui.web.LocalWebHostFactory
 import com.haooz.chedule.ui.web.WebHostFactory
 import androidx.compose.ui.graphics.ImageBitmap
@@ -755,6 +757,21 @@ fun CourseScheduleApp(
     with(state) {
         // 开洞编辑器要露出下层真实主内容，外壳垫不透明深底
         val shellBackground = if (showCustomizePage) Color(0xFF1A1A1A) else NexioTheme.colorScheme.surface
+        // 首启预热遮罩：盖住强制出场的今日按钮，预热结束后淡出露出真实界面。
+        val warmupMaskTarget = HwuiShaderWarmup.pending && mainContentReady && !showOnboarding
+        val warmupMaskAlpha = remember {
+            Animatable(if (warmupMaskTarget) 1f else 0f)
+        }
+        LaunchedEffect(warmupMaskTarget) {
+            if (warmupMaskTarget) {
+                warmupMaskAlpha.snapTo(1f)
+            } else if (warmupMaskAlpha.value > 0f) {
+                warmupMaskAlpha.animateTo(
+                    0f,
+                    tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                )
+            }
+        }
         val enterClipShape = remember(screenCornerRadius, densityProvider) {
             if (screenCornerRadius.maxRadius > 0f) screenCornerRadius.toShape(densityProvider) else null
         }
@@ -968,13 +985,20 @@ fun CourseScheduleApp(
                     }
                 }
                 CompositionLocalProvider(LocalWebHostFactory provides webHostFactory) {
-                    // CampusPullLayer 不能包 Box 分组：入场靠 Modifier.zIndex(-1f) 退到主界面后面，
-                    // 包 Box 会重建层叠上下文，下拉一露出就盖住主界面。
-                    // 主界面 / 浮层已是独立注册表，校园层用默认注册表即隔离；内部各会话在 CampusMorphSessionHost 分组。
                     CampusPullLayer(campusPull, viewModel, scheduleFileController)
                     CampusAutoUpdateHost(viewModel, resumeCount)
                 }
             }
+
+            // 预热遮罩绘制阶段读取 alpha，淡出时只触发重绘，不重组整个主界面。
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val alpha = warmupMaskAlpha.value
+                        if (alpha > 0f) drawRect(color = shellBackground, alpha = alpha)
+                    }
+            )
 
             // 首启引导盖在最上层，隐私同意在其中完成。
             if (showOnboarding) {
@@ -994,8 +1018,6 @@ fun CourseScheduleApp(
             }
         }
 
-        // 壁纸可见性要在组合期算好再交给 SideEffect：只在 SideEffect 里读不订阅，切页不会更新
-        // 进出二楼时主页仍有一部分露在外面，不能提前切成无壁纸材质。
         val hasWallpaper = campusPull.phase != CampusPhase.Campus && pageBehindHasWallpaper
         SideEffect { GlassEnvironment.update(hasWallpaper = hasWallpaper) }
     }
