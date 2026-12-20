@@ -91,10 +91,8 @@ fun FeedbackHistoryScreen(
         loading = true
         errorText = null
         FeedbackClient.fetchMine().fold(
-            onSuccess = { fetched ->
-                // 服务端按匿名设备标识归组，标识可能在多台设备间重合；只有本机提交并记入
-                // 锚点的条目才当作「我的反馈」，其余同标识条目不展示，避免别人的反馈混入。
-                records = fetched.filter { FeedbackClient.isSubmittedHere(it.id) }
+            onSuccess = {
+                records = it
                 errorText = null
             },
             onFailure = { errorText = it.message ?: FeedbackStr.loadFailed() },
@@ -280,9 +278,8 @@ private fun FeedbackHistoryCard(
             )
         }
 
-        // 只有「待处理」且确为本机提交的条目能删：一旦标为已收到就进入对外进度，删掉会让用户
-        // 以为进度也丢了；归属锚点再挡一道，避免同标识他人条目露出删除入口
-        if (record.status == "pending" && FeedbackClient.isSubmittedHere(record.id)) {
+        // 只有「待处理」能删：一旦标为已收到就进入对外进度，删掉会让用户以为进度也丢了
+        if (record.status == "pending") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

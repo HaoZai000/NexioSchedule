@@ -1,6 +1,5 @@
 package com.haooz.chedule.data.platform
 
-import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.util.jsonObjectOf
 import com.haooz.chedule.data.util.optBoolean
 import com.haooz.chedule.data.util.optJsonArray
@@ -27,39 +26,10 @@ object FeedbackClient {
     /** 开发进度分页大小：首屏 10 条，触底继续追加 */
     const val ROADMAP_PAGE_SIZE = 10
 
-    /**
-     * 本机提交记录的本地锚点键值存储。
-     *
-     * 服务端按匿名 `device_id` 归组，而 Android 设备标识来自 ANDROID_ID：同一小米账号下
-     * 多台设备可能取到同一个值，仅凭服务端分组无法区分「本机提交」与「同标识他人提交」。
-     * 本机提交成功的单号落到本机键值存储，历史页只认这份锚点做归属判断。
-     */
-    private const val PREFS = "feedback_prefs"
-    private const val KEY_MINE_IDS = "mine_ids"
-
     /** 可替换（`internal var`）以便测试注入 FakeHttpService */
     internal var http: HttpService = createHttpService(
         HttpTimeouts(connectSeconds = 10, readSeconds = 15, callSeconds = 20),
     )
-
-    /** 本机提交过的单号；服务端按同标识带回的他人条目不在其中。 */
-    internal fun knownSubmittedIds(): Set<String> =
-        AppStorage.store(PREFS).getStringSet(KEY_MINE_IDS, emptySet())
-
-    /** 这条反馈是否由本机提交（归属判断用，不与服务端对账）。 */
-    fun isSubmittedHere(id: String): Boolean = id in knownSubmittedIds()
-
-    internal fun rememberSubmitted(id: String) {
-        if (id.isBlank()) return
-        val prefs = AppStorage.store(PREFS)
-        prefs.edit { putStringSet(KEY_MINE_IDS, prefs.getStringSet(KEY_MINE_IDS, emptySet()) + id) }
-    }
-
-    internal fun forgetSubmitted(id: String) {
-        if (id.isBlank()) return
-        val prefs = AppStorage.store(PREFS)
-        prefs.edit { putStringSet(KEY_MINE_IDS, prefs.getStringSet(KEY_MINE_IDS, emptySet()) - id) }
-    }
 
     /**
      * 提交一条反馈。
@@ -105,10 +75,7 @@ object FeedbackClient {
                     },
                 )
             }
-            val id = json?.optString("id").orEmpty()
-            // 记到本机锚点：历史页据此判断归属，避免把同标识他人条目当成自己的
-            if (id.isNotBlank()) rememberSubmitted(id)
-            id
+            json?.optString("id").orEmpty()
         }
     }
 
@@ -154,7 +121,6 @@ object FeedbackClient {
             if (!json.optBoolean("ok", false)) {
                 throw IllegalStateException(displayText("删除失败", "Delete failed", "刪除失敗", "刪除失敗", "削除に失敗しました"))
             }
-            forgetSubmitted(id)
         }
     }
 
