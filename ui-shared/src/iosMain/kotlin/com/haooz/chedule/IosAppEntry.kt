@@ -255,6 +255,7 @@ internal fun NexioIosMain(host: IosAppHost) {
                             onRequestLocation = requestLocation,
                             courses = d.courses,
                             tomorrowCourses = d.tomorrowCourses,
+                            tomorrowNoteVisible = d.tomorrowNoteVisible,
                             sectionTimes = d.sectionTimes,
                             morningSections = d.morningSections,
                             afternoonSections = d.afternoonSections,

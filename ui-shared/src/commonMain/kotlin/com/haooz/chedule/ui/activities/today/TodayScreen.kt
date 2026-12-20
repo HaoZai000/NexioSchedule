@@ -200,6 +200,8 @@ class TodayAssistantCardData(
     val showClassroom: Boolean,
     val showTeacher: Boolean,
     val surfaceOpacity: Float,
+    /** 明日预告是否可显示：与今日页提前翻页同一口径（次日提醒已开且已过提醒时间）。 */
+    val tomorrowNoteVisible: Boolean = false,
     val glassBackdrop: GlassBackdrop? = null,
     val glassStyle: SoftGlassStyle? = null,
 )
@@ -1223,6 +1225,7 @@ fun TodayScreen(
                                         showClassroom = showClassroom,
                                         showTeacher = showTeacher,
                                         surfaceOpacity = highlightCardOpacity,
+                                        tomorrowNoteVisible = earlyShowActive,
                                         glassBackdrop = pageHeaderGlassBackdrop,
                                         glassStyle = headerGlassStyle,
                                     )
@@ -1476,6 +1479,7 @@ fun TodayScreen(
                                 showClassroom = showClassroom,
                                 showTeacher = showTeacher,
                                 surfaceOpacity = highlightCardOpacity,
+                                tomorrowNoteVisible = earlyShowActive,
                                 glassBackdrop = pageHeaderGlassBackdrop,
                                 glassStyle = headerGlassStyle,
                             ),
@@ -1540,6 +1544,7 @@ fun TodayScreen(
                                         showClassroom = showClassroom,
                                         showTeacher = showTeacher,
                                         surfaceOpacity = highlightCardOpacity,
+                                        tomorrowNoteVisible = earlyShowActive,
                                         glassBackdrop = dayCardGlassBackdrop,
                                         glassStyle = dayCardGlassStyle,
                                     ),
