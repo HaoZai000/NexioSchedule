@@ -53,6 +53,8 @@ import kotlinx.coroutines.withContext
 /** @param updateController 更新能力；桌面/iOS 用 [NoopUpdateController] */
 fun UpdateDialog(
     updateController: UpdateController = NoopUpdateController,
+    /** 宿主每次回到前台自增的计数；冷启动与每次恢复前台都跑一次每日检查。 */
+    resumeCount: Int = 0,
     liquidGlassBackdrop: com.haooz.softglass.backdrop.GlassBackdrop? = null,
     /**
      * 显隐回传：主界面据此决定要不要挂顶栏/底栏那两层采样层（本弹窗自己管 show，
@@ -78,7 +80,7 @@ fun UpdateDialog(
         else (updatePrefs.getString("download_source", "gitee"))
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(resumeCount) {
         val autoCheck = updatePrefs.getBoolean("auto_check_update", true)
         val updateReminder = updatePrefs.getBoolean("update_reminder", true)
 
@@ -90,25 +92,31 @@ fun UpdateDialog(
         if (lastCheckDate != today) {
             val channel = updateChannel()
             val source = downloadSource()
+            // 只有拿到确定结果才记录当日已检查；网络/解析失败不写日期，保留旧缓存值，
+            // 留给下次启动或回到前台重试，避免一次冷启动抖动压住当天后续弹窗。
+            var checkFailed = false
             val (hasUpdate, release) = withContext(ioDispatcher) {
                 try {
                     updateController.checkForUpdate(source, channel)
                 } catch (e: Exception) {
                     NexioLog.e("UpdateDialog", AboutStr.checkUpdateFailed(), e)
+                    checkFailed = true
                     Pair(false, null)
                 }
             }
-            updatePrefs.edit {
-                // KeyValueEditor 的 putXxx 返回 Unit（不像 Android KTX 的 Editor 可链式），
-                // 因此必须逐条写
-                putString("last_check_date", today)
-                putBoolean("has_update", hasUpdate)
-            }
+            if (!checkFailed) {
+                updatePrefs.edit {
+                    // KeyValueEditor 的 putXxx 返回 Unit（不像 Android KTX 的 Editor 可链式），
+                    // 因此必须逐条写
+                    putString("last_check_date", today)
+                    putBoolean("has_update", hasUpdate)
+                }
 
-            if (hasUpdate && release != null) {
-                updateController.persistRelease(release)
-                updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
-                updateController.cleanOldApks(release.tagName)
+                if (hasUpdate && release != null) {
+                    updateController.persistRelease(release)
+                    updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
+                    updateController.cleanOldApks(release.tagName)
+                }
             }
         }
 
