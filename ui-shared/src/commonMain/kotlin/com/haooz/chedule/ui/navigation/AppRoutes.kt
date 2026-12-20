@@ -779,6 +779,8 @@ fun SettingsRoute(
     val settingsDark = isAppDarkTheme()
     // 搜索框挂在 headerOverlay（采样层之外），避免被录入采样层后玻璃折射自身。
     val searchState = rememberSettingsSearchState()
+    // morph 浮层里设置页本身不入栈；全局路由下它在栈底。两种口径都用来判断有没有子页压在设置页上。
+    val routesAboveSettings = if (onBack != null) router.depth else router.depth - 1
     // 列表状态提到外壳：滚动中需为顶栏采样层补录，静止后停止录制
     val settingsListState = rememberLazyListState()
     // 设置项没有统一的数据指纹，用 SettingsViewModel 的全量重读版本兜住所有开关
@@ -794,7 +796,11 @@ fun SettingsRoute(
                 },
                 mustRecord = remember(settingsListState) { { settingsListState.isScrollInProgress } },
                 headerOverlay = if (isShiftMode) null else { backdrop, _ ->
-                    SettingsSearchHeader(state = searchState, backdrop = backdrop)
+                    SettingsSearchHeader(
+                        state = searchState,
+                        backdrop = backdrop,
+                        deferBackToStack = routesAboveSettings > 0,
+                    )
                 },
             ) { scrollBehavior, backdrop ->
                 RenderSettingsPane(

@@ -113,6 +113,11 @@ private val NoGlassAlpha: () -> Float = { 0f }
 internal fun SettingsSearchHeader(
     state: SettingsSearchState,
     backdrop: GlassBackdrop,
+    /**
+     * 栈上已压子页时为 true。此时搜索框自身的返回拦截要让位给路由栈：
+     * 预测性返回处理器按 LIFO 抢占，搜索框后注册会盖过 NavStack，不松开就会把返回手势吃掉。
+     */
+    deferBackToStack: Boolean = false,
 
 ) {
     val glassDisabled = AppMaterialSettings.isNoneTier()
@@ -130,7 +135,7 @@ internal fun SettingsSearchHeader(
     SettingsSearchField(
         query = state.query,
         onQueryChange = { state.query = it },
-        expanded = state.expanded,
+        expanded = state.expanded && !deferBackToStack,
         onExpandedChange = { state.expanded = it },
         backdrop = if (glassDisabled) null else backdrop,
         backdropAlpha = glassAlpha(),
