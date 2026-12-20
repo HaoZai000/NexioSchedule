@@ -19,7 +19,7 @@
 
 依赖单向：`androidApp / desktopApp / iosApp / ohos → ui-shared → core`，没有任何反向边。**宿主只做装配**，页面在 `ui-shared`，数据在 `core`。
 
-包结构：`core` 按 `data/{model,repo,storage,backup,holiday,ai,mcp,platform,util,school,appearance}` 分；`ui-shared` 按 `ui/{activities,screens,components,theme,navigation,glass,effects,web}` + `viewmodel/` + `i18n/` + `weather/` 分。
+包结构：`core` 按 `data/{ai,appearance,backup,campus,holiday,mcp,model,platform,repo,school,storage,util}` 分；`ui-shared` 按 `ui/{activities,ai,basic,components,data,effects,glass,navigation,screens,theme,utils,web}` + `viewmodel/` + `i18n/` + `weather/` 分。
 
 ## 2. 依赖与版本
 
@@ -29,7 +29,7 @@
 
 ### 2.2 两个独立库：SoftGlass 与 NexioUI
 
-柔光玻璃（`softglass`）与控件库（`nexioui`）是独立仓库，不在本仓库内。`settings.gradle.kts` 的 `includeLocalBuild()` 会在同级目录存在源码时自动切到复合构建，否则回落 JitPack 制品。**AGP 版本必须与这两个库一致**，否则复合构建因插件冲突直接失败。
+柔光玻璃（`softglass`）与控件库（`nexioui`）是独立仓库，不在本仓库内。`settings.gradle.kts` 的 `includeLocalBuild()` 会在同级目录存在源码时自动切到复合构建，否则回落 JitPack 制品。**AGP 版本必须与这两个库一致**，否则复合构建因插件冲突直接失败。**改了库源码要发库新版并同步 `libs.versions.toml`**：本地复合构建看不到版本差异，但 CI / 无本地源码的机器会落回 JitPack 旧制品。
 
 ### 2.3 关键版本
 
@@ -108,13 +108,14 @@ cd native/nexio-native && cargo bench --bench ops   # 算子基线，改算法�
 | 禁用 | 改用 |
 |---|---|
 | `@Volatile`（无限定） | `import kotlin.concurrent.Volatile` |
-| `synchronized` / `Thread` / `ThreadLocal` | `synchronizedOn`（见 §4.2）/ 协程调度器 |
+| `synchronized` / `Thread` / `ThreadLocal` | copy-on-write 缓存或 `synchronizedOn`（见 §4.2）/ 协程调度器 |
 | `Dispatchers.IO` | `ioDispatcher` |
 | `import java.*` / `kotlin.jvm.*`（`JvmInline` 除外） | 抽 `expect/actual` |
-| `System.currentTimeMillis` / `nanoTime` | `Clock.System.now()` |
+| `System.currentTimeMillis` / `nanoTime` / `getenv` / `getProperty` / `arraycopy` | `Clock.System.now()` / 抽 `expect/actual` |
 | `String.format` / `"…".format(…)` | `padStart`，或 `Float.formatOneDecimal()` |
 | `String.toByteArray()` | `encodeToByteArray()` |
 | `java.util.UUID` | `randomUuidV4()` |
+| `java.io.*` | `ByteArray` + 下标，或抽 `expect/actual` 文件接口 |
 | `::class.java` | 平台中立写法 |
 
 规则在根 `build.gradle.kts` 的 `CheckKmpPurityTask`，扫描**跳过注释行**，KDoc 里提到这些词不会误报。
@@ -173,6 +174,12 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 
 验证码模型由功能包 `captcha_models` 声明、客户端通用执行：`CampusCaptcha.kt` 解析 `linear_char` / `cnn_char`，`CnnCaptchaRecognizer.kt` 执行通用层（`conv` / `maxpool` / `avgpool` / `global_pool` / `dropout` / `flatten` / `dense`，激活 `linear` / `relu` / `leaky_relu` / `sigmoid` / `tanh`，`split_slots`），`CaptchaPreprocess.kt` 执行通用预处理（`invert` / `auto_contrast` / `threshold`）；权重支持 `weights_dtype`: `float32` / `float16`；`captcha()` 接受图片字节或 Base64/data URI。新增识别能力只扩展通用算子或预处理参数，不写学校专属分支；平台图像解码收在 `Platform.kt` 的 `decodePlatformImage`。
 
+### 4.11 浮层与弹层：可见性、返回手势、采样源
+
+- **退场动画归弹层自己管**：`BlurBottomSheet` / `BlurBottomSheetTablet` / `OverlayDialog` 的 `show=false` 只是触发退场，内部 `visibleState` 要等动画播完才结束；`HostedOverlay(active)` 的 `active` 只表达调用方「要不要这一层」。`HostedOverlay` 已把子树里就地绘制弹层的可见期（`DialogLayout` 回退路径向 `NexioInlineDialogPresence` 上报，见 NexioUI `overlaydialog/`）并入放置条件 `presented = active || hasVisibleDialogs`。**不要**用 `delay(动画时长)` 延时撤层，也不要另套一层提前截断放置的可见性门。
+- **预测性返回开关必须接**：所有跟随返回手势进度的组件都要读 `LocalNexioPredictiveBackEnabled`（用 `rememberUpdatedState` 取值，开关在组件存活期间切换也能生效）。开关只控制是否跟手，返回键仍由 `backState.handler` 消费并走普通退场。
+- **弹窗采样源**：添加课程弹窗只采 `fullScreenBackdrop`（主界面整屏，含顶栏 / 底栏）；编辑课程 / 日程弹窗才用 `rememberCombinedBackdrop(fullScreenBackdrop, expandOverlayBackdrop)` 叠采展开浮层。`hideDialog()` 会在同帧清空 `editingCourse` / `editingAgenda`，采样来源须在弹窗打开期间锁存，避免退场 320ms 内中途切换。
+
 ## 5. 常见坑
 
 | 坑 | 现象 | 处理 |
@@ -187,6 +194,9 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 | `runCatching` 当语句用 | Kotlin 2.5 起报「返回值未使用」（`RETURN_VALUE_NOT_USED`） | 改 `data.util.ignoreFailure { ... }`：语义一致，取消仍照常上抛；**别**用 `runCatching` 的结果去接 |
 | `inline` 跨模块内联 | `:core` 按 toolchain 25 编、Android 宿主按 17 编，内联进低版本字节码直接编译失败 | 公共工具别标 `inline`；只在同模块内部用的才加 |
 | 同一个库目录并发跑两个构建 | App 与 NexioUI/SoftGlass 单独构建会同时写同一个 `build/`，出现 `NoSuchFileException: .../classes/kotlin/jvm/main/com`、`NoClassDefFoundError` | 一次只跑一个；坏了先 `./gradlew :<module>:clean`（不要手删 `build/`） |
+| `HostedOverlay(active = 弹窗show)` | 自带退场动画的弹层在 `show=false` 当帧整层停止放置，动画白播，表现成闪现消失 | `HostedOverlay` 已并入就地弹层可见期自动保持放置；别用固定 `delay` 撤层（见 §4.11） |
+| 预测性返回开关漏接 | 设置里关闭「预测性返回动画」后某组件仍被手势拖动 | 组件补读 `LocalNexioPredictiveBackEnabled`（见 §4.11） |
+| 弹窗玻璃采样源混用 | 添加弹窗采到展开浮层，或编辑弹窗采不到浮层底色 | 按 §4.11 区分：添加仅 `fullScreenBackdrop`，编辑叠采 `expandOverlayBackdrop` |
 | `Configuration.setVisible` 废弃 | SQLDelight 2.4.1（Maven Central 最新版）的 `SqlDelightDatabase` 构造里还在调 | 只能等上游修；别为它开 `--warning-mode=none` |
 
 ## 6. 测试
@@ -216,4 +226,5 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 3. 新增文案走 `L()` 了吗？五种语言都合理（至少确认繁中不是简体直出）。
 4. 改了数据结构？同步 `ScheduleCodec` 与 sqldelight 迁移，并**验证旧备份还能导入**。
 5. 改了手绘 vector？同步 `androidApp/res`。
-6. 提交前跑 §3.3 的全套门禁。
+6. 动过弹层 / 返回手势？确认退场可见性、预测性返回开关、采样源按 §4.11 接入；动过 NexioUI / SoftGlass 源码还要同步发版并升 `libs.versions.toml`。
+7. 提交前跑 §3.3 的全套门禁。
