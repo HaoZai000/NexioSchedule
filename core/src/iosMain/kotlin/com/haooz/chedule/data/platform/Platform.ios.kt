@@ -45,11 +45,11 @@ import platform.CoreGraphics.CGColorSpaceCreateDeviceRGB
 import platform.CoreGraphics.CGColorSpaceRelease
 import platform.CoreGraphics.CGContextDrawImage
 import platform.CoreGraphics.CGContextRelease
+import platform.CoreGraphics.CGImageAlphaInfo
 import platform.CoreGraphics.CGImageGetHeight
 import platform.CoreGraphics.CGImageGetWidth
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.kCGBitmapByteOrder32Big
-import platform.CoreGraphics.kCGImageAlphaPremultipliedLast
 import platform.UIKit.UIImage
 import platform.posix.size_tVar
 
@@ -197,7 +197,7 @@ internal actual fun decodePlatformImage(bytes: ByteArray): PlatformImage? {
             8u,
             (width * 4).toULong(),
             colorSpace,
-            kCGImageAlphaPremultipliedLast or kCGBitmapByteOrder32Big,
+            CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value or kCGBitmapByteOrder32Big,
         )
         if (context == null) {
             false
