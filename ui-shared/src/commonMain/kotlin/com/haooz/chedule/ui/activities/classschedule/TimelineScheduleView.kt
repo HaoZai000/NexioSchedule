@@ -1031,52 +1031,72 @@ internal fun TimelineAxis(
         }
         overlay()
 
-        // 当前时间线：气泡右缘贴主轴，横线从主轴起画
-        val nowAlpha by animateFloatAsState(
-            targetValue = if (showNowLine) 1f else 0f,
-            animationSpec = tween(CardRevealSpec.ENTER_MILLIS, easing = FastOutSlowInEasing),
-            label = "timelineNowLine",
+        // 当前时间线：单独一个组合作用域，分钟 tick 与淡入淡出都不牵动整条时间轴
+        TimelineNowLine(
+            show = showNowLine,
+            nowMinuteState = nowMinuteState,
+            windowStart = layout.windowStart,
+            sectionColumnWidth = sectionColumnWidth,
+            accent = accent,
         )
-        if (nowAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    // 稳态不挂图层：这是一个整天高的 Box，能省则省
-                    .then(
-                        if (nowAlpha < 1f) Modifier.graphicsLayer { alpha = nowAlpha } else Modifier
-                    )
-            ) {
-                // .intValue 只在这个小作用域读，tick 不重组整条时间轴
-                val minute = nowMinuteState.intValue
-                val nowTop = MinuteHeight * ((minute - layout.windowStart).toFloat())
-                val bubbleInset = 2.dp
-                Box(
-                    modifier = Modifier
-                        .offset(x = bubbleInset, y = nowTop - 8.dp)
-                        .width(sectionColumnWidth - bubbleInset)
-                        .height(16.dp)
-                        .clip(ContinuousRoundedRectangle(8.dp))
-                        .background(accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = minuteText(minute),
-                        fontSize = 12.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .offset(x = sectionColumnWidth, y = nowTop - 0.75.dp)
-                        .padding(end = 2.dp)
-                        .fillMaxWidth()
-                        .height(1.5.dp)
-                        .background(accent.copy(alpha = 0.85f))
-                )
-            }
+    }
+}
+
+/** 当前时间线：气泡右缘贴主轴，横线从主轴起画。进度与分钟 tick 只在绘制期/自身小作用域读。 */
+@Composable
+private fun TimelineNowLine(
+    show: Boolean,
+    nowMinuteState: MutableIntState,
+    windowStart: Int,
+    sectionColumnWidth: Dp,
+    accent: Color,
+) {
+    val nowAlphaState = animateFloatAsState(
+        targetValue = if (show) 1f else 0f,
+        animationSpec = tween(CardRevealSpec.ENTER_MILLIS, easing = FastOutSlowInEasing),
+        label = "timelineNowLine",
+    )
+    // 只有起止各翻一次的布尔进组合；透明度在 graphicsLayer 绘制期读。
+    val mounted by remember { derivedStateOf { nowAlphaState.value > 0.01f } }
+    val fading by remember { derivedStateOf { nowAlphaState.value < 1f } }
+    if (!mounted) return
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            // 稳态不挂图层：这是一个整天高的 Box，能省则省
+            .then(
+                if (fading) Modifier.graphicsLayer { alpha = nowAlphaState.value } else Modifier
+            )
+    ) {
+        // .intValue 只在这个小作用域读，tick 不重组整条时间轴
+        val minute = nowMinuteState.intValue
+        val nowTop = MinuteHeight * ((minute - windowStart).toFloat())
+        val bubbleInset = 2.dp
+        Box(
+            modifier = Modifier
+                .offset(x = bubbleInset, y = nowTop - 8.dp)
+                .width(sectionColumnWidth - bubbleInset)
+                .height(16.dp)
+                .clip(ContinuousRoundedRectangle(8.dp))
+                .background(accent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = minuteText(minute),
+                fontSize = 12.sp,
+                color = Color.White,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+            )
         }
+        Box(
+            modifier = Modifier
+                .offset(x = sectionColumnWidth, y = nowTop - 0.75.dp)
+                .padding(end = 2.dp)
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .background(accent.copy(alpha = 0.85f))
+        )
     }
 }
 

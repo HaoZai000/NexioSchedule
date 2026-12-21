@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.haooz.chedule.data.appearance.AppearanceConfig
 import com.haooz.chedule.data.appearance.AppearanceStore
 import com.haooz.chedule.data.appearance.ThemeMode
@@ -111,6 +115,7 @@ import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.window.toShape
+import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
@@ -1043,9 +1048,6 @@ private fun CustomizeToolbar(
     onEffects: () -> Unit,
     onCustomize: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    // 工具栏实测高度（px）：用它将「洞底→屏底」的中点换算为底边距，避免写死尺寸
-    var rowHeightPx by remember { mutableFloatStateOf(0f) }
     AnimatedVisibility(
         visible = visible,
         modifier = modifier.fillMaxWidth(),
@@ -1058,25 +1060,35 @@ private fun CustomizeToolbar(
             animationSpec = tween(250, easing = CustomizePageEasing)
         )
     ) {
-        val progress = scaleProgress(cardScale.value)
-        val cardHeightPx = screenWPx * cardScale.value * snapshotAspect
-        val centerY = screenHPx / 2f +
-            (screenHPx * CARD_OFFSET_Y_RATIO + cutoutOffsetY.value + sheetOffsetY.value) * (1f - progress)
-        val gapToBottom = (screenHPx - (centerY + cardHeightPx / 2f)).coerceAtLeast(0f)
-        val bottomPadding = with(density) {
-            val padding = ((gapToBottom / 2f - rowHeightPx / 2f).toDp() + 8.dp) * (2f / 3f)
-            if (padding < 0.dp) 0.dp else padding
-        }
-        val blurModifier =
-            if (toolBlur.value > 0.01f) Modifier.blur(toolBlur.value.dp) else Modifier
+        // 几何/模糊/透明度全在布局或绘制期读动画值：只有工具栏自己重排或重绘，不进组合。
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // onSizeChanged 必须在 padding 之内，否则量到「内容 + padding」形成自指
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(bottom = bottomPadding)
-                .onSizeChanged { rowHeightPx = it.height.toFloat() }
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                    val progress = scaleProgress(cardScale.value)
+                    val cardHeightPx = screenWPx * cardScale.value * snapshotAspect
+                    val centerY = screenHPx / 2f +
+                        (screenHPx * CARD_OFFSET_Y_RATIO + cutoutOffsetY.value + sheetOffsetY.value) *
+                        (1f - progress)
+                    val gapToBottom = (screenHPx - (centerY + cardHeightPx / 2f)).coerceAtLeast(0f)
+                    val padPx = (
+                        (gapToBottom / 2f - placeable.height / 2f) + 8.dp.toPx()
+                        ) * (2f / 3f)
+                    val totalHeight = (placeable.height + padPx.coerceAtLeast(0f))
+                        .roundToInt()
+                        .coerceIn(constraints.minHeight, constraints.maxHeight)
+                    layout(placeable.width, totalHeight) {
+                        placeable.place(0, 0)
+                    }
+                }
                 .graphicsLayer {
+                    val blurDp = toolBlur.value
+                    renderEffect = if (blurDp > 0.01f && isRenderEffectSupported()) {
+                        val radius = blurDp.dp.toPx()
+                        BlurEffect(null, radius, radius, TileMode.Clamp)
+                    } else null
                     alpha = toolAlpha.value
                     translationY = toolOffsetY.value
                 },
@@ -1088,15 +1100,10 @@ private fun CustomizeToolbar(
                 description = if (hasWallpaper) SchedStr.clearWallpaper() else SchedStr.wallpaper(),
                 color = if (hasWallpaper) Color(0xFFB71C1C) else CapsuleFill,
                 iconSize = 26.dp,
-                blurModifier = blurModifier,
                 onClick = onWallpaper,
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Box(
-                modifier = Modifier
-                    .padding(7.dp)
-                    .then(blurModifier)
-            ) {
+            Box(modifier = Modifier.padding(7.dp)) {
                 VerticalDivider(
                     modifier = Modifier
                         .height(36.dp)
@@ -1111,7 +1118,6 @@ private fun CustomizeToolbar(
                 description = SchedStr.effects(),
                 color = CapsuleFill,
                 iconSize = 28.dp,
-                blurModifier = blurModifier,
                 onClick = onEffects,
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -1120,7 +1126,6 @@ private fun CustomizeToolbar(
                 description = SchedStr.customize(),
                 color = CapsuleFill,
                 iconSize = 24.dp,
-                blurModifier = blurModifier,
                 onClick = onCustomize,
             )
         }
@@ -1133,11 +1138,9 @@ private fun ToolCircleButton(
     description: String,
     color: Color,
     iconSize: Dp,
-    blurModifier: Modifier,
     onClick: () -> Unit,
 ) {
-    // 外层 padding 承载模糊溢出，内层圆裁剪可点击
-    Box(modifier = Modifier.padding(7.dp).then(blurModifier)) {
+    Box(modifier = Modifier.padding(7.dp)) {
         Box(
             modifier = Modifier
                 .size(56.dp)

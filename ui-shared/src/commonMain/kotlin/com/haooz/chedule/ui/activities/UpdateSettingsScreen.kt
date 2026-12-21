@@ -1448,7 +1448,7 @@ private fun HeroCardFace(
         // 有新版本时外圈主色描边缓慢呼吸。
         if (highlighted) {
             val pulse = rememberInfiniteTransition(label = "updateBorderPulse")
-            val borderAlpha by pulse.animateFloat(
+            val borderPulse = pulse.animateFloat(
                 initialValue = 0.12f,
                 targetValue = 0.32f,
                 animationSpec = infiniteRepeatable(
@@ -1460,9 +1460,11 @@ private fun HeroCardFace(
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    // 无限呼吸只在绘制期读：alpha 作用在仅含描边的空盒上，与直接改描边色等价
+                    .graphicsLayer { alpha = borderPulse.value / 0.32f }
                     .border(
                         width = 1.dp,
-                        color = NexioTheme.colorScheme.primary.copy(alpha = borderAlpha),
+                        color = NexioTheme.colorScheme.primary.copy(alpha = 0.32f),
                         shape = shape,
                     )
             )

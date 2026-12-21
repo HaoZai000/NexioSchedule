@@ -66,7 +66,8 @@ internal fun StreamingRevealText(
     if (text.isEmpty()) return
     // 已揭示字数，按全文口径累计；减去 revealBase 才是本窗口内的位置
     val head = remember { Animatable(0f) }
-    val base by rememberUpdatedState(revealBase)
+    val headState = head.asState()
+    val baseState = rememberUpdatedState(revealBase)
     LaunchedEffect(text.length, revealBase) {
         // 一次涌入的内容越过窗口时直接对齐到窗口起点，避免几百毫秒的空白
         if (head.value < revealBase) head.snapTo(revealBase.toFloat())
@@ -78,9 +79,6 @@ internal fun StreamingRevealText(
             .coerceIn(RevealCharMillis, RevealCatchUpMaxMillis)
         head.animateTo(target, tween(millis.toInt(), easing = LinearEasing))
     }
-    // lambda 只建一次，不能捕获 text / revealBase，否则进度会被首帧的值钳死
-    val revealed by remember { derivedStateOf { head.value.toInt() - base } }
-    val headState = head.asState()
     BoxWithConstraints(modifier) {
         val measurer = rememberTextMeasurer(cacheSize = 32)
         val layout = remember(text, style, maxLines, constraints) {
@@ -96,82 +94,68 @@ internal fun StreamingRevealText(
         val lastLine = layout.lineCount.coerceAtLeast(1) - 1
         // visibleEnd = true：忽略被省略号顶掉的区域
         val visibleEnd = layout.getLineEnd(lastLine, visibleEnd = true).coerceIn(0, text.length)
-        // 揭示点不能落在代理对中间，否则 emoji 会被切开
-        val tailEnd = text.codePointStart(minOf(revealed, visibleEnd).coerceAtLeast(0))
-        val sharpEnd = (tailEnd - RevealTailChars).coerceAtLeast(0)
         val density = LocalDensity.current
         val boxWidth = with(density) { layout.size.width.toDp() }
+        // 只在跨行时变的高度：布尔/整数派生不随逐字进度逐帧重组，进度本身留给绘制期读
+        val revealedLine by remember(layout, text, visibleEnd, baseState) {
+            derivedStateOf {
+                val remaining = headState.value.toInt() - baseState.value
+                val tailEnd = text.codePointStart(minOf(remaining, visibleEnd).coerceAtLeast(0))
+                if (tailEnd <= 0) -1 else layout.getLineForOffset(tailEnd - 1)
+            }
+        }
         // 高度只到已揭示的行，框不会抢在文字前面长高
         val boxHeight = with(density) {
-            if (tailEnd <= 0) {
-                0.dp
-            } else {
-                layout.getLineBottom(layout.getLineForOffset(tailEnd - 1)).toDp()
-            }
+            if (revealedLine < 0) 0.dp else layout.getLineBottom(revealedLine).toDp()
         }
         // 单字底稿：位置来自整段排版，这里只缓存字形
         val charLayouts = remember(measurer, style) { HashMap<String, TextLayoutResult>() }
-        // 队尾字的位置与排版有关，先算好；绘制期只算淡入进度
-        val tailChars = remember(layout, text, sharpEnd, tailEnd) {
-            buildList {
-                var index = sharpEnd
-                while (index < tailEnd) {
-                    val end = text.codePointEnd(index)
-                    val piece = text.substring(index, end)
-                    if (piece.isNotBlank()) {
-                        val charLayout = charLayouts.getOrPut(piece) {
-                            measurer.measure(
-                                text = piece,
-                                style = style,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                        // 用基线定位：不受各平台 getBoundingBox 语义与行高影响
-                        add(
-                            TailChar(
-                                layout = charLayout,
-                                at = Offset(
-                                    layout.getHorizontalPosition(index, usePrimaryDirection = true),
-                                    layout.getLineBaseline(layout.getLineForOffset(index)) -
-                                        charLayout.firstBaseline,
-                                ),
-                                index = index,
-                            )
-                        )
-                    }
-                    index = end
-                }
-            }
-        }
 
         Box(modifier = Modifier.width(boxWidth).height(boxHeight)) {
             Canvas(Modifier.requiredSize(boxWidth, boxHeight)) {
+                // 揭示进度整段在绘制期读：逐字淡入只重绘画布，不重组
+                val tail = headState.value
+                val base = baseState.value
+                val remaining = tail.toInt() - base
+                // 揭示点不能落在代理对中间，否则 emoji 会被切开
+                val tailEnd = text.codePointStart(minOf(remaining, visibleEnd).coerceAtLeast(0))
+                val sharpEnd = (tailEnd - RevealTailChars).coerceAtLeast(0)
                 when {
                     // 揭示点已在可视区之外：可见内容都应清晰
                     sharpEnd >= visibleEnd -> drawText(layout)
                     sharpEnd > 0 ->
                         clipPath(revealPath(layout, sharpEnd, text)) { drawText(layout) }
                 }
-                val tail = headState.value
-                for (char in tailChars) {
-                    // char.index 是窗口内下标，淡入进度用全文口径
-                    val alpha = revealProgress(tail, char.index + revealBase)
-                    if (alpha > 0.01f) {
-                        drawText(char.layout, topLeft = char.at, alpha = alpha)
+                var index = sharpEnd
+                while (index < tailEnd) {
+                    val end = text.codePointEnd(index)
+                    val piece = text.substring(index, end)
+                    if (piece.isNotBlank()) {
+                        val alpha = revealProgress(tail, index + base)
+                        if (alpha > 0.01f) {
+                            val charLayout = charLayouts.getOrPut(piece) {
+                                measurer.measure(
+                                    text = piece,
+                                    style = style,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            // 用基线定位：不受各平台 getBoundingBox 语义与行高影响
+                            val at = Offset(
+                                layout.getHorizontalPosition(index, usePrimaryDirection = true),
+                                layout.getLineBaseline(layout.getLineForOffset(index)) -
+                                    charLayout.firstBaseline,
+                            )
+                            drawText(charLayout, topLeft = at, alpha = alpha)
+                        }
                     }
+                    index = end
                 }
             }
         }
     }
 }
-
-/** 队尾一个正在浮现的字：字形与它在整段排版中的落位。 */
-private class TailChar(
-    val layout: TextLayoutResult,
-    val at: Offset,
-    val index: Int,
-)
 
 /** 一个字的揭示进度 0..1。 */
 private fun revealProgress(head: Float, index: Int): Float =

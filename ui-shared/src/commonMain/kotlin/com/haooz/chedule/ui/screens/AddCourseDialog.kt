@@ -1998,7 +1998,7 @@ private fun RowScope.ColorSwatch(
 ) {
     val isSelected = color == selectedColor()
     val primaryColor = NexioTheme.colorScheme.primary
-    val borderAlpha by animateFloatAsState(
+    val borderAlpha = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
         animationSpec = tween(durationMillis = 200),
         label = "borderAlpha"
@@ -2016,8 +2016,8 @@ private fun RowScope.ColorSwatch(
             modifier = Modifier
                 .fillMaxSize()
                 .continuousBorder(
-                    width = 2.dp,
-                    color = primaryColor.copy(alpha = borderAlpha),
+                    width = { if (borderAlpha.value > 0.001f) 2.dp else 0.dp },
+                    color = { primaryColor.copy(alpha = borderAlpha.value) },
                     cornerRadius = 12.dp
                 )
                 .padding(4.dp)
@@ -2039,7 +2039,7 @@ private fun RowScope.CustomColorSwatch(
     val isCustomColor = current !in allColors
     val hintColor = NexioTheme.colorScheme.onSurfaceVariantSummary
     val primaryColor = NexioTheme.colorScheme.primary
-    val customBorderAlpha by animateFloatAsState(
+    val customBorderAlpha = animateFloatAsState(
         targetValue = if (isCustomColor) 1f else 0f,
         animationSpec = tween(durationMillis = 200),
         label = "customBorderAlpha"
@@ -2057,8 +2057,8 @@ private fun RowScope.CustomColorSwatch(
             modifier = Modifier
                 .fillMaxSize()
                 .continuousBorder(
-                    width = 2.dp,
-                    color = primaryColor.copy(alpha = customBorderAlpha),
+                    width = { if (customBorderAlpha.value > 0.001f) 2.dp else 0.dp },
+                    color = { primaryColor.copy(alpha = customBorderAlpha.value) },
                     cornerRadius = 12.dp
                 )
                 .padding(4.dp)

@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -489,7 +490,8 @@ fun WebViewScreen(
             // 顶栏区域：宿主采到的上屏色铺满 contentTopPadding。
             // 顶栏色用 animateColorAsState 连续过渡：宿主采样已节流到 8Hz，直接 background(target) 会跳变并频繁重组顶栏。
             topColor?.let { color ->
-                val animatedColor by animateColorAsState(
+                // 颜色动画在绘制期读，顶栏色过渡时不重组
+                val animatedColor = animateColorAsState(
                     targetValue = color,
                     animationSpec = tween(durationMillis = 300),
                     label = "webTopMirrorColor"
@@ -498,7 +500,7 @@ fun WebViewScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(contentTopPadding)
-                        .background(animatedColor)
+                        .drawBehind { drawRect(animatedColor.value) }
                 )
             }
             Box(

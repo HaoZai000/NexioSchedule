@@ -1647,11 +1647,11 @@ fun SwitchScheduleScreen(
         // 预览层：标准路由式转场（底层压暗 + 栈顶右侧滑入）
         val target = previewTarget
         if (target != null) {
-            val p = previewProgress.value
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
+                        val p = previewProgress.value
                         if (p > 0f) drawRect(Color.Black.copy(alpha = NAV_BG_DIM * p))
                     },
             )
@@ -1661,13 +1661,17 @@ fun SwitchScheduleScreen(
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
                         layout(placeable.width, placeable.height) {
+                            val p = previewProgress.value
                             placeable.place(
                                 ((1f - p) * placeable.width).roundToInt(),
                                 0,
                             )
                         }
                     }
-                    .clipDuringTransition(previewClipShape) { p > 0f && p < 1f },
+                    .clipDuringTransition(previewClipShape) {
+                        val p = previewProgress.value
+                        p > 0f && p < 1f
+                    },
             ) {
                 SemesterSchedulePreviewScreen(
                     scheduleName = target.name,
@@ -2030,8 +2034,8 @@ private fun RowScope.BottomBarItem(
         animationSpec = tween(150),
         label = "pressScale"
     )
-    val pressColor = if (isAppDarkTheme()) ComposeColor.White.copy(alpha = 0.1f * pressAlpha)
-    else ComposeColor.Black.copy(alpha = 0.06f * pressAlpha)
+    val pressTint = if (isAppDarkTheme()) ComposeColor.White else ComposeColor.Black
+    val pressTintAlpha = if (isAppDarkTheme()) 0.1f else 0.06f
     Column(
         modifier = Modifier
             // 条目自己不挂手势（见 BottomBarDragSelectState）：点按与滑选统一由胶囊上的
@@ -2071,7 +2075,7 @@ private fun RowScope.BottomBarItem(
                     })
                     drawPath(
                         path = path,
-                        color = pressColor
+                        color = pressTint.copy(alpha = pressTintAlpha * pressAlpha)
                     )
                 }
                 drawContent()

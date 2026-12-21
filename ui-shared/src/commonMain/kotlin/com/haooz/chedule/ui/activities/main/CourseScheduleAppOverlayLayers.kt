@@ -22,6 +22,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1463,6 +1464,9 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     )
                 }
                 // 普通退出：复刻 OOBE 收尾 —— 缩到 0.8、叠 8dp 模糊、SinOut 淡出
+                val exitClipNeeded by remember(settingsExitScaleProgress, exitClipShape) {
+                    derivedStateOf { settingsExitScaleProgress.value > 0f }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1481,7 +1485,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             scaleY = shrink
                         }
                         .then(
-                            if (settingsExitScaleProgress.value > 0f && exitClipShape != null) {
+                            if (exitClipNeeded && exitClipShape != null) {
                                 Modifier.clip(exitClipShape)
                             } else {
                                 Modifier

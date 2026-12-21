@@ -30,6 +30,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -2596,8 +2597,11 @@ fun CourseManageRoute(
             },
         )
 
-        // Shortcut 菜单遮罩 + 卡片快照
-        if (showShortcutMenu || shortcutMenuBlurRadius.value > 0.01f) {
+        // Shortcut 菜单遮罩 + 卡片快照：收起动画期间保持挂载，布尔派生只在起止翻转，不逐帧重组
+        val shortcutOverlayPresent by remember(shortcutMenuBlurRadius) {
+            derivedStateOf { showShortcutMenu || shortcutMenuBlurRadius.value > 0.01f }
+        }
+        if (shortcutOverlayPresent) {
             val snapshot = shortcutMenuSnapshot
             val cardLeftPx = shortcutMenuPosition.x
             val cardTopPx = shortcutMenuPosition.y

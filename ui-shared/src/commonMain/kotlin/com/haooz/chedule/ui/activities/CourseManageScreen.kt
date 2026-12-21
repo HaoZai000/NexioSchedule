@@ -473,7 +473,7 @@ fun CourseManageScreen(
                                 val color = allColors[colorIndex]
                                 val isSelected = color == newCourseColor
                                 val primaryColor = NexioTheme.colorScheme.primary
-                                val borderAlpha by animateFloatAsState(
+                                val borderAlpha = animateFloatAsState(
                                     targetValue = if (isSelected) 1f else 0f,
                                     animationSpec = tween(durationMillis = 200),
                                     label = "borderAlpha"
@@ -492,8 +492,8 @@ fun CourseManageScreen(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .continuousBorder(
-                                                width = 2.dp,
-                                                color = primaryColor.copy(alpha = borderAlpha),
+                                                width = { if (borderAlpha.value > 0.001f) 2.dp else 0.dp },
+                                                color = { primaryColor.copy(alpha = borderAlpha.value) },
                                                 cornerRadius = 12.dp
                                             )
                                             .padding(4.dp)
@@ -506,7 +506,7 @@ fun CourseManageScreen(
                                 val isCustomColor = newCourseColor !in allColors
                                 val hintColor = NexioTheme.colorScheme.onSurfaceVariantSummary
                                 val primaryColor = NexioTheme.colorScheme.primary
-                                val customBorderAlpha by animateFloatAsState(
+                                val customBorderAlpha = animateFloatAsState(
                                     targetValue = if (isCustomColor) 1f else 0f,
                                     animationSpec = tween(durationMillis = 200),
                                     label = "customBorderAlpha"
@@ -528,8 +528,8 @@ fun CourseManageScreen(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .continuousBorder(
-                                                width = 2.dp,
-                                                color = primaryColor.copy(alpha = customBorderAlpha),
+                                                width = { if (customBorderAlpha.value > 0.001f) 2.dp else 0.dp },
+                                                color = { primaryColor.copy(alpha = customBorderAlpha.value) },
                                                 cornerRadius = 12.dp
                                             )
                                             .padding(4.dp)

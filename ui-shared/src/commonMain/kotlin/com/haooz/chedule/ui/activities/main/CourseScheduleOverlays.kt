@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -34,9 +35,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.i18n.ChromeStr
@@ -48,6 +52,7 @@ import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import com.haooz.nexioui.progressindicator.InfiniteProgressIndicator
 import com.haooz.nexioui.theme.NexioTheme
 
@@ -135,56 +140,67 @@ internal fun SwitchMorphOverlay(
     val screenWidth = windowInfo.containerSize.width.toFloat()
     val screenHeight = windowInfo.containerSize.height.toFloat()
     val density = LocalDensity.current
-    val p = progress.value
-
+    // 进度只在绘制/布局期读：整段形变不重组，只失效浮层自己的图层与放置。
     // The source layer stays owned by the main composition throughout the morph.
     val cardImage = remember(cardSnapshot) { cardSnapshot }
     // 本次形变有没有可用的卡片内容：进入看位图，退出看实时图层。
     val hasCard = if (entering) cardBitmap != null else cardImage != null
-
-    val cLeft: Float
-    val cTop: Float
-    val cWidth: Float
-    val cHeight: Float
-    if (cardBounds != null) {
-        cLeft = cardBounds.left + (0f - cardBounds.left) * p
-        cTop = cardBounds.top + (0f - cardBounds.top) * p
-        cWidth = cardBounds.width + (screenWidth - cardBounds.width) * p
-        cHeight = cardBounds.height + (screenHeight - cardBounds.height) * p
-    } else {
-        cLeft = 0f; cTop = 0f; cWidth = screenWidth; cHeight = screenHeight
-    }
+    val bounds = cardBounds
     val startRadius = with(density) { 20.dp.toPx() }
-    val cShape = screenCornerRadius.interpolateFrom(startRadius, p).toShape(density)
+    val dimColor = if (isDark) Color(0xFF2C2C2C) else Color.Black
+    val dimMax = if (isDark) 0.5f else 0.4f
+    val containerColor = NexioTheme.colorScheme.background
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                if (isDark) Color(0xFF2C2C2C).copy(alpha = (p * 0.5f).coerceIn(0f, 0.5f))
-                else Color.Black.copy(alpha = (p * 0.4f).coerceIn(0f, 0.4f))
-            )
+            .drawBehind {
+                val p = progress.value
+                drawRect(dimColor.copy(alpha = (p * dimMax).coerceIn(0f, dimMax)))
+            }
     )
     Box(
         modifier = Modifier
-            .offset(
-                x = with(density) { cLeft.toDp() },
-                y = with(density) { cTop.toDp() }
-            )
-            .size(
-                width = with(density) { cWidth.toDp() },
-                height = with(density) { cHeight.toDp() }
-            )
-            .clip(cShape)
+            .offset {
+                val p = progress.value
+                if (bounds == null) {
+                    IntOffset.Zero
+                } else {
+                    IntOffset(
+                        (bounds.left + (0f - bounds.left) * p).roundToInt(),
+                        (bounds.top + (0f - bounds.top) * p).roundToInt(),
+                    )
+                }
+            }
+            .layout { measurable, constraints ->
+                val p = progress.value
+                val w = if (bounds == null) {
+                    screenWidth.roundToInt()
+                } else {
+                    (bounds.width + (screenWidth - bounds.width) * p).roundToInt()
+                        .coerceAtLeast(0)
+                }
+                val h = if (bounds == null) {
+                    screenHeight.roundToInt()
+                } else {
+                    (bounds.height + (screenHeight - bounds.height) * p).roundToInt()
+                        .coerceAtLeast(0)
+                }
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(w, h) { placeable.place(0, 0) }
+            }
             .graphicsLayer {
+                val p = progress.value
                 // 进入方向：有可交叉的卡片时容器整段全实
                 alpha = if (entering) {
                     if (!hasCard) (p / 0.2f).coerceIn(0f, 1f) else 1f
                 } else {
                     1f
                 }
+                shape = screenCornerRadius.interpolateFrom(startRadius, p).toShape(this)
+                clip = true
             }
-            .background(NexioTheme.colorScheme.background)
+            .drawBehind { drawRect(containerColor) }
     ) {
         if (cardBitmap != null) {
             // 进入方向：画退出那一帧固化下来的卡片位图。
@@ -197,6 +213,7 @@ internal fun SwitchMorphOverlay(
                     .clip(ContinuousRoundedRectangle(20.dp))
                     .graphicsLayer {
                         // 关键：必须在主界面快照开始化之前（p=0.8）就铺满
+                        val p = progress.value
                         alpha = ((1f - p) / 0.2f).coerceIn(0f, 1f)
                     },
                 contentScale = ContentScale.None,
@@ -209,6 +226,7 @@ internal fun SwitchMorphOverlay(
                     .align(Alignment.TopStart)
                     .clip(ContinuousRoundedRectangle(20.dp))
                     .graphicsLayer {
+                        val p = progress.value
                         alpha = if (entering) {
                             ((1f - p) / 0.2f).coerceIn(0f, 1f)
                         } else {
@@ -222,6 +240,7 @@ internal fun SwitchMorphOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    val p = progress.value
                     alpha = when {
                         !entering -> ((p - 0.2f) / 0.7f).coerceIn(0f, 1f)
                         // 没有可交叉的卡片（本次会话第一次进入、还没退出过）：
