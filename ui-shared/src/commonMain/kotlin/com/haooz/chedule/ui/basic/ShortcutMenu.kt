@@ -135,6 +135,7 @@ fun ShortcutMenu(
     }
     val scale = remember { Animatable(0f) }
     val alpha = remember { Animatable(0f) }
+    var mounted by remember { mutableStateOf(show) }
     val hapticFeedback = LocalHapticFeedback.current
     // 跟手滑选：横排按 X 轴命中，与下拉菜单共用同一套状态 / 遮罩 / 手势
     // （DropdownPanelDragSelect：按下命中 → 逐帧改命中 → 松手执行）
@@ -170,6 +171,7 @@ fun ShortcutMenu(
     } else 0f
     LaunchedEffect(show) {
         if (show) {
+            mounted = true
             launch {
                 scale.animateTo(1f, tween(420, easing = MenuEnterEasing))
             }
@@ -180,12 +182,11 @@ fun ShortcutMenu(
             launch {
                 scale.animateTo(0.24f, tween(240, easing = MenuExitEasing))
             }
-            launch {
-                alpha.animateTo(0f, tween(120))
-            }
+            alpha.animateTo(0f, tween(120))
+            mounted = false
         }
     }
-    if (alpha.value <= 0f && !show) return
+    if (!mounted && !show) return
     val itemWidth = 58.dp
     val itemHeight = 45.dp
     val contentPadding = 6.dp

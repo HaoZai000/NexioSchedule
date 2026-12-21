@@ -690,8 +690,8 @@ fun UpdateSettingsScreen(
             // 底部悬浮按钮：在列表之外，不参与内容层模糊。
             UpdateActionButton(
                 stage = actionStage,
-                mix = actionMix.value,
-                cover = actionCover.value,
+                mix = { actionMix.value },
+                cover = { actionCover.value },
                 backdrop = if (actionGlassOn) actionBackdrop else null,
                 fading = actionStage == UpdateActionStage.Downloading && !downloadFadeDone,
                 modifier = Modifier
@@ -737,8 +737,8 @@ private const val UpdateActionTrackAlpha = 0.94f
 @Composable
 private fun UpdateActionButton(
     stage: UpdateActionStage,
-    mix: Float,
-    cover: Float,
+    mix: () -> Float,
+    cover: () -> Float,
     backdrop: GlassBackdrop?,
     modifier: Modifier = Modifier,
     /** 正在褪色：文案仍是「立即更新」，等填充归零才开始报百分比。 */
@@ -748,6 +748,10 @@ private fun UpdateActionButton(
     val shape = remember { ContinuousCapsule() }
     val isDark = isAppDarkTheme()
     val blue = NexioTheme.colorScheme.primary
+    // 百分比只在整数位变化时重组文案；进度曲线本身不进组合
+    val percent = remember {
+        derivedStateOf { (cover().coerceIn(0f, 1f) * 100f).roundToInt() }
+    }
     val label = when (stage) {
         UpdateActionStage.Check -> AboutStr.checkForUpdates()
         UpdateActionStage.Checking -> AboutStr.heroChecking()
@@ -755,7 +759,7 @@ private fun UpdateActionButton(
         UpdateActionStage.Downloading -> if (fading) {
             AboutStr.updateNow()
         } else {
-            AboutStr.downloadingPercent((cover * 100f).roundToInt())
+            AboutStr.downloadingPercent(percent.value)
         }
         UpdateActionStage.Install -> AboutStr.installNow()
     }
@@ -777,15 +781,14 @@ private fun UpdateActionButton(
     // 深浅色各配一套：浅色是「开始使用」的白，深色不能还压白玻璃（会糊成脏灰），走深面 + 白字。
     val idleFill = if (isDark) Color(0xFF2E2E32) else Color.White
     // 蓝色走玻璃填充色：整块渐变时颜色本身经过玻璃着色，边上那圈材质光不会丢。
-    val fillColor = lerp(idleFill, blue, mix.coerceIn(0f, 1f))
     val glassStyle = AppMaterialSettings.chromeGlassStyle(
         base = ScheduleSoftGlassStyle,
         isDark = isDark,
-        fill = CustomizeFill(fillColor),
+        fill = CustomizeFill(idleFill),
         tone = BrightTone,
     )
-    // drawBackdrop 按引用比较 lambda，每帧新建会重录采样层，这里按依赖记忆。
-    val glassEffects: GlassEffectScope.() -> Unit = remember(effectsOn, glassBlurDp, glassStyle) {
+    // drawBackdrop 按引用比较 lambda，每帧新建会重录采样层；蓝色浓度 mix 在绘制期插值进 style。
+    val glassEffects: GlassEffectScope.() -> Unit = remember(effectsOn, glassBlurDp, glassStyle, blue, idleFill) {
         {
             if (effectsOn) {
                 blur(glassBlurDp.dp.toPx())
@@ -794,7 +797,16 @@ private fun UpdateActionButton(
                     shaderString = SOFT_GLASS_LIVE_SHADER,
                     uniformShaderName = "content",
                 ) {
-                    applySoftGlass(style = glassStyle, width = size.width, height = size.height)
+                    val m = mix().coerceIn(0f, 1f)
+                    applySoftGlass(
+                        style = if (m <= 0f) {
+                            glassStyle
+                        } else {
+                            glassStyle.copy(fill = CustomizeFill(lerp(idleFill, blue, m)))
+                        },
+                        width = size.width,
+                        height = size.height,
+                    )
                 }
             }
         }
@@ -802,12 +814,14 @@ private fun UpdateActionButton(
     // 只有「还没被蓝色填到的那一段」画在玻璃之上，是灰白；蓝色部分是玻璃本色，不额外盖东西。
     // 没填到的那段比页面底色压暗一档：蓝条压上去才有厚度，不至于跟白底糊在一起。
     val trackColor = if (isDark) Color(0xFF34343A) else Color(0xFFE0E3E8)
-    val surface: DrawScope.() -> Unit = remember(effectsOn, fillColor, trackColor, cover) {
+    val surface: DrawScope.() -> Unit = remember(effectsOn, trackColor, blue, idleFill) {
         {
+            val m = mix().coerceIn(0f, 1f)
+            val c = cover().coerceIn(0f, 1f)
             // 无材质档没有 shader 底色，这里补一层，否则会透出背景。
-            if (!effectsOn) drawRect(fillColor)
-            if (cover < 0.999f) {
-                clipRect(left = size.width * cover.coerceIn(0f, 1f)) {
+            if (!effectsOn) drawRect(lerp(idleFill, blue, m))
+            if (c < 0.999f) {
+                clipRect(left = size.width * c) {
                     drawRect(trackColor, alpha = UpdateActionTrackAlpha)
                 }
             }
@@ -884,8 +898,10 @@ private fun UpdateActionButton(
                             y = (size.height - textLayout.size.height) / 2f,
                         )
                         drawText(textLayout, color = if (isDark) Color.White else Color(0xFF000000), topLeft = topLeft)
-                        clipRect(right = size.width * cover) {
-                            drawText(textLayout, color = Color.White.copy(alpha = mix), topLeft = topLeft)
+                        val c = cover().coerceIn(0f, 1f)
+                        val m = mix().coerceIn(0f, 1f)
+                        clipRect(right = size.width * c) {
+                            drawText(textLayout, color = Color.White.copy(alpha = m), topLeft = topLeft)
                         }
                     },
             )

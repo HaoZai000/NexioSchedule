@@ -754,7 +754,7 @@ fun SwitchScheduleScreen(
                     label = "BottomEditBar"
                 ) {
                     val checkedCount = selectedSchedules.size + selectedFolders.size
-                    val appear by transition.animateFloat(
+                    val appear = transition.animateFloat(
                         transitionSpec = {
                             if (targetState == EnterExitState.Visible) {
                                 tween(durationMillis = 320, easing = FastOutSlowInEasing)
@@ -843,9 +843,10 @@ fun SwitchScheduleScreen(
                             }
                             .glassTransform {
                                 transformOrigin = TransformOrigin(0.5f, 1f)
-                                scaleX = 0.6f + 0.4f * appear
-                                scaleY = 0.6f + 0.4f * appear
-                                alpha = appear
+                                val p = appear.value
+                                scaleX = 0.6f + 0.4f * p
+                                scaleY = 0.6f + 0.4f * p
+                                alpha = p
                                 clip = false
                             }
                             // 底部间距与首页底栏 / 教务导入胶囊同一套算法

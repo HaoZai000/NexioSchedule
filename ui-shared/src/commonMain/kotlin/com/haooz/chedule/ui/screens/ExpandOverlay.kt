@@ -56,8 +56,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -66,12 +64,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -145,6 +145,7 @@ import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.melt.glassTransform
+import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.Continuity
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.toPath
@@ -1974,22 +1975,22 @@ private fun ExpandActionButton(
     iconTint: Color,
     modifier: Modifier = Modifier,
 ) {
-    // 无并排段时不显示返回
-    val backProgress = if (hasOverlapPage) motion.page.value.coerceIn(0f, 1f) else 0f
-    val radius = AddButtonSize + ActionButtonGap
     val backAppear = remember(hasOverlapPage) {
         Animatable(if (backExpanded) 1f else 0f)
     }
+    // 返回钮是否还挂着：收合动画跑完才卸载，避免组合期读 backAppear 导致每帧重组
+    var backMounted by remember { mutableStateOf(backExpanded) }
     LaunchedEffect(backExpanded) {
         if (backExpanded) {
+            backMounted = true
             // 并排 → 列表首帧在拍快照，水滴动画晚一帧起步避免同帧卡顿
             withFrameNanos { }
             backAppear.animateTo(1f, BackDropExpandSpec)
         } else {
             backAppear.animateTo(0f, BackDropCollapseSpec)
+            backMounted = false
         }
     }
-    val backValue = backAppear.value
     val backSampleBackdrop = remember(backdrop, backAppear) {
         ScaleCompensatedBackdrop(backdrop) { backAppear.value }
     }
@@ -1997,8 +1998,11 @@ private fun ExpandActionButton(
         modifier = modifier
             .width(AddButtonSize * 2 + ActionButtonGap)
             .height(AddButtonSize)
-            // 单按钮时左移保持居中
-            .offset(x = -(radius / 2) * (1f - backProgress)),
+            // 单按钮时左移保持居中（布局期读 motion.page，不引起组合）
+            .offset {
+                val p = if (hasOverlapPage) motion.page.value.coerceIn(0f, 1f) else 0f
+                IntOffset((-(AddButtonSize + ActionButtonGap).toPx() / 2f * (1f - p)).roundToInt(), 0)
+            },
         contentAlignment = Alignment.Center,
     ) {
         IconButton(
@@ -2024,7 +2028,7 @@ private fun ExpandActionButton(
                 alpha = { ((it - 0.38f) / 0.24f).coerceIn(0f, 1f) },
             )
         }
-        if (hasOverlapPage && (backExpanded || backValue > 0.001f)) {
+        if (hasOverlapPage && backMounted) {
             IconButton(
                 onClick = onBack,
                 backdrop = backSampleBackdrop,
@@ -2034,8 +2038,8 @@ private fun ExpandActionButton(
                     .align(Alignment.CenterStart)
                     .glassTransform {
                         // 照抄「返回今日」水滴：seed 缩放 + 14dp 偏移 + 快速淡入，
-                        // 横向镜像（起点朝主按钮一侧、枢轴在主按钮方向）
-                        val progress = backValue.coerceIn(0f, 1.1f)
+                        // 横向镜像（起点朝主按钮一侧、枢轴在主按钮方向）；绘制期读动画量
+                        val progress = backAppear.value.coerceIn(0f, 1.1f)
                         val scale = BackDropSeedScale + (1f - BackDropSeedScale) * progress
                         transformOrigin = TransformOrigin(1.5f, 0.5f)
                         scaleX = scale
@@ -2045,10 +2049,6 @@ private fun ExpandActionButton(
                         clip = false
                     },
             ) {
-                val out = backValue.coerceIn(0f, 1f)
-                val revealT = ((out - 0.5f) / 0.4f).coerceIn(0f, 1f)
-                val iconReveal = revealT * revealT * (3f - 2f * revealT)
-                val iconBlur = BackDropIconMaxBlur * (1f - out)
                 Icon(
                     imageVector = NexioIcons.ChevronBackward,
                     contentDescription = null,
@@ -2056,14 +2056,16 @@ private fun ExpandActionButton(
                     modifier = Modifier
                         .size(AddButtonIconSize)
                         .offset(x = (-2).dp)
-                        .graphicsLayer { alpha = iconReveal }
-                        .then(
-                            if (iconBlur > 0.05.dp) {
-                                Modifier.blur(iconBlur, BlurredEdgeTreatment.Unbounded)
-                            } else {
-                                Modifier
-                            }
-                        ),
+                        .graphicsLayer {
+                            val out = backAppear.value.coerceIn(0f, 1f)
+                            val revealT = ((out - 0.5f) / 0.4f).coerceIn(0f, 1f)
+                            alpha = revealT * revealT * (3f - 2f * revealT)
+                            val blurDp = BackDropIconMaxBlur * (1f - out)
+                            renderEffect = if (blurDp > 0.05.dp && isRenderEffectSupported()) {
+                                val px = blurDp.toPx()
+                                BlurEffect(null, px, px, TileMode.Clamp)
+                            } else null
+                        },
                 )
             }
         }
