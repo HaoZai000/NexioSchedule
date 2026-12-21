@@ -573,7 +573,6 @@ fun TimeConfigEditScreen(
                     morph, cardSnapshot,
                     background = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.background,
                     sourceShape = ContinuousRoundedRectangle(cardStartCornerRadius.dp),
-                    sourceBackground = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.surfaceContainer,
                 )
         ) {
             Box(

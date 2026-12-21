@@ -407,7 +407,6 @@ private fun MorphingPanel(
             }
             .morphSnapshotBackground(
                 morph, host.entrySnapshot, panelColor, ContinuousRoundedRectangle(ENTRY_CORNER_DP.dp),
-                sourceBackground = NexioTheme.colorScheme.surfaceContainer,
             )
             // 与 bottomsheet 同一道高光描边：圆角逐帧跟随形变，底部略提亮。
             .sheetRimHighlight(

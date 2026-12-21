@@ -165,9 +165,8 @@ private fun CampusSessionOverlay(
                 }.morphClip(transition).morphSnapshotBackground(
                     transition,
                     data.source.card,
-                    Color.Transparent,
+                    NexioTheme.colorScheme.surface,
                     ContinuousRoundedRectangle(CampusEntryRadius),
-                    sourceBackground = rememberCampusColors().colorScheme.surfaceContainer,
                 ),
             ) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.state.value.contentAlpha }) {
