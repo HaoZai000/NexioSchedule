@@ -98,10 +98,18 @@ internal class CampusPullState : NestedScrollConnection {
     private var tracking = false
 
     fun begin(heightPx: Float, thresholdPx: Float) {
-        if (phase != CampusPhase.Home || heightPx <= 0f || thresholdPx <= 0f) return
+        if (phase != CampusPhase.Home || tracking || heightPx <= 0f || thresholdPx <= 0f) return
         viewport = heightPx
         threshold = minOf(thresholdPx, heightPx * 0.42f)
+        distance = 0f
+        armed = false
+        fraction = 0f
         tracking = true
+    }
+
+    fun cancel() {
+        if (!tracking) return
+        finish(released = false)
     }
 
     private fun drag(delta: Float) {
@@ -135,7 +143,11 @@ internal class CampusPullState : NestedScrollConnection {
 
     fun finish(released: Boolean) {
         tracking = false
-        if (phase != CampusPhase.Pulling) return
+        if (phase != CampusPhase.Pulling) {
+            distance = 0f
+            armed = false
+            return
+        }
         phase = if (released && armed) CampusPhase.Entering else CampusPhase.Rebounding
         distance = 0f
         armed = false
@@ -210,8 +222,10 @@ internal fun Modifier.campusPull(state: CourseScheduleAppState, page: Int): Modi
             var released = false
             try {
                 while (true) {
-                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
-                    if (change.id != down.id || change.isConsumed || !state.canPullCampus(page)) break
+                    // 多指按下时其他手指也会出现在 changes 里，只跟踪起始手指，避免误取消有效下拉。
+                    val change = awaitPointerEvent(PointerEventPass.Initial)
+                        .changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.isConsumed || !state.canPullCampus(page)) break
                     if (!change.pressed) {
                         released = change.changedToUp()
                         break
@@ -225,7 +239,7 @@ internal fun Modifier.campusPull(state: CourseScheduleAppState, page: Int): Modi
                     }
                 }
             } finally {
-                if (vertical) pull.finish(released)
+                if (vertical) pull.finish(released) else pull.cancel()
             }
         }
     }

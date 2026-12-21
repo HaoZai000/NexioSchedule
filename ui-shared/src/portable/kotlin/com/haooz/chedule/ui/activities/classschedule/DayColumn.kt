@@ -8,11 +8,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -96,6 +98,7 @@ import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.addContinuousRoundRect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -1314,35 +1317,50 @@ internal fun PendingAddCard(
     val latestOnResizeEnd by rememberUpdatedState(onResizeEnd)
     val latestOnResizeCancel by rememberUpdatedState(onResizeCancel)
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier.pointerInput(resizable) {
             if (!resizable) return@pointerInput
-            var totalDy = 0f
-            detectDragGestures(
-                onDragStart = {
-                    totalDy = 0f
-                    latestOnResizeStart()
-                },
-                onDrag = { change, dragAmount ->
-                    change.consume()
-                    totalDy += dragAmount.y
-                    latestOnResizeDrag(totalDy)
-                },
-                onDragEnd = { latestOnResizeEnd() },
-                onDragCancel = { latestOnResizeCancel() },
-            )
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val touchSlop = viewConfiguration.touchSlop
+                var totalDy = 0f
+                var dragStarted = false
+                var released = false
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial)
+                            .changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            released = change.changedToUp()
+                            break
+                        }
+                        val delta = change.position - change.previousPosition
+                        if (!dragStarted) {
+                            totalDy += delta.y
+                            val motion = change.position - down.position
+                            if (abs(motion.x) > abs(motion.y) && abs(motion.x) >= touchSlop) break
+                            if (abs(totalDy) >= touchSlop) {
+                                dragStarted = true
+                                totalDy -= if (totalDy > 0f) touchSlop else -touchSlop
+                                change.consume()
+                                latestOnResizeStart()
+                                latestOnResizeDrag(totalDy)
+                            }
+                        } else {
+                            change.consume()
+                            totalDy += delta.y
+                            latestOnResizeDrag(totalDy)
+                        }
+                    }
+                } finally {
+                    if (dragStarted) {
+                        if (released) latestOnResizeEnd() else latestOnResizeCancel()
+                    }
+                }
+            }
         },
         contentAlignment = Alignment.Center,
     ) {
-        // 卡片被拖短时同步缩小加号，给上下横线留出空间
-        val cardHeightDp = maxHeight
-        val boundedHeight = cardHeightDp.value.isFinite()
-        val iconSize = if (boundedHeight) {
-            (cardHeightDp - 14.dp).coerceIn(8.dp, 22.dp)
-        } else {
-            22.dp
-        }
-
         if (softGlassSurface != null) {
             val backdropShape = remember(cardCornerRadius) {
                 ContinuousRoundedRectangle(cardCornerRadius.dp)
@@ -1380,7 +1398,7 @@ internal fun PendingAddCard(
                     ),
                     onClick = onClick,
                 ) {
-                    PendingAddCardBody(iconSize, contentColor)
+                    PendingAddCardBody(contentColor)
                 }
             }
         } else {
@@ -1398,7 +1416,7 @@ internal fun PendingAddCard(
                 ),
                 onClick = onClick,
             ) {
-                PendingAddCardBody(iconSize, contentColor)
+                PendingAddCardBody(contentColor)
             }
         }
     }
@@ -1406,9 +1424,9 @@ internal fun PendingAddCard(
 
 /** 加号图标 + 上下示意横线：画在 Card 内容里，按压缩放时与卡片同层一起缩放、一起被轮廓裁剪。 */
 @Composable
-private fun PendingAddCardBody(iconSize: Dp, contentColor: Color) {
+private fun PendingAddCardBody(contentColor: Color) {
     Box(modifier = Modifier.fillMaxSize()) {
-        AddIcon(iconSize)
+        AddIcon()
         PendingAddLine(
             edge = PendingAddEdge.Top,
             lineColor = contentColor,
