@@ -5,7 +5,7 @@ interface UpdateController {
     /** 当前安装的版本号；取不到时为 `"未知"`。 */
     val currentVersion: String
 
-    /** 检查更新。失败或无新版本时返回 `(false, null)`，不抛异常。 */
+    /** 检查更新。无新版本时返回 `(false, null)`；网络/HTTP/解析等失败时抛异常，由调用方区分「没查成」与「确实无新版本」。 */
     fun checkForUpdate(source: String, channel: String): Pair<Boolean, UpdateRelease?>
 
     /** 把一次检查到的 release 落到 `update_settings` 缓存（弹窗与设置页共用同一份）。 */

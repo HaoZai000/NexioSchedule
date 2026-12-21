@@ -131,7 +131,7 @@ dependencies {
 
     implementation(libs.gson)
 
-    // 内置 baseline profile，降低首开 JIT 抖动
+    // 内置 baseline profile（规则见 src/main/baseline-prof.txt），降低首开 JIT 抖动
     implementation(libs.androidx.profileinstaller)
 
     implementation(libs.shizuku.api)

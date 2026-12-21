@@ -71,7 +71,6 @@ import com.haooz.softglass.glass.BarFill
 import com.haooz.softglass.glass.BrightLargeTone
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.applySoftGlassLive
-import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.G2CapsuleField
 import com.haooz.softglass.shape.G2CapsuleGeometry
@@ -290,7 +289,7 @@ fun LiquidGlassBottomBar(
         ProvideGlassPressLight(interactiveHighlight) {
             Row(
                 Modifier
-                    .glassTransform { translationX = panelOffset }
+                    .graphicsLayer { translationX = panelOffset }
                     .drawBackdrop(
                         backdrop = backdrop,
                         shape = shape,
@@ -332,7 +331,7 @@ fun LiquidGlassBottomBar(
         }
         val sliderModifier = Modifier
             .padding(horizontal = 4.dp)
-            .glassTransform {
+            .graphicsLayer {
                 translationX = if (isLtr) {
                     dampedDragAnimation.value * tabWidth + panelOffset
                 } else {
@@ -355,7 +354,6 @@ fun LiquidGlassBottomBar(
                     ) else null
                 },
                 // 选中滑块也是控件层（嵌在底栏里，嵌套不互融）
-                melt = glassEffectsOn,
                 layerBlock = {
                     scaleX = dampedDragAnimation.scaleX
                     scaleY = dampedDragAnimation.scaleY

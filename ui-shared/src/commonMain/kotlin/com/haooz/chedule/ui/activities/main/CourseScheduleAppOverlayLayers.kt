@@ -24,6 +24,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -1361,10 +1362,16 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
         val addDialogAllowAgenda by viewModel.addDialogAllowAgenda.collectAsState()
         val addDialogDate by viewModel.addDialogDate.collectAsState()
         val addDialogEditingAgenda by viewModel.editingAgenda.collectAsState()
-        val sheetGlassBackdrop = rememberCombinedBackdrop(
+        val addDialogIsEditing =
+            addDialogEditingCourse != null || addDialogEditingAgenda != null
+        var addDialogSamplesOverlay by remember { mutableStateOf(false) }
+        if (showAddDialog) addDialogSamplesOverlay = addDialogIsEditing
+        val editingSheetGlassBackdrop = rememberCombinedBackdrop(
             state.fullScreenBackdrop,
             state.expandOverlayBackdrop,
         )
+        val sheetGlassBackdrop =
+            if (addDialogSamplesOverlay) editingSheetGlassBackdrop else state.fullScreenBackdrop
         HostedOverlay(
             active = showAddDialog,
             abovePopups = true,

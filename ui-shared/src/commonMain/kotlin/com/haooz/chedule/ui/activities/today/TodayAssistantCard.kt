@@ -404,7 +404,9 @@ private fun generateSmartTip(
     morningSections: Int,
     afternoonSections: Int,
     /** 会话盐：每次进入今日页换一次随机数，避免每次打开都是同一句 */
-    salt: Int = 0
+    salt: Int = 0,
+    /** 明日预告是否可显示：与今日页提前翻页同一口径，未开次日提醒或未到提醒时间则不缀明日文案。 */
+    tomorrowNoteVisible: Boolean = false,
 ): String? {
     val now = nowLocalTime()
     // 日期入种子：同样的钟点，昨天和今天不说同一句
@@ -417,7 +419,7 @@ private fun generateSmartTip(
         course.classroom.ifBlank { AssistantStr.roomTbd() }
 
     fun tomorrowNote(): String {
-        if (now.hour < 20) return ""
+        if (!tomorrowNoteVisible) return ""
         val n = tomorrowCourses.size
         if (n == 0) return AssistantStr.tomorrowFree()
         val first = tomorrowRanges.firstOrNull()?.course
@@ -782,6 +784,8 @@ fun TodayAssistantCard(
     onRequestLocation: () -> Unit,
     courses: List<Course>,
     tomorrowCourses: List<Course> = emptyList(),
+    /** 明日预告是否可显示：与今日页提前翻页同一口径，未传时不缀明日文案。 */
+    tomorrowNoteVisible: Boolean = false,
     sectionTimes: Map<Int, String>,
     morningSections: Int,
     afternoonSections: Int,
@@ -872,7 +876,8 @@ fun TodayAssistantCard(
             if (key != lastKey) {
                 lastKey = key
                 val newTip = generateSmartTip(
-                    courses, tomorrowCourses, sectionTimes, morningSections, afternoonSections, tipSalt
+                    courses, tomorrowCourses, sectionTimes, morningSections, afternoonSections,
+                    tipSalt, tomorrowNoteVisible,
                 ).orEmpty()
                 if (newTip != smartTip) smartTip = newTip
             }

@@ -493,6 +493,7 @@ fun TabletSettingsScreen(
                         SettingsSearchHeader(
                             state = leftSearchState,
                             backdrop = leftPaneBackdrop,
+                            deferBackToStack = paneDepth > 1,
                         )
                     }
                 }

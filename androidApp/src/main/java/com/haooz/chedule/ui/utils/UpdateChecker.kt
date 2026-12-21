@@ -52,6 +52,13 @@ internal object UpdateChecker {
     /** 校验结论；[reason] 用于日志与用户提示，仅在失败时有值 */
     data class ApkCheck(val ok: Boolean, val reason: String? = null)
 
+    /**
+     * 检查链路失败（网络 / HTTP / 响应体 / 解析）时抛出。
+     * 与「确实无新版本」区分开：调用方据此判断本次有没有拿到确定结果——失败时不写当日检查日期，
+     * 留给下次启动或回到前台重试，避免一次冷启动抖动把当天后续的自动检查全部压住。
+     */
+    internal class UpdateCheckException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
     // parseVersion / isBetaVersion / isNewerVersion 已下沉 :core（同包名 VersionCompare.kt，
     // —— 它们一行平台 API 都没有，而 UpdateDialog 在 :ui-shared 里要用。
     // 本文件通过同模块顶层的 import 继续调用，行为逐字不变。
@@ -60,96 +67,107 @@ internal object UpdateChecker {
     // stable: 正式通道，跳过 prerelease 与 beta 版本（含第4段版本号）
     // beta: 可检测正式版 + beta 版
     fun checkForUpdate(context: Context, source: String = "gitee", channel: String = "stable"): Pair<Boolean, GiteeRelease?> {
-        return try {
-            val client = okhttp3.OkHttpClient.Builder()
-                .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
+        val client = okhttp3.OkHttpClient.Builder()
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
 
-            val baseUrl = if (source == "github") {
-                "https://api.github.com/repos/HaoZai000/NexioSchedule/releases"
-            } else {
-                "https://gitee.com/api/v5/repos/com_haooz_account/hyper_schedule/releases"
+        val baseUrl = if (source == "github") {
+            "https://api.github.com/repos/HaoZai000/NexioSchedule/releases"
+        } else {
+            "https://gitee.com/api/v5/repos/com_haooz_account/hyper_schedule/releases"
+        }
+        val url = "$baseUrl?page=1&per_page=10&direction=desc&t=${System.currentTimeMillis()}"
+        val request = okhttp3.Request.Builder().url(url).apply {
+            if (source == "github") {
+                header("Accept", "application/vnd.github.v3+json")
             }
-            val url = "$baseUrl?page=1&per_page=10&direction=desc&t=${System.currentTimeMillis()}"
-            val request = okhttp3.Request.Builder().url(url).apply {
-                if (source == "github") {
-                    header("Accept", "application/vnd.github.v3+json")
-                }
-            }.build()
-            val response = client.newCall(request).execute()
-
-            if (!response.isSuccessful) {
-                NexioLog.e(TAG, "HTTP ${response.code}")
-                return Pair(false, null)
-            }
-
-            val responseBody = response.body.string()
-            val arr = com.google.gson.JsonParser.parseString(responseBody).asJsonArray
-            var best: com.google.gson.JsonObject? = null
-            var bestVer = ""
-            for (i in 0 until arr.size()) {
-                val release = arr[i].asJsonObject
-                val tag = release.get("tag_name")?.asString ?: continue
-                val ver = tag.removePrefix("v")
-
-                if (channel == "stable") {
-                    val isPre = release.get("prerelease")?.asBoolean ?: false
-                    // 正式通道：不检测 beta（含第4段版本号的预发布）
-                    if (isPre || isBetaVersion(ver)) continue
-                }
-                // beta 通道：正式 + beta 均可；stable 通道已在上方过滤
-
-                if (best == null || isNewerVersion(ver, bestVer)) {
-                    best = release
-                    bestVer = ver
-                }
-            }
-            val json = best
-            if (json == null) return Pair(false, null)
-            val tagName = json.get("tag_name")?.asString ?: ""
-            val name = json.get("name")?.asString ?: ""
-            val body = json.get("body")?.asString ?: ""
-            val htmlUrl = json.get("html_url")?.asString ?: ""
-            val createdAt = json.get("created_at")?.asString ?: ""
-
-            val assets = json.getAsJsonArray("assets")
-            var apkUrl = ""
-            var apkSha256: String? = null
-            var apkSize: Long? = null
-            if (assets != null) {
-                for (i in 0 until assets.size()) {
-                    val a = assets[i].asJsonObject
-                    val assetName = a.get("name")?.asString ?: ""
-                    if (assetName.endsWith(".apk")) {
-                        apkUrl = a.get("browser_download_url")?.asString ?: ""
-                        // GitHub 资产下发 digest（"sha256:<hex>"），部分平台直接给 sha256；都没有就退化为解析级校验
-                        val digest = a.get("digest")?.takeIf { !it.isJsonNull }?.asString
-                            ?: a.get("sha256")?.takeIf { !it.isJsonNull }?.asString
-                        apkSha256 = digest
-                            ?.replace("sha256:", "", ignoreCase = true)
-                            ?.trim()
-                            ?.takeIf { it.length == 64 }
-                        apkSize = a.get("size")?.takeIf { !it.isJsonNull }?.asLong
-                        break
-                    }
-                }
-            }
-
-            val currentVersion = try {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
-            } catch (_: Exception) { "" }
-
-            val tagVersion = tagName.removePrefix("v")
-            val appVersion = currentVersion.removePrefix("v")
-            val hasUpdate = isNewerVersion(tagVersion, appVersion)
-
-            NexioLog.d(TAG, AndroidMiscStr.logCheckDoneN(channel, hasUpdate, tagVersion, appVersion))
-            Pair(hasUpdate, GiteeRelease(tagName, name, body, htmlUrl, apkUrl, createdAt, apkSha256, apkSize))
+        }.build()
+        val response = try {
+            client.newCall(request).execute()
         } catch (e: Exception) {
             NexioLog.e(TAG, AndroidMiscStr.logCheckUpdateFailed(), e)
-            Pair(false, null)
+            throw UpdateCheckException("request failed", e)
         }
+
+        if (!response.isSuccessful) {
+            NexioLog.e(TAG, "HTTP ${response.code}")
+            throw UpdateCheckException("HTTP ${response.code}")
+        }
+
+        val responseBody = try {
+            response.body.string()
+        } catch (e: Exception) {
+            NexioLog.e(TAG, AndroidMiscStr.logCheckUpdateFailed(), e)
+            throw UpdateCheckException("body read failed", e)
+        }
+        val arr = try {
+            com.google.gson.JsonParser.parseString(responseBody).asJsonArray
+        } catch (e: Exception) {
+            NexioLog.e(TAG, AndroidMiscStr.logCheckUpdateFailed(), e)
+            throw UpdateCheckException("release list parse failed", e)
+        }
+        var best: com.google.gson.JsonObject? = null
+        var bestVer = ""
+        for (i in 0 until arr.size()) {
+            val release = arr[i].asJsonObject
+            val tag = release.get("tag_name")?.asString ?: continue
+            val ver = tag.removePrefix("v")
+
+            if (channel == "stable") {
+                val isPre = release.get("prerelease")?.asBoolean ?: false
+                // 正式通道：不检测 beta（含第4段版本号的预发布）
+                if (isPre || isBetaVersion(ver)) continue
+            }
+            // beta 通道：正式 + beta 均可；stable 通道已在上方过滤
+
+            if (best == null || isNewerVersion(ver, bestVer)) {
+                best = release
+                bestVer = ver
+            }
+        }
+        val json = best
+        // 列表为空或全被通道过滤：这是确定的「无新版本」，与网络失败区分开，不抛异常。
+        if (json == null) return Pair(false, null)
+        val tagName = json.get("tag_name")?.asString ?: ""
+        val name = json.get("name")?.asString ?: ""
+        val body = json.get("body")?.asString ?: ""
+        val htmlUrl = json.get("html_url")?.asString ?: ""
+        val createdAt = json.get("created_at")?.asString ?: ""
+
+        val assets = json.getAsJsonArray("assets")
+        var apkUrl = ""
+        var apkSha256: String? = null
+        var apkSize: Long? = null
+        if (assets != null) {
+            for (i in 0 until assets.size()) {
+                val a = assets[i].asJsonObject
+                val assetName = a.get("name")?.asString ?: ""
+                if (assetName.endsWith(".apk")) {
+                    apkUrl = a.get("browser_download_url")?.asString ?: ""
+                    // GitHub 资产下发 digest（"sha256:<hex>"），部分平台直接给 sha256；都没有就退化为解析级校验
+                    val digest = a.get("digest")?.takeIf { !it.isJsonNull }?.asString
+                        ?: a.get("sha256")?.takeIf { !it.isJsonNull }?.asString
+                    apkSha256 = digest
+                        ?.replace("sha256:", "", ignoreCase = true)
+                        ?.trim()
+                        ?.takeIf { it.length == 64 }
+                    apkSize = a.get("size")?.takeIf { !it.isJsonNull }?.asLong
+                    break
+                }
+            }
+        }
+
+        val currentVersion = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+        } catch (_: Exception) { "" }
+
+        val tagVersion = tagName.removePrefix("v")
+        val appVersion = currentVersion.removePrefix("v")
+        val hasUpdate = isNewerVersion(tagVersion, appVersion)
+
+        NexioLog.d(TAG, AndroidMiscStr.logCheckDoneN(channel, hasUpdate, tagVersion, appVersion))
+        return Pair(hasUpdate, GiteeRelease(tagName, name, body, htmlUrl, apkUrl, createdAt, apkSha256, apkSize))
     }
 
     /**
@@ -194,7 +212,10 @@ internal object UpdateChecker {
 
         val channels = if (channel == "beta") listOf("beta", "stable") else listOf(channel, "beta")
         for (ch in channels.distinct()) {
-            val release = checkForUpdate(context, source, ch).second ?: continue
+            // 单通道查询失败不应中断其它通道回源；失败记为 null 后继续下一个。
+            val release = try {
+                checkForUpdate(context, source, ch).second
+            } catch (_: Exception) { null } ?: continue
             if (release.tagName != tag || release.apkUrl.isBlank()) continue
             persistRelease(context, release)
             NexioLog.d(TAG, AndroidMiscStr.logResolveUrlFoundN(release.tagName, ch, source))

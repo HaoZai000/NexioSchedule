@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -107,7 +107,6 @@ fun BackToNowFloatingButton(
     val interactionSource = remember { MutableInteractionSource() }
     val buttonShape: Shape = ContinuousCapsule()
     val buttonShapeBlock: () -> Shape = remember { { buttonShape } }
-    val buttonShadowShapeBlock: () -> Shape = remember { { RoundedCornerShape(percent = 50) } }
     val glassBlur = com.haooz.chedule.ui.utils.AppMaterialSettings.glassBlurDp()
     // 白字按钮：主题色混进玻璃本色保证对比度；unshade 随水滴进度与底栏对齐到主题色。
     val buttonGlassStyle = com.haooz.chedule.ui.utils.AppMaterialSettings.chromeGlassStyle(
@@ -179,10 +178,9 @@ fun BackToNowFloatingButton(
                 .glassShadow(
                     binding = meltBinding,
                     glassShape = buttonShapeBlock,
-                    shadowShape = buttonShadowShapeBlock,
                     radius = 10.dp,
                     color = shadowColor.copy(alpha = shadowAlpha),
-                    offset = androidx.compose.ui.unit.DpOffset.Zero,
+                    offset = DpOffset(0.dp, 4.dp),
                     padding = 24.dp,
                 )
                 .drawBackdrop(

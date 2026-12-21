@@ -3,7 +3,6 @@ package com.haooz.chedule.ui.activities.classschedule
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -43,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -62,6 +62,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -358,9 +359,9 @@ fun MainScheduleScreen(
     val specialItemEditor = remember { SpecialItemEditorState() }
     val pendingSlot = remember { PendingSlotState() }
     LaunchedEffect(showAddDialog) {
-        if (showAddDialog && pendingSlot.slot.first != -1) {
+        if (showAddDialog && !pendingSlot.slot.isEmpty) {
             delay(300.milliseconds)
-            pendingSlot.slot = -1 to -1
+            pendingSlot.slot = PendingSlotDraft.Empty
         }
     }
 
@@ -556,7 +557,7 @@ fun MainScheduleScreen(
     }
 
     val onPendingChange: (Int, Int) -> Unit = remember {
-        { day, section -> pendingSlot.slot = day to section }
+        { day, section -> pendingSlot.slot = PendingSlotDraft(day, section, section) }
     }
 
     val scheduleIsDark = isAppDarkTheme()
@@ -1282,6 +1283,7 @@ private fun TimelineWeekPage(
 ) {
     // 空白处点出的待添加槽位（只在本页有效）
     var pendingAdd by remember(page) { mutableStateOf<TimelinePendingAdd?>(null) }
+    val pendingAddScope = rememberCoroutineScope()
     // 教学周重组把整列摘掉的那几天：拖拽能命中但落不进去（与网格 blockedColumns 同口径）
     val blockedTimelineColumns = remember(week, dayRange, dateForTeachingPosition) {
         dayRange.filter { dateForTeachingPosition(week, it) == null }.toSet()
@@ -1330,6 +1332,7 @@ private fun TimelineWeekPage(
         scrollState = externalScrollState,
         scrollBehavior = scheduleScrollBehavior,
         pendingAdd = pendingAdd,
+        onPendingAddResize = { pendingAdd = it },
         // 点空白：先立一张加号卡片。卡片以点击处为中心，起点吸附到整点/一刻钟
         onEmptyTap = { day, minute ->
             if (dateForTeachingPosition(week, day.day) != null) {
@@ -1344,21 +1347,33 @@ private fun TimelineWeekPage(
                 )
             }
         },
-        // 点加号卡片：按自定义时间新建，起止就是卡片覆盖的那一段
-        onPendingAddClick = { day, startMinute, durationMinutes ->
-            val section = sectionAtMinute(config.sectionTimes, startMinute)
-            pendingAdd = null
-            viewModel.showAddDialog(
-                dayOfWeek = if (day.isWorkSwap) day.displayDay else day.day,
-                startSection = section,
-                endSection = section,
-                defaultWeeks = if (day.isWorkSwap) setOf(day.displayWeek) else emptySet(),
-                customStartTime = minuteText(startMinute),
-                customEndTime = minuteText((startMinute + durationMinutes) % (24 * 60)),
-                // 时间轴里点空白既能加课也能加日程：滑块默认停在「课程」
-                allowAgenda = true,
-                date = dateForTeachingPosition(week, day.day),
-            )
+        // 点加号卡片：按自定义时间新建，起止取此刻（松手后的最终段）的 pending 状态
+        onPendingAddClick = { day, _, _ ->
+            val clicked = pendingAdd
+            if (clicked != null) {
+                val startMinute = clicked.startMinuteIn(
+                    TimelineDayStartMinute,
+                    TimelineDayEndMinute,
+                )
+                val durationMinutes = clicked.durationMinutes
+                val section = sectionAtMinute(config.sectionTimes, startMinute)
+                viewModel.showAddDialog(
+                    dayOfWeek = if (day.isWorkSwap) day.displayDay else day.day,
+                    startSection = section,
+                    endSection = section,
+                    defaultWeeks = if (day.isWorkSwap) setOf(day.displayWeek) else emptySet(),
+                    customStartTime = minuteText(startMinute),
+                    customEndTime = minuteText((startMinute + durationMinutes) % (24 * 60)),
+                    // 时间轴里点空白既能加课也能加日程：滑块默认停在「课程」
+                    allowAgenda = true,
+                    date = dateForTeachingPosition(week, day.day),
+                )
+                // 弹窗开场期间卡片保留在最终位置，随后再淡出，不在点下瞬间消失
+                pendingAddScope.launch {
+                    delay(300.milliseconds)
+                    if (pendingAdd == clicked) pendingAdd = null
+                }
+            }
         },
         // 与课程卡同一入口：把这一格叠着的一摞（课程 + 日程）一起摊开
         onAgendaExpand = { item, anchor ->
@@ -1522,6 +1537,8 @@ private fun WeekGridPage(
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             val dayBoundsArray = remember { arrayOfNulls<FloatArray>(8) }
+            // 各列在本 Box 坐标系里的 [left, top, width]：加号卡跨列滑动按它落位
+            val columnBoundsArray = remember { arrayOfNulls<FloatArray>(8) }
             var lastDayBoundsVersion by remember { mutableIntStateOf(0) }
 
             // 用当前（实时写入的）dayBounds 数组拼几何；长按瞬间同步推一次
@@ -1804,32 +1821,13 @@ private fun WeekGridPage(
                     val pausedColumn = remember(page, dayOfWeek, dateForTeachingPosition) {
                         dateForTeachingPosition(week, dayOfWeek) == null
                     }
-                    val stableOnEmptyClick: (Int) -> Unit = remember(
-                        viewModel, dayOfWeek, addDayForCol, addWeekForCol, pausedColumn,
-                        week, dateForTeachingPosition,
-                    ) {
-                        { section ->
-                            if (!pausedColumn) {
-                                val defaultWeeks =
-                                    if (addWeekForCol > 0) setOf(addWeekForCol) else emptySet()
-                                // 网格里也放「课程 / 日程」滑块：日程日期取这一列的日期
-                                viewModel.showAddDialog(
-                                    dayOfWeek = addDayForCol,
-                                    startSection = section,
-                                    defaultWeeks = defaultWeeks,
-                                    allowAgenda = true,
-                                    date = dateForTeachingPosition(week, dayOfWeek),
-                                )
-                            }
-                        }
-                    }
                     val stableOnEmptyLongPress: (Int, Float, Float, Float, Float) -> Unit = remember(
                         dayOfWeek, addDayForCol, addWeekForCol, onEmptyLongPress, pausedColumn
                     ) {
                         { section, centerX, cellTopY, width, height ->
                             if (!pausedColumn) {
                                 // 长按进菜单时清掉 pending，避免两层交互叠加
-                                pendingSlot.slot = -1 to -1
+                                pendingSlot.slot = PendingSlotDraft.Empty
                                 onEmptyLongPress(
                                     dayOfWeek, section, centerX, cellTopY, width, height,
                                     addDayForCol, addWeekForCol,
@@ -1872,7 +1870,6 @@ private fun WeekGridPage(
                         onCourseClick = stableOnCourseClick,
                         expandedCourseIds = expandedCourseIds,
                         onCourseLongPress = stableOnCourseLongPress,
-                        onEmptyClick = stableOnEmptyClick,
                         onEmptyLongPress = stableOnEmptyLongPress,
                         morningSections = config.morningSections,
                         afternoonSections = config.afternoonSections,
@@ -1884,7 +1881,6 @@ private fun WeekGridPage(
                         holidayExemptCourseIds = holidayExemptCourseIds,
                         holidayCancelledCourseIds = holidayCancelledCourseIds,
                         isWorkSwap = isWorkSwap,
-                        pendingSlot = pendingSlot,
                         onPendingChange = onPendingChange,
                         softGlassSurface = config.softGlassSurface,
                         solidBackingColor = config.solidBacking,
@@ -1905,6 +1901,13 @@ private fun WeekGridPage(
                             .onGloballyPositioned { coordinates ->
                                 val position = coordinates.positionInRoot()
                                 val width = coordinates.size.width.toFloat()
+                                // 父节点是 Row、Row 贴齐内容 Box 左上角：相对坐标即加号卡目标坐标系
+                                val columnPosition = coordinates.positionInParent()
+                                val columnBox = columnBoundsArray[dayOfWeek]
+                                    ?: FloatArray(3).also { columnBoundsArray[dayOfWeek] = it }
+                                columnBox[0] = columnPosition.x
+                                columnBox[1] = columnPosition.y
+                                columnBox[2] = width
                                 val bounds = dayBoundsArray[dayOfWeek]
                                 // 滑动中只写数组不递增版本号，避免逐帧重组
                                 if (bounds == null) {
@@ -1953,6 +1956,38 @@ private fun WeekGridPage(
                     )
                 }
             }
+
+            // 加号卡提到页级：跨列换位时同一张卡连续滑过去，不再每列各自闪现
+            WeekGridPendingAddCardOverlay(
+                pendingSlot = pendingSlot,
+                columnBounds = columnBoundsArray,
+                pageDayRange = dayRange,
+                grid = grid,
+                totalSections = config.totalSections,
+                cardHeightPerSection = config.cardHeightPerSection,
+                cardCornerRadius = config.cardCornerRadius,
+                isDark = config.isDark,
+                softGlassSurface = config.softGlassSurface,
+                onOpenAddDialog = { day, startSection, endSection ->
+                    if (dateForTeachingPosition(week, day) != null) {
+                        val info = weekData.day(week, day)
+                        val isWorkSwap = info?.isWorkSwap ?: false
+                        val displayWeek = info?.displayWeek ?: week
+                        val displayDay = info?.displayDay ?: day
+                        val addDay = if (isWorkSwap) displayDay else day
+                        val addWeek = if (isWorkSwap) displayWeek else -1
+                        // 网格里也放「课程 / 日程」滑块：日程日期取这一列的日期
+                        viewModel.showAddDialog(
+                            dayOfWeek = addDay,
+                            startSection = startSection,
+                            endSection = endSection,
+                            defaultWeeks = if (addWeek > 0) setOf(addWeek) else emptySet(),
+                            allowAgenda = true,
+                            date = dateForTeachingPosition(week, day),
+                        )
+                    }
+                },
+            )
 
             // 仅当前页上报；几何实际变化时才触发回调
             val sectionHeightPx = with(density) { config.cardHeightPerSection.dp.toPx() }
@@ -2080,6 +2115,127 @@ private fun BreakDivider(offsetY: Int, text: String, config: WeekPageConfig) {
 }
 
 /**
+ * 网格页的加号卡层：把 pending 槽位换算成本页坐标里的像素框，交给 [AnimatedPendingAddCard]。
+ * 定位读 [columnBounds]，所以跨列只换目标框、不换卡片实例，位移天然连续。
+ * 上下滑动整张卡时把起止节次吸附到整节，只受当天节次范围限制。
+ */
+@Composable
+private fun WeekGridPendingAddCardOverlay(
+    pendingSlot: PendingSlotState,
+    columnBounds: Array<FloatArray?>,
+    pageDayRange: List<Int>,
+    grid: SpecialGridLayout,
+    totalSections: Int,
+    cardHeightPerSection: Float,
+    cardCornerRadius: Float,
+    isDark: Boolean,
+    softGlassSurface: SoftGlassSurface?,
+    onOpenAddDialog: (day: Int, startSection: Int, endSection: Int) -> Unit,
+) {
+    val density = LocalDensity.current
+    val hapticFeedback = LocalHapticFeedback.current
+    val slot = pendingSlot.slot
+    val day = slot.day
+    val startSection = slot.startSection
+    val endSection = slot.endSection
+    val cardHeightPx = with(density) { cardHeightPerSection.dp.toPx() }
+
+    fun sectionTopPx(section: Int): Float? =
+        grid.sectionTop[section]?.let { with(density) { it.dp.toPx() } }
+
+    fun boxOf(targetDay: Int, from: Int, to: Int): PendingAddCardBox? {
+        if (targetDay !in pageDayRange || from !in 1..totalSections || to !in from..totalSections) {
+            return null
+        }
+        val bounds = columnBounds[targetDay] ?: return null
+        val top = sectionTopPx(from) ?: return null
+        val bottom = sectionTopPx(to) ?: return null
+        val height = bottom + cardHeightPx - top
+        if (height <= 0f) return null
+        return PendingAddCardBox(
+            left = bounds[0],
+            top = bounds[1] + top,
+            width = bounds[2],
+            height = height,
+        )
+    }
+
+    val target = boxOf(day, startSection, endSection)
+
+    // 拖动只受当天节次范围限制：与课程重叠是允许的，不再按占用时段截断
+    val resizeLimits = if (target != null) {
+        val columnTop = columnBounds[day]?.get(1) ?: 0f
+        val minTop = columnTop + (sectionTopPx(1) ?: 0f)
+        val maxBottom = columnTop + (sectionTopPx(totalSections) ?: 0f) + cardHeightPx
+        PendingAddResizeLimits(
+            minTop = minTop,
+            maxBottom = maxBottom,
+        )
+    } else {
+        null
+    }
+
+    val onResize: (PendingAddCardBox) -> PendingAddCardBox = { visual ->
+        val current = pendingSlot.slot
+        val currentDay = current.day
+        val curStart = current.startSection
+        val curEnd = current.endSection
+        val bounds = columnBounds[currentDay]
+        if (bounds == null) {
+            visual
+        } else {
+            val offsetY = bounds[1]
+            val minSection = 1
+            val visualTop = visual.top - offsetY
+            val visualBottom = visual.top + visual.height - offsetY
+            var newStart = curStart
+            var bestTopDistance = Float.MAX_VALUE
+            for (section in minSection..totalSections) {
+                val top = sectionTopPx(section) ?: continue
+                val distance = abs(top - visualTop)
+                if (distance < bestTopDistance) {
+                    bestTopDistance = distance
+                    newStart = section
+                }
+            }
+            var newEnd = curEnd
+            var bestBottomDistance = Float.MAX_VALUE
+            for (section in minSection..totalSections) {
+                val bottom = (sectionTopPx(section) ?: continue) + cardHeightPx
+                val distance = abs(bottom - visualBottom)
+                if (distance < bestBottomDistance) {
+                    bestBottomDistance = distance
+                    newEnd = section
+                }
+            }
+            if (newEnd < newStart) newEnd = newStart
+            if (newStart != curStart || newEnd != curEnd) {
+                pendingSlot.slot = PendingSlotDraft(currentDay, newStart, newEnd)
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            boxOf(currentDay, newStart, newEnd) ?: visual
+        }
+    }
+
+    AnimatedPendingAddCard(
+        target = target,
+        isDark = isDark,
+        cardCornerRadius = cardCornerRadius,
+        softGlassSurface = softGlassSurface,
+        resizeLimits = resizeLimits,
+        onResize = if (resizeLimits != null) onResize else null,
+        onClick = {
+            // 以点击那一刻（也就是松手后的最终值）为准打开弹窗
+            val current = pendingSlot.slot
+            if (!current.isEmpty) {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                onOpenAddDialog(current.day, current.startSection, current.endSection)
+            }
+        },
+    )
+}
+
+/**
  * 拖拽落点遮罩（节次格）：把「落点格」算成像素框，画的动作交给 [DropTargetMaskSurface]。
  * 分钟级落点（自定义时间课 / 时间轴）走的是同一个 Surface，材质与动画只有这一份实现。
  */
@@ -2186,13 +2342,12 @@ internal fun DropTargetMaskSurface(
         if (target == null) {
             maskAlpha.animateTo(
                 0f,
-                tween(durationMillis = 180, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f))
+                tween(CARD_ANIM_MILLIS, easing = CardExitEasing)
             )
             lastTarget.value = null
         } else {
             val prev = lastTarget.value
             val wasVisible = maskAlpha.value > 0.05f && prev != null
-            val spec = spring<Float>(dampingRatio = 0.95f, stiffness = 800f)
             if (!wasVisible) {
                 // 出现：从源框连续滑入落点（无源时在落点淡入）
                 val from = origin ?: target
@@ -2204,22 +2359,22 @@ internal fun DropTargetMaskSurface(
                 launch {
                     maskAlpha.animateTo(
                         1f,
-                        tween(durationMillis = 180, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))
+                        tween(CARD_ANIM_MILLIS, easing = CardEnterEasing)
                     )
                 }
                 if (from != target) {
-                    launch { left.animateTo(target.left, spec) }
-                    launch { top.animateTo(target.top, spec) }
-                    launch { width.animateTo(target.width, spec) }
-                    launch { height.animateTo(target.height, spec) }
+                    launch { left.animateTo(target.left, CardMoveSpringSpec) }
+                    launch { top.animateTo(target.top, CardMoveSpringSpec) }
+                    launch { width.animateTo(target.width, CardMoveSpringSpec) }
+                    launch { height.animateTo(target.height, CardMoveSpringSpec) }
                 }
             } else {
-                launch { left.animateTo(target.left, spec) }
-                launch { width.animateTo(target.width, spec) }
-                launch { height.animateTo(target.height, spec) }
-                launch { top.animateTo(target.top, spec) }
+                launch { left.animateTo(target.left, CardMoveSpringSpec) }
+                launch { width.animateTo(target.width, CardMoveSpringSpec) }
+                launch { height.animateTo(target.height, CardMoveSpringSpec) }
+                launch { top.animateTo(target.top, CardMoveSpringSpec) }
                 if (maskAlpha.value < 1f) {
-                    launch { maskAlpha.animateTo(1f, tween(durationMillis = 180)) }
+                    launch { maskAlpha.animateTo(1f, tween(CARD_ANIM_MILLIS, easing = CardEnterEasing)) }
                 }
             }
             lastTarget.value = target
@@ -2311,7 +2466,7 @@ private fun WeekPagerHost(
     dwellHint: () -> Boolean,
     blockedPointerId: () -> PointerId? = { null },
     onVerticalScroll: ((Float) -> Unit)? = null,
-    modifier: Modifier = Modifier,
+    @Suppress("ModifierParameter") modifier: Modifier = Modifier,
     content: @Composable (page: Int) -> Unit,
 ) {
     // 0：首帧只有当前页，缩短冷启动首帧；80ms 后才把相邻页补进来
@@ -2422,7 +2577,7 @@ private fun WallpaperEditLayer(
                     val down = awaitFirstDown()
                     down.consume()
                     var gestureScale = latestScale
-                    var lastDisplayScale = gestureScale
+                    var lastDisplayScale: Float
                     do {
                         val event = awaitPointerEvent()
                         val zoom = event.calculateZoom()

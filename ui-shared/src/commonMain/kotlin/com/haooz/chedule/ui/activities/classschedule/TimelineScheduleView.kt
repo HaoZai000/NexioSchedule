@@ -7,6 +7,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,6 +52,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -102,9 +104,6 @@ internal val MinuteHeight = 1.2.dp
 
 /** 卡片最小高度：极短的课也要可点。 */
 internal const val MIN_CARD_HEIGHT_DP = 22f
-
-/** 加号卡永远压在所有卡之上。 */
-internal const val PENDING_ADD_LAYER_Z = 100_000f
 
 // ── 数据模型 ─────────────────────────────────────────────────────────
 
@@ -216,7 +215,7 @@ internal fun parseHmMinutes(hm: String?): Int? {
 
 /** [minute] 落在哪一节：节内取该节，节间空隙取紧接着的后一节 */
 internal fun sectionAtMinute(sectionTimes: Map<Int, String>, minute: Int): Int {
-    val sections = sectionTimes.entries.mapNotNull { (section, text) ->
+    val sections = sectionTimes.entries.mapNotNull { [section, text] ->
         val parts = text.split('-')
         val start = parseHmMinutes(parts.getOrNull(0)?.trim()) ?: return@mapNotNull null
         val end = parseHmMinutes(parts.getOrNull(1)?.trim()) ?: return@mapNotNull null
@@ -233,7 +232,7 @@ internal fun sectionAtMinute(sectionTimes: Map<Int, String>, minute: Int): Int {
 
 /** 落点分钟 → 起始节次：先认「正好等于某节开始」（连排作息里节末也是下一节开头），否则回退 [sectionAtMinute]。 */
 internal fun sectionForDropMinute(sectionTimes: Map<Int, String>, minute: Int): Int {
-    val exactStart = sectionTimes.entries.firstOrNull { (_, text) ->
+    val exactStart = sectionTimes.entries.firstOrNull { [_, text] ->
         parseHmMinutes(text.substringBefore('-').trim()) == minute
     }?.key
     return exactStart ?: sectionAtMinute(sectionTimes, minute)
@@ -275,6 +274,30 @@ internal fun snapAddStartMinute(minute: Int, durationMinutes: Int): Int {
 
 /** 拖拽落点的分钟精度：5 分钟一档，就近吸附。 */
 internal fun snapToFiveMinutes(minute: Int): Int = ((minute.coerceAtLeast(0) + 2) / 5) * 5
+
+/** 加号卡当前覆盖的分钟区间（起点 + 时长）。 */
+internal data class MinutePendingSpan(val startMinute: Int, val durationMinutes: Int)
+
+/** 以拖动后的视觉框上下缘为准吸附起止时间，只钳在当天时间轴内。 */
+internal fun resizePendingMinuteSpan(
+    visualStartMinute: Float,
+    visualEndMinute: Float,
+): MinutePendingSpan {
+    val rawStart = snapToFiveMinutes(visualStartMinute.roundToInt())
+    val rawEnd = snapToFiveMinutes(visualEndMinute.roundToInt())
+    val start = rawStart.coerceIn(TimelineDayStartMinute, TimelineDayEndMinute)
+    val end = rawEnd.coerceAtLeast(start).coerceAtMost(TimelineDayEndMinute)
+    return MinutePendingSpan(start, end - start)
+}
+
+/** 拖动加号卡时的像素边界：只受当天时间轴限制，不与课程/日程避让。 */
+internal fun pendingMinuteResizeLimitsPx(minuteHeightPx: Float): PendingAddResizeLimits? {
+    if (minuteHeightPx <= 0f) return null
+    return PendingAddResizeLimits(
+        minTop = 0f,
+        maxBottom = (TimelineDayEndMinute - TimelineDayStartMinute) * minuteHeightPx,
+    )
+}
 
 /** 轴顶之上的容差（分钟）：超出才算拖出轴顶，避免贴边误杀。 */
 internal const val TimelineDropTopToleranceMinutes = 2
@@ -340,7 +363,7 @@ internal fun buildTimelineWeek(
     days.forEach { day ->
         val representatives = day.courses
             .groupBy { courseSlotKey(it, sectionTimes) }
-            .mapNotNull { (_, group) ->
+            .mapNotNull { [_, group] ->
                 val course = pickCardRepresentative(
                     group, day.displayWeek, day.cancelledIds, sectionTimes,
                 )
@@ -389,7 +412,7 @@ internal fun buildTimelineWeek(
  */
 internal fun buildAgendaSlots(agenda: List<AgendaItem>): List<TimelineAgendaSlot> {
     return agenda.mapNotNull { item ->
-        item.minuteRange()?.let { (start, end) -> TimelineAgendaSlot(item, start, end) }
+        item.minuteRange()?.let { [start, end] -> TimelineAgendaSlot(item, start, end) }
     }
         // 与课程卡同一规则：开始越早的越晚画、越在上面
         .sortedWith(cardLayerComparatorBy { it.item.cardLayerItem() })
@@ -599,6 +622,8 @@ internal fun TimelineWeekGrid(
     hiddenSlotsState: DraggingSlotsState? = null,
     /** 加号卡片被点：[TimelineDay] + 卡片实际起始分钟 + 时长 */
     onPendingAddClick: (TimelineDay, Int, Int) -> Unit = { _, _, _ -> },
+    /** 上下滑动加号卡：回写新的起点与时长 */
+    onPendingAddResize: (TimelinePendingAdd) -> Unit = {},
     /** 点日程卡片：打开全屏展开浮层（第二个参数是卡片的屏幕矩形） */
     onAgendaExpand: (AgendaItem, Rect) -> Unit = { _, _ -> },
     /** 特殊时间块（早读/午自习等），按真实时间画成横带；默认空。 */
@@ -612,7 +637,7 @@ internal fun TimelineWeekGrid(
     blockedColumns: Set<Int> = emptySet(),
     /** 页面级触控状态：自定义时间课长按后交给页面 tracker 跟手 */
     touchState: ScheduleTouchState? = null,
-    modifier: Modifier = Modifier,
+    @Suppress("ModifierParameter") modifier: Modifier = Modifier,
     /** 页级玻璃节点：插在「横线之下、卡片之上」，否则半透明卡片会透出横线 */
     glassBehindCards: @Composable (Modifier) -> Unit = {},
 ) {
@@ -751,6 +776,100 @@ internal fun TimelineWeekGrid(
                         }
                     }
                 },
+                // 加号卡提到整条时间轴之上：跨天换位时同一张卡连续滑过去
+                overlay = {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val laneCount = days.size.coerceAtLeast(1)
+                        val rulerWidthPx = with(density) { sectionColumnWidth.toPx() }
+                        val laneWidthPx = ((constraints.maxWidth - rulerWidthPx) / laneCount)
+                            .coerceAtLeast(0f)
+                        val minuteHeightPx = with(density) { MinuteHeight.toPx() }
+                        val haptic = LocalHapticFeedback.current
+                        val dayIndex = if (pendingAdd == null) -1 else days.indexOfFirst { it.day == pendingAdd.day }
+                        val currentStart =
+                            pendingAdd?.startMinuteIn(layout.windowStart, layout.windowEnd) ?: 0
+                        val currentDuration = pendingAdd?.durationMinutes ?: 0
+                        fun boxOf(
+                            laneIndex: Int,
+                            startMinute: Int,
+                            durationMinutes: Int,
+                        ): PendingAddCardBox {
+                            val topDp = MinuteHeight * ((startMinute - layout.windowStart).toFloat())
+                            val heightDp = MinuteHeight * durationMinutes.toFloat()
+                            return PendingAddCardBox(
+                                left = rulerWidthPx + laneIndex * laneWidthPx,
+                                top = with(density) { topDp.toPx() },
+                                width = laneWidthPx,
+                                height = with(density) { heightDp.toPx() },
+                            )
+                        }
+
+                        val target: PendingAddCardBox? = if (pendingAdd != null && dayIndex >= 0) {
+                            boxOf(dayIndex, currentStart, currentDuration)
+                        } else {
+                            null
+                        }
+                        val resizeLimits = if (pendingAdd != null && dayIndex >= 0) {
+                            pendingMinuteResizeLimitsPx(minuteHeightPx)
+                        } else {
+                            null
+                        }
+                        val onResize: (PendingAddCardBox) -> PendingAddCardBox =
+                            { visual ->
+                                if (pendingAdd == null || dayIndex < 0 || minuteHeightPx <= 0f) {
+                                    visual
+                                } else {
+                                    val curStart = pendingAdd.startMinuteIn(layout.windowStart, layout.windowEnd)
+                                    val resized = resizePendingMinuteSpan(
+                                        visualStartMinute = layout.windowStart + visual.top / minuteHeightPx,
+                                        visualEndMinute = layout.windowStart +
+                                            (visual.top + visual.height) / minuteHeightPx,
+                                    )
+                                    if (resized.startMinute != curStart ||
+                                        resized.durationMinutes != pendingAdd.durationMinutes
+                                    ) {
+                                        onPendingAddResize(
+                                            pendingAdd.copy(
+                                                startMinute = resized.startMinute,
+                                                durationMinutes = resized.durationMinutes,
+                                            )
+                                        )
+                                        haptic.performHapticFeedback(
+                                            HapticFeedbackType.TextHandleMove
+                                        )
+                                    }
+                                    boxOf(
+                                        dayIndex,
+                                        resized.startMinute,
+                                        resized.durationMinutes,
+                                    )
+                                }
+                            }
+                        AnimatedPendingAddCard(
+                            target = target,
+                            isDark = style.isDark,
+                            cardCornerRadius = style.cardCornerRadius,
+                            softGlassSurface = style.softGlassSurface,
+                            resizeLimits = resizeLimits,
+                            onResize = if (resizeLimits != null) onResize else null,
+                            onClick = {
+                                val day = pendingAdd?.let { current ->
+                                    days.firstOrNull { it.day == current.day }
+                                }
+                                if (pendingAdd != null && day != null) {
+                                    onPendingAddClick(
+                                        day,
+                                        pendingAdd.startMinuteIn(
+                                            layout.windowStart,
+                                            layout.windowEnd,
+                                        ),
+                                        pendingAdd.durationMinutes,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                },
             ) {
                 days.forEach { day ->
                     TimelineDayLane(
@@ -771,10 +890,8 @@ internal fun TimelineWeekGrid(
                         onCourseLongPress = onCourseLongPress,
                         onAgendaExpand = onAgendaExpand,
                         onEmptyTap = onEmptyTap,
-                        onPendingAddClick = onPendingAddClick,
                         isCourseHidden = { it.id in expandedCourseIds || (it.id to day.displayWeek) in activeHiddenSlots },
                         isAgendaHidden = { it.id in expandedCourseIds },
-                        pendingAdd = pendingAdd?.takeIf { it.day == day.day },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -806,6 +923,8 @@ internal fun TimelineAxis(
     gridBackdrop: LayerBackdrop? = null,
     /** 特殊时间块横带层（只读）；盖在横线之上、课程卡之下。默认空。 */
     specialBands: @Composable () -> Unit = {},
+    /** 页级浮层（加号卡）：盖在所有列之上、当前时间线之下。默认空。 */
+    overlay: @Composable BoxScope.() -> Unit = {},
     columns: @Composable RowScope.() -> Unit,
 ) {
     val accent = scheduleAccentColor()
@@ -910,6 +1029,7 @@ internal fun TimelineAxis(
             }
             columns()
         }
+        overlay()
 
         // 当前时间线：气泡右缘贴主轴，横线从主轴起画
         val nowAlpha by animateFloatAsState(
@@ -982,8 +1102,6 @@ private fun TimelineDayLane(
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onAgendaExpand: (AgendaItem, Rect) -> Unit,
     onEmptyTap: (TimelineDay, Int) -> Unit,
-    onPendingAddClick: (TimelineDay, Int, Int) -> Unit,
-    pendingAdd: TimelinePendingAdd?,
     isCourseHidden: (Course) -> Boolean,
     isAgendaHidden: (AgendaItem) -> Boolean,
     modifier: Modifier = Modifier,
@@ -1081,30 +1199,6 @@ private fun TimelineDayLane(
                 onCourseLongPress(course, cx, cy, w, h, day.displayWeek)
             },
         )
-        // 加号卡片：上缘落在吸附后的整刻上，高度按一节课的时长。直接显隐，不播动效
-        pendingAdd?.let { add ->
-            val startMinute = add.startMinuteIn(windowStart, windowEnd)
-            val top = MinuteHeight * ((startMinute - windowStart).toFloat())
-            val height = (MinuteHeight * add.durationMinutes.toFloat())
-                .value.coerceAtLeast(MIN_CARD_HEIGHT_DP)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .offset(y = top)
-                    .height(height.dp)
-                    .zIndex(PENDING_ADD_LAYER_Z)
-            ) {
-                PendingAddCard(
-                    isDark = style.isDark,
-                    cardCornerRadius = style.cardCornerRadius,
-                    softGlassSurface = style.softGlassSurface,
-                    modifier = Modifier.fillMaxSize(),
-                    onClick = {
-                        onPendingAddClick(day, startMinute, add.durationMinutes)
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -1231,7 +1325,7 @@ private fun TimelineSlotCard(
     hasMultiple: Boolean,
     conflictCount: Int,
     isHidden: Boolean,
-    revealModifier: Modifier,
+    @Suppress("ModifierParameter") revealModifier: Modifier,
     captureOnly: Boolean,
     touchState: ScheduleTouchState? = null,
     /** 叠压层级：与层序表同值，越大越靠上 */

@@ -56,6 +56,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -67,6 +69,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
@@ -74,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -126,7 +130,6 @@ import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.icon.extended.More
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_OPEN_TRANS_MILLIS
 import com.haooz.nexioui.motion.OobeFifthpowerOutEasing
@@ -141,16 +144,14 @@ import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.shape.Continuity
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.toPath
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // ── 对外接口 ─────────────────────────────────────────────────────────
 
@@ -314,6 +315,24 @@ private val AddButtonIconSize = 26.dp
 /** 返回按钮与加号的间距 */
 private val ActionButtonGap = 12.dp
 
+/** 返回按钮水滴登场 / 收回曲线：与搜索框水滴（GlassBud）同一组弹簧 */
+private val BackDropExpandSpec = spring(
+    dampingRatio = 0.75f,
+    stiffness = 10.8f * 10.8f,
+    visibilityThreshold = 0.001f,
+)
+private val BackDropCollapseSpec = spring(
+    dampingRatio = 0.92f,
+    stiffness = 18f * 18f,
+    visibilityThreshold = 0.001f,
+)
+/** 水滴起始尺寸占最终直径的比例（同「返回今日」水滴 seed） */
+private const val BackDropSeedScale = 0.32f
+/** 水滴起点朝主按钮方向的偏移（同「返回今日」水滴上扬距离） */
+private val BackDropDipDp = 24.dp
+/** 返回图标出现时的最大模糊半径（同搜索框水滴图标） */
+private val BackDropIconMaxBlur = 8.dp
+
 /** 无截图卡入场上浮位移 */
 private val RevealLiftDp = 12.dp
 
@@ -384,10 +403,10 @@ internal fun CourseExpandOverlay(
     val handoff = remember(handoffShots, handoffFroms) { OverlapHandoff(handoffShots, handoffFroms) }
     // 列表段沿用并排段错落序号
     val overlapOrder = remember(overlapEntries) {
-        overlapEntries.withIndex().associate { (index, entry) -> entry.course.id to index }
+        overlapEntries.withIndex().associate { [index, entry] -> entry.course.id to index }
     }
     val directOrder = remember(courses) {
-        courses.withIndex().associate { (index, course) -> course.id to index }
+        courses.withIndex().associate { [index, course] -> course.id to index }
     }
     val listStaggerCount = if (hasOverlapPage) overlapEntries.size else courses.size
     val listStaggerOrder = if (hasOverlapPage) overlapOrder else directOrder
@@ -424,8 +443,10 @@ internal fun CourseExpandOverlay(
                     nearAnchor = nearAnchor,
                     preferredSource = CourseCardSource.ExpandStage,
                 )
-                handoffFroms = captured.mapValues { (id, shot) -> overlapRects[id] ?: shot.rect }
+                handoffFroms = captured.mapValues { [id, shot] -> overlapRects[id] ?: shot.rect }
                 handoffShots = captured
+                // 交接快照先落一帧再起动画，避免拍快照与动画首帧挤在同一帧卡顿
+                withFrameNanos { }
             } else if (!toList && handedOff) {
                 // 先让并排卡在原来的滚动位置重新测量，再沿同一条轨迹返回。
                 withFrameNanos { }
@@ -504,7 +525,7 @@ internal fun CourseExpandOverlay(
         )
     }
     // 并排卡与列表卡共用同一份提亮后的描边样式，切页时不能跳档
-    val (compactGlass, glass) = remember(
+    val [compactGlass, glass] = remember(
         glassBackdrop, detailGlassStyle, glassBacking, glassTintAlpha,
         glassSurfaceAlpha, glassBlurSigmaPx, isDark,
     ) {
@@ -678,6 +699,7 @@ internal fun CourseExpandOverlay(
                 motion = motion,
                 showAdd = showAdd,
                 hasOverlapPage = hasOverlapPage,
+                backExpanded = hasOverlapPage && listRequested,
                 onMore = { transitionPage(toList = true) },
                 onAdd = { requestAdd() },
                 onBack = { goBack() },
@@ -717,7 +739,7 @@ private fun CourseListStage(
     modifier: Modifier = Modifier,
 ) {
     val layerIndex = remember(request.sourceLayerOrder) {
-        request.sourceLayerOrder.withIndex().associate { (index, id) -> id to index }
+        request.sourceLayerOrder.withIndex().associate { [index, id] -> id to index }
     }
     val courses = remember(request.courses, request.sourceLayerOrder) {
         request.courses.sortedWith(
@@ -953,9 +975,8 @@ private fun ExpandedCourseCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    val clipShape = morphClip
-                    if (morphingOuter && clipShape != null) {
-                        shape = clipShape
+                    if (morphingOuter && morphClip != null) {
+                        shape = morphClip
                         clip = true
                     }
                 },
@@ -1371,7 +1392,7 @@ private fun buildOverlapEntries(
     val layerOrder = request.sourceLayerOrder.ifEmpty { courses.map { it.id } }
     val leadId = courses.firstOrNull()?.id
     val entries = conflicting.mapNotNull { course ->
-        val (start, end) = CourseTimeResolver.minuteRange(course, sectionTimes)
+        val [start, end] = CourseTimeResolver.minuteRange(course, sectionTimes)
             ?: return@mapNotNull null
         val rest = request.cardShots[course.id]?.rect
             ?: request.sourceAnchors[course.id]?.takeIf { it.width > 0f && it.height > 0f }
@@ -1844,7 +1865,7 @@ private fun buildSectionMarks(
     sectionTimes: Map<Int, String>,
     spanStart: Int,
     spanEnd: Int,
-): List<SectionMark> = sectionTimes.mapNotNull { (section, range) ->
+): List<SectionMark> = sectionTimes.mapNotNull { [section, range] ->
     val parts = range.split("-")
     val start = parts.getOrNull(0)?.trim()?.takeIf { it.isNotEmpty() }?.let(::parseHmMinutes)
         ?: return@mapNotNull null
@@ -1945,6 +1966,7 @@ private fun ExpandActionButton(
     motion: ExpandMotion,
     showAdd: Boolean,
     hasOverlapPage: Boolean,
+    backExpanded: Boolean,
     onMore: () -> Unit,
     onAdd: () -> Unit,
     onBack: () -> Unit,
@@ -1955,6 +1977,22 @@ private fun ExpandActionButton(
     // 无并排段时不显示返回
     val backProgress = if (hasOverlapPage) motion.page.value.coerceIn(0f, 1f) else 0f
     val radius = AddButtonSize + ActionButtonGap
+    val backAppear = remember(hasOverlapPage) {
+        Animatable(if (backExpanded) 1f else 0f)
+    }
+    LaunchedEffect(backExpanded) {
+        if (backExpanded) {
+            // 并排 → 列表首帧在拍快照，水滴动画晚一帧起步避免同帧卡顿
+            withFrameNanos { }
+            backAppear.animateTo(1f, BackDropExpandSpec)
+        } else {
+            backAppear.animateTo(0f, BackDropCollapseSpec)
+        }
+    }
+    val backValue = backAppear.value
+    val backSampleBackdrop = remember(backdrop, backAppear) {
+        ScaleCompensatedBackdrop(backdrop) { backAppear.value }
+    }
     Box(
         modifier = modifier
             .width(AddButtonSize * 2 + ActionButtonGap)
@@ -1986,35 +2024,72 @@ private fun ExpandActionButton(
                 alpha = { ((it - 0.38f) / 0.24f).coerceIn(0f, 1f) },
             )
         }
-        if (backProgress > 0.001f) {
-            // 90° 为 6 点方向，180° 为 9 点方向
-            val radians = (90.0 + 90.0 * backProgress) * PI / 180.0
-            val currentRadius = radius * (0.2f + 0.8f * backProgress)
-            val dx = (currentRadius.value.toDouble() * cos(radians)).toFloat().dp
-            val dy = (currentRadius.value.toDouble() * sin(radians)).toFloat().dp
+        if (hasOverlapPage && (backExpanded || backValue > 0.001f)) {
             IconButton(
                 onClick = onBack,
-                backdrop = backdrop,
+                backdrop = backSampleBackdrop,
                 contentDescription = CommonStr.back(),
                 buttonHeight = AddButtonSize,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset(x = radius / 2 + dx, y = dy)
-                    .graphicsLayer {
-                        alpha = backProgress
-                        scaleX = 0.6f + 0.4f * backProgress
-                        scaleY = 0.6f + 0.4f * backProgress
+                    .align(Alignment.CenterStart)
+                    .glassTransform {
+                        // 照抄「返回今日」水滴：seed 缩放 + 14dp 偏移 + 快速淡入，
+                        // 横向镜像（起点朝主按钮一侧、枢轴在主按钮方向）
+                        val progress = backValue.coerceIn(0f, 1.1f)
+                        val scale = BackDropSeedScale + (1f - BackDropSeedScale) * progress
+                        transformOrigin = TransformOrigin(1.5f, 0.5f)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = BackDropDipDp.toPx() * (1f - progress)
+                        alpha = (progress / 0.12f).coerceIn(0f, 1f)
+                        clip = false
                     },
             ) {
+                val out = backValue.coerceIn(0f, 1f)
+                val revealT = ((out - 0.5f) / 0.4f).coerceIn(0f, 1f)
+                val iconReveal = revealT * revealT * (3f - 2f * revealT)
+                val iconBlur = BackDropIconMaxBlur * (1f - out)
                 Icon(
                     imageVector = NexioIcons.ChevronBackward,
                     contentDescription = null,
                     tint = iconTint,
                     modifier = Modifier
                         .size(AddButtonIconSize)
-                        .offset(x = (-2).dp),
+                        .offset(x = (-2).dp)
+                        .graphicsLayer { alpha = iconReveal }
+                        .then(
+                            if (iconBlur > 0.05.dp) {
+                                Modifier.blur(iconBlur, BlurredEdgeTreatment.Unbounded)
+                            } else {
+                                Modifier
+                            }
+                        ),
                 )
             }
+        }
+    }
+}
+
+/** 给被外层图层缩放的玻璃做采样补偿 */
+private class ScaleCompensatedBackdrop(
+    private val delegate: GlassBackdrop,
+    private val scale: () -> Float,
+) : GlassBackdrop {
+    override val isCoordinatesDependent: Boolean get() = delegate.isCoordinatesDependent
+    override val contentVersion: Int get() = delegate.contentVersion
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        val s = scale().coerceAtLeast(0.01f)
+        if (abs(s - 1f) <= 0.0001f) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
+            return
+        }
+        withTransform({ scale(1f / s, 1f / s, Offset.Zero) }) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
         }
     }
 }

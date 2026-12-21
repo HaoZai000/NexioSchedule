@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 
+import com.haooz.nexioui.overlaydialog.LocalNexioInlineDialogPresence
+import com.haooz.nexioui.overlaydialog.NexioInlineDialogPresence
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.melt.GlassMeltGroup
 
@@ -187,10 +189,20 @@ fun BoxScope.HostedOverlay(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val host = LocalHostOverlays.current
+    // 子树里就地绘制的弹层（DialogLayout 回退路径）退场期间，即使调用方 active 已置 false
+    // 也必须继续放置，否则弹窗自己的收起动画会在不绘制的子树里白播（表现成闪现消失）。
+    val dialogPresence = remember { NexioInlineDialogPresence() }
+    val presented = active || dialogPresence.hasVisibleDialogs
     if (host == null) {
-        val present = if (active) PresentInHostShown else PresentInHostHidden
-        GlassMeltGroup(modifier = Modifier.fillMaxSize().then(present).then(OwnTouchPassThrough)) {
-            Box(Modifier.fillMaxSize(), content = content)
+        val present = if (presented) PresentInHostShown else PresentInHostHidden
+        CompositionLocalProvider(LocalNexioInlineDialogPresence provides dialogPresence) {
+            GlassMeltGroup(
+                modifier = Modifier.fillMaxSize()
+                    .then(present)
+                    .then(if (presented) OwnTouchPassThrough else Modifier)
+            ) {
+                Box(Modifier.fillMaxSize(), content = content)
+            }
         }
         return
     }
@@ -201,7 +213,7 @@ fun BoxScope.HostedOverlay(
     val forcedDark = LocalForcedDarkTheme.current
     val entry = remember(host) { HostOverlayEntry() }
     SideEffect {
-        entry.active = active
+        entry.active = presented
         entry.abovePopups = abovePopups
         entry.content = {
             NexioTheme(
@@ -210,10 +222,13 @@ fun BoxScope.HostedOverlay(
                 textStyles = textStyles,
                 isDynamicColor = isDynamicColor,
             ) {
-                CompositionLocalProvider(LocalForcedDarkTheme provides forcedDark) {
+                CompositionLocalProvider(
+                    LocalForcedDarkTheme provides forcedDark,
+                    LocalNexioInlineDialogPresence provides dialogPresence,
+                ) {
                     GlassMeltGroup(
                         modifier = Modifier.fillMaxSize()
-                            .then(if (active) OwnTouchPassThrough else Modifier)
+                            .then(if (presented) OwnTouchPassThrough else Modifier)
                     ) {
                         Box(Modifier.fillMaxSize(), content = content)
                     }

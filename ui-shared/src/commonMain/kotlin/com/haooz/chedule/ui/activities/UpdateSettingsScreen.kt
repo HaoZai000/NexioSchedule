@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.platform.NoopUpdateController
+import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.UpdateController
 import com.haooz.chedule.data.platform.UpdateRelease
 import com.haooz.chedule.data.platform.ioDispatcher
@@ -340,21 +341,31 @@ fun UpdateSettingsScreen(
             val today = todayIsoDate()
             if (lastCheckDate != today) {
                 isChecking = true
+                // 失败不写当日日期与 has_update，保留旧缓存，留给下次进入/回到前台重试。
+                var checkFailed = false
                 val [update, release] = withContext(ioDispatcher) {
-                    updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
+                    try {
+                        updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
+                    } catch (e: Exception) {
+                        NexioLog.e("UpdateSettings", AboutStr.checkUpdateFailed(), e)
+                        checkFailed = true
+                        Pair(false, null)
+                    }
                 }
-                hasUpdate = update
-                latestRelease = release
+                if (!checkFailed) {
+                    hasUpdate = update
+                    latestRelease = release
+                    prefs.edit {
+                        // KeyValueEditor 不可链式调用，必须逐条写入。
+                        putString("last_check_date", today)
+                        putBoolean("has_update", update)
+                    }
+                    if (update && release != null) {
+                        updateController.persistRelease(release)
+                        updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
+                    }
+                }
                 isChecking = false
-                prefs.edit {
-                    // KeyValueEditor 不可链式调用，必须逐条写入。
-                    putString("last_check_date", today)
-                    putBoolean("has_update", update)
-                }
-                if (update && release != null) {
-                    updateController.persistRelease(release)
-                    updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
-                }
             }
         }
     }
@@ -388,8 +399,21 @@ fun UpdateSettingsScreen(
         hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
         isChecking = true
         coroutineScope.launch {
+            // 失败（网络/解析）不写当日日期与 has_update，保留旧缓存，提示重试。
+            var checkFailed = false
             val [update, release] = withContext(ioDispatcher) {
-                updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
+                try {
+                    updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
+                } catch (e: Exception) {
+                    NexioLog.e("UpdateSettings", AboutStr.checkUpdateFailed(), e)
+                    checkFailed = true
+                    Pair(false, null)
+                }
+            }
+            if (checkFailed) {
+                isChecking = false
+                showToast(AboutStr.checkUpdateFailedNetwork())
+                return@launch
             }
             hasUpdate = update
             latestRelease = release
@@ -406,8 +430,6 @@ fun UpdateSettingsScreen(
             if (update && release != null) {
                 updateController.persistRelease(release)
                 updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
-            } else if (release == null) {
-                showToast(AboutStr.checkUpdateFailedNetwork())
             } else {
                 showToast(AboutStr.upToDate())
             }
