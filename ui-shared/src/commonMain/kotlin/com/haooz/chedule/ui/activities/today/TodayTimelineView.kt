@@ -1,5 +1,6 @@
 package com.haooz.chedule.ui.activities.today
 
+import com.haooz.chedule.ui.components.PageMountGate
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -334,6 +335,7 @@ internal fun TodayTimelineSection(
     // 与课表时间轴共用宿主的分钟时钟，本页不再单独起 tick
     val appMinuteClock = rememberAppMinuteClock()
 
+    PageMountGate(threshold = 3) {
     TimelineAxis(
         layout = axisLayout,
         gridHeight = gridHeight,
@@ -375,6 +377,7 @@ internal fun TodayTimelineSection(
                         }
                     }
             )
+            PageMountGate(threshold = 4) {
             TodayTimelineCardLayer(
                 courseSlots = courseLayout.courses,
                 agendaSlots = agendaSlots,
@@ -384,6 +387,7 @@ internal fun TodayTimelineSection(
                 onAgendaExpand = onAgendaExpand,
                 expandedSourceId = expandedSourceId,
             )
+            }
             // 加号卡：首次出现轻微放大淡入，换时段时同一张卡沿落点遮罩曲线滑过去；
             // 上下滑动整张卡调整起止时间（5 分钟一档，只受当天时间窗限制）
             val haptic = LocalHapticFeedback.current
@@ -456,6 +460,7 @@ internal fun TodayTimelineSection(
                 },
             )
         }
+    }
     }
 }
 

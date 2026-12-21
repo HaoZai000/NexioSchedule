@@ -118,6 +118,8 @@ import com.haooz.chedule.ui.components.ExamTicket
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
+import com.haooz.chedule.ui.components.LocalPageMountStage
+import com.haooz.chedule.ui.components.PageMountGate
 import com.haooz.chedule.ui.components.LocalPageStartPadding
 import com.haooz.chedule.ui.components.LocalSoftGlassSurface
 import com.haooz.chedule.ui.components.NestedHorizontalPagerBoundsState
@@ -944,6 +946,18 @@ fun TodayScreen(
     val moreMaterialAlpha = remember { mutableFloatStateOf(0f) }
     val pageRootCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val nestedPagerBounds = remember { NestedHorizontalPagerBoundsState() }
+    var deferredWindowAnchor by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    LaunchedEffect(pageState) {
+        deferredWindowAnchor = pageState.settledPage
+        snapshotFlow { pageState.settledPage to pageState.isAnimating }.collect { (settled, animating) ->
+            if (!animating && settled != deferredWindowAnchor) {
+                delay(1100)
+                if (!pageState.isAnimating && pageState.settledPage == settled) {
+                    deferredWindowAnchor = settled
+                }
+            }
+        }
+    }
     // 这层只为「更多」菜单服务：菜单收起且展开动画归零就摘掉，不让顶栏每帧白录一层
     val topBarLayerWanted by remember(chrome?.moreMenu) {
         derivedStateOf {
@@ -1034,7 +1048,9 @@ fun TodayScreen(
                 state = pageState,
                 pageCount = MAX_DATE_OFFSET * 2,
                 beyondPageCount = 1,
-                windowAnchor = { pageState.settledPage },
+                windowAnchor = {
+                    if (deferredWindowAnchor != Int.MIN_VALUE) deferredWindowAnchor else pageState.settledPage
+                },
                 modifier = Modifier.fillMaxSize(),
             ) { physicalPage ->
                 val page = jumpNeighbor?.resolve(physicalPage) ?: physicalPage
@@ -1527,33 +1543,36 @@ fun TodayScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             item(key = "today-header") {
-                                TodayFixedHeader(
-                                    pageDate = pageDate,
-                                    todayCourses = if (isPageToday) pageCourses else emptyList(),
-                                    sectionTimes = sectionTimes,
-                                    surfaceOpacity = highlightCardOpacity,
-                                    horizontalPadding = tabletHorizontalPadding,
-                                    showAssistant = isPageToday,
-                                    assistant = todayAssistantCard,
-                                    assistantData = TodayAssistantCardData(
-                                        courses = pageCourses,
-                                        tomorrowCourses = tomorrowCourses,
+                                // 屏外预挂的邻页分帧组合：首段卡片第 1 档、课程区第 2 档放行
+                                PageStageGate(threshold = 1) {
+                                    TodayFixedHeader(
+                                        pageDate = pageDate,
+                                        todayCourses = if (isPageToday) pageCourses else emptyList(),
                                         sectionTimes = sectionTimes,
-                                        morningSections = morningSections,
-                                        afternoonSections = afternoonSections,
-                                        showClassroom = showClassroom,
-                                        showTeacher = showTeacher,
                                         surfaceOpacity = highlightCardOpacity,
-                                        tomorrowNoteVisible = earlyShowActive,
+                                        horizontalPadding = tabletHorizontalPadding,
+                                        showAssistant = isPageToday,
+                                        assistant = todayAssistantCard,
+                                        assistantData = TodayAssistantCardData(
+                                            courses = pageCourses,
+                                            tomorrowCourses = tomorrowCourses,
+                                            sectionTimes = sectionTimes,
+                                            morningSections = morningSections,
+                                            afternoonSections = afternoonSections,
+                                            showClassroom = showClassroom,
+                                            showTeacher = showTeacher,
+                                            surfaceOpacity = highlightCardOpacity,
+                                            tomorrowNoteVisible = earlyShowActive,
+                                            glassBackdrop = dayCardGlassBackdrop,
+                                            glassStyle = dayCardGlassStyle,
+                                        ),
                                         glassBackdrop = dayCardGlassBackdrop,
                                         glassStyle = dayCardGlassStyle,
-                                    ),
-                                    glassBackdrop = dayCardGlassBackdrop,
-                                    glassStyle = dayCardGlassStyle,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .then(pageHeaderLayerModifier),
-                                )
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(pageHeaderLayerModifier),
+                                    )
+                                }
                             }
                             addCourseSections(
                                 morningCourses, afternoonCourses, eveningCourses, pageCourses,
@@ -2177,6 +2196,7 @@ private fun TodayFixedHeader(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PageMountGate(threshold = 1) {
         Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
             QuoteCard(
                 pageDate = pageDate,
@@ -2187,9 +2207,12 @@ private fun TodayFixedHeader(
                 glassStyle = glassStyle,
             )
         }
+        }
         if (showAssistant && assistant != null) {
+            PageMountGate(threshold = 2) {
             Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                 assistant(assistantData)
+            }
             }
         }
     }
@@ -2406,7 +2429,7 @@ private fun LazyListScope.addCourseSections(
 ) {
     if (morningCourses.isNotEmpty()) {
         item(key = "today-course-section-morning") {
-            Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+            PageStageGate(threshold = 2) { Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                 CourseSectionTitle(
                     text = TodayStr.morningClasses(),
                     surfaceOpacity = surfaceOpacity
@@ -2416,12 +2439,12 @@ private fun LazyListScope.addCourseSections(
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
                     agendaById,
                 )
-            }
+            } }
         }
     }
     if (afternoonCourses.isNotEmpty()) {
         item(key = "today-course-section-afternoon") {
-            Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+            PageStageGate(threshold = 2) { Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                 CourseSectionTitle(
                     text = TodayStr.afternoonClasses(),
                     surfaceOpacity = surfaceOpacity
@@ -2431,12 +2454,12 @@ private fun LazyListScope.addCourseSections(
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
                     agendaById,
                 )
-            }
+            } }
         }
     }
     if (eveningCourses.isNotEmpty()) {
         item(key = "today-course-section-evening") {
-            Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+            PageStageGate(threshold = 2) { Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                 CourseSectionTitle(
                     text = TodayStr.eveningClasses(),
                     surfaceOpacity = surfaceOpacity
@@ -2446,11 +2469,12 @@ private fun LazyListScope.addCourseSections(
                     surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
                     agendaById,
                 )
-            }
+            } }
         }
     }
     if (pageCourses.isEmpty() && pageAgenda.isEmpty()) {
         item {
+            PageStageGate(threshold = 2) {
             Box(
                 modifier = Modifier.fillMaxWidth().height(250.dp).padding(horizontal = horizontalPadding),
                 contentAlignment = Alignment.Center
@@ -2471,8 +2495,22 @@ private fun LazyListScope.addCourseSections(
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
                 )
             }
+            }
         }
     }
+}
+
+/** 屏外预挂邻页分批放行：只有处在 StagedPageMount 时钟里才延迟，正常页（无时钟）立即组合。 */
+@Composable
+private fun PageStageGate(threshold: Int, content: @Composable () -> Unit) {
+    val stage = LocalPageMountStage.current
+    if (stage != null) {
+        val released by remember(stage, threshold) {
+            derivedStateOf { stage.value >= threshold }
+        }
+        if (!released) return
+    }
+    content()
 }
 
 @Composable

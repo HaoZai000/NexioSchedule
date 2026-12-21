@@ -2511,8 +2511,7 @@ private fun WeekPagerHost(
         swipeEnabled = swipeEnabled,
         blockedPointerId = blockedPointerId,
         onVerticalScroll = onVerticalScroll,
-        // 手势期间不收缩窗口：收缩会丢掉马上要用的邻页，松手时再组合回来
-        beyondPageCount = if (state.isAnimating) maxOf(idleBeyond, 1) else idleBeyond,
+        beyondPageCount = idleBeyond,
         windowAnchor = anchorProvider,
         content = content,
     )

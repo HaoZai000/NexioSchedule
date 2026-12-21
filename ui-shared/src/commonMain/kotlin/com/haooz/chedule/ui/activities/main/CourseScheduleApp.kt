@@ -30,12 +30,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import com.haooz.chedule.ui.activities.campus.CampusAutoUpdateHost
-import com.haooz.chedule.ui.web.LocalWebHostFactory
-import com.haooz.chedule.ui.web.WebHostFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -65,6 +61,7 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.util.nowLocalTime
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.LanguageStore
+import com.haooz.chedule.ui.activities.campus.CampusAutoUpdateHost
 import com.haooz.chedule.ui.activities.oobe.OnboardingFlow
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
 import com.haooz.chedule.ui.components.SharedFileIntent
@@ -85,6 +82,8 @@ import com.haooz.chedule.ui.utils.rememberScheduleThemeMode
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
+import com.haooz.chedule.ui.web.LocalWebHostFactory
+import com.haooz.chedule.ui.web.WebHostFactory
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
@@ -815,7 +814,6 @@ fun CourseScheduleApp(
                 effectiveIsDark,
                 wallpaperBitmap,
                 TabletNavSideState.expanded,
-                weekPageState.settledPage,
                 themeBackdropKey,
                 // 编辑期这些值进 key，让各层独立补录一帧，无需 mustRecord 恒 true
                 displayAppearance,
@@ -828,7 +826,7 @@ fun CourseScheduleApp(
                     floatingCardVisible, dataVersion, agendaItems, currentWeek, totalWeeks,
                     currentCombinationIndex, effectiveIsDark, wallpaperBitmap,
                     TabletNavSideState.expanded,
-                    weekPageState.settledPage, themeBackdropKey,
+                    themeBackdropKey,
                     displayAppearance, wallpaperOffset, wallpaperScale,
                 )
             }
@@ -850,6 +848,7 @@ fun CourseScheduleApp(
                 // 今日页只在落定后补录：用 settledPage 而非 currentPage；
                 // 初值 -1 不能在 remember 里读，否则订阅并导致每翻一页外壳重组。
                 var lastTodayPage = -1
+                var lastWeekPage = -1
                 {
                     val epoch = railBlurResampleEpoch.intValue
                     val epochBumped = epoch != lastBlurEpoch
@@ -859,10 +858,14 @@ fun CourseScheduleApp(
                     val todayPage = todayPageState.settledPage
                     val todayPageChanged = todayPage != lastTodayPage
                     if (todayPageChanged) lastTodayPage = todayPage
+                    val weekPage = weekPageState.settledPage
+                    val weekPageChanged = weekPage != lastWeekPage
+                    if (weekPageChanged) lastWeekPage = weekPage
 
                     scheduleScrollState.isScrollInProgress ||
                             todayListScrollInProgress.value ||
                             todayPageChanged ||
+                            weekPageChanged ||
                             navSampling.moved() ||
                             forceRail ||
                             epochBumped ||
