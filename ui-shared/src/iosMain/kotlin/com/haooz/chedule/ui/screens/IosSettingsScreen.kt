@@ -1,5 +1,6 @@
 package com.haooz.chedule.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,6 +54,8 @@ internal fun IosSettingsScreen(
         navBarStyle = args.navBarStyle,
         settingsScrollBehavior = args.settingsScrollBehavior,
         liquidGlassBackdrop = args.liquidGlassBackdrop,
+        searchState = args.searchState,
+        listState = args.settingsListState ?: rememberLazyListState(),
         showUpdateSettings = args.showUpdateSettings,
         // 文案对齐原生路由页（AppRoute.CourseReminder）：iOS 没有小米超级岛
         testActionLabel = if (islandNotification) L("测试灵动岛", "Test Dynamic Island", "測試靈動島", "測試靈動島", "ダイナミックアイランドをテスト")() else L("测试通知", "Test Notification", "測試通知", "測試通知", "テスト通知")(),
