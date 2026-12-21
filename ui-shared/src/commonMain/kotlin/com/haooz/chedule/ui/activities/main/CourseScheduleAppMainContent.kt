@@ -1,11 +1,7 @@
 package com.haooz.chedule.ui.activities.main
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -163,7 +159,6 @@ import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.colorControls
-import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.platform.isRenderEffectSupported
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -174,9 +169,6 @@ import kotlin.time.Duration.Companion.milliseconds
 /** 其余弹窗退场动画最长约 320ms；延迟 420ms 摘采样层，那时屏幕上已无玻璃 */
 private const val OVERLAY_GLASS_RELEASE_DELAY_MS = 420L
 
-// 「返回今日 / 本周」水滴登场。
-private const val BACK_TO_NOW_BUD_SEED_SCALE = 0.32f
-private const val BACK_TO_NOW_BUD_DIP_DP = 14f
 private const val BACK_TO_NOW_BUD_OUT_DAMPING = 0.75f
 private const val BACK_TO_NOW_BUD_OUT_STIFFNESS = 10.8f * 10.8f
 private const val BACK_TO_NOW_BUD_BACK_DAMPING = 0.92f
@@ -416,13 +408,22 @@ internal fun CourseScheduleAppMainContent(
             todayPageState,
             mainTabPosition,
         ) {
+            var lastWeekSettled = -1
+            var lastTodaySettled = -1
             {
+                // 落页瞬间补录一帧（draw 期读 settledPage，不进组合）
+                val ws = weekPageState.settledPage
+                val ts = todayPageState.settledPage
+                val settledChanged = ws != lastWeekSettled || ts != lastTodaySettled
+                lastWeekSettled = ws
+                lastTodaySettled = ts
                 chromeBarNavSampling.moved() ||
                         scheduleScrollState.isScrollInProgress ||
                         todayListScrollInProgress.value ||
                         weekPageState.isAnimating ||
                         todayPageState.isAnimating ||
-                        mainTabPosition.isAnimating
+                        mainTabPosition.isAnimating ||
+                        settledChanged
             }
         }
 
@@ -1645,72 +1646,68 @@ internal fun CourseScheduleAppMainContent(
                         else -> bottomFloatingPadding() + 56.dp
                     }
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // None 转场 + 手动 appear + clip=false，
-                        // 避免收拢尺寸时把阴影裁掉
-                        AnimatedVisibility(
-                            visible = shouldShowBackToNowFab,
-                            enter = EnterTransition.None,
-                            exit = ExitTransition.None,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                // 原生 chrome 上报的 occupied region 已含安全区
-                                .padding(bottom = backToNowBottomPadding)
-                                .zIndex(20f)
-                        ) {
-                            val bud by transition.animateFloat(
-                                transitionSpec = {
-                                    if (targetState == EnterExitState.Visible) {
-                                        spring(
-                                            dampingRatio = BACK_TO_NOW_BUD_OUT_DAMPING,
-                                            stiffness = BACK_TO_NOW_BUD_OUT_STIFFNESS,
-                                            visibilityThreshold = 0.002f,
-                                        )
-                                    } else {
-                                        spring(
-                                            dampingRatio = BACK_TO_NOW_BUD_BACK_DAMPING,
-                                            stiffness = BACK_TO_NOW_BUD_BACK_STIFFNESS,
-                                            visibilityThreshold = 0.002f,
-                                        )
-                                    }
-                                },
-                                label = "BackToNowBud"
-                            ) { if (it == EnterExitState.Visible) 1f else 0f }
-                            val backToNowRecordKey = remember(bud, backToNowLabel) {
-                                listOf((bud.coerceIn(0f, 1.1f) * 100f).toInt(), backToNowLabel)
+                        val budAnim = remember { Animatable(0f) }
+                        var budPresent by remember { mutableStateOf(false) }
+                        LaunchedEffect(shouldShowBackToNowFab) {
+                            if (shouldShowBackToNowFab) {
+                                budPresent = true
+                                budAnim.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = BACK_TO_NOW_BUD_OUT_DAMPING,
+                                        stiffness = BACK_TO_NOW_BUD_OUT_STIFFNESS,
+                                        visibilityThreshold = 0.002f,
+                                    ),
+                                )
+                            } else if (budPresent) {
+                                budAnim.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = BACK_TO_NOW_BUD_BACK_DAMPING,
+                                        stiffness = BACK_TO_NOW_BUD_BACK_STIFFNESS,
+                                        visibilityThreshold = 0.002f,
+                                    ),
+                                )
+                                budPresent = false
                             }
+                        }
+                        if (budPresent) {
+                            // 采样层只供弹窗等浮层合成采样，动画期间无需逐帧重录：只在起/止稳态各录一次。
+                            val recordGate = remember { BackToNowRecordGate() }
                             Box(
-                                modifier = Modifier.then(
-                                    if (AppMaterialSettings.isNoneTier()) {
-                                        Modifier
-                                    } else {
-                                        Modifier.layerBackdrop(backToNowSampleBackdrop, recordKey = backToNowRecordKey)
-                                    }
-                                )
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    // 原生 chrome 上报的 occupied region 已含安全区
+                                    .padding(bottom = backToNowBottomPadding)
+                                    .zIndex(20f)
                             ) {
-                                BackToNowFloatingButton(
-                                    backdrop = chromeBackdrop,
-                                    label = backToNowLabel,
-                                    budProgress = bud,
-                                    modifier = Modifier.glassTransform {
-                                        val progress = bud.coerceIn(0f, 1.1f)
-                                        val scale = BACK_TO_NOW_BUD_SEED_SCALE +
-                                            (1f - BACK_TO_NOW_BUD_SEED_SCALE) * progress
-                                        transformOrigin = TransformOrigin(0.5f, 1.5f)
-                                        scaleX = scale
-                                        scaleY = scale
-                                        translationY = BACK_TO_NOW_BUD_DIP_DP.dp.toPx() * (1f - progress)
-                                        alpha = (progress / 0.12f).coerceIn(0f, 1f)
-                                        clip = false
-                                    },
-                                    onClick = {
-                                        if (selectedTab == 0) {
-                                            scrollToTodayTrigger++
+                                Box(
+                                    modifier = Modifier.then(
+                                        if (AppMaterialSettings.isNoneTier()) {
+                                            Modifier
                                         } else {
-                                            // 标题立刻切到本周，再滑一页过去
-                                            coroutineScope.launch { jumpToWeek(currentWeek) }
+                                            Modifier.layerBackdrop(
+                                                backToNowSampleBackdrop,
+                                                recordKey = backToNowLabel,
+                                                mustRecord = { recordGate.shouldRecord(budAnim.value) },
+                                            )
                                         }
-                                    },
-                                )
+                                    )
+                                ) {
+                                    BackToNowFloatingButton(
+                                        backdrop = chromeBackdrop,
+                                        label = backToNowLabel,
+                                        budProgress = { budAnim.value },
+                                        onClick = {
+                                            if (selectedTab == 0) {
+                                                scrollToTodayTrigger++
+                                            } else {
+                                                // 标题立刻切到本周，再滑一页过去
+                                                coroutineScope.launch { jumpToWeek(currentWeek) }
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -2153,5 +2150,21 @@ private fun TabletMainTabPages(
                 ) { content(page) }
             }
         }
+    }
+}
+
+
+/** 返回今日采样层录制节流：仅在速度稳态（0 或 1）各录一次，动画过渡中不重录。 */
+private class BackToNowRecordGate {
+    private var lastSettled = Float.NaN
+    fun shouldRecord(bud: Float): Boolean {
+        val settled = when {
+            bud >= 1f -> 1f
+            bud <= 0f -> 0f
+            else -> return false
+        }
+        if (settled == lastSettled) return false
+        lastSettled = settled
+        return true
     }
 }

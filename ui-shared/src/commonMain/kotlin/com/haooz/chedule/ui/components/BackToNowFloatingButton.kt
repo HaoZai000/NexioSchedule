@@ -11,9 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -25,7 +24,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -45,7 +43,6 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
-import com.haooz.softglass.backdrop.shadow.glassShadow
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.melt.rememberGlassMeltBinding
@@ -62,6 +59,8 @@ private const val LIVE_BACK_TO_NOW_GLASS_KEY = "NexioSoftGlassLiveBackToNow"
  * 底部导航栏上方的液态玻璃悬浮「返回今天/本周」按钮。
  * 结构对齐 ShortcutMenu：外层留 ShadowPadding 供阴影外溢，graphicsLayer clip=false，
  * 避免进/退动画时阴影被布局边界裁掉。
+ *
+ * [budProgress] 用惰性读取：动画期间只在绘制/图层阶段读进度，避免每帧整块重组和重建 RenderEffect 链。
  */
 @Composable
 fun BackToNowFloatingButton(
@@ -75,24 +74,15 @@ fun BackToNowFloatingButton(
     shadowPadding: Dp = 12.dp,
     /** 侧栏：内边距随折叠↔展开插值（折叠紧凑、展开饱满） */
     adaptiveToSidebarExpand: Boolean = false,
-    /** 水滴登场进度 0..1 */
-    budProgress: Float = 1f,
+    /** 水滴登场进度 0..1（惰性读取，不进组合） */
+    budProgress: () -> Float = { 1f },
 ) {
     val animationScope = rememberCoroutineScope()
     val hapticFeedback = LocalHapticFeedback.current
     val isLightTheme = !isAppDarkTheme()
-    val progress = budProgress.coerceIn(0f, 1f)
-    val barBaseColor = if (isLightTheme) Color.White else Color(0xFF222222)
-    val barUnshade = if (isLightTheme) 0.55f else 0.45f
     val accentColor = NexioTheme.colorScheme.primary
     val accentUnshade = if (isLightTheme) 0.65f else 0.55f
-    val fillColor = lerpColor(barBaseColor, accentColor, progress)
-    val fillUnshade = barUnshade + (accentUnshade - barUnshade) * progress
-    val resolvedContainerColor = fillColor.copy(
-        alpha = com.haooz.chedule.ui.utils.AppMaterialSettings.solidSurfaceAlpha(
-            if (isLightTheme) 0.72f else 0.62f
-        )
-    )
+    val containerAlpha = if (isLightTheme) 0.72f else 0.62f
     val glassEffectsOn = com.haooz.chedule.ui.utils.AppMaterialSettings.glassEffectsEnabled()
     val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
     val interactiveHighlight = remember(animationScope) {
@@ -102,20 +92,18 @@ fun BackToNowFloatingButton(
             useGlassLight = { com.haooz.chedule.ui.utils.AppMaterialSettings.glassEffectsEnabled() },
         )
     }
-    val shadowColor = NexioTheme.colorScheme.primary
-    val shadowAlpha = 0.4f
     val interactionSource = remember { MutableInteractionSource() }
     val buttonShape: Shape = ContinuousCapsule()
     val buttonShapeBlock: () -> Shape = remember { { buttonShape } }
     val glassBlur = com.haooz.chedule.ui.utils.AppMaterialSettings.glassBlurDp()
-    // 白字按钮：主题色混进玻璃本色保证对比度；unshade 随水滴进度与底栏对齐到主题色。
+    // 蓝色按钮：主题色直接作玻璃填充色（不再随登场进度从白渐蓝），styles 稳定不随动画重建。
     val buttonGlassStyle = com.haooz.chedule.ui.utils.AppMaterialSettings.chromeGlassStyle(
         base = ScheduleSoftGlassStyle,
         isDark = !isLightTheme,
-        fill = CustomizeFill(fillColor),
+        fill = CustomizeFill(accentColor),
         tone = BrightTone,
-    ).copy(unshade = fillUnshade)
-    // drawBackdrop 按引用比较 shape / effects / onDrawSurface，lambda 每帧新建会重录采样层。
+    ).copy(unshade = accentUnshade)
+    // 稳定 effects lambda：不读登场进度，动画期间不重建 RenderEffect 链、不刷新 uniform。
     val buttonEffects: com.haooz.softglass.backdrop.GlassEffectScope.() -> Unit =
         remember(glassBlur, glassEffectsOn, buttonGlassStyle) {
             {
@@ -136,22 +124,35 @@ fun BackToNowFloatingButton(
             }
         }
     val buttonOnDrawSurface: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit =
-        remember(resolvedContainerColor, interactiveHighlight) {
+        remember(interactiveHighlight, accentColor) {
             {
-                drawRect(resolvedContainerColor)
+                drawRect(
+                    accentColor.copy(
+                        alpha = com.haooz.chedule.ui.utils.AppMaterialSettings.solidSurfaceAlpha(containerAlpha)
+                    )
+                )
                 drawRect(Color.Black.copy(alpha = 0.03f * interactiveHighlight.pressProgress))
             }
         }
     Box(
         modifier = modifier
             .wrapContentSize()
-            // 位移放外层：阴影(drawBehind)与玻璃一起跟手，拖动时阴影不脱落
-            .glassTransform {
+            .glassTransform(meltBinding) {
                 clip = false
+                val progress = budProgress().coerceIn(0f, 1.1f)
+                val budScale = BACK_TO_NOW_BUD_SEED_SCALE +
+                    (1f - BACK_TO_NOW_BUD_SEED_SCALE) * progress
+                transformOrigin = TransformOrigin(0.5f, 1.5f)
+                scaleX = budScale
+                scaleY = budScale
                 val offset = interactiveHighlight.offset
                 val contentMin = (size.minDimension - shadowPadding.toPx() * 2).coerceAtLeast(1f)
                 translationX = contentMin * tanh(GlassDragTranslationDamping * offset.x / contentMin)
-                translationY = contentMin * tanh(GlassDragTranslationDamping * offset.y / contentMin)
+                translationY = contentMin * tanh(GlassDragTranslationDamping * offset.y / contentMin) +
+                    BACK_TO_NOW_BUD_DIP_DP.dp.toPx() * (1f - progress)
+                if (!adaptiveToSidebarExpand) {
+                    alpha = (progress / 0.12f).coerceIn(0f, 1f)
+                }
             },
         contentAlignment = Alignment.Center
     ) {
@@ -174,14 +175,6 @@ fun BackToNowFloatingButton(
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                         onClick()
                     }
-                )
-                .glassShadow(
-                    binding = meltBinding,
-                    glassShape = buttonShapeBlock,
-                    radius = 10.dp,
-                    color = shadowColor.copy(alpha = shadowAlpha),
-                    offset = DpOffset(0.dp, 4.dp),
-                    padding = 24.dp,
                 )
                 .drawBackdrop(
                     backdrop = backdrop,
@@ -219,24 +212,16 @@ fun BackToNowFloatingButton(
                 verticalAlignment = Alignment.CenterVertically
             ) {
             // 「今」字与搜索框水滴上的图标同一时序：0.5→0.9 淡入，同时从 8dp 模糊收清
-            val labelReveal = (
-                ((progress - 0.5f) / 0.4f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-            )
-            val labelBlur = 8.dp * (1f - progress)
             Text(
                 text = label,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
+                style = NexioTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
                 color = Color.White,
                 modifier = Modifier
-                    .graphicsLayer { alpha = labelReveal }
-                    .then(
-                        if (labelBlur > 0.05.dp) {
-                            Modifier.blur(labelBlur, BlurredEdgeTreatment.Unbounded)
-                        } else {
-                            Modifier
-                        }
-                    ),
+                    .graphicsLayer {
+                        val progress = budProgress().coerceIn(0f, 1f)
+                        val reveal = ((progress - 0.5f) / 0.4f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+                        alpha = reveal
+                    },
             )
             }
         }
@@ -245,6 +230,9 @@ fun BackToNowFloatingButton(
 
 /** 默认阴影外溢预留，见 ShortcutMenu */
 private val ShadowPadding = 12.dp
+
+private const val BACK_TO_NOW_BUD_SEED_SCALE = 0.32f
+private const val BACK_TO_NOW_BUD_DIP_DP = 14f
 
 /**
  * 左右对称水平 padding，宽度随侧栏展开进度在 [collapsed]↔[expanded] 间插值。
