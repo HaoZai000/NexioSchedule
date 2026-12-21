@@ -240,14 +240,14 @@ fun SwitchScheduleScreen(
     val scope = rememberCoroutineScope()
     // 录制层是否已过期（图层内容可能已变）。只在内容指纹变化后补录一帧，静止时不打扰绘制。
     val layerStale = remember { booleanArrayOf(true) }
-    // 上提到这里：预热要读 isScrollInProgress，draw 修饰符也要读，都在 Box 之前。
+    // 上提到这里：录制要读 isScrollInProgress，draw 修饰符也要读，都在 Box 之前。
     val listState = rememberLazyListState()
     var listSettled by remember { mutableStateOf(false) }
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) {
             listSettled = false
         } else {
-            // 与主界面预热同一个防抖口径；写 state 保证一定来一帧 draw 去补录
+            // 与主界面录制同一个防抖口径；写 state 保证一定来一帧 draw 去补录
             delay(200.milliseconds)
             listSettled = true
         }

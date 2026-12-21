@@ -318,9 +318,6 @@ class CourseScheduleAppState {
         get() = isTablet ||
                 (nativeBottomBar && hostNavigation?.usesVerticalTabTransitions == true)
 
-    /** 首帧预热 RenderEffect 用的模糊半径（px），由外壳按当前密度算好。 */
-    var warmupBlurPx: Float = 0f
-
     // 侧栏展开状态用全局对象；内容让位只在 layout 读进度，避免整树每帧重组
     // 侧栏伸缩后强制续录 + 顶栏糊层重采样：否则采样停在旧帧，切页才会恢复
     val railBlurResampleEpoch = mutableIntStateOf(0)
@@ -331,6 +328,8 @@ class CourseScheduleAppState {
     var settingsButtonRect by mutableStateOf<Rect?>(null)
     /** 是否已放行播放展开动画（先上屏卡态，再排除源钮拍背景快照）。 */
     var settingsMorphStarted by mutableStateOf(false)
+    /** 设置页 morph 正在准备快照/上屏。 */
+    var settingsMorphOpening by mutableStateOf(false)
     /** 主界面形变源排除集合（设置圆钮等），由根节点提供给 LocalMorphSourceExclusions。 */
     val morphSourceExclusions = MorphSourceExclusions()
     /** 拍卡片快照期间冻结设置圆钮按压态，让快照拍静止按钮（图标大小与末帧真实按钮一致）。 */
@@ -1898,52 +1897,57 @@ class CourseScheduleAppState {
         val rect = settingsButtonRect ?: return
         if (rect.width <= 0f || rect.height <= 0f || settingsMorphActive) return
         settingsMorphStarted = false
+        settingsMorphOpening = true
         // 冻结设置圆钮按压态：快照拍静止按钮，图标大小与退出末帧的真实按钮一致。
         settingsPressFrozen = true
         coroutineScope.launch {
-            // 整屏录制只用来等一帧（冻结按压态），卡片快照直接拍圆钮自己的层
-            prepareMainContentLayer()
-            retainedMorphLayer.recordShaped(
-                densityProvider,
-                morphLayerLayoutDirection,
-                IntSize(rect.width.toInt(), rect.height.toInt()),
-                // 圆钮按 G2 胶囊裁：钮外的页面底色不进快照，圆角只留一次抗锯齿
-                ContinuousCapsule(),
-            ) {
-                drawLayer(settingsButtonLayer)
-            }
-            val card = TransitionLayerSnapshot(retainedMorphLayer)
-            runCatching { retainedMorphLayer.toImageBitmap() }.getOrNull()
-                ?.let { card.frozen = it }
-            settingsCardSnapshot = card
-            // 浮层先按起点卡态上屏，替身卡接住圆钮位置后再排除源钮，看不出闪
-            settingsMorphActive = true
-            // 排除源钮后再录背景，快照里不会留下它；取消时 finally 也会恢复源钮绘制
-            val background = try {
-                morphSourceExclusions.excludeSources(setOf(SETTINGS_BUTTON_SOURCE_ID))
+            try {
+                // 整屏录制只用来等一帧（冻结按压态），卡片快照直接拍圆钮自己的层
                 prepareMainContentLayer()
-                TransitionLayerSnapshot(screenGraphicsLayer).also { it.freezeSource() }
+                retainedMorphLayer.recordShaped(
+                    densityProvider,
+                    morphLayerLayoutDirection,
+                    IntSize(rect.width.toInt(), rect.height.toInt()),
+                    // 圆钮按 G2 胶囊裁：钮外的页面底色不进快照，圆角只留一次抗锯齿
+                    ContinuousCapsule(),
+                ) {
+                    drawLayer(settingsButtonLayer)
+                }
+                val card = TransitionLayerSnapshot(retainedMorphLayer)
+                runCatching { retainedMorphLayer.toImageBitmap() }.getOrNull()
+                    ?.let { card.frozen = it }
+                settingsCardSnapshot = card
+                // 浮层先按起点卡态上屏，替身卡接住圆钮位置后再排除源钮，看不出闪
+                settingsMorphActive = true
+                // 排除源钮后再录背景，快照里不会留下它；取消时 finally 也会恢复源钮绘制
+                val background = try {
+                    morphSourceExclusions.excludeSources(setOf(SETTINGS_BUTTON_SOURCE_ID))
+                    prepareMainContentLayer()
+                    TransitionLayerSnapshot(screenGraphicsLayer).also { it.freezeSource() }
+                } finally {
+                    morphSourceExclusions.restoreSources()
+                }
+                settingsBackgroundSnapshot = background
+                settingsBackgroundScale.snapTo(1f)
+                settingsPageBlurRadius.snapTo(0f)
+                // 快照层上屏后再放行动画
+                withFrameNanos { }
+                withFrameNanos { }
+                settingsMorphStarted = true
+                launch {
+                    settingsPageBlurRadius.animateTo(
+                        12f,
+                        animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing),
+                    )
+                }
+                launch {
+                    settingsBackgroundScale.animateTo(
+                        MORPH_BACKGROUND_SHRINK,
+                        animationSpec = tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing),
+                    )
+                }
             } finally {
-                morphSourceExclusions.restoreSources()
-            }
-            settingsBackgroundSnapshot = background
-            settingsBackgroundScale.snapTo(1f)
-            settingsPageBlurRadius.snapTo(0f)
-            // 快照层上屏后再放行动画
-            withFrameNanos { }
-            withFrameNanos { }
-            settingsMorphStarted = true
-            launch {
-                settingsPageBlurRadius.animateTo(
-                    12f,
-                    animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing),
-                )
-            }
-            launch {
-                settingsBackgroundScale.animateTo(
-                    MORPH_BACKGROUND_SHRINK,
-                    animationSpec = tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing),
-                )
+                settingsMorphOpening = false
             }
         }
     }

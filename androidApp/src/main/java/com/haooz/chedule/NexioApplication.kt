@@ -35,7 +35,6 @@ import com.haooz.chedule.mcp.McpForegroundService
 import com.haooz.chedule.platform.AndroidScheduleEffects
 import com.haooz.chedule.reminder.CourseReminderHelper
 import com.haooz.chedule.shizuku.ShizukuManager
-import com.haooz.chedule.ui.glass.HwuiShaderWarmup
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.CrashLogHelper
 import com.haooz.chedule.ui.utils.FeatureLog
@@ -61,8 +60,6 @@ class NexioApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // 必须早于任何窗口 / RenderThread 创建，确保清理发生在 HWUI 读取磁盘缓存之前。
-        clearHwuiShaderCacheOnAppUpdate()
         // 稳定设备标识要先于统计 / AI / 反馈调用接线（依赖 ContentResolver）。
         initDeviceIdentity(this)
         initStorage()
@@ -191,35 +188,6 @@ class NexioApplication : Application() {
         }
     }
 
-    /** 覆盖安装后的首次启动清理 HWUI 着色器 / 管线缓存，并在磁盘无有效缓存时标记首启预热。 */
-    private fun clearHwuiShaderCacheOnAppUpdate() {
-        ignoreFailure {
-            val info = packageManager.getPackageInfo(packageName, 0)
-            val token = "${info.versionName}#${info.versionCode}#${info.lastUpdateTime}"
-            val deviceContext = createDeviceProtectedStorageContext()
-            val prefs = deviceContext.getSharedPreferences(HWUI_CACHE_PREFS, MODE_PRIVATE)
-            val cacheDirs = listOf(deviceContext.cacheDir, cacheDir).distinct()
-            if (prefs.getString(KEY_HWUI_CACHE_TOKEN, null) != token) {
-                cacheDirs.forEach { dir ->
-                    HWUI_SHADER_CACHE_FILES.forEach { name ->
-                        runCatching { File(dir, name).delete() }
-                    }
-                }
-                prefs.edit().putString(KEY_HWUI_CACHE_TOKEN, token).apply()
-            }
-            HwuiShaderWarmup.pending = !hasHwuiCache(cacheDirs)
-        }
-    }
-
-    /** 磁盘上存在达到最小有效体积的 HWUI 缓存时才认为本次冷启动无需预热。 */
-    private fun hasHwuiCache(cacheDirs: List<File>): Boolean =
-        cacheDirs.any { dir ->
-            HWUI_SHADER_CACHE_FILES.any { name ->
-                val file = File(dir, name)
-                file.isFile && file.length() >= MIN_HWUI_CACHE_BYTES
-            }
-        }
-
     /**
      * 日程与系统日历的桥接。
      *
@@ -316,18 +284,6 @@ class NexioApplication : Application() {
     private companion object {
         const val TAG = "NexioApplication"
         const val DAY_MS = 24L * 60 * 60 * 1000
-        const val HWUI_CACHE_PREFS = "hwui_shader_cache_reset"
-        const val KEY_HWUI_CACHE_TOKEN = "cleared_for_version"
-
-        /** HWUI 写入 cacheDir 的着色器 / 管线缓存文件名。 */
-        val HWUI_SHADER_CACHE_FILES = arrayOf(
-            "com.android.skia.shaders_cache",
-            "com.android.skia.pipelines_cache",
-        )
-
-        /** 小于此体积视为空缓存 / 残缺缓存；观测到的有效主界面缓存约 440 KB。 */
-        const val MIN_HWUI_CACHE_BYTES = 64L * 1024
-
         /**
          * 启动路径会命中的存储命名空间。
          *

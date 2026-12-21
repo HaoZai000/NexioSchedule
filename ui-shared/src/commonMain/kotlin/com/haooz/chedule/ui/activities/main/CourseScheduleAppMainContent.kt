@@ -118,7 +118,6 @@ import com.haooz.chedule.ui.components.WALLPAPER_BRIGHTNESS_SETTLE_MS
 import com.haooz.chedule.ui.components.scheduleBottomBarHeight
 import com.haooz.chedule.ui.components.tabletNavExpandSampleTrack
 import com.haooz.chedule.ui.components.tabletNavRailStartPadding
-import com.haooz.chedule.ui.glass.HwuiShaderWarmup
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.navigation.LocalMainLayerRedrawSignal
@@ -715,8 +714,7 @@ internal fun CourseScheduleAppMainContent(
                                 onSidebarExpandedChange = {
                                     TabletNavSideState.expanded = it
                                 },
-                                showBackToNow = (HwuiShaderWarmup.pending && !isShiftMode) ||
-                                        !isShiftMode &&
+                                showBackToNow = !isShiftMode &&
                                         !showCustomizePage &&
                                         !showSwitchSchedule &&
                                         !isWindowCutoutActive &&
@@ -1625,24 +1623,8 @@ internal fun CourseScheduleAppMainContent(
                     // 仅手机端显示：不在当前周/天时常驻；
                     // Pad 顶栏已有返回按钮，不叠加
                     val isPhoneChrome = navBarStyle != "rail"
-                    // 首启预热：完整播放「今日」按钮入场 → 停留融球 → 出场动画
-                    var warmupFabVisible by remember { mutableStateOf(false) }
-                    LaunchedEffect(HwuiShaderWarmup.pending) {
-                        if (!HwuiShaderWarmup.pending) {
-                            warmupFabVisible = false
-                            return@LaunchedEffect
-                        }
-                        warmupFabVisible = true
-                        // 等待入场弹簧与融球完全展开。
-                        delay(1200.milliseconds)
-                        warmupFabVisible = false
-                        // 等待退场弹簧与融球回缩完成后再结束预热。
-                        delay(400.milliseconds)
-                        HwuiShaderWarmup.pending = false
-                    }
-                    val warmupTodayButton = warmupFabVisible && !isShiftMode
-                    val shouldShowBackToNowFab = (warmupTodayButton && isPhoneChrome) ||
-                            (isPhoneChrome &&
+                    val shouldShowBackToNowFab =
+                            isPhoneChrome &&
                             !isShiftMode &&
                             !showCustomizePage &&
                             !showSwitchSchedule &&
@@ -1653,7 +1635,7 @@ internal fun CourseScheduleAppMainContent(
                                 0 -> !todayIsToday
                                 1 -> !isViewingCurrentWeek
                                 else -> false
-                            })
+                            }
                     val backToNowLabel = ChromeStr.todayBadge()
                     // 沿用底栏的间距算法：按钮悬在底栏胶囊上方，底栏间距变了这里要跟着变。
                     // 沉浸模式没有底栏，直接贴安全区。

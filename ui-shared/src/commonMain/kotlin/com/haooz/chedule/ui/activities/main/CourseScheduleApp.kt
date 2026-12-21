@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -35,7 +34,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import com.haooz.chedule.ui.activities.campus.CampusAutoUpdateHost
-import com.haooz.chedule.ui.glass.HwuiShaderWarmup
 import com.haooz.chedule.ui.web.LocalWebHostFactory
 import com.haooz.chedule.ui.web.WebHostFactory
 import androidx.compose.ui.graphics.ImageBitmap
@@ -109,14 +107,9 @@ import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.GlassEnvironment
-import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
-import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.melt.GlassMeltGroup
-import com.haooz.softglass.platform.isRenderEffectSupported
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -261,7 +254,6 @@ fun CourseScheduleApp(
         isTablet = isTabletWidth()
         screenWPx = with(density) { screenWidthDp().dp.toPx() }
         screenHPx = with(density) { screenHeightDp().dp.toPx() }
-        warmupBlurPx = with(density) { 24.dp.toPx() }
         latestScreenWPx = screenWPx
         latestScreenHPx = screenHPx
         screenCornerRadius = rememberScreenCornerRadiiPx()
@@ -451,13 +443,6 @@ fun CourseScheduleApp(
                 customizeCoverActive = false
             }
         }
-
-        // 首帧后预热 RenderEffect，避免首次开 BlurBottomSheet 掉帧
-        BlurWarmup(
-            enabled = AppMaterialSettings.glassEffectsEnabled(),
-            backdrop = mainContentBackdrop,
-            blurPx = warmupBlurPx,
-        )
 
         // ── 7. 副作用：排班模式 ──
         // 设置页只投递请求，重排在常驻底座执行；用 snapshotFlow 而非 key，避免 pending 变化重组外壳。
@@ -757,21 +742,6 @@ fun CourseScheduleApp(
     with(state) {
         // 开洞编辑器要露出下层真实主内容，外壳垫不透明深底
         val shellBackground = if (showCustomizePage) Color(0xFF1A1A1A) else NexioTheme.colorScheme.surface
-        // 首启预热遮罩：盖住强制出场的今日按钮，预热结束后淡出露出真实界面。
-        val warmupMaskTarget = HwuiShaderWarmup.pending && mainContentReady && !showOnboarding
-        val warmupMaskAlpha = remember {
-            Animatable(if (warmupMaskTarget) 1f else 0f)
-        }
-        LaunchedEffect(warmupMaskTarget) {
-            if (warmupMaskTarget) {
-                warmupMaskAlpha.snapTo(1f)
-            } else if (warmupMaskAlpha.value > 0f) {
-                warmupMaskAlpha.animateTo(
-                    0f,
-                    tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                )
-            }
-        }
         val enterClipShape = remember(screenCornerRadius, densityProvider) {
             if (screenCornerRadius.maxRadius > 0f) screenCornerRadius.toShape(densityProvider) else null
         }
@@ -990,16 +960,6 @@ fun CourseScheduleApp(
                 }
             }
 
-            // 预热遮罩绘制阶段读取 alpha，淡出时只触发重绘，不重组整个主界面。
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        val alpha = warmupMaskAlpha.value
-                        if (alpha > 0f) drawRect(color = shellBackground, alpha = alpha)
-                    }
-            )
-
             // 首启引导盖在最上层，隐私同意在其中完成。
             if (showOnboarding) {
                 OnboardingFlow(
@@ -1021,25 +981,4 @@ fun CourseScheduleApp(
         val hasWallpaper = campusPull.phase != CampusPhase.Campus && pageBehindHasWallpaper
         SideEffect { GlassEnvironment.update(hasWallpaper = hasWallpaper) }
     }
-}
-
-/**
- * 首帧后开 1dp 全透明采样节点，逼渲染管线先编译模糊 shader，否则首次打开 BlurBottomSheet 会卡在编译；
- * 无材质档或平台不支持时不挂。
- */
-@Composable
-private fun BlurWarmup(enabled: Boolean, backdrop: GlassBackdrop, blurPx: Float) {
-    var ready by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { ready = 1 }
-    if (ready == 0 || !enabled || !isRenderEffectSupported()) return
-    Box(
-        modifier = Modifier
-            .size(1.dp)
-            .graphicsLayer { alpha = 0f }
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { ContinuousRoundedRectangle(36.dp) },
-                effects = { blur(blurPx) },
-            )
-    )
 }
