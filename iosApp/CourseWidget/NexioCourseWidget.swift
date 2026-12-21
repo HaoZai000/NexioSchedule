@@ -133,7 +133,7 @@ struct NexioCourseLiveActivityWidget: Widget {
             // Bottom section: Countdown | Location
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(context.state.isInClass ? AppL10n.tr("距离下课") : AppL10n.tr("即将上课"))
+                    Text(countdownLabel(context))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
 
@@ -183,7 +183,9 @@ struct NexioCourseLiveActivityWidget: Widget {
     private func compactTrailingView(
         context: ActivityViewContext<NexioCourseActivityAttributes>
     ) -> some View {
-        if context.state.isInClass && context.state.inClassRightMode == 0 {
+        if Date().timeIntervalSince1970 >= context.state.endEpochSeconds {
+            Text(AppL10n.tr("已下课")).font(.system(size: 12, weight: .semibold))
+        } else if isInClass(context) && context.state.inClassRightMode == 0 {
             HStack(spacing: 3) {
                 Circle()
                     .fill(Color.green)
@@ -194,7 +196,7 @@ struct NexioCourseLiveActivityWidget: Widget {
             }
             .fixedSize(horizontal: true, vertical: false)
         } else {
-            slotView(mode: context.state.rightMode, isLeading: false, context: context)
+            slotView(mode: isInClass(context) ? 2 : context.state.rightMode, isLeading: false, context: context)
         }
     }
 
@@ -224,7 +226,7 @@ struct NexioCourseLiveActivityWidget: Widget {
             .monospacedDigit()
             .contentTransition(.numericText(countsDown: true))
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(context.state.isInClass ? Color.green : Color.orange)
+            .foregroundStyle(isInClass(context) ? Color.green : Color.orange)
             .multilineTextAlignment(isLeading ? .leading : .trailing)
             .frame(
                 width: timerWidth(context: context, compact: true),
@@ -249,7 +251,7 @@ struct NexioCourseLiveActivityWidget: Widget {
             countsDown: true
         )
         .progressViewStyle(.circular)
-        .tint(context.state.isInClass ? Color.green : Color.orange)
+        .tint(isInClass(context) ? Color.green : Color.orange)
     }
 
     // MARK: - Expanded Dynamic Island (Super Island Optimized)
@@ -276,7 +278,7 @@ struct NexioCourseLiveActivityWidget: Widget {
             .frame(width: timerWidth(context: context, compact: false), alignment: .trailing)
             .foregroundStyle(.white)
 
-            Text(context.state.isInClass ? AppL10n.tr("距离下课") : AppL10n.tr("即将上课"))
+            Text(countdownLabel(context))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
@@ -318,11 +320,23 @@ struct NexioCourseLiveActivityWidget: Widget {
 
     // MARK: - Helpers
 
+    // Pre-class activities become stale at the opening bell. ActivityKit can
+    // refresh this view then even if the host app is suspended.
+    private func isInClass(_ context: ActivityViewContext<NexioCourseActivityAttributes>) -> Bool {
+        context.state.isInClass || context.isStale ||
+            Date().timeIntervalSince1970 >= context.attributes.startEpochSeconds
+    }
+
+    private func countdownLabel(_ context: ActivityViewContext<NexioCourseActivityAttributes>) -> String {
+        if Date().timeIntervalSince1970 >= context.state.endEpochSeconds { return AppL10n.tr("已下课") }
+        return isInClass(context) ? AppL10n.tr("距离下课") : AppL10n.tr("即将上课")
+    }
+
     private func timerWidth(
         context: ActivityViewContext<NexioCourseActivityAttributes>,
         compact: Bool
     ) -> CGFloat {
-        let target = context.state.isInClass
+        let target = isInClass(context)
             ? context.state.endEpochSeconds
             : context.attributes.startEpochSeconds
         let includesHours = target - Date().timeIntervalSince1970 >= 3600
@@ -335,10 +349,10 @@ struct NexioCourseLiveActivityWidget: Widget {
         let now = Date()
         let start = Date(timeIntervalSince1970: context.attributes.startEpochSeconds)
         let end = Date(timeIntervalSince1970: context.state.endEpochSeconds)
-        if !context.state.isInClass && start > now {
+        if !isInClass(context) && start > now {
             return now...start
         } else {
-            return min(now, start)...end
+            return min(start, end)...end
         }
     }
 }

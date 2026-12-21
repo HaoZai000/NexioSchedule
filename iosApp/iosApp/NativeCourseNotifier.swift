@@ -16,6 +16,14 @@ private let reminderLog = Logger(
 /// Notification building must live in Swift: the Kotlin/Native ObjC bindings don't export the `UNCalendarNotificationTrigger` factory methods, and `ActivityKit` is a pure-Swift framework cinterop cannot reach. Same injection pattern as `NativeToast`.
 enum NativeCourseNotifier {
 
+    // The shared screen saves the in-class switch and timing without calling reschedule().
+    private static var lastNotices: [IosCourseNotifier.Notice] = []
+    private static var lastSettings = (false, Int32(0), Int32(0))
+    private static var islandSettings: (Bool, Int32, Int32) {
+        let notifier = IosCourseNotifier.shared
+        return (notifier.isLiveActivityEnabled(), notifier.getInClassTimingMode(), notifier.getInClassLeadMinutes())
+    }
+
     static func install() {
         IosCourseNotifier.shared.install(
             write: { write(notices: $0) },
@@ -24,6 +32,13 @@ enum NativeCourseNotifier {
             refreshAuthorization: { refreshAuthorization() },
             sendTestNotification: { sendTestNotification() }
         )
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { _ in
+            guard !lastNotices.isEmpty, lastSettings != islandSettings else { return }
+            let now = Date().timeIntervalSince1970
+            write(notices: lastNotices.filter { Double($0.fireEpochMillis) / 1000 > now })
+        }
     }
 
     // MARK: - Registration
@@ -64,8 +79,7 @@ enum NativeCourseNotifier {
             )
         }
 
-        // Cancel-then-write: pending requests read back asynchronously so a diff isn't possible; removal and adds are issued inside the snapshot completion, guaranteeing removal precedes adds (identical identifiers across writes previously let the caller-side ordering delete the batch it just registered).
-        serialized { finish in
+        func register(_ requests: [UNNotificationRequest], finish: @escaping () -> Void) {
             let center = UNUserNotificationCenter.current()
             center.getPendingNotificationRequests { pending in
                 let ids = pending
@@ -98,6 +112,17 @@ enum NativeCourseNotifier {
                 }
             }
         }
+
+        serialized { finish in
+            Task { @MainActor in
+                lastNotices = notices
+                lastSettings = islandSettings
+                // A scheduled activity already alerts at its start. Keep the local
+                // notification for every other time, including failed requests.
+                let covered = await NativeCourseLiveActivity.schedule(notices)
+                register(requests.filter { !covered.contains($0.identifier) }, finish: finish)
+            }
+        }
     }
 
     private static func cancelAll() {
@@ -110,7 +135,11 @@ enum NativeCourseNotifier {
                 if !ids.isEmpty {
                     center.removePendingNotificationRequests(withIdentifiers: ids)
                 }
-                finish()
+                Task { @MainActor in
+                    lastNotices = []
+                    await NativeCourseLiveActivity.cancelCourses()
+                    finish()
+                }
             }
         }
     }
@@ -125,6 +154,7 @@ enum NativeCourseNotifier {
     /// Kotlin's queued authorization callbacks reach Compose state and toasts, so hop to main: UNUserNotificationCenter completions run on the daemon's XPC queue.
     private static func reportAuthorization(granted: Bool) {
         DispatchQueue.main.async {
+            if !granted { cancelAll() }
             IosCourseNotifier.shared.requestAuthorizationFromSwift(granted: granted)
         }
     }
@@ -276,15 +306,136 @@ enum NativeCourseNotifier {
 
 /// Course Live Activity, the iOS counterpart of Android's super island.
 ///
-/// Platform limit: `Activity.request()` requires the app to be visible, so the pre-class phase can't start an island on its own — it starts from a notification tap or while the app is in the foreground, and the system ends it at `staleDate`.
+/// Reserve upcoming classes while foregrounded. iOS starts them at the requested time.
 enum NativeCourseLiveActivity {
+    private typealias CourseActivity = Activity<NexioCourseActivityAttributes>
 
-    /// Must be retained: a released `Activity` can no longer be updated or ended,
-    /// which shows up as "island never dismisses".
+    @MainActor
+    private static func cancel(_ activity: CourseActivity) async {
+        dismissalTimers.removeValue(forKey: activity.id)?.cancel()
+        if current?.id == activity.id {
+            current = nil
+            endBackgroundTask()
+        }
+        await activity.end(nil, dismissalPolicy: .immediate)
+    }
+
+    @MainActor
+    static func cancelCourses() async {
+        for activity in CourseActivity.activities where activity.attributes.courseId != "test_live_course" {
+            await cancel(activity)
+        }
+    }
+
+    // In "before end" mode keep the ordinary pre-class notification and
+    // reserve the island for the selected final minutes.
+    private static func islandStart(fire: Double, start: Double, end: Double, lead: Int?) -> Double {
+        guard let lead else { return fire }
+        return max(start, end - Double(lead) * 60)
+    }
+
+    @MainActor
+    static func schedule(_ notices: [IosCourseNotifier.Notice]) async -> Set<String> {
+        let notifier = IosCourseNotifier.shared
+        let repo = CoreCourseRepository.companion.getInstance()
+        guard notifier.isLiveActivityEnabled(), repo.getPreClassReminder(),
+              ActivityAuthorizationInfo().areActivitiesEnabled else {
+            await cancelCourses()
+            return []
+        }
+        let now = Date().timeIntervalSince1970
+        let lead = notifier.getInClassTimingMode() == 1 ? Int(notifier.getInClassLeadMinutes()) : nil
+        let preClassLead = Double(repo.getPreClassReminderMinutes()) * 60
+        let left = Int(IosCourseLiveActivity.shared.getLeftMode())
+        let right = Int(IosCourseLiveActivity.shared.getRightMode())
+        let inClassRight = Int(IosCourseLiveActivity.shared.getInClassRightMode())
+        var covered = Set<String>()
+        struct Plan {
+            let notice: IosCourseNotifier.Notice
+            let trigger: Double
+            let attributes: NexioCourseActivityAttributes
+            let content: ActivityContent<NexioCourseActivityAttributes.ContentState>
+            var sameTime: Bool { trigger == Double(notice.fireEpochMillis) / 1000 }
+        }
+        var plans = [Plan]()
+        for notice in notices {
+            let info = notice.userInfo
+            guard info[notifier.KEY_ACTION] == notifier.ACTION_OPEN_COURSE_LIVE,
+                  let id = info[notifier.KEY_COURSE_ID], let name = info[notifier.KEY_COURSE_NAME],
+                  let startMillis = info[notifier.KEY_START_EPOCH].flatMap(Int64.init),
+                  let endMillis = info[notifier.KEY_END_EPOCH].flatMap(Int64.init),
+                  endMillis > startMillis else { continue }
+            let start = Double(startMillis) / 1000
+            let end = Double(endMillis) / 1000
+            let fire = Double(notice.fireEpochMillis) / 1000
+            let trigger = islandStart(fire: fire, start: start, end: end, lead: lead)
+            guard trigger > now, trigger < end else { continue }
+            let attributes = NexioCourseActivityAttributes(courseId: id, courseName: name, startEpochSeconds: start)
+            let state = NexioCourseActivityAttributes.ContentState(
+                endEpochSeconds: end, classroom: info[notifier.KEY_CLASSROOM] ?? "",
+                section: info[notifier.KEY_SECTION] ?? "", isInClass: trigger >= start,
+                leftMode: left, rightMode: right, inClassRightMode: inClassRight
+            )
+            // Prefer the latest class if the app was suspended at the previous bell.
+            let content = ActivityContent(
+                state: state, staleDate: Date(timeIntervalSince1970: state.isInClass ? end : start),
+                relevanceScore: trigger
+            )
+            plans.append(Plan(notice: notice, trigger: trigger, attributes: attributes, content: content))
+        }
+
+        for activity in CourseActivity.activities where activity.attributes.courseId != "test_live_course" {
+            let attributes = activity.attributes
+            let end = activity.content.state.endEpochSeconds
+            if end <= now {
+                await cancel(activity)
+                continue
+            }
+            if let index = plans.firstIndex(where: {
+                $0.attributes.courseId == attributes.courseId &&
+                $0.attributes.startEpochSeconds == attributes.startEpochSeconds &&
+                $0.attributes.courseName == attributes.courseName &&
+                $0.content.state == activity.content.state &&
+                $0.trigger == activity.content.relevanceScore
+            }) {
+                let plan = plans.remove(at: index)
+                if plan.sameTime { covered.insert(plan.notice.id) }
+            } else if activity.activityState == .pending {
+                // Kotlin omits elapsed pre-class notices, even when the island starts later.
+                let waitingForEnd = lead != nil && activity.content.state.isInClass &&
+                    attributes.startEpochSeconds - preClassLead <= now
+                if !waitingForEnd {
+                    await cancel(activity)
+                    continue
+                }
+            }
+            scheduleAutoDismiss(for: activity)
+        }
+
+        for plan in plans.sorted(by: { $0.trigger < $1.trigger }) {
+            let title = plan.sameTime ? plan.notice.title : plan.attributes.courseName
+            let body = plan.sameTime ? plan.notice.body : AppL10n.tr("距离下课")
+            do {
+                let activity = try CourseActivity.request(
+                    attributes: plan.attributes, content: plan.content, style: .standard,
+                    alertConfiguration: AlertConfiguration(title: "\(title)", body: "\(body)", sound: .default),
+                    start: Date(timeIntervalSince1970: plan.trigger)
+                )
+                scheduleAutoDismiss(for: activity)
+                if plan.sameTime { covered.insert(plan.notice.id) }
+            } catch {
+                reminderLog.warning("Course activity scheduling failed: \(error, privacy: .public)")
+                // The system counts pending activities toward its quota.
+                break
+            }
+        }
+        return covered
+    }
+
+    /// Only the immediate (tap or test) activity is owned by this path.
     private static var current: Activity<NexioCourseActivityAttributes>?
 
-    /// Timer task to automatically end the activity once countdown hits zero.
-    private static var autoDismissWorkItem: DispatchWorkItem?
+    private static var dismissalTimers: [String: DispatchWorkItem] = [:]
 
     /// Background task assertion to allow timer execution even when backgrounded.
     private static var bgTaskIdentifier: UIBackgroundTaskIdentifier = .invalid
@@ -303,14 +454,20 @@ enum NativeCourseLiveActivity {
         }
     }
 
-    private static func scheduleAutoDismiss(at targetSeconds: Double) {
-        autoDismissWorkItem?.cancel()
-        beginBackgroundTask()
-        let delay = max(0, targetSeconds - Date().timeIntervalSince1970)
+    // Best effort while running. The next foreground reconciliation also removes expired activities.
+    private static func scheduleAutoDismiss(for activity: CourseActivity) {
+        let id = activity.id
+        guard dismissalTimers[id] == nil else { return }
+        let delay = max(0, activity.content.state.endEpochSeconds - Date().timeIntervalSince1970)
         let item = DispatchWorkItem {
-            endCurrent()
+            dismissalTimers[id] = nil
+            if current?.id == id {
+                endCurrentAndClearSync()
+            } else if let expired = CourseActivity.activities.first(where: { $0.id == id }) {
+                Task { await expired.end(nil, dismissalPolicy: .immediate) }
+            }
         }
-        autoDismissWorkItem = item
+        dismissalTimers[id] = item
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
@@ -352,11 +509,12 @@ enum NativeCourseLiveActivity {
 
             let targetSeconds = (now < startSeconds) ? startSeconds : endSeconds
 
-            // Past the target time: do not start an island that can never finish.
-            guard targetSeconds > now else {
-                endCurrent()
-                return
-            }
+            guard endSeconds > now else { return }
+            // A tap or foreground delivery must not duplicate a scheduled occurrence.
+            if CourseActivity.activities.contains(where: {
+                $0.id != current?.id && $0.attributes.courseId == courseId &&
+                $0.attributes.startEpochSeconds == startSeconds
+            }) { return }
 
             let attributes = NexioCourseActivityAttributes(
                 courseId: courseId,
@@ -373,9 +531,8 @@ enum NativeCourseLiveActivity {
                 inClassRightMode: inClassRightMode
             )
 
-            scheduleAutoDismiss(at: targetSeconds)
-
-            if let current, current.attributes.courseId == courseId {
+            if let current, current.attributes.courseId == courseId,
+               current.attributes.startEpochSeconds == startSeconds {
                 // Same course: update in place. Restarting replays the entry animation.
                 Task {
                     await current.update(
@@ -409,6 +566,7 @@ enum NativeCourseLiveActivity {
         }
     }
 
+    @MainActor
     private static func startActivity(
         attributes: NexioCourseActivityAttributes,
         state: NexioCourseActivityAttributes.ContentState,
@@ -423,6 +581,10 @@ enum NativeCourseLiveActivity {
                 ),
                 pushType: nil
             )
+            if let current {
+                beginBackgroundTask()
+                scheduleAutoDismiss(for: current)
+            }
         } catch {
             reminderLog.warning("request failed: \(error, privacy: .public)")
         }
@@ -434,17 +596,13 @@ enum NativeCourseLiveActivity {
 
     @discardableResult
     private static func endCurrentAndClearSync() -> Activity<NexioCourseActivityAttributes>? {
-        autoDismissWorkItem?.cancel()
-        autoDismissWorkItem = nil
+        if let current { dismissalTimers.removeValue(forKey: current.id)?.cancel() }
         endBackgroundTask()
         let activity = current
         current = nil
         Task {
             if let activity {
                 await activity.end(nil, dismissalPolicy: .immediate)
-            }
-            for act in Activity<NexioCourseActivityAttributes>.activities {
-                await act.end(nil, dismissalPolicy: .immediate)
             }
         }
         return activity
