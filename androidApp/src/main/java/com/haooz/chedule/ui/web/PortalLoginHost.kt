@@ -16,6 +16,7 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.haooz.chedule.data.campus.CampusCookieCapturePolicy.Companion.httpsOrigin
+import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.ui.components.text.material.Text
 
 private const val PROFILE = "nexio-school-portal-login"
@@ -91,7 +92,7 @@ internal fun rememberPortalLoginHost(config: WebHostConfig, events: WebHostEvent
             @Composable override fun Content(modifier: Modifier) {
                 Column(modifier.padding(top = latestConfig.contentTopPadding, bottom = 80.dp)) {
                     if (view == null) {
-                        Text(com.haooz.chedule.i18n.CampusStr.packCookieProfileUnsupported())
+                        Text(AndroidMiscStr.packCookieProfileUnsupported())
                     } else {
                         // Native, not page-provided. Never display query strings or SSO tickets.
                         Text(visibleOrigin.orEmpty())

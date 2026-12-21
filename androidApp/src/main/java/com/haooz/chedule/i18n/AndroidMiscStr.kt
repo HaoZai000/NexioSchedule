@@ -9,6 +9,10 @@ package com.haooz.chedule.i18n
  */
 object AndroidMiscStr {
 
+    // ---- 校园功能包独立登录 ----
+
+    val packCookieProfileUnsupported = L("当前 Android System WebView 不支持独立登录窗口，请更新后重试", "Update Android System WebView to use isolated sign-in", "請更新 Android System WebView 後再登入", "請更新 Android System WebView 後再登入", "Android System WebView を更新してください")
+
     // ---- 课表导入（ScheduleImport / AndroidBridge）----
 
     val importFailed = L("导入失败", "Import failed", "匯入失敗", "導入失敗", "読み込みに失敗しました")
