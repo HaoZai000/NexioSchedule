@@ -144,13 +144,24 @@ internal fun CampusCookieCaptureScreen(
                 } else if (!importing) {
                     importing = true
                     status = CampusStr.packCookieLoading()
-                    currentHost.currentCookies(request.cookieUrl) { cookie ->
+                    fun completeImport(cookie: String?) {
                         importing = false
                         if (cookie.isNullOrBlank()) {
                             status = CampusStr.packCookieEmpty()
                         } else {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                             onCaptured(cookie)
+                        }
+                    }
+                    // 登录后 Cookie 可能限定在当前页面路径（例如教务 JSESSIONID 的 /jsxsd）。
+                    // 优先读取当前页面，只有页面未就绪时才回退最初入口。
+                    currentHost.currentCookies(null) { currentCookie ->
+                        if (currentCookie.isNullOrBlank()) {
+                            currentHost.currentCookies(request.cookieUrl) { fallbackCookie ->
+                                completeImport(fallbackCookie)
+                            }
+                        } else {
+                            completeImport(currentCookie)
                         }
                     }
                 }
