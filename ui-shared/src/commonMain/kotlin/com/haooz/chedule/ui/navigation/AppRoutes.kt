@@ -102,6 +102,7 @@ import com.haooz.chedule.data.repo.CourseConflictHint
 import com.haooz.chedule.data.util.suspendRunCatching
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.BackupStr
+import com.haooz.chedule.i18n.CalDavStr
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.FeedbackStr
@@ -116,6 +117,8 @@ import com.haooz.chedule.ui.activities.AppreciateAuthorScreen
 import com.haooz.chedule.ui.activities.BackupAndMigrationScreen
 import com.haooz.chedule.ui.activities.BackupBottomActionState
 import com.haooz.chedule.ui.activities.BackupCenterScreen
+import com.haooz.chedule.ui.activities.CalDavBottomActionState
+import com.haooz.chedule.ui.activities.CalDavImportScreen
 import com.haooz.chedule.ui.activities.CalendarSyncResult
 import com.haooz.chedule.ui.activities.ChangelogScreen
 import com.haooz.chedule.ui.activities.CommunicationScreen
@@ -244,7 +247,6 @@ import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.LocalTopBarMaterial
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.platform.isRenderEffectSupported
@@ -2692,6 +2694,58 @@ fun CourseManageRoute(
             onMeasuredSize = { _, height ->
                 shortcutMenuHeight = height.toFloat()
             }
+        )
+    }
+}
+
+/** CalDAV 日历导入路由：配置、选日历、预览确认与定时导入设置。 */
+@Composable
+fun CalDavImportRoute(router: AppRouter) {
+    // 「开始导入」画在页面外的浮层上（玻璃要折射页面内容），状态由页面写入
+    val bottomAction = remember { CalDavBottomActionState() }
+    val hapticFeedback = LocalHapticFeedback.current
+    val connected = bottomAction.connected
+
+    NativeDocumentActionEffect(
+        NativeDocumentAction(
+            symbol = if (connected) "checkmark" else "play.fill",
+            label = if (connected) ChromeStr.connected() else CalDavStr.testConnection(),
+            successful = connected,
+            onClick = { bottomAction.onTestConnection?.invoke() },
+        ),
+    )
+
+    DocumentPageScaffold(
+        title = CalDavStr.title(),
+        onBack = { router.popBack() },
+        endAction = { backdropAlpha, shadowAlpha, backdrop ->
+            IconButton(
+                onClick = { bottomAction.onTestConnection?.invoke() },
+                backdrop = backdrop,
+                icon = if (connected) NexioIcons.Ok else NexioIcons.Play,
+                contentDescription = if (connected) ChromeStr.connected() else CalDavStr.testConnection(),
+                backdropAlpha = backdropAlpha,
+                shadowAlpha = shadowAlpha,
+                iconOffset = if (!connected) DpOffset(x = 2.dp, y = 0.dp) else DpOffset.Zero,
+                iconTint = if (connected) Color(0xFF4CAF50) else Color.Unspecified,
+            )
+        },
+        overlay = { backdrop ->
+            BottomActionButton(
+                text = bottomAction.busy ?: CalDavStr.startImport(),
+                enabled = bottomAction.enabled,
+                backdrop = backdrop,
+                onClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                    bottomAction.onClick?.invoke()
+                },
+            )
+        },
+    ) { scrollBehavior, backdrop ->
+        CalDavImportScreen(
+            scrollBehavior = scrollBehavior,
+            liquidGlassBackdrop = backdrop,
+            bottomAction = bottomAction,
         )
     }
 }

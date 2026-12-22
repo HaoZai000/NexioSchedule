@@ -42,6 +42,7 @@ import com.haooz.chedule.ui.navigation.AiFeaturesRoute
 import com.haooz.chedule.ui.navigation.AiImportRoute
 import com.haooz.chedule.ui.navigation.AppNavHost
 import com.haooz.chedule.ui.navigation.AppRoute
+import com.haooz.chedule.ui.navigation.CalDavImportRoute
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.navigation.AppreciateAuthorRoute
 import com.haooz.chedule.ui.navigation.BackupAndMigrationRoute
@@ -421,6 +422,7 @@ internal fun NexioIosRouteContent(router: AppRouter, route: AppRoute) {
             AppRoute.CourseManage -> CourseManageRoute(router)
             // 教务导入（学校选择）：外壳全在 :ui-shared，无需平台能力（索引更新走共享 HttpService）。
             AppRoute.EducationalImport -> EducationalImportRoute(router = router)
+            AppRoute.CalDavImport -> CalDavImportRoute(router = router)
             // 网页导入：独立一层（右侧推入），网页宿主用 WKWebView + JS 桥 shim（见 IosWebHost）。
             AppRoute.WebImport -> WebImportRoute(
                 router = router,

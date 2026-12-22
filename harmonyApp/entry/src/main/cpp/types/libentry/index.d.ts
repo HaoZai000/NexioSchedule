@@ -52,6 +52,15 @@ export const registerHttpSender: (
 ) => void;
 
 /**
+ * HTTP 响应元信息回传（响应头、Set-Cookie、Location、最终 URL），须在 setHttpResult 前调用。
+ * metaJson: `{ headers, setCookies, location, finalUrl }`
+ */
+export const setHttpResponseMeta: (
+  requestId: number,
+  metaJson: string
+) => void;
+
+/**
  * HTTP 结果回传。`code <= 0` 表示失败，此时 `bytes` 是错误信息。
  */
 export const setHttpResult: (

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.i18n.AboutStr
+import com.haooz.chedule.i18n.CalDavStr
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.FeedbackStr
@@ -705,6 +706,7 @@ internal fun AppRoute.nativeDocumentTitle(): String? = when (this) {
     AppRoute.AiEduPreview -> ImportStr.aiEduPreviewTitle()
     // 须为原生文档：从导出/导入/备份等原生文档页跳入，走 Compose 栈会被上层原生文档挡住。
     AppRoute.EducationalImport -> ChromeStr.educationalImport()
+    AppRoute.CalDavImport -> CalDavStr.title()
     AppRoute.CourseManage -> SwitchStr.courseManage()
     AppRoute.Weather -> WeatherStr.title()
 }

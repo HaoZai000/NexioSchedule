@@ -1,5 +1,7 @@
 package com.haooz.chedule.ui.screens
 
+import com.haooz.chedule.data.caldav.buildIcsImportPlan
+import com.haooz.chedule.data.caldav.mondayOf
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TeachingWeekReorganization
@@ -60,6 +62,19 @@ fun applyScheduleData(
         val nameTaken = scheduleName in scheduleViewModel.scheduleNames.value
         if (nameTaken && !overwriteExisting) {
             return Pair(false, ImportStr.scheduleExists(scheduleName))
+        }
+
+        // ICS 文件导入：与 CalDAV 导入共用解析 / 展开 / 零容差节次映射 / 同课合并逻辑
+        val icsText = data["ics_text"] as? String
+        if (icsText != null) {
+            return applyIcsImportData(
+                viewModel = viewModel,
+                scheduleViewModel = scheduleViewModel,
+                settingsViewModel = settingsViewModel,
+                scheduleName = scheduleName,
+                icsText = icsText,
+                overwriteExisting = overwriteExisting,
+            )
         }
 
         val settings = parseShareSettings(data)
@@ -164,7 +179,7 @@ fun applyScheduleData(
             // JSON 导出有 startSection；ICS 需按时间映射节次
             val directStartSection = (courseMap["startSection"] as? Number)?.toInt()
             val directEndSection = (courseMap["endSection"] as? Number)?.toInt()
-            // 自定义时间的课（ICS 里靠 X-NEXIO-CUSTOM-* 带回来）：节次只是占位，
+            // 自定义时间的课（分享/旧格式里 isCustomTime + customStartTime/EndTime）：节次只是占位，
             val isCustomTimeCourse = (courseMap["isCustomTime"] as? Boolean) == true &&
                 !(courseMap["customStartTime"] as? String).isNullOrBlank() &&
                 !(courseMap["customEndTime"] as? String).isNullOrBlank()
@@ -378,7 +393,7 @@ fun applyScheduleData(
 
             // 导入须先写开学日、再仅在缺开学日时按 current_week 兜底：setCurrentWeek 在周数变化时重算开学日，会覆盖刚写入的值导致日期整体偏移。
             val importedClassStartTime = settings["class_start_time"] as? String
-            // ICS 没有开学日字段（IcsCodec 给的 settings 是空 map），上面反推出的周一原本
+            // ICS 没有开学日字段（ICS 解析结果里的 settings 是空 map），上面反推出的周一原本
             // 只用于算周次。不落库的话新表会落到「今天」，第 N 周的课全挤到今天附近 ——
             // 周次编号对、绝对日期全错。这里补写一次（repo 侧对非法日期会直接忽略）。
             val icsStart = icsClassStartDate
@@ -480,6 +495,100 @@ fun applyScheduleData(
     } catch (e: Exception) {
         return Pair(false, ImportStr.importFailedReason(e.message))
     }
+}
+
+/**
+ * ICS 文件导入落库（与 CalDAV 导入同一套核心逻辑）：
+ * - 目标课表已有课程且开学日合法：沿用它的开学日、总周数与作息，覆盖写入；
+ * - 新建课表 / 目标为空表：按最早一节日程反推开学日与总周数，照抄当前作息为独立配置；
+ * - 时间对不上任何节次（起止分钟必须与某节次完全相等）时建自定义时间课；
+ * - 同名/同星期/同时间/同教室/同教师的日程跨周次合并成一门课（导出 ICS 每周次是独立 UID）。
+ */
+private fun applyIcsImportData(
+    viewModel: CourseViewModel,
+    scheduleViewModel: ScheduleViewModel,
+    settingsViewModel: SettingsViewModel,
+    scheduleName: String,
+    icsText: String,
+    overwriteExisting: Boolean,
+): Pair<Boolean, String> = try {
+    val nameTaken = scheduleName in scheduleViewModel.scheduleNames.value
+    if (nameTaken && !overwriteExisting) {
+        return false to ImportStr.scheduleExists(scheduleName)
+    }
+    val repository = CourseRepository.getInstance()
+    val existingCourses = if (nameTaken) {
+        runCatching { repository.getCoursesForSchedule(scheduleName) }.getOrDefault(emptyList())
+    } else {
+        emptyList()
+    }
+    val existingSemesterMonday = if (existingCourses.isNotEmpty()) {
+        parseIcsDate(CourseRepository.normalizeClassStartDate(repository.getClassStartTime(scheduleName)))
+            ?.let { mondayOf(it) }
+    } else {
+        null
+    }
+    val existingTotalWeeks = if (existingSemesterMonday != null) {
+        repository.getTotalWeeks(scheduleName).coerceIn(1, CourseRepository.MAX_TOTAL_WEEKS)
+    } else {
+        null
+    }
+    val sectionTimes = if (nameTaken) {
+        runCatching { repository.getSectionTimes(scheduleName) }.getOrDefault(emptyMap())
+            .ifEmpty { settingsViewModel.sectionTimes.value }
+    } else {
+        settingsViewModel.sectionTimes.value
+    }
+    val plan = buildIcsImportPlan(
+        icsText = icsText,
+        sectionTimes = sectionTimes,
+        semesterMonday = existingSemesterMonday,
+        totalWeeks = existingTotalWeeks,
+    ) ?: return false to ImportStr.icsNoEvents()
+
+    if (!nameTaken) scheduleViewModel.addSchedule(scheduleName)
+    scheduleViewModel.saveCoursesToSchedule(scheduleName, plan.courses)
+    scheduleViewModel.refreshScheduleList()
+
+    if (!nameTaken) {
+        // 新课表照抄当前课表作息，但复制成独立配置，避免两张表共用同一 TimeConfig
+        val currentConfigId = scheduleViewModel.getCurrentScheduleTimeConfigId()
+        if (currentConfigId != 0L) {
+            val sourceConfig = scheduleViewModel.getTimeConfig(currentConfigId)
+            val copiedConfigId = scheduleViewModel.addTimeConfig(
+                sourceConfig.copy(id = 0L, name = scheduleName)
+            )
+            scheduleViewModel.setScheduleTimeConfigId(scheduleName, copiedConfigId)
+        }
+    }
+
+    scheduleViewModel.switchToSchedule(scheduleName)
+    if (existingSemesterMonday == null) {
+        // 覆盖已有课表时保留用户自己设的开学日与总周数（与 CalDAV 非空课表一致）
+        repository.setClassStartTime(scheduleName, plan.semesterMonday.formatSlashDate())
+        repository.setTotalWeeks(scheduleName, plan.totalWeeks)
+    }
+
+    viewModel.reloadCourses()
+    settingsViewModel.refreshSettings()
+    scheduleViewModel.refreshScheduleList()
+
+    true to if (nameTaken) {
+        ImportStr.importOverwrittenCompact(scheduleName, plan.courses.size)
+    } else {
+        ImportStr.importSuccessCompact(scheduleName, plan.courses.size)
+    }
+} catch (e: Exception) {
+    false to ImportStr.importFailedReason(e.message)
+}
+
+private fun parseIcsDate(normalized: String?): LocalDate? {
+    val digits = normalized?.trim().orEmpty().filter { it.isDigit() }
+    if (digits.length < 8) return null
+    val year = digits.substring(0, 4).toIntOrNull() ?: return null
+    val month = digits.substring(4, 6).toIntOrNull() ?: return null
+    val day = digits.substring(6, 8).toIntOrNull() ?: return null
+    return runCatching { LocalDate(year, month, day) }.getOrNull()
 }
 
 /** 将 WakeUp / 星链解析结果写入课表（课程 + 可选时间段/学期配置）；撞名语义同 [applyScheduleData] */

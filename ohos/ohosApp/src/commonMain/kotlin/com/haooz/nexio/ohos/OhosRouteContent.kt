@@ -27,6 +27,7 @@ import com.haooz.chedule.ui.navigation.AiEduUrlEntryRoute
 import com.haooz.chedule.ui.navigation.AiFeaturesRoute
 import com.haooz.chedule.ui.navigation.AiImportRoute
 import com.haooz.chedule.ui.navigation.AppRoute
+import com.haooz.chedule.ui.navigation.CalDavImportRoute
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.navigation.AppreciateAuthorRoute
 import com.haooz.chedule.ui.navigation.BackupAndMigrationRoute
@@ -146,6 +147,7 @@ fun OhosRouteContent(router: AppRouter, route: AppRoute) {
         AppRoute.CourseTimeSettings -> CourseTimeSettingsRoute(router = router)
         AppRoute.CourseManage -> CourseManageRoute(router = router)
         AppRoute.EducationalImport -> EducationalImportRoute(router = router)
+        AppRoute.CalDavImport -> CalDavImportRoute(router = router)
 
         AppRoute.ImportExport -> {
             val shareAction = rememberOhosShareAction()

@@ -55,6 +55,7 @@ import com.haooz.chedule.ui.navigation.AiEduPreviewRoute
 import com.haooz.chedule.ui.navigation.AiFeaturesRoute
 import com.haooz.chedule.ui.navigation.AiImportRoute
 import com.haooz.chedule.ui.navigation.AppRoute
+import com.haooz.chedule.ui.navigation.CalDavImportRoute
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.navigation.AppreciateAuthorRoute
 import com.haooz.chedule.ui.navigation.BackupAndMigrationRoute
@@ -148,6 +149,7 @@ private fun DefaultTabletSettingsPaneRouteContent(router: AppRouter, route: AppR
         AppRoute.WebDavSettings -> WebDavSettingsRoute(router)
         AppRoute.AiImport -> AiImportRoute(router)
         AppRoute.EducationalImport -> EducationalImportRoute(router)
+        AppRoute.CalDavImport -> CalDavImportRoute(router)
         AppRoute.ImportExport -> BackupAndMigrationRoute(
             router = router,
             mode = ScheduleDataManageMode.Import,

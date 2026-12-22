@@ -115,6 +115,7 @@ fun WebDavSettingsScreen(
     var remotePath by remember { mutableStateOf(webDavManager.remotePath) }
     var username by remember { mutableStateOf(webDavManager.username) }
     var password by remember { mutableStateOf(webDavManager.password) }
+    var passwordFocused by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("") }
 
     val saveConfig = {
@@ -404,6 +405,8 @@ fun WebDavSettingsScreen(
                                     hint = MiscStr.requiredHint(),
                                     singleLine = true,
                                     textAlign = TextAlign.End,
+                                    password = !passwordFocused,
+                                    onFocusChanged = { passwordFocused = it },
                                     textStyle = TextStyle(
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.Medium

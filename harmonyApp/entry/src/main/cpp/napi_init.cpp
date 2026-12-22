@@ -158,6 +158,26 @@ static void HostHttpSend(int32_t requestId, const char *payloadJson, double maxB
 
 extern "C" void NexioOnHttpHostReady(void (*fn)(int32_t, const char *, double));
 extern "C" void NexioOnHttpResult(int32_t requestId, int32_t code, const uint8_t *data, int32_t length, bool truncated);
+extern "C" void NexioOnHttpResponseMeta(int32_t requestId, const char *metaJson);
+
+/** ArkTS 侧回传响应头/位置/最终地址（JSON），须在 setHttpResult 前调用。 */
+static napi_value NapiSetHttpResponseMeta(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    int32_t requestId = 0;
+    napi_get_value_int32(env, args[0], &requestId);
+    size_t len = 0;
+    char *meta = nullptr;
+    if (napi_get_value_string_utf8(env, args[1], nullptr, 0, &len) == napi_ok && len > 0) {
+        meta = new char[len + 1];
+        napi_get_value_string_utf8(env, args[1], meta, len + 1, &len);
+    }
+    NexioOnHttpResponseMeta(requestId, meta != nullptr ? meta : "");
+    delete[] meta;
+    return nullptr;
+}
 
 /** ArkTS 侧回传：setHttpResult(requestId, code, Uint8Array, truncated)。 */
 static napi_value NapiSetHttpResult(napi_env env, napi_callback_info info) {
@@ -513,6 +533,8 @@ static napi_value Init(napi_env env, napi_value exports) {
         {"registerHttpSender", nullptr, NapiRegisterHttpSender,
          nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setHttpResult", nullptr, NapiSetHttpResult,
+         nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setHttpResponseMeta", nullptr, NapiSetHttpResponseMeta,
          nullptr, nullptr, nullptr, napi_default, nullptr},
         {"registerToast", nullptr, NapiRegisterToast,
          nullptr, nullptr, nullptr, napi_default, nullptr},

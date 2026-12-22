@@ -1,5 +1,6 @@
 package com.haooz.chedule.ui.navigation
 
+import com.haooz.chedule.ui.navigation.CalDavImportRoute
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -278,6 +279,7 @@ fun AppRouteContent(
             isInFreeformWindow = isInFreeformWindow(),
         )
         AppRoute.EducationalImport -> AndroidEducationalImportRoute(router)
+        AppRoute.CalDavImport -> CalDavImportRoute(router)
         AppRoute.WebImport -> AndroidWebImportRoute(router)
         AppRoute.CampusCookieCapture -> AndroidCampusCookieCaptureRoute(router)
         // AI 教务导入：第一步输入网址（内嵌），第二步全屏网页

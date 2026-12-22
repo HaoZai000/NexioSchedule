@@ -108,7 +108,8 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
         contentType: String?,
         headers: Map<String, String>,
         followRedirects: Boolean,
-    ): HttpResult = execute(method, url, body, contentType, headers, followRedirects = followRedirects)
+        maxBytes: Long,
+    ): HttpResult = execute(method, url, body, contentType, headers, maxBytes, followRedirects = followRedirects)
 
     /**
      * 真流式：逐行把 SSE 交出去。
@@ -218,6 +219,11 @@ private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpServic
                 setCookies = response.headers.values("Set-Cookie"),
                 finalUrl = response.request.url.toString(),
                 location = if (followRedirects) "" else (response.header("Location") ?: ""),
+                headers = buildMap {
+                    response.headers.names().forEach { name ->
+                        put(name.lowercase(), response.headers.values(name).joinToString(", "))
+                    }
+                },
             )
         } finally {
             response.close()

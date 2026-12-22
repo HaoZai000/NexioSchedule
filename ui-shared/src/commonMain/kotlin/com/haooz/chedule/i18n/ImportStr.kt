@@ -122,6 +122,13 @@ object ImportStr {
     val importOverwrittenCompact = L("已覆盖课表「%s」\n共%d门课程", "Overwrote schedule \"%s\"\n%d courses in total", "已覆蓋課表「%s」\n共%d門課程", "已覆蓋課表「%s」\n共%d門課程", "時間割「%s」を上書きしました\n計 %d 科目")
     val importFailedReason = L("导入失败：%s", "Import failed: %s", "匯入失敗：%s", "導入失敗：%s", "インポートに失敗：%s")
     val noCoursesParsed = L("未解析到课程数据", "No course data parsed", "未解析到課程資料", "未解析到課程數據", "授業データを解析できませんでした")
+    val icsNoEvents = L(
+        "未找到课程事件",
+        "No course events found",
+        "未找到課程事件",
+        "未找到課程事件",
+        "授業イベントが見つかりません",
+    )
 
     // ── 教务导入桥（注入 WebView 的桥接消息；方法名 / JSON 字段名是协议键，留在调用方） ──
     val bridgeParseCoursesFailed = L("课程数据解析失败：%s", "Failed to parse course data: %s", "課程資料解析失敗：%s", "課程數據解析失敗：%s", "授業データの解析に失敗しました：%s")
@@ -213,4 +220,195 @@ object ImportStr {
     val aiEduHistorySuccess = L("成功 · %d 门课", "OK · %d courses", "成功 · %d 門課", "成功 · %d 門課", "成功 · %d 科目")
     val aiEduHistoryFailed = L("未跑通", "Failed", "未跑通", "未跑通", "未成功")
     val aiEduHistoryNoNote = L("没有说明", "No note", "沒有說明", "沒有說明", "備考なし")
+}
+
+// ── CalDAV 导入页面文案（object CalDavStr） ──
+
+internal object CalDavStr {
+    val title = L("CalDAV 导入", "CalDAV Import", "CalDAV 匯入", "CalDAV 導入", "CalDAV インポート")
+
+    // 服务器配置
+    val serverSection = L("服务器配置", "Server", "伺服器設定", "服務器配置", "サーバー設定")
+    val serverUrl = L("服务器地址", "Server URL", "伺服器地址", "服務器地址", "サーバー URL")
+    val username = L("账号", "Username", "賬號", "賬號", "ユーザー名")
+    val password = L("密码", "Password", "密碼", "密碼", "パスワード")
+    val requiredHint = L("必填", "Required", "必填", "必填", "必須")
+    val testConnection = L("测试连接", "Test connection", "測試連接", "測試連接", "接続テスト")
+    fun testSuccess(count: Int): String = L(
+        "连接成功，发现 $count 个日历",
+        "Connected. $count calendar(s) found",
+        "連接成功，發現 $count 個日曆",
+        "連接成功，發現 $count 個日曆",
+        "接続成功：カレンダー $count 件",
+    )()
+    val testFailed = L("连接失败：%s", "Connection failed: %s", "連接失敗：%s", "連接失敗：%s", "接続に失敗しました：%s")
+
+    // 日历选择
+    val calendarSection = L("选择日历", "Calendar", "選擇日曆", "選擇日曆", "カレンダー選択")
+    val syncCalendarLabel = L("同步日历", "Sync calendar", "同步日曆", "同步日曆", "同期カレンダー")
+    val calendarPlaceholder = L("先测试连接，再选择要导入的日历", "Test the connection first, then pick a calendar", "先測試連接，再選擇要匯入的日曆", "先測試連接，再選擇要導入的日曆", "まず接続テストを行い、インポートするカレンダーを選択してください")
+    val configIncomplete = L(
+        "请先填写服务器地址、账号并选择日历",
+        "Enter the server address and username, and pick a calendar first",
+        "請先填寫伺服器地址、賬號並選擇日曆",
+        "請先填寫服務器地址、賬號並選擇日曆",
+        "先にサーバー URL・ユーザー名を入力し、カレンダーを選択してください",
+    )
+
+    // 导入设置
+    val importSection = L("导入设置", "Import", "匯入設定", "導入設置", "インポート設定")
+    val targetSchedule = L("目标课表", "Target timetable", "目標課表", "目標課表", "対象の時間割")
+    fun semesterDerived(date: String, weeks: Int): String = L(
+        "目标课表为空：将以最早一节日程所在周的周一（$date）作为开学日，共 $weeks 周；学期外的日程会被忽略",
+        "Target timetable is empty: $date (Monday of the earliest event's week) will be set as the semester start, $weeks weeks in total; events outside the semester are ignored",
+        "目標課表為空：將以最早一節日曆所在週的週一（$date）作為開學日，共 $weeks 週；學期外的日程會被忽略",
+        "目標課表為空：將以最早一節日曆所在週的週一（$date）作為開學日，共 $weeks 週；學期外的日程會被忽略",
+        "対象の時間割が空です：最初の予定がある週の月曜日（$date）を開始日とし、全 $weeks 週とします。学期外の予定は無視されます",
+    )()
+    fun semesterExisting(date: String, weeks: Int): String = L(
+        "沿用目标课表开学日（$date），共 $weeks 周",
+        "Using the target timetable's semester start ($date), $weeks weeks",
+        "沿用目標課表開學日（$date），共 $weeks 週",
+        "沿用目標課表開學日（$date），共 $weeks 週",
+        "対象の時間割の開始日（$date）をそのまま使用し、全 $weeks 週とします",
+    )()
+    val startImport = L("开始导入", "Import now", "開始匯入", "開始導入", "インポート開始")
+    val importing = L("正在导入…", "Importing…", "正在匯入…", "正在導入…", "インポート中…")
+    val autoRunning = L("后台定时导入进行中…", "Scheduled import in progress…", "後台定時匯入進行中…", "後台定時導入進行中…", "バックグラウンドの定期インポート中…")
+
+    // 预览确认
+    val confirmTitle = L("确认导入", "Confirm import", "確認匯入", "確認導入", "インポートの確認")
+    fun confirmTarget(target: String): String = L("目标课表：$target", "Target timetable: $target", "目標課表：$target", "目標課表：$target", "対象の時間割：$target")()
+    fun confirmCounts(courses: Int, occurrences: Int): String = L(
+        "将写入 $courses 门课程（$occurrences 条日程）",
+        "Will write $courses course(s) from $occurrences event(s)",
+        "將寫入 $courses 門課程（$occurrences 條日程）",
+        "將寫入 $courses 門課程（$occurrences 條日程）",
+        "$courses 件の授業（$occurrences 件の予定）を書き込みます",
+    )()
+    fun confirmDiff(added: Int, updated: Int, removed: Int): String = L(
+        "新增 $added · 更新 $updated · 移除 $removed",
+        "Added $added · Updated $updated · Removed $removed",
+        "新增 $added · 更新 $updated · 移除 $removed",
+        "新增 $added · 更新 $updated · 移除 $removed",
+        "追加 $added・更新 $updated・削除 $removed",
+    )()
+    fun ignoredOutOfRange(count: Int): String = L(
+        "忽略 $count 条学期外的日程",
+        "$count event(s) outside the semester ignored",
+        "忽略 $count 條學期外的日程",
+        "忽略 $count 條學期外的日程",
+        "学期外の予定 $count 件を無視",
+    )()
+    fun skippedDetail(allDay: Int, cancelled: Int, unsupported: Int, invalid: Int): String = L(
+        "跳过：全天 $allDay · 已取消 $cancelled · 不支持的重复规则 $unsupported · 无效 $invalid",
+        "Skipped: all-day $allDay · cancelled $cancelled · unsupported recurrence $unsupported · invalid $invalid",
+        "跳過：全天 $allDay · 已取消 $cancelled · 不支援的重複規則 $unsupported · 無效 $invalid",
+        "跳過：全天 $allDay · 已取消 $cancelled · 不支持的重複規則 $unsupported · 無效 $invalid",
+        "スキップ：終日 $allDay・キャンセル $cancelled・未対応の繰り返し $unsupported・無効 $invalid",
+    )()
+    val confirmOk = L("导入", "Import", "匯入", "導入", "インポート")
+    val cancel = L("取消", "Cancel", "取消", "取消", "キャンセル")
+    fun importSuccess(courses: Int, added: Int, updated: Int, removed: Int): String = L(
+        "已导入 $courses 门课程（新增 $added · 更新 $updated · 移除 $removed）",
+        "Imported $courses course(s) (added $added · updated $updated · removed $removed)",
+        "已匯入 $courses 門課程（新增 $added · 更新 $updated · 移除 $removed）",
+        "已導入 $courses 門課程（新增 $added · 更新 $updated · 移除 $removed）",
+        "$courses 件の授業をインポートしました（追加 $added・更新 $updated・削除 $removed）",
+    )()
+
+    // 定时导入
+    val autoTitle = L("定时导入", "Scheduled import", "定時匯入", "定時導入", "定期インポート")
+    val intervalTitle = L("导入频率", "Frequency", "匯入頻率", "導入頻率", "インポート頻度")
+    val lastImport = L("上次导入", "Last import", "上次匯入", "上次導入", "前回のインポート")
+    val neverImported = L("尚未导入", "Never imported", "尚未匯入", "尚未導入", "未実行")
+    val nextImport = L("下次自动导入", "Next auto import", "下次自動匯入", "下次自動導入", "次回の自動インポート")
+    val autoOff = L("已关闭", "Off", "已關閉", "已關閉", "オフ")
+    val autoPending = L("满足条件后导入", "Pending", "滿足條件後匯入", "滿足條件後導入", "条件を満たすと実行")
+    val autoResult = L("上次结果", "Last result", "上次結果", "上次結果", "前回の結果")
+    fun resultValue(added: Int, updated: Int, removed: Int): String = L(
+        "新增 $added · 更新 $updated · 移除 $removed",
+        "Added $added · Updated $updated · Removed $removed",
+        "新增 $added · 更新 $updated · 移除 $removed",
+        "新增 $added · 更新 $updated · 移除 $removed",
+        "追加 $added・更新 $updated・削除 $removed",
+    )()
+    val lastFailure = L("上次失败", "Last error", "上次失敗", "上次失敗", "前回のエラー")
+
+    fun intervalLabel(hours: Int): String = when (hours) {
+        6 -> L("每 6 小时", "Every 6 hours", "每 6 小時", "每 6 小時", "6 時間ごと")()
+        12 -> L("每 12 小时", "Every 12 hours", "每 12 小時", "每 12 小時", "12 時間ごと")()
+        24 -> L("每天", "Daily", "每天", "每天", "毎日")()
+        72 -> L("每 3 天", "Every 3 days", "每 3 天", "每 3 天", "3 日ごと")()
+        168 -> L("每周", "Weekly", "每週", "每週", "毎週")()
+        else -> L("每 $hours 小时", "Every $hours hours", "每 $hours 小時", "每 $hours 小時", "$hours 時間ごと")()
+    }
+
+    val locationFormatNote = L(
+        "事件地点（LOCATION）支持\n「地点｜教师」或「地点 | 教师」\n导入时自动拆分教室与教师\n仅填写一处时另一处留空,不可省略分隔符",
+        "Event LOCATION supports\n\"Room｜Teacher\" or \"Room | Teacher\"\nIt is split into classroom and teacher on import\nIf only one side is filled, leave the other empty; the separator is required",
+        "事件地點（LOCATION）支援\n「地點｜教師」或「地點 | 教師」\n匯入時自動拆分教室與教師\n僅填寫一處時另一處留空,不可省略分隔符",
+        "事件地點（LOCATION）支持\n「地點｜教師」或「地點 | 教師」\n導入時自動拆分教室與教師\n僅填寫一處時另一處留空,不可省略分隔符",
+        "予定の場所（LOCATION）は次の形式に対応\n「教室｜教師」または「教室 | 教師」\nインポート時に教室と教師へ自動分割\n片方のみ入力する場合も区切り文字は省略不可",
+    )
+
+    val truncatedNotice = L(
+        "日程超过 2000 条，本次仅导入前 2000 条",
+        "More than 2,000 events; only the first 2,000 were imported",
+        "日程超過 2000 條，本次僅匯入前 2000 條",
+        "日程超過 2000 條，本次僅導入前 2000 條",
+        "予定が 2000 件を超えています。今回のインポートは先頭 2000 件のみです",
+    )
+
+    val httpWarning = L(
+        "当前使用 HTTP 明文连接，账号与密码会以明文（仅 Base64 编码）发送；如非本机测试，请改用 HTTPS",
+        "You are using plain HTTP: the username and password are sent unencrypted (Base64 only). Use HTTPS unless testing locally",
+        "目前使用 HTTP 明文連接，賬號與密碼會以明文（僅 Base64 編碼）傳送；如非本機測試，請改用 HTTPS",
+        "当前使用 HTTP 明文连接，账号与密码会以明文（仅 Base64 编码）发送；如非本机测试，请改用 HTTPS",
+        "現在 HTTP の平文接続を使用しています。ユーザー名とパスワードは暗号化されず（Base64 のみ）送信されます。ローカルテスト以外は HTTPS を使用してください",
+    )
+
+    // 错误
+    val errorInvalidUrl = L("服务器地址无效", "Invalid server address", "伺服器地址無效", "服務器地址無效", "サーバー URL が無効です")
+    val errorNetwork = L("网络请求失败，请检查网络或服务器地址", "Network request failed; check the network or server address", "網絡請求失敗，請檢查網絡或伺服器地址", "網絡請求失敗，請檢查網絡或服務器地址", "ネットワーク要求に失敗しました。ネットワークまたはサーバー URL を確認してください")
+    val errorUnauthorized = L("账号或密码错误，请检查账号与密码（部分服务需使用应用专用密码）", "Incorrect username or password (some services require an app password)", "賬號或密碼錯誤，請檢查賬號與密碼（部分服務需使用應用專用密碼）", "賬號或密碼錯誤，請檢查賬號與密碼（部分服務需使用應用專用密碼）", "ユーザー名またはパスワードが正しくありません（アプリ用パスワードが必要な場合があります）")
+    val errorDigest = L("服务器要求 Digest 认证，暂不支持，请改用 Basic 认证或应用专用密码", "The server requires Digest authentication, which is not supported yet; use Basic auth or an app password", "伺服器要求 Digest 認證，暫不支援，請改用 Basic 認證或應用專用密碼", "服務器要求 Digest 認證，暫不支持，請改用 Basic 認證或應用專用密碼", "サーバーが Digest 認証を要求していますが未対応です。Basic 認証またはアプリ用パスワードを使用してください")
+    val errorForbidden = L("服务器拒绝访问（403）", "Access denied by the server (403)", "伺服器拒絕訪問（403）", "服務器拒絕訪問（403）", "サーバーにアクセスを拒否されました（403）")
+    val errorNotFound = L("地址不存在（404），请检查服务器地址", "Not found (404); check the server address", "地址不存在（404），請檢查伺服器地址", "地址不存在（404），請檢查服務器地址", "見つかりません（404）。サーバー URL を確認してください")
+    val errorNotCalDav = L("该地址不是 CalDAV 服务", "This address is not a CalDAV service", "該地址不是 CalDAV 服務", "該地址不是 CalDAV 服務", "この URL は CalDAV サービスではありません")
+    val errorNoCalendars = L("没有找到可用的日历", "No usable calendar found", "沒有找到可用的日曆", "沒有找到可用的日曆", "利用可能なカレンダーが見つかりません")
+    val errorNoEvents = L("所选日历在学期范围内没有可导入的日程", "The selected calendar has no importable events in range", "所選日曆在學期範圍內沒有可匯入的日程", "所選日曆在學期範圍內沒有可導入的日程", "選択したカレンダーにインポート可能な予定がありません")
+    fun errorServer(code: String): String = L("服务器返回错误（$code）", "Server error ($code)", "伺服器返回錯誤（$code）", "服務器返回錯誤（$code）", "サーバーがエラーを返しました（$code）")()
+    val errorUnsupported = L("服务器不支持读取日历事件", "The server does not support reading calendar events", "伺服器不支援讀取日曆事件", "服務器不支持讀取日曆事件", "サーバーが予定の読み取りに対応していません")
+    val errorTooLarge = L("服务器返回的数据过大", "The server response is too large", "伺服器返回的資料過大", "服務器返回的數據過大", "サーバーの応答が大きすぎます")
+    val errorRedirectLoop = L("重定向次数过多", "Too many redirects", "重定向次數過多", "重定向次數過多", "リダイレクトが多すぎます")
+    fun errorRedirectCrossSite(target: String): String = L(
+        "服务器重定向到其他站点，请直接填写该地址：$target",
+        "The server redirects to another site; please enter this address directly: $target",
+        "伺服器重定向到其他站點，請直接填寫該地址：$target",
+        "服務器重定向到其他站點，請直接填寫該地址：$target",
+        "サーバーが別サイトへリダイレクトしました。次の URL を直接入力してください：$target",
+    )()
+    val errorUnknown = L("导入失败：%s", "Import failed: %s", "匯入失敗：%s", "導入失敗：%s", "インポートに失敗しました：%s")
+
+    fun errorText(kindName: String?, detail: String): String {
+        if (kindName.isNullOrBlank()) return errorUnknown(detail.ifBlank { "" })
+        return when (kindName) {
+            "InvalidUrl" -> errorInvalidUrl()
+            "Network" -> errorNetwork()
+            "Unauthorized" -> errorUnauthorized()
+            "DigestAuthUnsupported" -> errorDigest()
+            "Forbidden" -> errorForbidden()
+            "NotFound" -> errorNotFound()
+            "NotCalDav" -> errorNotCalDav()
+            "NoCalendars" -> errorNoCalendars()
+            "NoEvents" -> errorNoEvents()
+            "ServerError" -> errorServer(detail.ifBlank { "?" })
+            "UnsupportedReport" -> errorUnsupported()
+            "TooLarge" -> errorTooLarge()
+            "RedirectLoop" -> errorRedirectLoop()
+            "RedirectCrossSite" -> errorRedirectCrossSite(detail)
+            else -> errorUnknown(detail)
+        }
+    }
 }

@@ -147,6 +147,14 @@ object BackupStr {
     val aiTextImportSummary = L("粘贴由AI解析后的课程进行导入", "Paste AI-parsed courses to import", "貼上由AI解析後的課程進行匯入", "貼上由AI解析後的課程進行導入", "AI が解析した授業データを貼り付けてインポートします")
     val educationalImport = L("教务系统导入", "Academic System Import", "教務系統匯入", "教務系統導入", "学務システムからインポート")
     val educationalImportSummary = L("从学校教务系统一键拉取课表", "Fetch your schedule from the school system in one tap", "從學校教務系統一鍵拉取課表", "從學校教務系統一鍵拉取課表", "学校の学務システムからワンタップで時間割を取得")
+    val calDavImport = L("CalDAV 导入", "CalDAV Import", "CalDAV 匯入", "CalDAV 導入", "CalDAV インポート")
+    val calDavImportSummary = L(
+        "连接 CalDAV 服务器导入或定时同步",
+        "Connect a CalDAV server to import or auto-sync",
+        "連接 CalDAV 伺服器匯入或定時同步",
+        "連接 CalDAV 伺服器導入或定時同步",
+        "CalDAV サーバーに接続してインポートまたは定期同期",
+    )
     val jsonFileImport = L("JSON 文件导入", "Import JSON File", "JSON 檔案匯入", "JSON 檔案導入", "JSON ファイルをインポート")
     val jsonFileImportSummary = L("支持拾光课程表/Nexio课程表", "Supports Shiguang Schedule/Nexio Schedule", "支援拾光課程表/Nexio課程表", "支持拾光課程表/Nexio課程表", "拾光時間割 / Nexio 時間割に対応")
     val icsFileImport = L("ICS 文件导入", "Import ICS File", "ICS 檔案匯入", "ICS 檔案導入", "ICS ファイルをインポート")

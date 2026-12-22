@@ -72,7 +72,8 @@ private class NsUrlSessionHttpService(private val timeouts: HttpTimeouts) : Http
         contentType: String?,
         headers: Map<String, String>,
         followRedirects: Boolean,
-    ): HttpResult = execute(method, url, body, contentType, headers, followRedirects = followRedirects)
+        maxBytes: Long,
+    ): HttpResult = execute(method, url, body, contentType, headers, maxBytes, followRedirects = followRedirects)
 
     private suspend fun execute(
         method: String,
@@ -157,6 +158,7 @@ private class DataTaskDelegate(
     private var cancelledByLimit = false
     private val setCookies = ArrayList<String>()
     private var location = ""
+    private val headers = LinkedHashMap<String, String>()
 
     /**
      * 重定向拦截：followRedirects=false 时不交给系统继续跟，记下 Location 并让本次任务以 3xx 结束，
@@ -189,8 +191,15 @@ private class DataTaskDelegate(
         statusCode = httpResponse?.statusCode?.toInt() ?: 0
         finalUrl = httpResponse?.URL?.absoluteString ?: url
         httpResponse?.allHeaderFields?.forEach { (key, value) ->
-            if (key.toString().equals("Set-Cookie", ignoreCase = true) && value != null) {
-                setCookies += value.toString()
+            if (value != null) {
+                val name = key.toString()
+                if (name.equals("Set-Cookie", ignoreCase = true)) {
+                    setCookies += value.toString()
+                } else {
+                    val lower = name.lowercase()
+                    val text = value.toString()
+                    headers[lower] = headers[lower]?.let { "$it, $text" } ?: text
+                }
             }
         }
         // 先看声明长度：明知超限就一个字节都不收（对齐 Android 的「declared > maxBytes」分支）
@@ -240,11 +249,11 @@ private class DataTaskDelegate(
         val cont = continuation ?: return
         when {
             didCompleteWithError == null ->
-                cont.resume(HttpResult(statusCode, concatChunks(), truncated, setCookies.toList(), finalUrl, location))
+                cont.resume(HttpResult(statusCode, concatChunks(), truncated, setCookies.toList(), finalUrl, location, headers.toMap()))
 
             cancelledByLimit ->
                 // maxBytes 触发的中止按「截断」处理：调用方按失败对待（契约如此），不是异常
-                cont.resume(HttpResult(statusCode, concatChunks(), truncated = true, setCookies = setCookies.toList(), finalUrl = finalUrl, location = location))
+                cont.resume(HttpResult(statusCode, concatChunks(), truncated = true, setCookies = setCookies.toList(), finalUrl = finalUrl, location = location, headers = headers.toMap()))
 
             else ->
                 // 网络异常/超时照常抛出、不吞（契约）；协程已取消时 resume 会被安全忽略（值丢弃）

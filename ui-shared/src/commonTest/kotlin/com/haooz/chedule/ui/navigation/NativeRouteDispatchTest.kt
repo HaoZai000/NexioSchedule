@@ -122,6 +122,12 @@ class NativeRouteDispatchTest {
         assertSame(AppRoute.About, router.current)
     }
 
+    @Test
+    fun calDavImportRouteRoundTripsFromId() {
+        assertSame(AppRoute.CalDavImport, AppRoute.fromId("caldav_import"))
+        assertSame(AppRoute.CalDavImport, AppRoute.fromId(AppRoute.CalDavImport.id))
+    }
+
     /** 出栈后还能再进同一页（退场动画期间连点入口不该被吞）。 */
     @Test
     fun sameRouteCanBeReenteredRightAfterPop() {

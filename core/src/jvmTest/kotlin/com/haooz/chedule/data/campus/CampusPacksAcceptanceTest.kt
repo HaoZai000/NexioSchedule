@@ -54,6 +54,7 @@ class CampusPacksAcceptanceTest {
             contentType: String?,
             headers: Map<String, String>,
             followRedirects: Boolean,
+            maxBytes: Long,
         ): HttpResult = respond(Req(method, url, body, headers))
     }
 

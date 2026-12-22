@@ -8,7 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.haooz.chedule.data.backup.parseFullScheduleJson
-import com.haooz.chedule.data.backup.parseIcsFile
+import com.haooz.chedule.data.caldav.parseIcsFile
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.ImportStr
@@ -63,7 +63,7 @@ fun ShareImportDialog(
             val isIcs = fileName.endsWith(".ics")
 
             val (success, message, data) = if (isIcs) {
-                parseIcsFile(text)
+                parseIcsFile(text, emptyMessage = ImportStr.icsNoEvents())
             } else {
                 parseFullScheduleJson(text)
             }

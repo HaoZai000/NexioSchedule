@@ -6,6 +6,7 @@ import {
   registerWallpaperPicker,
   setWallpaperBytes,
   registerHttpSender,
+  setHttpResponseMeta,
   setHttpResult,
   registerToast,
   handleBackPressed,
@@ -33,6 +34,38 @@ import { installReminderHost } from '../reminder/ReminderHost';
 /** 文本导入上限：与共享侧 `MAX_BACKUP_PARSE_BYTES` 同口径，防止把超大文件整个读进内存。 */
 const MAX_TEXT_FILE_BYTES: number = 8 * 1024 * 1024;
 
+function buildHttpMeta(response: http.HttpResponse, requestUrl: string): string {
+  const headers: Record<string, string> = {};
+  const setCookies: string[] = [];
+  const rawHeader = response.header as Record<string, Object>;
+  Object.keys(rawHeader).forEach((name: string) => {
+    const lower = name.toLowerCase();
+    const value = rawHeader[name];
+    if (Array.isArray(value)) {
+      const items = value as Object[];
+      headers[lower] = items.map((item: Object) => String(item)).join(', ');
+      if (lower === 'set-cookie') {
+        items.forEach((item: Object) => setCookies.push(String(item)));
+      }
+    } else {
+      const text = value === undefined || value === null ? '' : String(value);
+      headers[lower] = text;
+      if (lower === 'set-cookie' && text.length > 0) {
+        setCookies.push(text);
+      }
+    }
+  });
+  if (setCookies.length === 0 && response.cookies) {
+    setCookies.push(response.cookies);
+  }
+  return JSON.stringify({
+    headers: headers,
+    setCookies: setCookies,
+    location: headers['location'] ?? '',
+    finalUrl: requestUrl,
+  });
+}
+
 function sendHttp(requestId: number, payloadJson: string, maxBytes: number): void {
   const fail = (message: string): void => {
     setHttpResult(requestId, -1, new util.TextEncoder().encodeInto(message), false);
@@ -57,7 +90,16 @@ function sendHttp(requestId: number, payloadJson: string, maxBytes: number): voi
     expectDataType: http.HttpDataType.ARRAY_BUFFER,
     connectTimeout: (payload.connectTimeout as number) ?? 10000,
     readTimeout: (payload.readTimeout as number) ?? 10000,
+    maxRedirects: payload.followRedirects === false ? 0 : 30,
   };
+  // WebDAV 的 PROPFIND/REPORT 不在 RequestMethod 枚举里，必须走 customMethod（API 23+）。
+  const standardMethods = ['OPTIONS', 'GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'TRACE', 'CONNECT'];
+  if (standardMethods.indexOf(method) < 0) {
+    options.customMethod = method;
+    options.method = (body !== undefined && body !== null)
+      ? http.RequestMethod.POST
+      : http.RequestMethod.GET;
+  }
   if (body !== undefined && body !== null) {
     options.extraData = body;
   }
@@ -80,6 +122,7 @@ function sendHttp(requestId: number, payloadJson: string, maxBytes: number): voi
         bytes = bytes.subarray(0, maxBytes);
         truncated = true;
       }
+      setHttpResponseMeta(requestId, buildHttpMeta(response, url));
       setHttpResult(requestId, response.responseCode, bytes, truncated);
       request.destroy();
     })

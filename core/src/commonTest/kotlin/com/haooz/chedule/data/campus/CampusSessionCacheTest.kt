@@ -39,6 +39,7 @@ class CampusSessionCacheTest {
         override suspend fun requestEx(
             method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>,
             followRedirects: Boolean,
+            maxBytes: Long,
         ): HttpResult = respond(method, url, headers, body)
 
         private suspend fun respond(method: String, url: String, headers: Map<String, String>, body: String?): HttpResult {

@@ -27,11 +27,14 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.haooz.chedule.data.caldav.escapeIcsText
+import com.haooz.chedule.data.caldav.foldIcsLine
+import com.haooz.chedule.data.caldav.formatIcsLocation
 import com.haooz.chedule.data.backup.NoopScheduleFileController
 import com.haooz.chedule.data.backup.ScheduleFileController
 import com.haooz.chedule.data.backup.encodeBackupJson
 import com.haooz.chedule.data.backup.parseFullScheduleJson
-import com.haooz.chedule.data.backup.parseIcsFile
+import com.haooz.chedule.data.caldav.parseIcsFile
 import com.haooz.chedule.data.holiday.HolidayBeforeCourseExclusion
 import com.haooz.chedule.data.holiday.HolidayCourseExclusion
 import com.haooz.chedule.data.holiday.HolidayEndCourseExclusion
@@ -47,6 +50,7 @@ import com.haooz.chedule.data.util.formatIcsTimestamp
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.i18n.ImportStr
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.NoopWatchSyncController
@@ -195,7 +199,7 @@ fun BackupAndMigrationScreen(
                 showToast(BackupStr.fileReadFailed())
                 return@openTextFile
             }
-            val (success, message, data) = parseIcsFile(text)
+            val (success, message, data) = parseIcsFile(text, emptyMessage = ImportStr.icsNoEvents())
             if (success && data != null) {
                 pendingImportData = data
                 pendingImportScheduleName = BackupStr.icsImportedScheduleName()
@@ -261,6 +265,22 @@ fun BackupAndMigrationScreen(
                                 }
                             )
                         }
+                    }
+                }
+                // 教务系统导入下方另起一张独立卡片：CalDAV 导入走独立设置页，不与上面两条共用一张卡
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(0.dp)
+                    ) {
+                        val calDavRouter = LocalAppRouter.current
+                        ArrowPreference(
+                            title = BackupStr.calDavImport(),
+                            summary = BackupStr.calDavImportSummary(),
+                            onClick = {
+                                calDavRouter.navigate(AppRoute.CalDavImport)
+                            }
+                        )
                     }
                 }
             }
@@ -920,7 +940,12 @@ internal fun icsEffectiveDatesForCourse(
 internal fun icsEventUid(courseId: String, teachingWeek: Int, date: LocalDate): String =
     "$courseId-$teachingWeek-${date.toString().replace("-", "")}@nexio-schedule"
 
-/** 一条待写进系统日历的课程事件；时间按「生效日 + 节次」算好，与 ICS 导出同源。 */
+/**
+ * 一条待写进系统日历的课程事件；时间与地点都按「生效日 + 节次」算好。
+ *
+ * ICS 导出与「同步到日历」（Android 系统日历 / 鸿蒙 calendarManager）共用同一份事件生成，
+ * [location] 统一为标准化 `地点｜教师`（仅教师 `｜教师`、仅地点 `地点`），两边完全一致。
+ */
 data class ScheduleCalendarEvent(
     val uid: String,
     val title: String,
@@ -928,14 +953,6 @@ data class ScheduleCalendarEvent(
     val description: String,
     val start: LocalDateTime,
     val end: LocalDateTime,
-    /** 原始教室/教师：LOCATION 那一个字段塞不下「教室本身带空格」的情况，
-     *  ICS 导出时会另写 X-NEXIO-* 扩展属性，导入侧优先读它们。 */
-    val classroom: String = "",
-    val teacher: String = "",
-    /** 自定义时间的课（不按节次走）。ICS 里节次信息会丢，必须单独带出去，
-     *  否则再导入时会退化成「按时间映射节次」，跨午夜课尤其会算错。 */
-    val customStartTime: String? = null,
-    val customEndTime: String? = null,
 )
 
 /** 「同步到日历」的结果。未实现的平台恒为 [Unsupported]。 */
@@ -1000,25 +1017,15 @@ fun buildScheduleCalendarEvents(scheduleName: String): List<ScheduleCalendarEven
             events += ScheduleCalendarEvent(
                 uid = icsEventUid(course.id, week, actualDate),
                 title = course.name,
-                // LOCATION 的兼容约定见 IcsCodec 的解析：前导空格 = 仅教师；
-                // 尾随/无空格 = 仅教室；中间空格 = 教室 + 教师。
-                location = when {
-                    course.classroom.isNotBlank() && course.teacher.isNotBlank() ->
-                        "${course.classroom} ${course.teacher}"
-                    course.classroom.isNotBlank() -> course.classroom
-                    course.teacher.isNotBlank() -> " ${course.teacher}"
-                    else -> ""
-                },
+                // 统一 LOCATION 规范：`地点｜教师`（仅教师为 `｜教师`，仅地点为 `地点`），
+                // 不再用前导/尾随空格表达，也无需额外扩展属性。
+                location = formatIcsLocation(course.classroom, course.teacher),
                 description = CommonStr.weekN(week),
                 start = LocalDateTime(actualDate, startTime),
                 end = LocalDateTime(
                     if (crossesMidnight) actualDate.plusDays(1) else actualDate,
                     endTime,
                 ),
-                classroom = course.classroom,
-                teacher = course.teacher,
-                customStartTime = course.customStartTime.takeIf { course.hasValidCustomTime() },
-                customEndTime = course.customEndTime.takeIf { course.hasValidCustomTime() },
             )
         }
     }
@@ -1028,36 +1035,26 @@ fun buildScheduleCalendarEvents(scheduleName: String): List<ScheduleCalendarEven
 /** 组装 ICS 文本（`DTSTART/DTEND` 用 [LocalDateTime] + [formatIcsTimestamp]）。 */
 private fun buildExportIcs(scheduleName: String): String? {
     val events = buildScheduleCalendarEvents(scheduleName) ?: return null
+    val lines = ArrayList<String>()
+    lines += "BEGIN:VCALENDAR"
+    lines += "VERSION:2.0"
+    lines += "PRODID:-//Nexio Schedule//Course Schedule//CN"
+    lines += "CALSCALE:GREGORIAN"
+    lines += "METHOD:PUBLISH"
 
-    return buildString {
-        appendLine("BEGIN:VCALENDAR")
-        appendLine("VERSION:2.0")
-        appendLine("PRODID:-//Nexio Schedule//Course Schedule//CN")
-        appendLine("CALSCALE:GREGORIAN")
-        appendLine("METHOD:PUBLISH")
-
-        for ((uid, title, location, description, start, end, classroom, teacher, customStartTime, customEndTime) in events) {
-            appendLine("BEGIN:VEVENT")
-            appendLine("UID:$uid")
-            appendLine("DTSTART:${start.formatIcsTimestamp()}")
-            appendLine("DTEND:${end.formatIcsTimestamp()}")
-            appendLine("RRULE:FREQ=WEEKLY;COUNT=1")
-            appendLine("SUMMARY:$title")
-            if (location.isNotBlank()) appendLine("LOCATION:$location")
-            // 扩展属性：LOCATION 一个字段表达不了「教室本身含空格」，这里带上原值，
-            // 导入侧优先用它们。别的日历 App 会忽略 X- 前缀属性。
-            if (classroom.isNotBlank()) appendLine("X-NEXIO-CLASSROOM:$classroom")
-            if (teacher.isNotBlank()) appendLine("X-NEXIO-TEACHER:$teacher")
-            // 自定义时间的课：节次信息在 ICS 里不存在，不单独带出去的话再导入会退化成
-            // 「按钟点映射节次」，跨午夜课（DTEND 在次日）更是直接对不上。
-            if (!customStartTime.isNullOrBlank() && !customEndTime.isNullOrBlank()) {
-                appendLine("X-NEXIO-CUSTOM-START:$customStartTime")
-                appendLine("X-NEXIO-CUSTOM-END:$customEndTime")
-            }
-            appendLine("DESCRIPTION:$description")
-            appendLine("END:VEVENT")
-        }
-
-        appendLine("END:VCALENDAR")
+    for ((uid, title, location, description, start, end) in events) {
+        lines += "BEGIN:VEVENT"
+        lines += "UID:$uid"
+        lines += "DTSTART:${start.formatIcsTimestamp()}"
+        lines += "DTEND:${end.formatIcsTimestamp()}"
+        lines += "RRULE:FREQ=WEEKLY;COUNT=1"
+        lines += "SUMMARY:${escapeIcsText(title)}"
+        if (location.isNotBlank()) lines += "LOCATION:${escapeIcsText(location)}"
+        lines += "DESCRIPTION:${escapeIcsText(description)}"
+        lines += "END:VEVENT"
     }
+
+    lines += "END:VCALENDAR"
+    // RFC 5545：CRLF 换行；长行按 75 字节折行；TEXT 值需转义逗号/分号/反斜杠/换行。
+    return lines.joinToString("\r\n") { foldIcsLine(it) } + "\r\n"
 }

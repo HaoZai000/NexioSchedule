@@ -160,6 +160,11 @@ sealed interface AppRoute {
         override val id: String get() = "educational_import"
     }
 
+    /** CalDAV 日历导入 —— 服务器配置、日历选择、导入预览与定时导入。 */
+    data object CalDavImport : AppRoute {
+        override val id: String get() = "caldav_import"
+    }
+
     /**
      * 教务导入的网页导入页：选完学校/适配器后从右侧推入（独立一层，返回先回选择页）。
      * 选中项经 `EduImportSelection` 传递：路由只有稳定 id，没有参数通道。
@@ -219,6 +224,7 @@ sealed interface AppRoute {
             CourseTimeSettings.id -> CourseTimeSettings
             CourseManage.id -> CourseManage
             EducationalImport.id -> EducationalImport
+            CalDavImport.id -> CalDavImport
             WebImport.id -> WebImport
             CampusCookieCapture.id -> CampusCookieCapture
             Feedback.id -> Feedback

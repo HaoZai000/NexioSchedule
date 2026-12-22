@@ -61,6 +61,7 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.util.nowLocalTime
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.LanguageStore
+import com.haooz.chedule.ui.activities.CalDavAutoImportHost
 import com.haooz.chedule.ui.activities.campus.CampusAutoUpdateHost
 import com.haooz.chedule.ui.activities.oobe.OnboardingFlow
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
@@ -960,6 +961,7 @@ fun CourseScheduleApp(
                 CompositionLocalProvider(LocalWebHostFactory provides webHostFactory) {
                     CampusPullLayer(campusPull, viewModel, scheduleFileController)
                     CampusAutoUpdateHost(viewModel, resumeCount)
+                    CalDavAutoImportHost(viewModel, resumeCount)
                 }
             }
 

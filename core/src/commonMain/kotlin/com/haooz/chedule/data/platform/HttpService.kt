@@ -41,6 +41,7 @@ interface HttpService {
      * [followRedirects] 为 false 时原样返回 3xx 响应（[HttpResult.location] 为 Location 头），
      * 供调用方逐跳吸收每一跳的 Set-Cookie 再继续请求（如 WebVPN 登录链）。
      * 默认实现忽略该参数、退化为 [request]，未覆盖的平台仍保持自动跟随。
+     * @param maxBytes 响应体上限（<=0 不限制）；供 CalDAV 这类可能返回超大 XML 的请求自我保护。
      */
     suspend fun requestEx(
         method: String,
@@ -49,6 +50,7 @@ interface HttpService {
         contentType: String? = null,
         headers: Map<String, String> = emptyMap(),
         followRedirects: Boolean = true,
+        maxBytes: Long = -1,
     ): HttpResult = request(method, url, body, contentType, headers)
 
     /**
@@ -85,6 +87,8 @@ class HttpResult(
     val finalUrl: String = "",
     /** 未跟随重定向时响应的 `Location` 头（关闭自动跟随才有值），其余情况为空串。 */
     val location: String = "",
+    /** 全部响应头（键一律小写，同名头用 `, ` 连接），供需要读 `WWW-Authenticate` / `Retry-After` 的协议层使用。 */
+    val headers: Map<String, String> = emptyMap(),
 ) {
     val isSuccessful: Boolean get() = code in 200..299
 
@@ -197,7 +201,8 @@ private class AccessKeyHttpService(private val delegate: HttpService) : HttpServ
         contentType: String?,
         headers: Map<String, String>,
         followRedirects: Boolean,
-    ): HttpResult = delegate.requestEx(method, url, body, contentType, withAccessKey(url, headers), followRedirects)
+        maxBytes: Long,
+    ): HttpResult = delegate.requestEx(method, url, body, contentType, withAccessKey(url, headers), followRedirects, maxBytes)
 
     /** 显式转发：用默认实现会把 SSE 变成「读完再切行」。 */
     override suspend fun streamPost(
