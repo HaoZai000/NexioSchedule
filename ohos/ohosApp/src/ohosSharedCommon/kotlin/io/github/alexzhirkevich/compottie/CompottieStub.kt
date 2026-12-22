@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import io.github.alexzhirkevich.compottie.dynamic.LottieDynamicProperties
 
 /**
  * 鸿蒙端兜底（上游无 ohos 变体）：只提供引导用到的 API，占位不播放，按 modifier 占住布局。
@@ -34,6 +35,7 @@ fun rememberLottieComposition(spec: LottieCompositionSpec): State<LottieComposit
 @Composable
 fun rememberLottiePainter(
     composition: LottieComposition?,
+    dynamicProperties: LottieDynamicProperties? = null,
     isPlaying: Boolean = true,
     restartOnPlay: Boolean = true,
     iterations: Int = 1,

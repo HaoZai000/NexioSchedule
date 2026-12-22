@@ -2,17 +2,13 @@
 package com.haooz.chedule.ui.activities
 
 import com.haooz.nexioui.button.ButtonDefaults
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -26,11 +22,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -42,6 +40,12 @@ import com.haooz.chedule.data.platform.currentDeviceInfo
 import com.haooz.chedule.i18n.FeedbackStr
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.uishared.resources.Res
+import io.github.alexzhirkevich.compottie.Lottie
+import io.github.alexzhirkevich.compottie.LottieCompositionSpec
+import io.github.alexzhirkevich.compottie.dynamic.createLottieDynamicProperties
+import io.github.alexzhirkevich.compottie.rememberLottieComposition
+import io.github.alexzhirkevich.compottie.rememberLottiePainter
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.textfield.TextField
 import com.haooz.nexioui.scaffold.Scaffold
@@ -257,28 +261,14 @@ private fun SubmittedCard(
     val theme = NexioTheme.colorScheme
     Card(
         modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(top = 24.dp, start = 12.dp, end = 12.dp, bottom = 12.dp),
+        insideMargin = PaddingValues(top = 12.dp, start = 12.dp, end = 12.dp, bottom = 12.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 圆形勾：不依赖图标库，深浅色都成立
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(theme.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "✓",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = theme.primary,
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
+            // 成功打勾动画：Lottie 只播一次，停在末帧
+            FeedbackSuccessCheck()
             Text(
                 text = FeedbackStr.successTitle(),
                 style = NexioTheme.textStyles.title2,
@@ -326,5 +316,74 @@ private fun SubmittedCard(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/**
+ * 画布边长：合成是 1500×1500，实心圆只占其中 900
+ */
+private val SuccessCheckSize = 120.dp
+
+/** Lottie JSON 文本缓存：成功态反复进出不重复读资源。 */
+private object FeedbackSuccessLottie {
+
+    private var cached: String? = null
+
+    suspend fun json(): String =
+        cached ?: Res.readBytes("files/lottie/feedback_success.json")
+            .decodeToString()
+            .also { cached = it }
+}
+
+/**
+ * 反馈成功页顶部的打勾动画，只播一次并停在末帧。
+ *
+ * 素材已裁掉前 90 帧（原来的紫色 loading 圈）并把绿色统一换成主题蓝；这里再用动态属性把
+ * 描边 / 填充接到 [NexioTheme.colorScheme]，深浅色与动态取色都对得上。
+ */
+@Composable
+private fun FeedbackSuccessCheck() {
+    val theme = NexioTheme.colorScheme
+    val primary = theme.primary
+    val onPrimary = theme.onPrimary
+
+    // Lottie 异步解析，先按最终尺寸占位：让它自己撑开会让卡片内容跳一下
+    Box(modifier = Modifier.size(SuccessCheckSize), contentAlignment = Alignment.Center) {
+        val json by produceState<String?>(initialValue = null) {
+            value = runCatching { FeedbackSuccessLottie.json() }.getOrNull()
+        }
+        val text = json ?: return@Box
+
+        val composition by rememberLottieComposition(LottieCompositionSpec.JsonString(text))
+        val dynamicProperties = remember(primary, onPrimary) {
+            createLottieDynamicProperties {
+                // 除对勾外的所有图层：描边与填充都走主题色
+                shapeLayer("**") {
+                    stroke("**") { color { primary } }
+                    fill("**") { color { primary } }
+                }
+                // 对勾画在实心圆上，用 onPrimary 保住对比度（精确匹配优先于上面的通配）
+                shapeLayer("check contornos") {
+                    stroke("**") { color { onPrimary } }
+                }
+            }
+        }
+        val painter = rememberLottiePainter(
+            composition = composition,
+            dynamicProperties = dynamicProperties,
+            isPlaying = true,
+            restartOnPlay = true,
+            iterations = 1,
+            // 素材是 60fps：按合成帧率走会在 90/120Hz 屏上卡成 60 帧，关掉后按屏幕刷新率逐帧插值
+            useCompositionFrameRate = false,
+            // 与引导页的 HyperLottie 一致：图层可能画到合成边界之外，不按边界裁
+            clipToCompositionBounds = false,
+        )
+        Lottie(
+            painter = painter,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+        )
     }
 }
