@@ -1303,7 +1303,8 @@ internal fun HyperLottie(
         // 返回再进来要重播，不能接着上次停下的末帧
         restartOnPlay = true,
         iterations = 1,
-        useCompositionFrameRate = true,
+        // 素材是 60fps：按合成帧率走会在 90/120Hz 屏上卡成 60 帧，关掉后按屏幕刷新率逐帧插值
+        useCompositionFrameRate = false,
         // 动画里的图层会画到合成边界之外，默认会被裁掉
         clipToCompositionBounds = false,
     )
