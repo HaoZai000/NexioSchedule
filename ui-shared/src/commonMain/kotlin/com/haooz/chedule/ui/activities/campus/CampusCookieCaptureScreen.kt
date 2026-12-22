@@ -74,6 +74,40 @@ internal fun normalizeEntryUrl(raw: String): String {
     }
 }
 
+/** 从 URL 提取用于 Cookie 归属比较的主机名（小写、去 www、端口），用于判断当前页是否仍为教务同源。 */
+internal fun hostOfUrl(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return ""
+    val noScheme = if (trimmed.contains("://")) trimmed.substringAfter("://") else trimmed
+    val authority = noScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+    val host = if (authority.startsWith("[")) {
+        val close = authority.indexOf(']')
+        if (close >= 0) authority.substring(0, close + 1) else authority
+    } else {
+        authority.substringBefore(':')
+    }
+    return host.lowercase().removePrefix("www.")
+}
+
+/** 合并入口 URL 与当前页面的 Cookie；同名项以当前页面为准，避免打断点后当前页路径 Cookie 丢失旧 Cookie。 */
+internal fun mergeCookieHeaders(currentPage: String?, entryUrl: String?): String? {
+    val cookies = LinkedHashMap<String, String>()
+    fun add(header: String?) {
+        if (header.isNullOrBlank()) return
+        for (part in header.split(';')) {
+            val entry = part.trim()
+            if (entry.isEmpty()) continue
+            val eq = entry.indexOf('=')
+            if (eq <= 0) continue
+            val name = entry.substring(0, eq).trim()
+            if (name.isNotEmpty()) cookies[name] = entry
+        }
+    }
+    add(entryUrl)
+    add(currentPage)
+    return cookies.values.takeIf { it.isNotEmpty() }?.joinToString("; ")
+}
+
 @Composable
 internal fun CampusCookieCaptureScreen(
     request: CampusCookieCaptureRequest,
@@ -153,15 +187,20 @@ internal fun CampusCookieCaptureScreen(
                             onCaptured(cookie)
                         }
                     }
-                    // 登录后 Cookie 可能限定在当前页面路径（例如教务 JSESSIONID 的 /jsxsd）。
-                    // 优先读取当前页面，只有页面未就绪时才回退最初入口。
-                    currentHost.currentCookies(null) { currentCookie ->
-                        if (currentCookie.isNullOrBlank()) {
-                            currentHost.currentCookies(request.cookieUrl) { fallbackCookie ->
-                                completeImport(fallbackCookie)
+                    // 登录后 Cookie 可能限定在当前页面路径（例如教务 JSESSIONID 的 /jsxsd），
+                    // 初始入口 URL 的 Cookie 查询会漏掉子路径 Cookie。当前页与入口同源时合并两者；
+                    // 当前页已跳到 SSO/其它域名时仍按入口 URL 读取，避免把其它站点 Cookie 混入。
+                    val entryHost = hostOfUrl(request.cookieUrl)
+                    val pageHost = currentHost.currentHostOrNull()?.lowercase()?.removePrefix("www.")
+                    if (entryHost.isNotEmpty() && pageHost == entryHost) {
+                        currentHost.currentCookies(null) { currentCookie ->
+                            currentHost.currentCookies(request.cookieUrl) { entryCookie ->
+                                completeImport(mergeCookieHeaders(currentCookie, entryCookie))
                             }
-                        } else {
-                            completeImport(currentCookie)
+                        }
+                    } else {
+                        currentHost.currentCookies(request.cookieUrl) { entryCookie ->
+                            completeImport(entryCookie)
                         }
                     }
                 }
