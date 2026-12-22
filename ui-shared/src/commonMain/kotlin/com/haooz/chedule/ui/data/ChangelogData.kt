@@ -11,6 +11,38 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
+        version = "v2.0.5-1222",
+        date = "2026-12-22",
+        changes = listOf(
+            L("新增「校园生活」页，从今日与课程表页面顶部下拉即可进入，提供学校登录、考试安排、成绩查询、课表更新与学分查询", "Add the Campus Life page — pull down from the top of Today or Timetable to open it, with school sign-in, exam schedule, grades, timetable updates and credits", "新增「校園生活」頁，從今日與課程表頁面頂部下拉即可進入，提供學校登入、考試安排、成績查詢、課表更新與學分查詢", "新增「校園生活」頁，從今日與課程表頁面頂部下拉即可進入，提供學校登入、考試安排、成績查詢、課表更新與學分查詢", "「キャンパスライフ」ページを追加。今日や時間割の上部を下に引いて開け、学校ログイン、試験日程、成績照会、時間割更新、単位照会を利用できます"),
+            L("新增考试安排，在今日与课程表展示", "Add exam schedules, shown in Today and Timetable", "新增考試安排，在今日與課程表展示", "新增考試安排，在今日與課程表展示", "試験日程を追加し、今日と時間割に表示します"),
+            L("新增 CalDAV 日历导入与定时同步", "Add CalDAV calendar import and scheduled sync", "新增 CalDAV 日曆匯入與定時同步", "新增 CalDAV 日曆導入與定時同步", "CalDAV カレンダーのインポートと定期同期を追加"),
+            L("全新材质，全新全局融球动效上线", "An all-new material and a new app-wide metaball animation", "全新材質，全新全域融球動效上線", "全新材質，全新全局融球動效上線", "マテリアルを一新し、アプリ全体のメタボールアニメーションが新登場"),
+            L("全新连贯动画支持连续打断，并行动画", "Shared-element transitions now support rapid interruption and parallel animations", "全新連貫動畫支援連續打斷，並行動畫", "全新連貫動畫支持連續打斷，並行動畫", "連続アニメーションが連続的な中断と並行アニメーションに対応"),
+            L("今日页格言卡升级为今日简报卡，结合农历、节气、假期与当天安排生成简报", "The Today quote card becomes a daily briefing card, combining the lunar calendar, solar terms, holidays and your day's schedule", "今日頁格言卡升級為今日簡報卡，結合農曆、節氣、假期與當天安排生成簡報", "今日頁格言卡升級為今日簡報卡，結合農曆、節氣、假期與當天安排生成簡報", "今日ページの格言カードを「今日のブリーフィング」カードに刷新。旧暦、二十四節気、休日、当日の予定を組み合わせてブリーフィングを生成します"),
+            L("新增加号卡片拖拽增加课程，更便捷", "Add a plus card you can drag to add courses more easily", "新增加號卡片拖拽新增課程，更便捷", "新增加號卡片拖拽新增課程，更便捷", "プラスカードを追加。ドラッグして授業を追加でき、より手軽になりました"),
+            L("周视图课程卡片支持午休、晚休与越界", "Course cards in the week view now support lunch breaks, dinner breaks and out-of-range periods", "週視圖課程卡片支援午休、晚休與越界", "週視圖課程卡片支持午休、晚休與越界", "週表示の授業カードが昼休み・夕食休憩・範囲外の時間帯に対応"),
+            L("课程卡时间徽标按可容纳空间自动显隐，文字排版更稳定", "Course card time badges now show or hide based on available space, with steadier text layout", "課程卡時間徽章按可容納空間自動顯隱，文字排版更穩定", "課程卡時間徽標按可容納空間自動顯隱，文字排版更穩定", "授業カードの時刻バッジが収まるスペースに応じて自動表示・非表示になり、文字レイアウトもより安定しました"),
+            L("优化课程详情浮层动画流畅度", "Improve the smoothness of the course details overlay animation", "最佳化課程詳情浮層動畫流暢度", "優化課程詳情浮層動畫流暢度", "授業詳細オーバーレイのアニメーションの滑らかさを改善"),
+            L("优化材质档位按设备能力分档降级", "Material tiers now fall back based on device capabilities", "最佳化材質檔位按裝置能力分檔降級", "優化材質檔位按設備能力分檔降級", "マテリアル等級が端末の対応能力に応じて段階的にフォールバックするよう改善"),
+            L("优化 Lottie 动画帧率，更流畅", "Improve Lottie animation frame rate for smoother playback", "最佳化 Lottie 動畫影格率，更流暢", "優化 Lottie 動畫幀率，更流暢", "Lottie アニメーションのフレームレートを最適化し、より滑らかに"),
+            L("重写 Baseline Profile，动画进度改为绘制期惰性读取，邻页分批挂载，切页更流畅", "Rewrite the Baseline Profile, read animation progress lazily during draw, and mount adjacent pages in batches for smoother page switching", "重寫 Baseline Profile，動畫進度改為繪製期惰性讀取，鄰頁分批掛載，切頁更流暢", "重寫 Baseline Profile，動畫進度改為繪製期惰性讀取，鄰頁分批掛載，切頁更流暢", "Baseline Profile を書き直し、アニメーション進捗を描画時の遅延読み取りに変更、隣接ページを分割してマウントし、ページ切り替えをより滑らかにしました"),
+            L("主页面横移不再整屏重录玻璃采样，展开浮层共享模糊改半分辨率", "Main page swipes no longer re-record glass sampling for the whole screen, and shared blur in expanded overlays now uses half resolution", "主頁面橫移不再整頁重新錄製玻璃取樣，展開浮層共享模糊改為半解析度", "主頁面橫移不再整頁重錄玻璃採樣，展開浮層共享模糊改為半解析度", "メインページの横移動時に画面全体のガラスサンプリングを再録画しなくなり、展開オーバーレイの共有ぼかしを半解像度に変更しました"),
+            L("备份导出精简冗余字段，并兼容旧格式恢复", "Streamline backup export by removing redundant fields while keeping old-format restore compatible", "備份匯出精簡冗餘欄位，並相容舊格式恢復", "備份匯出精簡冗餘欄位，並兼容舊格式恢復", "バックアップ書き出しの冗長な項目を整理し、旧形式からの復元にも対応"),
+            L("统一各页面空态样式，重绘考试、成绩、课表更新与学分图标", "Unify empty states across pages and redraw the icons for exams, grades, timetable updates and credits", "統一各頁面空態樣式，重繪考試、成績、課表更新與學分圖示", "統一各頁面空態樣式，重繪考試、成績、課表更新與學分圖標", "各ページの空状態のデザインを統一し、試験・成績・時間割更新・単位のアイコンを描き直しました"),
+            L("统一分割线样式，修正部分文案", "Unify divider styles and fix some copy", "統一分隔線樣式，修正部分文案", "統一分割線樣式，修正部分文案", "区切り線のスタイルを統一し、一部の文言を修正"),
+            L("修复从设置搜索结果进入子页后预测性返回丢失", "Fix predictive back being lost after opening a subpage from settings search results", "修復從設定搜尋結果進入子頁後預測性返回遺失", "修復從設定搜尋結果進入子頁後預測性返回遺失", "設定検索の結果からサブページへ移動した後、予測型の戻る操作が効かなくなる問題を修正"),
+            L("修复未打开 App 时小组件停留在旧上课状态", "Fix widgets staying on the old class state when the app hasn't been opened", "修復未開啟 App 時小工具停留在舊上課狀態", "修復未打開 App 時小工具停留在舊上課狀態", "アプリを開いていないときにウィジェットが古い授業状態のままになる問題を修正"),
+            L("修复低版本安卓课程卡显示异常", "Fix course card display issues on older Android versions", "修復低版本 Android 課程卡顯示異常", "修復低版本 Android 課程卡顯示異常", "古い Android バージョンで授業カードの表示がおかしくなる問題を修正"),
+            L("修复回到前台后不重跑每日更新检查", "Fix the daily update check not re-running when returning to the foreground", "修復回到前景後不重跑每日更新檢查", "修復回到前台後不重跑每日更新檢查", "フォアグラウンドに戻っても毎日のアップデート確認が再実行されない問題を修正"),
+            L("修复拖拽调课后落点可能算到错误周次", "Fix drag-to-reschedule sometimes dropping into the wrong week", "修復拖拽調課後落點可能算到錯誤週次", "修復拖拽調課後落點可能算到錯誤週次", "ドラッグで授業を振り替えた際、落下位置が別の週に計算されることがある問題を修正"),
+            L("修复 WebVPN 截断 gzip 响应", "Fix truncated gzip responses over WebVPN", "修復 WebVPN 截斷 gzip 回應", "修復 WebVPN 截斷 gzip 回應", "WebVPN で gzip レスポンスが途中で切れる問題を修正"),
+            L("修复手环课表分片超限写入失败", "Fix band timetable writes failing when a chunk exceeds the size limit", "修復手環課表分片超限寫入失敗", "修復手環課表分片超限寫入失敗", "スマートバンドへの時間割書き込みで分割データが上限を超えて失敗する問題を修正"),
+            L("修复课程管理课程被折叠无法编辑", "Fix courses being collapsed in course management and unable to be edited", "修復課程管理課程被折疊無法編輯", "修復課程管理課程被摺疊無法編輯", "授業管理で授業が折りたたまれて編集できなくなる問題を修正"),
+            L("修复 iOS 设置页搜索失效", "Fix settings search not working on iOS", "修復 iOS 設定頁搜尋失效", "修復 iOS 設定頁搜尋失效", "iOS の設定ページで検索が機能しない問題を修正"),
+        )
+    ),
+    ChangelogEntry(
         version = "v2.0.3-1212",
         date = "2026-12-12",
         changes = listOf(
