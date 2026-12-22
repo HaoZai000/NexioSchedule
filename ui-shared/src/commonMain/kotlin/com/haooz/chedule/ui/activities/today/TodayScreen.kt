@@ -195,15 +195,10 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 class TodayAssistantCardData(
     val courses: List<Course>,
-    val tomorrowCourses: List<Course>,
     val sectionTimes: Map<Int, String>,
-    val morningSections: Int,
-    val afternoonSections: Int,
     val showClassroom: Boolean,
     val showTeacher: Boolean,
     val surfaceOpacity: Float,
-    /** 明日预告是否可显示：与今日页提前翻页同一口径（次日提醒已开且已过提醒时间）。 */
-    val tomorrowNoteVisible: Boolean = false,
     val glassBackdrop: GlassBackdrop? = null,
     val glassStyle: SoftGlassStyle? = null,
 )
@@ -669,6 +664,7 @@ fun TodayScreen(
     }
     val currentLocalDate = currentLocalDateTime.date
     val agendaIndex = remember(agendaItems) { AgendaDateIndex(agendaItems) }
+    val allExams = remember(agendaItems) { agendaItems.filter { it.exam != null } }
     // 只缓存原始解析，不把智能周末过滤带给助手。三个常驻日页之外给借位和明日各留一格。
     val resolveDay: (LocalDate) -> DayScheduleResolver.DayScheduleResolution = remember(
         courses, dataVersion, classStartTime, totalWeeks, sectionTimes,
@@ -891,7 +887,7 @@ fun TodayScreen(
         ?.bottomBarInset?.toFloat()?.dp
     val tabletHorizontalPadding = if (isTablet) 24.dp else 16.dp
 
-    // 内容层只录「卡片脚下的内容」：固定格言卡和课程卡都在层外，分别从各自的兄弟层采样。
+    // 内容层只录「卡片脚下的内容」：固定简报卡和课程卡都在层外，分别从各自的兄弟层采样。
     val contentBackdrop = chrome?.contentBackdrop ?: rememberLayerBackdrop()
     val glassLayersEnabled =
         !AppMaterialSettings.isNoneTier() && chrome != null
@@ -1063,6 +1059,7 @@ fun TodayScreen(
                 }
                 CompositionLocalProvider(
                     LocalTodayExams provides todayExams,
+                    LocalAllExams provides allExams,
                     LocalTextMotionInstant provides (jumpNeighbor?.isBorrowed(physicalPage) == true)
                 ) {
                 val pageEdge =
@@ -1193,10 +1190,6 @@ fun TodayScreen(
                     }
                 }
 
-                val tomorrowCourses = remember(isPageToday, pageDate, resolveDay) {
-                    if (isPageToday) resolveDay(pageDate.plusDays(1)).courses else emptyList()
-                }
-
                 if (isTablet) {
                     Row(
                         modifier = Modifier
@@ -1221,11 +1214,13 @@ fun TodayScreen(
                                 // 布局期补展开高度，避免组合期读 currentHeightPx
                                 .collapsibleTopInset(settingsScrollBehavior)
                         ) {
-                            QuoteCard(
+                            TodayBriefingCard(
                                 pageDate = pageDate,
-                                todayCourses = if (isPageToday) pageCourses else emptyList(),
-                                sectionTimes = sectionTimes,
                                 surfaceOpacity = highlightCardOpacity,
+                                courses = if (isPageToday) pageCourses else emptyList(),
+                                sectionTimes = sectionTimes,
+                                morningSections = morningSections,
+                                afternoonSections = afternoonSections,
                                 glassBackdrop = pageHeaderGlassBackdrop,
                                 glassStyle = headerGlassStyle,
                             )
@@ -1234,14 +1229,10 @@ fun TodayScreen(
                                 todayAssistantCard?.invoke(
                                     TodayAssistantCardData(
                                         courses = pageCourses,
-                                        tomorrowCourses = tomorrowCourses,
                                         sectionTimes = sectionTimes,
-                                        morningSections = morningSections,
-                                        afternoonSections = afternoonSections,
                                         showClassroom = showClassroom,
                                         showTeacher = showTeacher,
                                         surfaceOpacity = highlightCardOpacity,
-                                        tomorrowNoteVisible = earlyShowActive,
                                         glassBackdrop = pageHeaderGlassBackdrop,
                                         glassStyle = headerGlassStyle,
                                     )
@@ -1482,20 +1473,18 @@ fun TodayScreen(
                             pageDate = pageDate,
                             todayCourses = if (isPageToday) pageCourses else emptyList(),
                             sectionTimes = sectionTimes,
+                            morningSections = morningSections,
+                            afternoonSections = afternoonSections,
                             surfaceOpacity = highlightCardOpacity,
                             horizontalPadding = tabletHorizontalPadding,
                             showAssistant = isPageToday,
                             assistant = todayAssistantCard,
                             assistantData = TodayAssistantCardData(
                                 courses = pageCourses,
-                                tomorrowCourses = tomorrowCourses,
                                 sectionTimes = sectionTimes,
-                                morningSections = morningSections,
-                                afternoonSections = afternoonSections,
                                 showClassroom = showClassroom,
                                 showTeacher = showTeacher,
                                 surfaceOpacity = highlightCardOpacity,
-                                tomorrowNoteVisible = earlyShowActive,
                                 glassBackdrop = pageHeaderGlassBackdrop,
                                 glassStyle = headerGlassStyle,
                             ),
@@ -1515,7 +1504,7 @@ fun TodayScreen(
                         )
                     }
                 } else {
-                    // 日视图（列表）：格言卡 + 助手卡作为首段 item 跟着页面一起滚，
+                    // 日视图（列表）：简报卡 + 助手卡作为首段 item 跟着页面一起滚，
                     // 不再悬浮钉顶。无壁纸时 softGlassSurface 为 null，卡片传 null backdrop
                     // 即走纯色 Card，不需要再为它们垫一层采样底色。
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -1549,20 +1538,18 @@ fun TodayScreen(
                                         pageDate = pageDate,
                                         todayCourses = if (isPageToday) pageCourses else emptyList(),
                                         sectionTimes = sectionTimes,
+                                        morningSections = morningSections,
+                                        afternoonSections = afternoonSections,
                                         surfaceOpacity = highlightCardOpacity,
                                         horizontalPadding = tabletHorizontalPadding,
                                         showAssistant = isPageToday,
                                         assistant = todayAssistantCard,
                                         assistantData = TodayAssistantCardData(
                                             courses = pageCourses,
-                                            tomorrowCourses = tomorrowCourses,
                                             sectionTimes = sectionTimes,
-                                            morningSections = morningSections,
-                                            afternoonSections = afternoonSections,
                                             showClassroom = showClassroom,
                                             showTeacher = showTeacher,
                                             surfaceOpacity = highlightCardOpacity,
-                                            tomorrowNoteVisible = earlyShowActive,
                                             glassBackdrop = dayCardGlassBackdrop,
                                             glassStyle = dayCardGlassStyle,
                                         ),
@@ -1857,232 +1844,6 @@ fun TodayScreen(
     }
 }
 
-private enum class QuoteScene {
-    DEEP_NIGHT,
-    NO_CLASS,
-    PAST_DAY,
-    FUTURE_DAY,
-    SCHEDULE_BROKEN,
-    BEFORE_FIRST,
-    IN_CLASS_JUST,
-    IN_CLASS_MID,
-    IN_CLASS_END,
-    SHORT_BREAK,
-    LONG_BREAK,
-    AFTER_ALL,
-}
-
-private fun parseQuoteTime(timeStr: String): LocalTime? {
-    return try {
-        parseHourMinute(timeStr)
-    } catch (_: Exception) {
-        null
-    }
-}
-
-private fun ceilQuoteMinutes(from: LocalTime, to: LocalTime): Int {
-    // 跨午夜课（23:00-00:30）在课中时 to(00:30) < from(23:50)，按次日结束回卷
-    val remain = millisBetween(from, to, allowRollover = true)
-    if (remain <= 0L) return 0
-    return ((remain + 59_999L) / 60_000L).toInt()
-}
-
-private data class QuoteTimeRange(
-    val start: LocalTime,
-    val end: LocalTime
-)
-
-private fun buildQuoteRanges(
-    courses: List<Course>,
-    sectionTimes: Map<Int, String>
-): List<QuoteTimeRange> {
-    return courses.mapNotNull { course ->
-        val start = parseQuoteTime(course.getEffectiveStartTime(sectionTimes) ?: return@mapNotNull null)
-        val end = parseQuoteTime(course.getEffectiveEndTime(sectionTimes) ?: return@mapNotNull null)
-        if (start == null || end == null) return@mapNotNull null
-        // 起止相同仍是脏数据；跨午夜课（end < start）保留，由 coursePeriodOngoing
-        // 按「start→午夜」段判定，晚课时段的引言不再永远匹配不到
-        if (start == end) return@mapNotNull null
-        QuoteTimeRange(start, end)
-    }.sortedBy { it.start }
-}
-
-private fun computeQuoteScene(
-    pageDate: LocalDate,
-    courses: List<Course>,
-    sectionTimes: Map<Int, String>,
-    now: LocalTime = nowLocalTime(),
-    today: LocalDate = todayLocalDate()
-): QuoteScene {
-    // 别的日子分前后：往后是「还没到」，往前是「已经过去」，说的是两件事
-    if (pageDate != today) {
-        return if (pageDate > today) QuoteScene.FUTURE_DAY else QuoteScene.PAST_DAY
-    }
-
-    val ranges = buildQuoteRanges(courses, sectionTimes)
-    // 有课但时间对不上有效区间 → 明确报「课表残缺」，不要装没课或看别的天
-    if (ranges.isEmpty()) {
-        return if (courses.isEmpty()) QuoteScene.NO_CLASS else QuoteScene.SCHEDULE_BROKEN
-    }
-
-    val ongoing = ranges.find { coursePeriodOngoing(it.start, it.end, now) }
-    // 深夜优先让给「没在上课」的状态；晚课拖到 23 点仍按上课中（含跨午夜晚课）
-    if (ongoing == null && now.hour in 23 downTo 4) return QuoteScene.DEEP_NIGHT
-
-    if (ongoing != null) {
-        val remain = ceilQuoteMinutes(now, ongoing.end)
-        return when {
-            remain <= 10 -> QuoteScene.IN_CLASS_END
-            remain <= 30 -> QuoteScene.IN_CLASS_MID
-            else -> QuoteScene.IN_CLASS_JUST
-        }
-    }
-
-    val next = ranges.find { now < it.start }
-    if (next != null) {
-        val remain = ceilQuoteMinutes(now, next.start)
-        // 跨午夜课结束点在次日，当天内不算「已上过课」
-        val prev = ranges.lastOrNull { coursePeriodCompleted(it.start, it.end, now) }
-        // 当天还没上过任何课 → 课前；否则是课间
-        if (prev == null) return QuoteScene.BEFORE_FIRST
-        return if (remain <= 15) QuoteScene.SHORT_BREAK else QuoteScene.LONG_BREAK
-    }
-
-    return QuoteScene.AFTER_ALL
-}
-
-// 时段：场景定语气，时段再加菜，整点也会换一条
-private enum class QuoteTimeBand {
-    DAWN,      // 5-7
-    MORNING,   // 8-11
-    NOON,      // 12-13
-    AFTERNOON, // 14-17
-    EVENING,   // 18-20
-    NIGHT,     // 21-22
-    LATE,      // 23-4
-}
-
-private fun quoteTimeBand(hour: Int): QuoteTimeBand = when (hour) {
-    in 5..7 -> QuoteTimeBand.DAWN
-    in 8..11 -> QuoteTimeBand.MORNING
-    in 12..13 -> QuoteTimeBand.NOON
-    in 14..17 -> QuoteTimeBand.AFTERNOON
-    in 18..20 -> QuoteTimeBand.EVENING
-    in 21..22 -> QuoteTimeBand.NIGHT
-    else -> QuoteTimeBand.LATE
-}
-
-private fun timeExtrasFor(scene: QuoteScene, band: QuoteTimeBand): List<L10n> = when (scene) {
-    QuoteScene.IN_CLASS_JUST, QuoteScene.IN_CLASS_MID, QuoteScene.IN_CLASS_END -> when (band) {
-        QuoteTimeBand.DAWN -> TodayStr.extrasClassDawn
-        QuoteTimeBand.MORNING -> TodayStr.extrasClassMorning
-        QuoteTimeBand.NOON -> TodayStr.extrasClassNoon
-        QuoteTimeBand.AFTERNOON -> TodayStr.extrasClassAfternoon
-        QuoteTimeBand.EVENING -> TodayStr.extrasClassEvening
-        QuoteTimeBand.NIGHT -> TodayStr.extrasClassNight
-        QuoteTimeBand.LATE -> emptyList()
-    }
-    QuoteScene.SHORT_BREAK, QuoteScene.LONG_BREAK -> when (band) {
-        QuoteTimeBand.DAWN -> TodayStr.extrasBreakDawn
-        QuoteTimeBand.MORNING -> TodayStr.extrasBreakMorning
-        QuoteTimeBand.NOON -> TodayStr.extrasBreakNoon
-        QuoteTimeBand.AFTERNOON -> TodayStr.extrasBreakAfternoon
-        QuoteTimeBand.EVENING -> TodayStr.extrasBreakEvening
-        QuoteTimeBand.NIGHT -> TodayStr.extrasBreakNight
-        QuoteTimeBand.LATE -> emptyList()
-    }
-    QuoteScene.BEFORE_FIRST, QuoteScene.NO_CLASS, QuoteScene.AFTER_ALL -> when (band) {
-        QuoteTimeBand.DAWN -> TodayStr.extrasFreeDawn
-        QuoteTimeBand.MORNING -> TodayStr.extrasFreeMorning
-        QuoteTimeBand.NOON -> TodayStr.extrasFreeNoon
-        QuoteTimeBand.AFTERNOON -> TodayStr.extrasFreeAfternoon
-        QuoteTimeBand.EVENING -> TodayStr.extrasFreeEvening
-        QuoteTimeBand.NIGHT -> TodayStr.extrasFreeNight
-        QuoteTimeBand.LATE -> emptyList()
-    }
-    else -> emptyList()
-}
-
-private fun quotePoolFor(scene: QuoteScene, hour: Int): List<L10n> {
-    val base = when (scene) {
-        QuoteScene.DEEP_NIGHT -> TodayStr.quotesDeepNight
-        QuoteScene.NO_CLASS -> TodayStr.quotesNoClass
-        QuoteScene.PAST_DAY -> TodayStr.quotesPastDay
-        QuoteScene.FUTURE_DAY -> TodayStr.quotesFutureDay
-        QuoteScene.SCHEDULE_BROKEN -> TodayStr.quotesScheduleBroken
-        QuoteScene.BEFORE_FIRST -> TodayStr.quotesBeforeFirst
-        QuoteScene.IN_CLASS_JUST -> TodayStr.quotesInClassJust
-        QuoteScene.IN_CLASS_MID -> TodayStr.quotesInClassMid
-        QuoteScene.IN_CLASS_END -> TodayStr.quotesInClassEnd
-        QuoteScene.SHORT_BREAK -> TodayStr.quotesShortBreak
-        QuoteScene.LONG_BREAK -> TodayStr.quotesLongBreak
-        QuoteScene.AFTER_ALL -> TodayStr.quotesAfterAll
-    }
-    val extras = timeExtrasFor(scene, quoteTimeBand(hour))
-    if (extras.isEmpty()) return base
-    // 去重，避免底池和加菜撞句
-    return (base + extras).distinctBy { it() }
-}
-
-// 相当于「进程内 id」：top-level val 每进程只初始化一次，且 Android / Desktop / iOS 通用
-private val quoteProcessId: Long = Random.nextLong()
-
-@Composable
-private fun QuoteCard(
-    pageDate: LocalDate,
-    todayCourses: List<Course>,
-    sectionTimes: Map<Int, String>,
-    surfaceOpacity: Float,
-    glassBackdrop: GlassBackdrop? = null,
-    glassStyle: SoftGlassStyle? = null,
-) {
-    var scene by remember {
-        mutableStateOf(
-            computeQuoteScene(pageDate, todayCourses, sectionTimes)
-        )
-    }
-    var hour by remember { mutableIntStateOf(nowLocalTime().hour) }
-    // 与助手同频：场景/整点切换时立刻换池。
-    // 按「睡到下一分钟」而不是每秒轮询 —— 这个循环每页一个，且 computeQuoteScene 会做时间解析+排序
-    LaunchedEffect(pageDate, todayCourses, sectionTimes) {
-        while (true) {
-            val nextScene = computeQuoteScene(pageDate, todayCourses, sectionTimes)
-            if (nextScene != scene) scene = nextScene
-            val nextHour = nowLocalTime().hour
-            if (nextHour != hour) hour = nextHour
-            delay(millisUntilNextMinute().milliseconds)
-        }
-    }
-
-    val pool = quotePoolFor(scene, hour)
-    val processId = quoteProcessId
-    // 同一进程同场景同时段固定一条；整点变化会自然换一条
-    val quoteIndex = remember(scene, hour, processId, pool.size) {
-        val seed = processId xor (scene.ordinal * 31L) xor (hour * 17L)
-        (((seed % pool.size) + pool.size) % pool.size).toInt()
-    }
-    // 仅有考试时不能提示「今天没课，可以休息」。
-    val exams = LocalTodayExams.current
-    val quote = if (exams.isNotEmpty()) CampusStr.examsToday(exams.size) else pool[quoteIndex]()
-
-    BlurCard(
-        surfaceOpacity = surfaceOpacity,
-        modifier = Modifier.fillMaxWidth(),
-        glassBackdrop = glassBackdrop,
-        glassStyle = glassStyle,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                text = quote,
-                style = NexioTheme.textStyles.body1.copy(fontSize = 18.sp),
-                fontWeight = FontWeight.Medium,
-                color = NexioTheme.colorScheme.onSurface,
-            )
-        }
-    }
-}
-
-
 // 今日页分组标题：默认套椭圆（胶囊）底；冲突组头传 capsule=false 只留文字。
 // textAlign：节标题默认起始对齐；空态等居中场景由调用方传 Center
 @Composable
@@ -2177,7 +1938,7 @@ private fun CourseSectionTitle(
 }
 
 /**
- * 今日页顶部固定区：日期 + 格言卡 + 助手卡。
+ * 今日页顶部固定区：日期 + 简报卡 + 助手卡。
  *
  * 时间轴模式下它钉在页面顶部不动（滚动只发生在下面的时间轴视口里），列表模式下当作一个 item。
  */
@@ -2186,6 +1947,8 @@ private fun TodayFixedHeader(
     pageDate: LocalDate,
     todayCourses: List<Course>,
     sectionTimes: Map<Int, String>,
+    morningSections: Int,
+    afternoonSections: Int,
     surfaceOpacity: Float,
     horizontalPadding: Dp,
     showAssistant: Boolean,
@@ -2198,11 +1961,13 @@ private fun TodayFixedHeader(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PageMountGate(threshold = 1) {
         Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
-            QuoteCard(
+            TodayBriefingCard(
                 pageDate = pageDate,
-                todayCourses = todayCourses,
-                sectionTimes = sectionTimes,
                 surfaceOpacity = surfaceOpacity,
+                courses = todayCourses,
+                sectionTimes = sectionTimes,
+                morningSections = morningSections,
+                afternoonSections = afternoonSections,
                 glassBackdrop = glassBackdrop,
                 glassStyle = glassStyle,
             )

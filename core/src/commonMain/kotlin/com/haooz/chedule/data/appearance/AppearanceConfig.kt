@@ -149,7 +149,7 @@ object CombinationDefaults {
     const val DARK_SURFACE_ALPHA_FACTOR = 0.8f
 
     /**
-     * 今日页高亮卡（摘要 / 格言）相对基准值的增量：默认 34% ⇒ 49%。
+     * 今日页高亮卡（摘要 / 简报）相对基准值的增量：默认 34% ⇒ 49%。
      */
     const val HIGHLIGHT_SURFACE_ALPHA_BONUS = 0.15f
 
