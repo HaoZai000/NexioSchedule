@@ -41,7 +41,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -132,7 +131,7 @@ private const val PANEL_CORNER_DP = 34f
 /** 入口行圆角，形变起点。 */
 private const val ENTRY_CORNER_DP = 20f
 
-/** 通知外观只是个小面板，形变按全屏基准提速，背景快照时长在路由侧同步换算。 */
+/** 通知外观只是个小面板，形变按全屏基准提速，背景缩放/模糊时长在路由侧同步换算。 */
 const val REMINDER_APPEARANCE_MORPH_SPEED = 1.12f
 
 /** 「通知外观」浮层的宿主状态：页面写入入口与能力信息，浮层从中读取。 */
@@ -224,6 +223,7 @@ fun ReminderAppearanceLayer(
     /** 背景缩放/模糊由 morph 统一驱动，这里只做转接（模糊传像素目标值）。 */
     backgroundScale: Animatable<Float, AnimationVector1D>? = null,
     backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
+    backgroundDim: Animatable<Float, AnimationVector1D>? = null,
     backgroundBlurTarget: Float = 0f,
     onClosed: () -> Unit = {},
 ) {
@@ -279,6 +279,7 @@ fun ReminderAppearanceLayer(
                         glassBackdrop = glassBackdrop,
                         backgroundScale = backgroundScale,
                         backgroundBlur = backgroundBlur,
+                        backgroundDim = backgroundDim,
                         backgroundBlurTarget = backgroundBlurTarget,
                         onClosed = onClosed,
                     )
@@ -299,6 +300,7 @@ private fun MorphingPanel(
     glassBackdrop: LayerBackdrop?,
     backgroundScale: Animatable<Float, AnimationVector1D>?,
     backgroundBlur: Animatable<Float, AnimationVector1D>?,
+    backgroundDim: Animatable<Float, AnimationVector1D>?,
     backgroundBlurTarget: Float,
     onClosed: () -> Unit,
 ) {
@@ -340,20 +342,26 @@ private fun MorphingPanel(
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         speed = REMINDER_APPEARANCE_MORPH_SPEED,
+        sourceIds = setOf(REMINDER_ENTRY_SOURCE_ID),
     )
 
+    val dimDark = isAppDarkTheme()
     // 背景模糊/缩放由 morph 统一驱动（含续开、打断），这里只做转接。
     if (backgroundScale != null && backgroundBlur != null) {
         LaunchedEffect(morph) {
-            snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
-                .collect { (scale, blur) ->
-                    backgroundScale.snapTo(scale)
-                    backgroundBlur.snapTo(blur * backgroundBlurTarget)
-                }
+            snapshotFlow {
+                Triple(morph.backgroundScale.value, morph.backgroundBlur.value, morph.state.value.bgAlpha)
+            }.collect { (scale, blur, bgAlpha) ->
+                backgroundScale.snapTo(scale)
+                backgroundBlur.snapTo(blur * backgroundBlurTarget)
+                backgroundDim?.snapTo(
+                    bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD)
+                )
+            }
         }
     }
 
-    // 先停在入口行大小，等源行隐藏、快照就位后再放行展开。
+    // 先停在入口行大小，等面板布局就位后再放行展开；源行由 morph 按 sourceIds 在形变期间隐藏。
     LaunchedEffect(Unit) {
         host.markSettled()
     }
@@ -366,19 +374,12 @@ private fun MorphingPanel(
         if (!host.mounted) morph.close()
     }
 
-    // 压暗色值与其它形变页一致：深色用 0xFF2C2C2C。
-    val dimDark = isAppDarkTheme()
-    val dimColor = if (dimDark) Color(0xFF2C2C2C) else Color.Black
     // 面板底色与 bottomsheet 一致：莫奈取 surfaceContainer，否则沿用硬编码。
     val panelColor = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainer
     else if (isAppDarkTheme()) Color(0xFF1E1E1E) else Color(0xFFF2F2F2)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind {
-                val alpha = morph.state.value.bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD)
-                if (alpha > 0.001f) drawRect(dimColor.copy(alpha = alpha))
-            }
             .pointerInput(Unit) { detectTapGestures { host.close() } },
     )
 

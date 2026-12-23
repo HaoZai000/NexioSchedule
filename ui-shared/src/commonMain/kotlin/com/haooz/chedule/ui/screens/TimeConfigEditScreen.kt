@@ -39,7 +39,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -220,6 +219,7 @@ fun TimeConfigEditScreen(
     /** 非空时把 morph 算好的背景缩放/模糊转进宿主的这两个值（主界面模糊也读它们）。 */
     backgroundScale: Animatable<Float, AnimationVector1D>? = null,
     backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
+    backgroundDim: Animatable<Float, AnimationVector1D>? = null,
     onSave: (TimeConfig) -> Unit,
     cardLeft: Float = 0f,
     cardTop: Float = 0f,
@@ -342,16 +342,20 @@ fun TimeConfigEditScreen(
         interceptBack = { showTimeDialog || showQuickItemDialog },
         autoStart = morphStarted,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
+        sourceIds = setOf<Any>(routineId),
     )
 
+    val dimDark = isAppDarkTheme()
     // 背景模糊/缩放由 morph 统一驱动，这里只做转接。
     if (backgroundScale != null && backgroundBlur != null) {
         LaunchedEffect(morph) {
-            snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
-                .collect { (scale, blur) ->
-                    backgroundScale.snapTo(scale)
-                    backgroundBlur.snapTo(blur * 12f)
-                }
+            snapshotFlow {
+                Triple(morph.backgroundScale.value, morph.backgroundBlur.value, morph.state.value.bgAlpha)
+            }.collect { (scale, blur, bgAlpha) ->
+                backgroundScale.snapTo(scale)
+                backgroundBlur.snapTo(blur * 12f)
+                backgroundDim?.snapTo(bgAlpha.morphDimAlpha(dimDark))
+            }
         }
     }
 
@@ -557,13 +561,6 @@ fun TimeConfigEditScreen(
             .fillMaxSize()
             // 收起途中点源卡片可触控区域：退出倒着走回全屏
             .morphReopenOnCardTap(morph)
-            .drawBehind {
-                val alpha = morph.state.value.bgAlpha.morphDimAlpha(isDark)
-                drawRect(
-                    if (isDark) ComposeColor(0xFF2C2C2C).copy(alpha = alpha)
-                    else ComposeColor.Black.copy(alpha = alpha)
-                )
-            }
             .pointerInput(Unit) { }
     ) {
         Box(

@@ -134,8 +134,6 @@ import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.motion.ArcBendAxis
 import com.haooz.nexioui.motion.ArcBendShape
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT
 import com.haooz.nexioui.motion.arcBend
 import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.nexioui.scaffold.Scaffold
@@ -264,7 +262,7 @@ private fun displayVersion(version: String): String {
     return if (first.isDigit()) "v$raw" else raw
 }
 
-/** 版本卡形变源 id：从版本卡翻进日志页拍背景快照时整块排除（含其下展开的日志卡）。 */
+/** 版本卡形变源 id：从版本卡翻进日志页期间整块隐藏（含其下展开的日志卡）。 */
 internal const val UPDATE_CHANGELOG_SOURCE_ID = "update-changelog-entry"
 
 @Suppress("UnusedBoxWithConstraintsScope")
@@ -1136,10 +1134,6 @@ internal fun UpdateChangelogMorphLayer(
     val screenCorners = rememberScreenCornerRadiiPx()
     val maxCurvePx = with(densityScope) { HeroChangelogBackCurveDp.dp.toPx() }
     val frontCardGone by remember { derivedStateOf { flip() >= 0.5f } }
-    // 与其它形变页一致：深色用 0xFF2C2C2C。
-    val dimDark = isAppDarkTheme()
-    val dimColor = if (dimDark) ComposeColor(0xFF2C2C2C) else ComposeColor.Black
-    val dimMax = if (dimDark) MORPH_BACKGROUND_DIM else MORPH_BACKGROUND_DIM_LIGHT
     var originInRoot by remember { mutableStateOf<Offset?>(null) }
     BoxWithConstraints(
         modifier = Modifier
@@ -1159,12 +1153,10 @@ internal fun UpdateChangelogMorphLayer(
             ChangelogRevealShape(grow, cardWidth, cardHeight, screenWidth, screenCorners)
         }
 
-        // 背景压暗随翻转加深，并拦截更新页的点击。
+        // 压暗由 NexioUI LiveMirroredMorphBackdrop 全屏绘制；这里只拦截更新页的点击。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (flip() * dimMax).coerceIn(0f, dimMax) }
-                .background(dimColor)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
