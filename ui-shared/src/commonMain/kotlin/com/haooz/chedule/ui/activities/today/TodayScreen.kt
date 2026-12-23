@@ -83,8 +83,6 @@ import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.repo.DayScheduleResolver
-import com.haooz.chedule.data.util.coursePeriodCompleted
-import com.haooz.chedule.data.util.coursePeriodOngoing
 import com.haooz.chedule.data.util.lengthOfMonth
 import com.haooz.chedule.data.util.localDateTimeAt
 import com.haooz.chedule.data.util.millisBetween
@@ -93,10 +91,8 @@ import com.haooz.chedule.data.util.parseHourMinute
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.AppLanguage
-import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
-import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.i18n.TodayStr
 import com.haooz.chedule.ui.activities.classschedule.LocalCardTextMeasurer
 import com.haooz.chedule.ui.activities.classschedule.MinuteHeight
@@ -119,10 +115,10 @@ import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.LocalNestedHorizontalPagerBounds
 import com.haooz.chedule.ui.components.LocalPageMountStage
-import com.haooz.chedule.ui.components.PageMountGate
 import com.haooz.chedule.ui.components.LocalPageStartPadding
 import com.haooz.chedule.ui.components.LocalSoftGlassSurface
 import com.haooz.chedule.ui.components.NestedHorizontalPagerBoundsState
+import com.haooz.chedule.ui.components.PageMountGate
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.pageTopExtra
@@ -148,11 +144,11 @@ import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.captureCourseCards
 import com.haooz.chedule.ui.utils.courseCardCapture
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
-import com.haooz.chedule.ui.utils.selectCourseCardCaptures
-import com.haooz.chedule.ui.utils.todayCourseCardScope
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberCourseCardCapture
 import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
+import com.haooz.chedule.ui.utils.selectCourseCardCaptures
+import com.haooz.chedule.ui.utils.todayCourseCardScope
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.nexioui.button.ButtonDefaults
@@ -186,7 +182,6 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.number
 import kotlin.math.roundToInt
-import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -717,10 +712,10 @@ fun TodayScreen(
                 )
                 val shots = captureCourseCards(captures)
                 if (generation != expandGeneration[0]) return@launch
-                val sourceAnchors = captures.mapValues { (_, capture) ->
+                val sourceAnchors = captures.mapValues { [_, capture] ->
                     capture.boundsInRoot() ?: capture.rect
                 }.filterValues { it.width > 0f && it.height > 0f }
-                ownExpandedKeys = captures.entries.mapNotNull { (id, capture) ->
+                ownExpandedKeys = captures.entries.mapNotNull { [id, capture] ->
                     capture.scope?.let { CourseCardSourceKey(it, id) }
                 }.toSet()
                 expandedCardRequest = CourseExpandRequest(
@@ -765,10 +760,10 @@ fun TodayScreen(
                 )
                 val shots = captureCourseCards(captures)
                 if (generation != expandGeneration[0]) return@launch
-                val sourceAnchors = captures.mapValues { (_, capture) ->
+                val sourceAnchors = captures.mapValues { [_, capture] ->
                     capture.boundsInRoot() ?: capture.rect
                 }.filterValues { it.width > 0f && it.height > 0f }
-                ownExpandedKeys = captures.entries.mapNotNull { (id, capture) ->
+                ownExpandedKeys = captures.entries.mapNotNull { [id, capture] ->
                     capture.scope?.let { CourseCardSourceKey(it, id) }
                 }.toSet()
                 expandedCardRequest = CourseExpandRequest(
@@ -957,9 +952,9 @@ fun TodayScreen(
     var deferredWindowAnchor by remember { mutableIntStateOf(Int.MIN_VALUE) }
     LaunchedEffect(pageState) {
         deferredWindowAnchor = pageState.settledPage
-        snapshotFlow { pageState.settledPage to pageState.isAnimating }.collect { (settled, animating) ->
+        snapshotFlow { pageState.settledPage to pageState.isAnimating }.collect { [settled, animating] ->
             if (!animating && settled != deferredWindowAnchor) {
-                delay(1100)
+                delay(1100.milliseconds)
                 if (!pageState.isAnimating && pageState.settledPage == settled) {
                     deferredWindowAnchor = settled
                 }
@@ -1042,7 +1037,7 @@ fun TodayScreen(
             LaunchedEffect(sharedTimelineScroll) {
                 snapshotFlow {
                     sharedTimelineScroll.isScrollInProgress to sharedTimelineScroll.value
-                }.collect { (scrolling, offset) ->
+                }.collect { [scrolling, offset] ->
                     onListScrollInProgress(scrolling)
                     onScrollYChanged(offset)
                 }
@@ -1142,7 +1137,7 @@ fun TodayScreen(
                                 pageListState.firstVisibleItemIndex,
                                 pageListState.firstVisibleItemScrollOffset,
                             )
-                        }.collect { (scrolling, index, offset) ->
+                        }.collect { [scrolling, index, offset] ->
                             if (page != pageState.currentPage) return@collect
                             onListScrollInProgress(scrolling)
                             onScrollYChanged(offset)

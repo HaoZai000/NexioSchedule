@@ -91,7 +91,6 @@ private fun CampusSessionOverlay(
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         sourceScale = { morph.otherBackdropScale(session) },
         sourceIds = session.sourceIds,
-        sourceBounds = { data.source.bounds.takeIf { !it.isEmpty } ?: rect },
     )
     // 形变包装每帧是新建实例，内部 state 稳定；交给协调器时按 state 判等，避免自触发重组。
     // 漏掉这一步，backdropScale()/backdropBlur() 就一直读到默认值 1/0，背景不会缩放/模糊。

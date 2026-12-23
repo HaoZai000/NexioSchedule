@@ -26,6 +26,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.haooz.nexioui.motion.MorphSourceKey
+import com.haooz.nexioui.motion.MorphSourceRegistration
+import com.haooz.nexioui.motion.rememberMorphSourceRegistration
 
 /** course.id -> 该课程在组合树中的所有卡片实例。 */
 typealias CourseCardCaptureRegistry = MutableMap<String, MutableList<CourseCardCapture>>
@@ -84,16 +87,9 @@ class CourseCardCapture(
     val layer: GraphicsLayer,
     val source: CourseCardSource,
     val scope: CourseCardCaptureScope? = null,
+    /** 库内源节点实时几何（含滑出视口 / 节点回收兜底），卡片只负责上报测量坐标。 */
+    val registration: MorphSourceRegistration,
 ) {
-    /** 最近一次布局位置（根坐标）；滑出屏幕 / 节点回收后作为兜底。 */
-    var rect: Rect = Rect.Zero
-
-    /** 最近一次仍与屏幕相交的位置，滑出屏幕时用它把落点停在屏幕边缘。 */
-    private var lastVisibleRect: Rect = Rect.Zero
-
-    /** 当前挂载中的布局坐标；翻页与滚动可能是图层平移，必须现算而不是只信回调缓存的 rect。 */
-    private var coordinates: LayoutCoordinates? = null
-
     val requestToken = mutableIntStateOf(0)
     var recordedToken = 0
         private set
@@ -104,32 +100,10 @@ class CourseCardCapture(
         recordedToken = requestToken.intValue
     }
 
-    internal fun updateCoordinates(coords: LayoutCoordinates) {
-        coordinates = coords
-        rect = coords.rootRect()
-    }
+    /** 最近可用矩形（根坐标）；滑出屏幕或节点回收时停在最后可见位置。 */
+    val rect: Rect get() = registration.boundsInRoot() ?: Rect.Zero
 
-    internal fun detach() {
-        coordinates = null
-    }
-
-    /** 当前实时矩形（根坐标） */
-    fun boundsInRoot(viewport: Rect? = null): Rect? {
-        val coords = coordinates
-        if (coords != null && coords.isAttached) {
-            val live = coords.rootRect()
-            if (live.isUsable()) {
-                rect = live
-                if (viewport == null) return live
-                if (live.overlaps(viewport)) {
-                    lastVisibleRect = live
-                    return live
-                }
-                return lastVisibleRect.takeIf { it.isUsable() } ?: live
-            }
-        }
-        return lastVisibleRect.takeIf { it.isUsable() } ?: rect.takeIf { it.isUsable() }
-    }
+    fun boundsInRoot(viewport: Rect? = null): Rect? = registration.boundsInRoot(viewport)
 }
 
 /** 注册卡片并持有录制图层，只有收到录制请求时才真正记录像素。 */
@@ -141,13 +115,16 @@ internal fun rememberCourseCardCapture(
 ): CourseCardCapture {
     val scope = LocalCourseCardCaptureScope.current
     val layer = rememberGraphicsLayer()
-    val capture = remember(layer, source, courseId, scope) { CourseCardCapture(layer, source, scope) }
+    val registration = rememberMorphSourceRegistration(MorphSourceKey(courseId, scope))
+    val capture = remember(layer, source, courseId, scope, registration) {
+        CourseCardCapture(layer, source, scope, registration)
+    }
 
     DisposableEffect(registry, capture) {
         val instances = registry.getOrPut(courseId) { mutableListOf() }
         instances += capture
         onDispose {
-            capture.detach()
+            capture.registration.detach()
             instances -= capture
             if (instances.isEmpty()) registry -= courseId
         }
@@ -158,7 +135,8 @@ internal fun rememberCourseCardCapture(
 /**
  * 测量卡片矩形，并在收到请求时把当前内容录入图层。
  *
- * 位置优先取 [restCoordinates]（变换层外侧的测量结果），避免按压缩放被算进卡片尺寸。
+ * 坐标仍优先取 [restCoordinates]（变换层外侧的测量结果），避免卡片自身按压缩放
+ * 被算进矩形；实时位置与滑出屏幕兜底交由 NexioUI 的 [MorphSourceRegistration]。
  */
 internal fun Modifier.courseCardCapture(
     capture: CourseCardCapture,
@@ -166,8 +144,7 @@ internal fun Modifier.courseCardCapture(
 ): Modifier =
     onGloballyPositioned { coordinates ->
         val coords = restCoordinates?.getOrNull(0)?.takeIf { it.isAttached } ?: coordinates
-        if (!coords.isAttached) return@onGloballyPositioned
-        capture.updateCoordinates(coords)
+        if (coords.isAttached) capture.registration.updateCoordinates(coords)
     }.drawWithContent {
         if (capture.needsRecording) {
             capture.layer.record { this@drawWithContent.drawContent() }
@@ -182,6 +159,7 @@ internal fun selectCourseCardCaptures(
     courseIds: List<String>,
     nearAnchor: Rect,
     preferredSource: CourseCardSource,
+    viewport: Rect? = null,
 ): Map<String, CourseCardCapture> {
     val ids = courseIds.distinct()
     val candidates: Map<String, Pair<CourseCardCapture, Rect>> = buildMap {
@@ -189,7 +167,7 @@ internal fun selectCourseCardCaptures(
             val best = registry[id].orEmpty()
                 .filter { it.source == preferredSource }
                 .mapNotNull { capture ->
-                    val rect = capture.boundsInRoot() ?: capture.rect
+                    val rect = capture.boundsInRoot(viewport) ?: return@mapNotNull null
                     if (!rect.isUsable() || !rect.sameColumnAs(nearAnchor)) null
                     else capture to rect
                 }
@@ -218,7 +196,7 @@ internal suspend fun captureCourseCards(
 
     return buildMap {
         captures.forEach { (id, capture) ->
-            val rect = capture.boundsInRoot() ?: capture.rect
+            val rect = capture.boundsInRoot() ?: return@forEach
             if (!rect.isUsable() || capture.needsRecording) return@forEach
             val bitmap = try {
                 capture.layer.toImageBitmap()
@@ -237,8 +215,9 @@ internal suspend fun captureCourseCards(
     courseIds: List<String>,
     nearAnchor: Rect,
     preferredSource: CourseCardSource,
+    viewport: Rect? = null,
 ): Map<String, CourseCardShot> = captureCourseCards(
-    selectCourseCardCaptures(registry, courseIds, nearAnchor, preferredSource)
+    selectCourseCardCaptures(registry, courseIds, nearAnchor, preferredSource, viewport)
 )
 
 /** 只取已测量的位置，避免展开瞬间源卡闪回。 */
@@ -247,19 +226,10 @@ internal fun courseCardRects(
     courseIds: List<String>,
     nearAnchor: Rect,
     preferredSource: CourseCardSource,
+    viewport: Rect? = null,
 ): Map<String, Rect> = selectCourseCardCaptures(
-    registry, courseIds, nearAnchor, preferredSource
-).mapValues { (_, capture) -> capture.boundsInRoot() ?: capture.rect }
-
-private fun LayoutCoordinates.rootRect(): Rect {
-    val origin = localToRoot(Offset.Zero)
-    return Rect(
-        left = origin.x,
-        top = origin.y,
-        right = origin.x + size.width,
-        bottom = origin.y + size.height,
-    )
-}
+    registry, courseIds, nearAnchor, preferredSource, viewport
+).mapValues { (_, capture) -> capture.boundsInRoot(viewport) ?: capture.rect }
 
 /** 与 [near] 水平方向至少重叠一半，视为同一列。 */
 private fun Rect.sameColumnAs(near: Rect): Boolean {

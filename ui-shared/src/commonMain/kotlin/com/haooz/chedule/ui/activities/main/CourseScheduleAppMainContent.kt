@@ -271,7 +271,9 @@ internal fun CourseScheduleAppMainContent(
                 viewModel.agendaItems.value.firstOrNull { it.id == card.id }?.let { card.id to it }
             }.toMap()
             val ids = courses.map { it.id }
-            val captures = selectCourseCardCaptures(courseCardCaptures, ids, anchor, sourceTag)
+            val captures = selectCourseCardCaptures(
+                courseCardCaptures, ids, anchor, sourceTag, captureViewport,
+            )
             val shots = captureCourseCards(captures)
             if (generation != expandGeneration[0]) return
             val sourceAnchors = captures.mapValues { (_, capture) ->

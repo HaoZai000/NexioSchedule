@@ -40,7 +40,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -112,21 +111,6 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 /** 课程卡的形变源 id：同名课程聚合卡里的每个课程 id 都要在快照里排除。 */
 fun courseMorphSourceId(id: String): String = "course-manage:$id"
 
-class CourseCardHitRegistry {
-    private val entries = mutableStateMapOf<Any, Rect>()
-
-    fun updateBounds(key: Any, bounds: Rect) {
-        if (entries[key] != bounds) entries[key] = bounds
-    }
-
-    fun unregister(key: Any) {
-        entries.remove(key)
-    }
-
-    /** 卡片当前实时矩形（根坐标）；底层列表滚动时随 onGloballyPositioned 更新。 */
-    fun boundsOf(key: Any): Rect? = entries[key]?.takeIf { !it.isEmpty }
-}
-
 @Composable
 fun CourseManageScreen(
     scrollBehavior: SharedScrollBehavior? = null,
@@ -166,8 +150,6 @@ fun CourseManageScreen(
     onDialogVisibilityChanged: (Boolean) -> Unit = {},
     /** 由外壳持有，滚动中给采样层补录用 */
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
-    /** 形变期间向宿主提供源卡片的实时矩形 */
-    cardHitRegistry: CourseCardHitRegistry? = null,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val courses by viewModel.courses.collectAsState()
@@ -362,8 +344,6 @@ fun CourseManageScreen(
                                     }
                             ) {
                                 CourseManageCard(
-                                    hitKey = courseName,
-                                    cardHitRegistry = cardHitRegistry,
                                     sourceIds = courseList.map { courseMorphSourceId(it.id) }.toSet(),
                                     cardLayer = cardLayers.getOrPut(courseName) { graphicsContext.createGraphicsLayer() },
                                     courseName = courseName,
@@ -792,9 +772,6 @@ private fun CourseManageCard(
     isSelected: Boolean = false,
     onClick: (left: Float, top: Float, width: Float, height: Float, snapshot: TransitionLayerSnapshot?) -> Unit,
     onLongPress: (left: Float, top: Float, width: Float, height: Float, snapshot: TransitionLayerSnapshot) -> Unit = { _, _, _, _, _ -> },
-    /** 可选：登记当前卡片实时矩形，供形变退出途中更新落点 */
-    hitKey: Any? = null,
-    cardHitRegistry: CourseCardHitRegistry? = null,
 ) {
     var cardLeft by remember { mutableFloatStateOf(0f) }
     var cardTop by remember { mutableFloatStateOf(0f) }
@@ -806,11 +783,6 @@ private fun CourseManageCard(
     // 卡内容只随参数与主题变，组合跑过一轮就说明像素可能变了
     val recordDirty = remember { booleanArrayOf(true) }
     SideEffect { recordDirty[0] = true }
-    DisposableEffect(hitKey, cardHitRegistry) {
-        onDispose {
-            if (hitKey != null && cardHitRegistry != null) cardHitRegistry.unregister(hitKey)
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -823,12 +795,6 @@ private fun CourseManageCard(
                 cardTop = position.y
                 cardWidth = size.width.toFloat()
                 cardHeight = size.height.toFloat()
-                if (hitKey != null) {
-                    cardHitRegistry?.updateBounds(
-                        hitKey,
-                        Rect(position.x, position.y, position.x + cardWidth, position.y + cardHeight),
-                    )
-                }
             }
             .combinedClickable(
                 interactionSource = interactionSource,

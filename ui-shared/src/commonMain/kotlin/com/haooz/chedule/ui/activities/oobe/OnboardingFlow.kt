@@ -114,7 +114,6 @@ private fun OnboardingFlowContent(
     var page by remember { mutableStateOf(OobePage.Activation) }
     var setupSession by remember { mutableIntStateOf(0) }
     var setupSource by remember { mutableStateOf<LanguageCardSource?>(null) }
-    var languageCardBounds by remember { mutableStateOf<Rect?>(null) }
 
     val density = LocalDensity.current
     val screenCornerRadius = rememberScreenCornerRadiiPx()
@@ -201,7 +200,6 @@ private fun OnboardingFlowContent(
             ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 HyperOSActivationScreen(
-                    onSelectedBoundsChanged = { languageCardBounds = it },
                     onContinue = { pref, source ->
                         if (setupSource == null && !enteringSetup) {
                             enteringSetup = true
@@ -242,7 +240,6 @@ private fun OnboardingFlowContent(
                         backgroundBlur = bgBlur,
                         backgroundDim = bgDim,
                         backgroundBlurTarget = bgBlurTarget,
-                        liveSourceBounds = { languageCardBounds },
                         onClosed = {
                             page = OobePage.Activation
                             setupSource = null
@@ -302,8 +299,6 @@ private fun OobeSetupMorphLayer(
     backgroundBlur: Animatable<Float, AnimationVector1D>,
     backgroundDim: Animatable<Float, AnimationVector1D>,
     backgroundBlurTarget: Float,
-    /** 选中语言卡实时矩形（根坐标）：底层列表滚动时更新起落点。 */
-    liveSourceBounds: () -> Rect?,
     content: @Composable (close: () -> Unit, settled: Boolean, lottieReady: Boolean) -> Unit,
 ) {
     val morph = rememberMorphTransition(
@@ -320,7 +315,6 @@ private fun OobeSetupMorphLayer(
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         sourceIds = setOf(OOBE_LANGUAGE_CARD_SOURCE_ID),
-        sourceBounds = liveSourceBounds,
     )
     val dimDark = isAppDarkTheme()
     // 背景缩放/模糊由 morph 统一驱动（含续开、打断），这里只做转接。

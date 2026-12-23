@@ -36,7 +36,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -118,7 +117,6 @@ import com.haooz.chedule.ui.activities.CalDavImportScreen
 import com.haooz.chedule.ui.activities.CalendarSyncResult
 import com.haooz.chedule.ui.activities.ChangelogScreen
 import com.haooz.chedule.ui.activities.CommunicationScreen
-import com.haooz.chedule.ui.activities.CourseCardHitRegistry
 import com.haooz.chedule.ui.activities.CourseManageScreen
 import com.haooz.chedule.ui.activities.CourseReminderScreen
 import com.haooz.chedule.ui.activities.CourseTimeSettingsScreen
@@ -251,6 +249,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
 // 背景缩放 1 → SHRINK 的归一化进度：续接时用它算「已经走了多少」。
 private fun backdropOpenProgress(value: Float): Float =
     ((1f - value) / (1f - MORPH_BACKGROUND_SHRINK)).coerceIn(0f, 1f)
@@ -1880,7 +1879,6 @@ fun CourseTimeSettingsRoute(
     // 列表状态提到外壳：滚动中需为顶栏采样层补录，静止后停止录制
     val timeListState = rememberLazyListState()
     val nativeBarInset = (LocalNativeDocumentChrome.current?.barInset ?: 0.0).dp
-    val routineLiveBounds = remember { mutableStateMapOf<Long, Rect>() }
     var listRefreshTrigger by remember { mutableIntStateOf(0) }
     var pageBoundsInWindow by remember { mutableStateOf(Rect.Zero) }
 
@@ -1951,9 +1949,6 @@ fun CourseTimeSettingsRoute(
                     scrollBehavior = scrollBehavior,
                     liquidGlassBackdrop = liquidGlassBackdrop,
                     listState = timeListState,
-                    onRoutineBoundsChanged = { id, rect ->
-                        if (routineLiveBounds[id] != rect) routineLiveBounds[id] = rect
-                    },
                 )
             }
         }
@@ -1973,7 +1968,6 @@ fun CourseTimeSettingsRoute(
                     pageBoundsInWindow = pageBoundsInWindow,
                     pageTopInsetPx = pageTopInsetPx,
                     screenCornerRadius = screenCornerRadius,
-                    routineLiveBounds = routineLiveBounds,
                     onSaved = { listRefreshTrigger++ },
                 )
             }
@@ -2007,10 +2001,10 @@ private fun TimeConfigEditSessionOverlay(
     pageBoundsInWindow: Rect,
     pageTopInsetPx: Float,
     screenCornerRadius: ScreenCornerRadiiPx,
-    routineLiveBounds: Map<Long, Rect>,
     onSaved: () -> Unit,
 ) {
     val data = session.payload
+    val exclusions = LocalMorphSourceExclusions.current
     val glassBackdrop = rememberLayerBackdrop()
     val pageWidthPx = pageBoundsInWindow.width.takeIf { it > 0f } ?: screenWidth
     val pageHeightPx = (pageBoundsInWindow.height - pageTopInsetPx)
@@ -2052,8 +2046,9 @@ private fun TimeConfigEditSessionOverlay(
             },
             liquidGlassBackdrop = glassBackdrop,
             morphStarted = session.started,
+            // 源行几何由 NexioUI 源节点统一跟踪（含滑出视口兜底），这里只换算到本页坐标。
             sourceBounds = bounds@{
-                val live = routineLiveBounds[data.routineId] ?: return@bounds null
+                val live = exclusions.sourceBounds(data.routineId) ?: return@bounds null
                 Rect(
                     live.left - pageBoundsInWindow.left,
                     live.top - pageBoundsInWindow.top - pageTopInsetPx,
@@ -2076,7 +2071,6 @@ private class CourseEditPayload(
     val cardSnapshot: TransitionLayerSnapshot?,
     initialCardColor: Color,
     val cardAlpha: Float,
-    val sourceBounds: () -> Rect? = { null },
 ) {
     var courses by mutableStateOf(initialCourses)
     var cardColor by mutableStateOf(initialCardColor)
@@ -2176,7 +2170,6 @@ private fun CourseEditSessionOverlay(
         onBack = { editMorph.onExitFinished(session) },
         cardSourceScale = { editMorph.otherBackdropScale(session) },
         morphSourceIds = session.sourceIds,
-        sourceBounds = data.sourceBounds,
         onCourseUpdated = { course ->
             onUpdateCourse(course)
             data.courses = data.courses.map { if (it.id == course.id) course else it }
@@ -2230,8 +2223,6 @@ fun CourseManageRoute(
     // 列表状态提到外壳：滚动中需为顶栏采样层补录，静止后停止录制
     val manageGridState = rememberLazyStaggeredGridState()
 
-    val cardHitRegistry = remember { CourseCardHitRegistry() }
-
     var shrinkingCourseIds by remember { mutableStateOf(setOf<String>()) }
     // 本次新建的课程 id，退出本页时清理；打开过编辑的课程 id，避免误删已修改的
     var createdCourseIds by remember { mutableStateOf(setOf<String>()) }
@@ -2278,10 +2269,6 @@ fun CourseManageRoute(
                 cardSnapshot = snapshot,
                 initialCardColor = color,
                 cardAlpha = alpha,
-                sourceBounds = {
-                    val key = courses.firstOrNull()?.name
-                    if (key == null) null else cardHitRegistry.boundsOf(key)
-                },
             ),
         )
     }
@@ -2384,7 +2371,6 @@ fun CourseManageRoute(
                 CourseManageScreen(
                     scrollBehavior = scrollBehavior,
                     gridState = manageGridState,
-                    cardHitRegistry = cardHitRegistry,
                     shrinkingCourseIds = shrinkingCourseIds,
                     sectionTimes = sectionTimes,
                     onDialogVisibilityChanged = { courseDialogVisible = it },

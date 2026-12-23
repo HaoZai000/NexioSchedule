@@ -187,8 +187,6 @@ fun CourseEditScreen(
     cardSourceScale: () -> Float = { 1f },
     /** 本次形变对应的课程源卡 id，动画期间隐藏。 */
     morphSourceIds: Set<Any> = emptySet(),
-    /** 源卡片实时矩形（根坐标）：底层课程网格滚动时，收起落点与点击命中区跟着更新。 */
-    sourceBounds: (() -> Rect?)? = null,
     /** 退出途中被源卡点击反向续开；宿主借此撤回退出态。 */
     onReopen: () -> Unit = {},
 ) {
@@ -237,7 +235,6 @@ fun CourseEditScreen(
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         sourceScale = cardSourceScale,
         sourceIds = morphSourceIds,
-        sourceBounds = sourceBounds,
     )
 
     // 把控制器交给宿主做并行背景合成；控制器每帧新建包装实例，但内部 state 稳定

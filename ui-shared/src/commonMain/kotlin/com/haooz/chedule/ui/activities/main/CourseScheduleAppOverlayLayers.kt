@@ -1507,7 +1507,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 ) {
                 SettingsMorphOverlay(
                     source = settingsButtonRect ?: Rect.Zero,
-                    sourceBounds = { settingsButtonRect },
                     cardSnapshot = settingsCardSnapshot,
                     started = settingsMorphStarted,
                     onExitStart = { settingsMorphExiting = true },
@@ -1609,7 +1608,6 @@ private fun OverlayCourseCard(
 @Composable
 private fun SettingsMorphOverlay(
     source: Rect,
-    sourceBounds: () -> Rect?,
     cardSnapshot: TransitionLayerSnapshot?,
     /** 先停在起点卡态，宿主挂载完浮层后再放行。 */
     started: Boolean,
@@ -1651,7 +1649,6 @@ private fun SettingsMorphOverlay(
         // 圆钮 → 整页：启用段锁胶囊
         hold = true,
         sourceIds = setOf(SETTINGS_BUTTON_SOURCE_ID),
-        sourceBounds = sourceBounds,
     )
 
     // morph 是背景模糊/缩放的唯一驱动，宿主那两个 Animatable 只做转接（主界面模糊也读它们）。
