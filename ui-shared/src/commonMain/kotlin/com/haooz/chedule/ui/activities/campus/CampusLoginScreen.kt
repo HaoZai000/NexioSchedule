@@ -100,7 +100,6 @@ internal fun CampusLoginScreen(
     val lang = DisplayLang.tag
     var catalogue by remember { mutableStateOf(repository.cachedCatalogue()?.packs) }
     var refreshing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     var installedIds by remember { mutableStateOf(repository.installedIds()) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var selectedId by remember { mutableStateOf(repository.selectedPackId()) }
@@ -119,16 +118,13 @@ internal fun CampusLoginScreen(
     fun refresh() {
         if (refreshing) return
         refreshing = true
-        error = null
         scope.launch {
             try {
                 val next = withContext(ioDispatcher) { repository.refreshCatalogue() }
                 catalogue = next.packs
                 showToast(CampusStr.packUpdateSuccess())
             } catch (e: Exception) {
-                val message = CampusStr.packUpdateFailed(e.message ?: e.toString())
-                error = message
-                showToast(message)
+                showToast(briefCampusError(CampusStr.packUpdateFailed, e))
                 if (catalogue == null) catalogue = repository.cachedCatalogue()?.packs
             } finally {
                 refreshing = false
@@ -139,7 +135,6 @@ internal fun CampusLoginScreen(
     fun download(summary: CampusPackSummary) {
         if (downloadingId != null) return
         downloadingId = summary.id
-        error = null
         scope.launch {
             try {
                 withContext(ioDispatcher) { repository.downloadPack(summary) }
@@ -147,7 +142,7 @@ internal fun CampusLoginScreen(
                 repository.selectPack(summary.id)
                 selectedId = summary.id
             } catch (e: Exception) {
-                error = CampusStr.packDownloadFailed(e.message ?: e.toString())
+                showToast(briefCampusError(CampusStr.packDownloadFailed, e))
             } finally {
                 downloadingId = null
             }
@@ -167,10 +162,9 @@ internal fun CampusLoginScreen(
                     repository.selectPack(pack.id)
                     selectedId = pack.id
                     viewingCapability = null
-                    error = null
                     packRevision++
                 } catch (e: Exception) {
-                    error = CampusStr.packDebugFailed(e.message ?: e.toString())
+                    showToast(briefCampusError(CampusStr.packDebugFailed, e))
                 }
             }
         }
@@ -179,7 +173,6 @@ internal fun CampusLoginScreen(
     fun checkUpdates() {
         if (refreshing) return
         refreshing = true
-        error = null
         scope.launch {
             try {
                 if (selectedPack != null) {
@@ -193,9 +186,7 @@ internal fun CampusLoginScreen(
                 }
                 showToast(CampusStr.packUpdateSuccess())
             } catch (e: Exception) {
-                val message = CampusStr.packUpdateFailed(e.message ?: e.toString())
-                error = message
-                showToast(message)
+                showToast(briefCampusError(CampusStr.packUpdateFailed, e))
             } finally {
                 refreshing = false
             }
@@ -223,7 +214,7 @@ internal fun CampusLoginScreen(
             ?: selectedPack?.name?.resolve(lang)
             ?: CampusStr.loginMethods(),
         onBack = { if (viewing != null) viewingCapability = null else onBack() },
-        recordKey = listOf(selectedId, installedIds, catalogue, error, refreshing, downloadingId, searchQuery, searchExpanded, selectedTab, lang, viewing?.id),
+        recordKey = listOf(selectedId, installedIds, catalogue, refreshing, downloadingId, searchQuery, searchExpanded, selectedTab, lang, viewing?.id),
         endAction = if (viewing != null) null else { { backdropAlpha, shadowAlpha, backdrop ->
             RefreshAction(
                 loading = refreshing,
@@ -339,7 +330,6 @@ internal fun CampusLoginScreen(
                 behavior = behavior,
                 horizontalPadding = horizontalPadding,
                 refreshing = refreshing,
-                error = error,
                 packs = filtered,
                 searching = searchQuery.isNotBlank(),
                 installedIds = installedIds,
@@ -378,7 +368,6 @@ private fun PackList(
     behavior: SharedScrollBehavior,
     horizontalPadding: Dp,
     refreshing: Boolean,
-    error: String?,
     packs: List<CampusPackSummary>,
     searching: Boolean,
     installedIds: Set<String>,
@@ -419,12 +408,6 @@ private fun PackList(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (error != null) {
-                    item(key = "error") {
-                        Text(error, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = NexioTheme.textStyles.footnote1, color = colors.error)
-                    }
-                }
                 if (packs.isEmpty()) {
                     item(key = "empty") {
                         LazyPageEmptyState(
@@ -836,7 +819,7 @@ private fun PackRecordsView(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = CampusStr.refreshFailed(e.message ?: e.toString())
+            error = briefCampusError(CampusStr.refreshFailed, e)
         } finally {
             loading = false
         }

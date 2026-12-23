@@ -113,7 +113,7 @@ private fun CampusCreditRequirementsScreen(onBack: () -> Unit) {
                 }
                 showToast(CampusStr.creditsUpdated())
             } catch (e: Exception) {
-                val message = CampusStr.refreshFailed(e.message ?: e.toString())
+                val message = briefCampusError(CampusStr.refreshFailed, e)
                 error = message
                 showToast(message)
             } finally {
@@ -292,7 +292,7 @@ private fun CampusRecordsPage(
                 records = fresh
                 showToast(if (service == CampusService.Credits) CampusStr.creditsUpdated() else CampusStr.gradesUpdated())
             } catch (e: Exception) {
-                val message = CampusStr.refreshFailed(e.message ?: e.toString())
+                val message = briefCampusError(CampusStr.refreshFailed, e)
                 error = message
                 showToast(message)
             } finally {

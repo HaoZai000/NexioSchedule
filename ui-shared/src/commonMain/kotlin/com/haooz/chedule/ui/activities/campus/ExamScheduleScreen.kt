@@ -75,7 +75,7 @@ internal fun ExamScheduleScreen(
                 CampusSyncTime.markSynced(CampusSyncTime.EXAMS)
                 showToast(CampusStr.examsUpdated())
             } catch (e: Exception) {
-                val message = CampusStr.refreshFailed(e.message ?: e.toString())
+                val message = briefCampusError(CampusStr.refreshFailed, e)
                 refreshError = message
                 showToast(message)
             } finally {
