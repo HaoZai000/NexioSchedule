@@ -126,6 +126,7 @@ import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.chedule.ui.utils.CourseCardSourceKey
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.LocalCourseCardCaptures
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
@@ -141,8 +142,8 @@ import com.haooz.chedule.ui.utils.TodayViewMode
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
 import com.haooz.chedule.ui.utils.buildShareScheduleMap
 import com.haooz.chedule.ui.utils.captureCourseCards
-import com.haooz.chedule.ui.utils.courseCardRects
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
+import com.haooz.chedule.ui.utils.selectCourseCardCaptures
 import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
@@ -160,6 +161,7 @@ import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.colorControls
 import com.haooz.softglass.platform.isRenderEffectSupported
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -217,6 +219,10 @@ internal fun CourseScheduleAppMainContent(
         }
         // 每张课程卡的真实屏幕位置（course.id -> Rect）
         val courseCardCaptures = rememberCourseCardCaptures()
+        val captureViewport = remember(windowInfo.containerSize) {
+            val size = windowInfo.containerSize
+            Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
+        }
         val expandGeneration = remember { intArrayOf(0) }
         // 网格卡片的实际圆角（与 CourseCard 内的算法一致）
         val cardCornerRadiusDp =
@@ -265,14 +271,19 @@ internal fun CourseScheduleAppMainContent(
                 viewModel.agendaItems.value.firstOrNull { it.id == card.id }?.let { card.id to it }
             }.toMap()
             val ids = courses.map { it.id }
-            val shots = captureCourseCards(courseCardCaptures, ids, anchor, sourceTag)
+            val captures = selectCourseCardCaptures(courseCardCaptures, ids, anchor, sourceTag)
+            val shots = captureCourseCards(captures)
             if (generation != expandGeneration[0]) return
-            val sourceAnchors = courseCardRects(courseCardCaptures, ids, anchor, sourceTag)
-            expandedCardRequest = CourseExpandRequest(
+            val sourceAnchors = captures.mapValues { (_, capture) ->
+                capture.boundsInRoot(captureViewport) ?: capture.rect
+            }.filterValues { it.width > 0f && it.height > 0f }
+            addExpandedCardOverlay(CourseExpandRequest(
                 courses = courses,
                 anchor = anchor,
                 viewingWeek = week,
                 sourceAnchors = sourceAnchors,
+                sourceScope = captures.values.firstOrNull()?.scope,
+                sourceCaptures = captures,
                 cardShots = shots,
                 // 层序照搬源界面：展开就是「刚才看到的那一叠」原样摊开，
                 // 不因为点了哪张就把它提到最上面。
@@ -281,33 +292,31 @@ internal fun CourseScheduleAppMainContent(
                 axisMode = axisMode,
                 cardContentAlignment = displayAppearance.cardContentAlignment,
                 agendas = agendas,
-            )
+            ))
         }
 
-        /** 展开期间要藏起来的源卡 id */
-        val sourceHideIds = expandedCardRequest
-            ?.sourceAnchors
-            ?.filter { [_, rect] -> rect.width > 0f && rect.height > 0f }
-            ?.keys
-            ?: emptySet()
-        var lateHideIds by remember { mutableStateOf(emptySet<String>()) }
-        LaunchedEffect(sourceHideIds) {
-            if (sourceHideIds.isEmpty()) {
-                lateHideIds = emptySet()
+        /** 展开期间要藏起来的源卡：按展开时的页面作用域收口，只藏那一周/那一天那张 */
+        val sourceHideKeys = expandedCardOverlays.flatMap { entry ->
+            val request = entry.request
+            val scope = request.sourceScope ?: return@flatMap emptyList()
+            request.sourceAnchors.keys.map { id -> CourseCardSourceKey(scope, id) }
+        }.toSet()
+        var lateHideKeys by remember { mutableStateOf(emptySet<CourseCardSourceKey>()) }
+        LaunchedEffect(sourceHideKeys) {
+            if (sourceHideKeys.isEmpty()) {
+                lateHideKeys = emptySet()
             } else {
                 withFrameNanos { }
-                lateHideIds = sourceHideIds
+                lateHideKeys = sourceHideKeys
             }
         }
-        /** 展开：比请求晚一帧 关闭：**必须同帧生效**/
-        val hiddenSourceIds = if (sourceHideIds.isEmpty()) emptySet() else lateHideIds
+        /** 展开：比请求晚一帧 关闭：**必须同帧生效** */
+        val hiddenSourceKeys = if (sourceHideKeys.isEmpty()) emptySet() else lateHideKeys.intersect(sourceHideKeys)
 
         // 下层实时模糊半径（dp）：长按菜单优先，其次设置页/展开 morph；与宿主口径一致
         fun currentBackdropBlurDp(): Float =
-            if (shortcutMenuBlurRadius.value > 0.01f) shortcutMenuBlurRadius.value
-            // 宿主已压系统 material（iOS）时不叠第二层；长按菜单不走宿主，仍走上面那支
-            else if (hostNavigation?.ownsDetailBackdropBlur == true) 0f
-            else managePageBlurRadius.value
+            // 课程展开 morph 的整屏模糊由外层 LiveMirroredMorphBackdrop 负责，这里只管长按菜单
+            if (shortcutMenuBlurRadius.value > 0.01f) shortcutMenuBlurRadius.value else 0f
 
         /**
          * 松手后按落点写库并收尾浮层。必须在周页落定后调（[CourseScheduleAppState.awaitWeekLanding]），
@@ -388,13 +397,29 @@ internal fun CourseScheduleAppMainContent(
             }
         }
         LaunchedEffect(expandedCardRequest == null) {
-            // 展开时由浮层按形变进度逐帧推半径（见 onProgress）；这里只管
+            // 展开时由浮层 morph 实时背景状态推送（见 onBackdrop）；这里只管
             // 被动关闭（切页、外部置空）时的兜底复位。
             if (expandedCardRequest == null) {
-                managePageBlurRadius.animateTo(
-                    0f,
-                    animationSpec = tween(180, easing = FastOutSlowInEasing),
-                )
+                coroutineScope {
+                    launch {
+                        managePageBlurRadius.animateTo(
+                            0f,
+                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        )
+                    }
+                    launch {
+                        expandBackgroundScale.animateTo(
+                            1f,
+                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        )
+                    }
+                    launch {
+                        expandBackgroundDimAlpha.animateTo(
+                            0f,
+                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        )
+                    }
+                }
             }
         }
 
@@ -434,9 +459,6 @@ internal fun CourseScheduleAppMainContent(
                         showSwitchSchedule ||
                         showCustomizePage ||
                         shortcutMenuBlurRadius.value > 0.01f ||
-                        // 宿主接管模糊时该半径不产生 renderEffect，别为此白开全屏离屏层
-                        (managePageBlurRadius.value > 0.01f &&
-                                hostNavigation?.ownsDetailBackdropBlur != true) ||
                         cutoutMainScale.value != 1f ||
                         customizeExitScale.value != 1f ||
                         sheetOffsetY.value != 0f
@@ -444,10 +466,12 @@ internal fun CourseScheduleAppMainContent(
         }
         // 设置页 morph 的实时背景层：背景缩放 + 四周镜像 + 整屏模糊，进度只在绘制期读
         LiveMirroredMorphBackdrop(
-            shrink = { settingsBackgroundScale.value },
-            blurRadiusPx = { settingsPageBlurRadius.value * density.density },
+            shrink = { minOf(settingsBackgroundScale.value, expandBackgroundScale.value) },
+            blurRadiusPx = {
+                maxOf(settingsPageBlurRadius.value, managePageBlurRadius.value) * density.density
+            },
             backgroundColor = NexioTheme.colorScheme.surface,
-            dimAlpha = { settingsBackgroundDimAlpha.value },
+            dimAlpha = { maxOf(settingsBackgroundDimAlpha.value, expandBackgroundDimAlpha.value) },
             dimColor = if (appSettingDark) Color(0xFF2C2C2C) else Color.Black,
         ) {
         Box(
@@ -1016,7 +1040,7 @@ internal fun CourseScheduleAppMainContent(
                                                                     )
                                                                 }
                                                             },
-                                                            expandedCourseIds = hiddenSourceIds,
+                                                            hiddenSourceKeys = hiddenSourceKeys,
                                                             pageState = todayPageState,
                                                             jumpNeighbor = todayJumpNeighbor,
                                                             navBarStyle = navBarStyle,
@@ -1145,7 +1169,7 @@ internal fun CourseScheduleAppMainContent(
                                                                         )
                                                                     }
                                                                 },
-                                                                expandedCourseIds = hiddenSourceIds,
+                                                                hiddenSourceKeys = hiddenSourceKeys,
                                                                 onEmptyLongPress = { day, section, centerX, cellTopY, width, _, addDay, addWeek ->
                                                                     shortcutMenuCourse = null
                                                                     emptyCellMenuTarget =

@@ -19,6 +19,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -322,6 +323,8 @@ class CourseScheduleAppState {
     val railForceRecordFrames = intArrayOf(0)
     // 进设置页不走路由滑动，改为从底栏设置圆钮 morph 长出来（临时方案）。
     var settingsMorphActive by mutableStateOf(false)
+    /** 设置页已进入退出形变：浮层保持绘制但不再挡触摸，让下层主界面原生响应。 */
+    var settingsMorphExiting by mutableStateOf(false)
     /** 底栏设置圆钮在根坐标系的矩形，morph 起点。 */
     var settingsButtonRect by mutableStateOf<Rect?>(null)
     /** 是否已放行播放展开动画（先上屏卡态，源钮由形变期间统一隐藏）。 */
@@ -394,7 +397,58 @@ class CourseScheduleAppState {
         dropTargetRevision++
     }
     var animateInCourseIds by mutableStateOf(setOf<String>())
-    var expandedCardRequest by mutableStateOf<CourseExpandRequest?>(null)
+    /** 课程展开浮层实例：退出中的旧实例保留在栈底，新开的实例压在栈顶，天然并行。 */
+    val expandedCardOverlays = mutableStateListOf<ExpandedCardOverlayEntry>()
+    private var nextExpandOverlayId = 0L
+
+    fun addExpandedCardOverlay(request: CourseExpandRequest): ExpandedCardOverlayEntry {
+        val leadId = request.courses.firstOrNull()?.id
+        val existing = expandedCardOverlays.lastOrNull { entry ->
+            val id = entry.request.courses.firstOrNull()?.id
+            id != null && id == leadId
+        }
+        if (existing != null) {
+            val wasExiting = existing.exiting
+            existing.request = request
+            if (wasExiting) {
+                existing.exiting = false
+                existing.reopenSignal++
+            }
+            promoteExpandedCardOverlay(existing)
+            return existing
+        }
+        val entry = ExpandedCardOverlayEntry(
+            id = nextExpandOverlayId++,
+            request = request,
+        )
+        expandedCardOverlays.add(entry)
+        return entry
+    }
+
+    fun removeExpandedCardOverlay(id: Long) {
+        expandedCardOverlays.removeAll { it.id == id }
+    }
+
+    /** 退出中反向续开：该浮层回到栈顶，触摸/内容更新/背景都归它。 */
+    fun promoteExpandedCardOverlay(entry: ExpandedCardOverlayEntry) {
+        val index = expandedCardOverlays.indexOf(entry)
+        if (index < 0 || index == expandedCardOverlays.lastIndex) return
+        expandedCardOverlays.removeAt(index)
+        expandedCardOverlays.add(entry)
+    }
+
+    /** 当前栈顶展开请求；写回时更新栈顶，置空表示清空全部展开浮层。 */
+    var expandedCardRequest: CourseExpandRequest?
+        get() = expandedCardOverlays.lastOrNull()?.request
+        set(value) {
+            if (value == null) {
+                expandedCardOverlays.clear()
+            } else if (expandedCardOverlays.isEmpty()) {
+                addExpandedCardOverlay(value)
+            } else {
+                expandedCardOverlays[expandedCardOverlays.lastIndex].request = value
+            }
+        }
 
     // 退出动画期间保持 true，结束后原卡片 alpha 恢复 1
     var floatingCardVisible by mutableStateOf(false)
@@ -698,7 +752,10 @@ class CourseScheduleAppState {
     // 返回前先等课表重载完，再录返回图层
     var switchReloadJob by mutableStateOf<Job?>(null)
     val switchAnimProgress = Animatable(0f)
+    /** 课程展开浮层实时背景：模糊半径(px)与设置页分开；缩放/压暗也由展开 morph 聚合后同步。 */
     val managePageBlurRadius = Animatable(0f)
+    val expandBackgroundScale = Animatable(1f)
+    val expandBackgroundDimAlpha = Animatable(0f)
 
     // 仅课程长按菜单模糊；空白格菜单不模糊
     val shortcutMenuBlurRadius = Animatable(0f)
@@ -1895,6 +1952,7 @@ class CourseScheduleAppState {
         val rect = settingsButtonRect ?: return
         if (rect.width <= 0f || rect.height <= 0f || settingsMorphActive) return
         settingsMorphStarted = false
+        settingsMorphExiting = false
         settingsMorphOpening = true
         // 冻结设置圆钮按压态：快照拍静止按钮，图标大小与退出末帧的真实按钮一致。
         settingsPressFrozen = true
@@ -2103,4 +2161,16 @@ class CourseScheduleAppState {
             }
         }
     }
+}
+
+/** 一个正在显示/退出的课程展开浮层实例；exiting=true 时底层页面可原生触摸。 */
+class ExpandedCardOverlayEntry(
+    val id: Long,
+    request: CourseExpandRequest,
+    exiting: Boolean = false,
+) {
+    var request by mutableStateOf(request)
+    var exiting by mutableStateOf(exiting)
+    /** 同源再次打开且在退出中：递增让浮层从当前位置反向续开。 */
+    var reopenSignal by mutableIntStateOf(0)
 }

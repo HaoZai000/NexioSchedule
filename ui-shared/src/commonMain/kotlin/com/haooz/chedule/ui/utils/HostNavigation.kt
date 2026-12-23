@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 
@@ -180,12 +181,42 @@ private val OwnTouchPassThrough: Modifier = Modifier.pointerInput(Unit) {
     }
 }
 
+/**
+ * 浮层表面：内容正常绘制；挡触摸层与内容分层。
+ * 挡触摸层只负责阻止空白区域穿透到下层，可在退出动画期间（[touchBlocked] 返回 false）
+ * 通过图层位移移出命中测试，让触摸原生落到下层实时页面，且不触发组合期重组。
+ */
+@Composable
+private fun HostOverlaySurface(
+    present: Boolean,
+    touchBlocked: () -> Boolean,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            if (present) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            if (!touchBlocked()) translationX = -1_000_000f
+                        }
+                        .then(OwnTouchPassThrough),
+                )
+            }
+            Box(Modifier.fillMaxSize(), content = content)
+        }
+    }
+}
+
 /** Registers once; content keeps its composition in the upper controller while idle. */
 @Composable
 fun BoxScope.HostedOverlay(
     active: Boolean,
     /** 见 [HostOverlayEntry.abovePopups]；宿主无分层概念时忽略（Android 就地渲染）。 */
     abovePopups: Boolean = false,
+    /** false 时把空白区域的挡触摸层移出命中测试（退出形变期间穿透到下层实时页面）。 */
+    touchBlocked: () -> Boolean = { true },
     content: @Composable BoxScope.() -> Unit,
 ) {
     val host = LocalHostOverlays.current
@@ -196,12 +227,12 @@ fun BoxScope.HostedOverlay(
     if (host == null) {
         val present = if (presented) PresentInHostShown else PresentInHostHidden
         CompositionLocalProvider(LocalNexioInlineDialogPresence provides dialogPresence) {
-            GlassMeltGroup(
-                modifier = Modifier.fillMaxSize()
-                    .then(present)
-                    .then(if (presented) OwnTouchPassThrough else Modifier)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(present),
             ) {
-                Box(Modifier.fillMaxSize(), content = content)
+                HostOverlaySurface(present = presented, touchBlocked = touchBlocked, content = content)
             }
         }
         return
@@ -226,12 +257,7 @@ fun BoxScope.HostedOverlay(
                     LocalForcedDarkTheme provides forcedDark,
                     LocalNexioInlineDialogPresence provides dialogPresence,
                 ) {
-                    GlassMeltGroup(
-                        modifier = Modifier.fillMaxSize()
-                            .then(if (presented) OwnTouchPassThrough else Modifier)
-                    ) {
-                        Box(Modifier.fillMaxSize(), content = content)
-                    }
+                    HostOverlaySurface(present = presented, touchBlocked = touchBlocked, content = content)
                 }
             }
         }
