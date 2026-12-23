@@ -1,5 +1,7 @@
 package com.haooz.chedule.ui.components
 
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -63,7 +63,7 @@ fun scheduleBottomBarHeight(): Dp = BOTTOM_BAR_CIRCLE + bottomFloatingPadding()
  * tab 胶囊与右侧圆按钮由 [BottomBar] 绘制，两块独立玻璃，中间只有间距、不再融合。
  * 宿主接管底部导航（鸿蒙 ArkUI）时这里根本不会被组合，语义发布见 [PublishNativeBottomBar]。
  */
-/** 底栏设置圆钮作为形变源时的排除 id：拍设置页背景快照时整笔跳过按钮本体（外圈阴影保留）。 */
+/** 底栏设置圆钮作为形变源时的排除 id：形变期间整笔跳过按钮本体（外圈阴影保留）。 */
 const val SETTINGS_BUTTON_SOURCE_ID = "settings-button"
 
 @Composable
@@ -187,7 +187,7 @@ fun ScheduleBottomBar(
                 iconSize = 28.dp,
                 iconTint = iconTint,
                 pressFrozen = pressFrozen,
-                // 形变源：拍背景快照时整笔跳过按钮本体（玻璃/高光/图标），外圈阴影保留
+                // 形变源：形变期间整笔跳过按钮本体（玻璃/高光/图标），外圈阴影保留
                 morphSourceExclusionId = SETTINGS_BUTTON_SOURCE_ID,
             )
         } else {
@@ -233,7 +233,7 @@ fun ScheduleBottomBar(
                 iconSize = 28.dp,
                 iconTint = iconTint,
                 pressFrozen = pressFrozen,
-                // 形变源：拍背景快照时整笔跳过按钮本体（玻璃/高光/图标），外圈阴影保留
+                // 形变源：形变期间整笔跳过按钮本体（玻璃/高光/图标），外圈阴影保留
                 morphSourceExclusionId = SETTINGS_BUTTON_SOURCE_ID,
             )
         }

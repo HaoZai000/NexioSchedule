@@ -165,6 +165,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
 
 /** 其余弹窗退场动画最长约 320ms；延迟 420ms 摘采样层，那时屏幕上已无玻璃 */
 private const val OVERLAY_GLASS_RELEASE_DELAY_MS = 420L
@@ -306,8 +307,6 @@ internal fun CourseScheduleAppMainContent(
             if (shortcutMenuBlurRadius.value > 0.01f) shortcutMenuBlurRadius.value
             // 宿主已压系统 material（iOS）时不叠第二层；长按菜单不走宿主，仍走上面那支
             else if (hostNavigation?.ownsDetailBackdropBlur == true) 0f
-            // 快照层已自己模糊
-            else if (settingsBackgroundSnapshot != null) 0f
             else managePageBlurRadius.value
 
         /**
@@ -443,6 +442,14 @@ internal fun CourseScheduleAppMainContent(
                         sheetOffsetY.value != 0f
             }
         }
+        // 设置页 morph 的实时背景层：背景缩放 + 四周镜像 + 整屏模糊，进度只在绘制期读
+        LiveMirroredMorphBackdrop(
+            shrink = { settingsBackgroundScale.value },
+            blurRadiusPx = { settingsPageBlurRadius.value * density.density },
+            backgroundColor = NexioTheme.colorScheme.surface,
+            dimAlpha = { settingsBackgroundDimAlpha.value },
+            dimColor = if (appSettingDark) Color(0xFF2C2C2C) else Color.Black,
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -459,13 +466,14 @@ internal fun CourseScheduleAppMainContent(
                             val exitScale = if (isCustomizeExiting) customizeExitScale.value else 1f
                             val cutoutScale = cutoutMainScale.value
                             // 退出搭配页且开洞激活时只用 cutoutScale；否则叠加退出缩放，避免闪烁
-                            val effectiveScale = if (isCustomizeExiting && isWindowCutoutActive) {
+                            val baseScale = if (isCustomizeExiting && isWindowCutoutActive) {
                                 cutoutScale
                             } else {
                                 exitScale * cutoutScale
                             }
-                            scaleX = effectiveScale
-                            scaleY = effectiveScale
+                            // 设置页 morph 的缩放/镜像/整屏模糊由外层 LiveMirroredMorphBackdrop 负责
+                            scaleX = baseScale
+                            scaleY = baseScale
                             // 与 CustomizeScheduleScreen 共享同一 Animatable，像素级同帧
                             val sheetScale = cutoutMainScale.value
                             val sheetScaleProg =
@@ -513,10 +521,6 @@ internal fun CourseScheduleAppMainContent(
                         hostNavigation?.updateDetailBackgroundBlur(
                             maxOf(managePageBlurRadius.value, settingsPageBlurRadius.value)
                         )
-                        // 快照层已盖住主内容，动画期间跳过整棵树的重绘与玻璃重采样
-                        if (settingsBackgroundSnapshot != null) {
-                            return@drawWithContent
-                        }
                         if (showSwitchSchedule &&
                             !switchPreparingLayer &&
                             mainSnapshotRequester.lastRecordedToken == mainSnapshotToken
@@ -547,8 +551,6 @@ internal fun CourseScheduleAppMainContent(
             ).asPaddingValues().calculateLeftPadding(LocalLayoutDirection.current)
             // 右侧避让量：右下角竖排的原生 tab bar 占的空间（折叠屏 iPhone 折叠态）。
             val titleEndPadding = (hostNav?.rightSafeAreaInset ?: 0.0).toFloat().dp
-            // 原生右上角按钮的唯一发布点：今日/课表各一组，跟随主 pager 平移；
-            // 按钮位移只在这里读，重组不外溢到整页
             val nativeBarHost = LocalNativeTopBarHost.current
             if (hostNav != null) {
                 SideEffect {
@@ -1980,6 +1982,7 @@ internal fun CourseScheduleAppMainContent(
                     scaffoldContent()
                 }
             }
+        }
         }
     }
 }

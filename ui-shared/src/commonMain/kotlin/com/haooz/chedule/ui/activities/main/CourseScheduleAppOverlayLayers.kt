@@ -7,6 +7,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,17 +33,20 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -97,7 +101,6 @@ import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.morphDimAlpha
-import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
@@ -106,7 +109,6 @@ import com.haooz.chedule.ui.utils.buildShareScheduleMap
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.loadScheduleThemeMode
-import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.saveScheduleThemeMode
 import com.haooz.nexioui.icon.NexioIcons
@@ -118,9 +120,6 @@ import com.haooz.nexioui.icon.extended.Paste
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.motion.CustomizePageEasing
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
@@ -151,6 +150,8 @@ import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.material3.Text as M3Text
+import com.haooz.nexioui.motion.morphSnapshotBackground
+import com.haooz.chedule.ui.components.SETTINGS_BUTTON_SOURCE_ID
 
 /** 时间胶囊与浮层卡片的上间距。 */
 private val DragTimeCapsuleGap = 4.dp
@@ -1451,18 +1452,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 if (exitScreenCorners.maxRadius > 0f) exitScreenCorners.toShape(exitDensity) else null
             }
             HostedOverlay(active = true, abovePopups = true) {
-                // 与详情页同一套背景：整屏快照独立缩小 + 模糊，露出部分由镜像补齐。
-                // 普通退出（无源圆钮）时快照已被清空：那时候要露出的是**真实主界面**，
-                // 而不是一张不动的旧画面。
-                settingsBackgroundSnapshot?.let { background ->
-                    MirroredSnapshotBackdrop(
-                        snapshot = background,
-                        shrink = { settingsBackgroundScale.value },
-                        modifier = Modifier.fillMaxSize(),
-                        backgroundColor = NexioTheme.colorScheme.surface,
-                        blurRadiusPx = { settingsPageBlurRadius.value * densityProvider.density },
-                    )
-                }
                 // 普通退出：复刻 OOBE 收尾 —— 缩到 0.8、叠 8dp 模糊、SinOut 淡出
                 val exitClipNeeded by remember(settingsExitScaleProgress, exitClipShape) {
                     derivedStateOf { settingsExitScaleProgress.value > 0f }
@@ -1501,16 +1490,13 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     // 背景模糊/缩放由 morph 统一驱动，这里只把当前值转进这两个还被主界面共用的 Animatable
                     backgroundScale = settingsBackgroundScale,
                     backgroundBlur = settingsPageBlurRadius,
+                    backgroundDim = settingsBackgroundDimAlpha,
                     onClosed = {
                         // 源圆钮还在：交给 morph 反向缩回；已经没了（设置页里切了沉浸模式）：
                         // 不缩回任何位置，按 OOBE 收尾淡出
                         val plainExit = settingsButtonRect == null
                         coroutineScope.launch {
                             if (plainExit) {
-                                // 关键：主内容在「有背景快照」时整棵跳过绘制
-                                //（CourseScheduleAppMainContent 的 drawWithContent 首行）。
-                                // 清掉快照，下面才是活的、可重绘的真实主界面。
-                                settingsBackgroundSnapshot = null
                                 val fade = launch {
                                     settingsExitAlphaProgress.animateTo(
                                         1f,
@@ -1530,7 +1516,10 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             settingsMorphActive = false
                             if (plainExit) settingsButtonRect = null
                             settingsCardSnapshot = null
-                            settingsBackgroundSnapshot = null
+                            // 背景进度确保归位（正常收起由 morph 动画带回，这里兜底普通退出）
+                            settingsBackgroundScale.snapTo(1f)
+                            settingsPageBlurRadius.snapTo(0f)
+                            settingsBackgroundDimAlpha.snapTo(0f)
                             settingsExitAlphaProgress.snapTo(0f)
                             settingsExitScaleProgress.snapTo(0f)
                         }
@@ -1593,12 +1582,13 @@ private fun OverlayCourseCard(
 private fun SettingsMorphOverlay(
     source: Rect,
     cardSnapshot: TransitionLayerSnapshot?,
-    /** 先停在起点卡态，宿主把源钮藏掉、背景快照上屏后再放行。 */
+    /** 先停在起点卡态，宿主挂载完浮层后再放行。 */
     started: Boolean,
     settingsPane: (@Composable (SettingsPaneArgs) -> Unit)?,
     showUpdateSettings: Boolean,
     backgroundScale: Animatable<Float, AnimationVector1D>,
     backgroundBlur: Animatable<Float, AnimationVector1D>,
+    backgroundDim: Animatable<Float, AnimationVector1D>,
     onClosed: () -> Unit,
 ) {
     val router = LocalAppRouter.current
@@ -1626,30 +1616,73 @@ private fun SettingsMorphOverlay(
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         // 圆钮 → 整页：启用段锁胶囊
         hold = true,
+        sourceIds = setOf(SETTINGS_BUTTON_SOURCE_ID),
     )
 
     // morph 是背景模糊/缩放的唯一驱动，宿主那两个 Animatable 只做转接（主界面模糊也读它们）。
     LaunchedEffect(morph) {
-        snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
-            .collect { (scale, blur) ->
-                backgroundScale.snapTo(scale)
-                backgroundBlur.snapTo(blur * 12f)
-            }
+        snapshotFlow {
+            Triple(morph.backgroundScale.value, morph.backgroundBlur.value, morph.state.value.bgAlpha)
+        }.collect { [scale, blur, bgAlpha] ->
+            backgroundScale.snapTo(scale)
+            backgroundBlur.snapTo(blur * 12f)
+            backgroundDim.snapTo(if (isDark) bgAlpha else bgAlpha.morphDimAlpha(false))
+        }
     }
+
+    val shadowDensity = LocalDensity.current
+    val shadowEffectSupported = remember { isRenderEffectSupported() }
+    val shadowBlurPx = with(shadowDensity) { 24.dp.toPx() }
+    val shadowSpreadPx = with(shadowDensity) { 2.dp.toPx() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             // 收起途中点源卡片可触控区域：退出倒着走回全屏
             .morphReopenOnCardTap(morph)
-            .drawBehind {
-                drawRect(
-                    if (isDark) Color(0xFF2C2C2C).copy(alpha = morph.state.value.bgAlpha)
-                    else Color.Black.copy(alpha = morph.state.value.bgAlpha.morphDimAlpha(false)),
-                )
-            }
             .blockTouchPassThrough(),
     ) {
+        // 设置圆钮投影跟随该浮层移动，原位置按钮及阴影在形变期间整体隐藏
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = morph.state.value
+                    val active = s.progress < 1f || s.scale < 0.999f
+                    renderEffect = if (active && shadowEffectSupported) {
+                        BlurEffect(null, shadowBlurPx, shadowBlurPx, TileMode.Clamp)
+                    } else {
+                        null
+                    }
+                },
+        ) {
+            val s = morph.state.value
+            if (s.progress >= 1f && s.scale >= 0.999f) return@Canvas
+            val localOutline = morph.clipShape.createOutline(size, layoutDirection, this)
+            val path = when (localOutline) {
+                is Outline.Rectangle -> Path().apply { addRect(localOutline.rect) }
+                is Outline.Rounded -> Path().apply { addRoundRect(localOutline.roundRect) }
+                is Outline.Generic -> Path().apply { addPath(localOutline.path) }
+            }
+            val pivotX = size.width * s.anchorX
+            val pivotY = size.height * 0.5f
+            val matrix = Matrix().apply {
+                values[0] = s.scale
+                values[5] = s.scale
+                values[12] = pivotX * (1f - s.scale) + s.translationX
+                values[13] = pivotY * (1f - s.scale) + s.translationY
+            }
+            path.transform(matrix)
+            val shadowColor = Color.Black.copy(alpha = 0.1f)
+            drawPath(path, shadowColor)
+            if (shadowSpreadPx > 0f) {
+                drawPath(
+                    path = path,
+                    color = shadowColor,
+                    style = Stroke(width = shadowSpreadPx * 2f, join = StrokeJoin.Round),
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1663,6 +1696,7 @@ private fun SettingsMorphOverlay(
                     translationY = s.translationY
                 }
                 .morphClip(morph)
+                // 源卡片快照仍保留：作为目标页起点卡面，内容随后 live 淡入
                 .morphSnapshotBackground(morph, cardSnapshot, NexioTheme.colorScheme.background, ContinuousCapsule()),
         ) {
             Box(

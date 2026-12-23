@@ -249,8 +249,8 @@ fun CourseScheduleApp(
         windowInfo = LocalWindowInfo.current
         val density = LocalDensity.current
         densityProvider = density
-        morphLayerLayoutDirection = LocalLayoutDirection.current
         switchLayerLayoutDirection = LocalLayoutDirection.current
+        morphLayerLayoutDirection = LocalLayoutDirection.current
         isTablet = isTabletWidth()
         screenWPx = with(density) { screenWidthDp().dp.toPx() }
         screenHPx = with(density) { screenHeightDp().dp.toPx() }
