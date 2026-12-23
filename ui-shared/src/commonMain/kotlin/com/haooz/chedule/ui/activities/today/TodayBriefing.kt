@@ -83,7 +83,6 @@ private fun observanceKeys(date: LocalDate, briefing: DailyBriefing): List<Strin
             BriefingDecor.NURSES_DAY -> "护士节"
             BriefingDecor.CPC_FOUNDING_DAY -> "建党节"
             BriefingDecor.ARMY_DAY -> "建军节"
-            BriefingDecor.JOURNALISTS_DAY -> "记者节"
             BriefingDecor.FIRE_SAFETY_DAY -> "消防日"
             BriefingDecor.MARTYRS_DAY -> "烈士纪念日"
             BriefingDecor.NATIONAL_MEMORIAL_DAY -> "国家公祭日"

@@ -45,7 +45,6 @@ internal fun DrawScope.drawObservanceMotif(
         BriefingDecor.NURSES_DAY -> drawNursesDay(c, r, p, m)
         BriefingDecor.CPC_FOUNDING_DAY -> drawCpcFounding(c, r, p, m)
         BriefingDecor.ARMY_DAY -> drawArmyDay(c, r, p, m)
-        BriefingDecor.JOURNALISTS_DAY -> drawJournalists(c, r, p, m)
         BriefingDecor.FIRE_SAFETY_DAY -> drawFireSafety(c, r, p, m)
         BriefingDecor.MARTYRS_DAY -> drawMartyrs(c, r, p, m)
         BriefingDecor.NATIONAL_MEMORIAL_DAY -> drawMemorialCandle(c, r, p, m)
@@ -695,58 +694,6 @@ private fun DrawScope.drawArmyDay(c: Offset, r: Float, p: DecorPalette, m: Decor
             drawLeaf(pos, r * 0.26f, if (i % 2 == 0) wheat else wheat.mixWith(Color.White, 0.16f), angle, 0.5f, null, sideVeins = 0)
         }
     }
-}
-
-/** 记者节：话筒。 */
-private fun DrawScope.drawJournalists(c: Offset, r: Float, p: DecorPalette, m: DecorMotion) {
-    val mic = p.accent
-    val stand = p.accent2
-    val head = Offset(c.x - r * 0.28f, c.y - r * 0.88f)
-    drawRoundRect(
-        brush = matteBrush(mic, head, Size(r * 0.56f, r * 0.82f)),
-        topLeft = head,
-        size = Size(r * 0.56f, r * 0.82f),
-        cornerRadius = CornerRadius(r * 0.28f),
-    )
-    val mesh = mic.mixWith(Color.Black, 0.28f).copy(alpha = 0.3f)
-    drawLine(mesh, Offset(c.x - r * 0.24f, c.y - r * 0.6f), Offset(c.x + r * 0.24f, c.y - r * 0.6f), strokeWidth = r * 0.03f, cap = StrokeCap.Round)
-    drawLine(mesh, Offset(c.x - r * 0.24f, c.y - r * 0.4f), Offset(c.x + r * 0.24f, c.y - r * 0.4f), strokeWidth = r * 0.03f, cap = StrokeCap.Round)
-    drawArc(
-        color = stand,
-        startAngle = 20f,
-        sweepAngle = 140f,
-        useCenter = false,
-        topLeft = Offset(c.x - r * 0.44f, c.y - r * 0.44f),
-        size = Size(r * 0.88f, r * 0.88f),
-        style = Stroke(width = r * 0.06f, cap = StrokeCap.Round),
-    )
-    drawLine(stand, Offset(c.x, c.y + r * 0.42f), Offset(c.x, c.y + r * 0.8f), strokeWidth = r * 0.06f, cap = StrokeCap.Round)
-    drawRoundRect(
-        color = stand,
-        topLeft = Offset(c.x - r * 0.32f, c.y + r * 0.76f),
-        size = Size(r * 0.64f, r * 0.13f),
-        cornerRadius = CornerRadius(r * 0.06f),
-    )
-    // 声波：两段弧随呼吸明灭
-    val wave = 0.4f + 0.4f * m.breath
-    drawArc(
-        color = mic.copy(alpha = wave),
-        startAngle = -35f,
-        sweepAngle = 70f,
-        useCenter = false,
-        topLeft = Offset(c.x + r * 0.34f, c.y - r * 0.78f),
-        size = Size(r * 0.5f, r * 0.6f),
-        style = Stroke(width = r * 0.045f, cap = StrokeCap.Round),
-    )
-    drawArc(
-        color = mic.copy(alpha = 1f - wave),
-        startAngle = -30f,
-        sweepAngle = 60f,
-        useCenter = false,
-        topLeft = Offset(c.x + r * 0.5f, c.y - r * 0.92f),
-        size = Size(r * 0.5f, r * 0.88f),
-        style = Stroke(width = r * 0.04f, cap = StrokeCap.Round),
-    )
 }
 
 /** 消防日：灭火器。 */

@@ -80,7 +80,6 @@ internal enum class BriefingDecor {
     NURSES_DAY,           // 护士节：护士帽
     CPC_FOUNDING_DAY,     // 建党节：红旗
     ARMY_DAY,             // 建军节：军徽
-    JOURNALISTS_DAY,      // 记者节：话筒
     FIRE_SAFETY_DAY,      // 消防日：灭火器
     MARTYRS_DAY,          // 烈士纪念日：纪念碑
     NATIONAL_MEMORIAL_DAY, // 国家公祭日：烛
@@ -156,7 +155,6 @@ internal fun observanceDecors(date: LocalDate, briefing: DailyBriefing): List<Br
         month == 9 && day == 30 -> add(BriefingDecor.MARTYRS_DAY)
         month == 10 && day == 1 -> add(BriefingDecor.NATIONAL_DAY)
         month == 10 && day == 31 -> add(BriefingDecor.HALLOWEEN)
-        month == 11 && day == 8 -> add(BriefingDecor.JOURNALISTS_DAY)
         month == 11 && day == 9 -> add(BriefingDecor.FIRE_SAFETY_DAY)
         month == 11 && day == 11 -> add(BriefingDecor.DOUBLE_ELEVEN)
         month == 12 && day == 13 -> add(BriefingDecor.NATIONAL_MEMORIAL_DAY)
@@ -505,10 +503,6 @@ private fun paletteOf(decor: BriefingDecor, isDark: Boolean): DecorPalette = whe
         if (isDark) pal(0xFF5C8A3C, 0.26f, 0xFFFFD166, 0xFF9BD34E, true)
         else pal(0xFF5C8A3C, 0.20f, 0xFFD98A00, 0xFF5C9622, false)
 
-    BriefingDecor.JOURNALISTS_DAY ->
-        if (isDark) pal(0xFF5B7DB8, 0.26f, 0xFFA9C4F0, 0xFFFFFFFF, true)
-        else pal(0xFF5B7DB8, 0.20f, 0xFF3F5F9E, 0xFF6B7BE8, false)
-
     BriefingDecor.FIRE_SAFETY_DAY ->
         if (isDark) pal(0xFFE5484D, 0.26f, 0xFFFF6B6B, 0xFFFFFFFF, true)
         else pal(0xFFE5484D, 0.20f, 0xFFD5343A, 0xFF4A4A4A, false)
@@ -624,7 +618,6 @@ private val observanceDecorSet: Set<BriefingDecor> = setOf(
     BriefingDecor.NURSES_DAY,
     BriefingDecor.CPC_FOUNDING_DAY,
     BriefingDecor.ARMY_DAY,
-    BriefingDecor.JOURNALISTS_DAY,
     BriefingDecor.FIRE_SAFETY_DAY,
     BriefingDecor.MARTYRS_DAY,
     BriefingDecor.NATIONAL_MEMORIAL_DAY,
