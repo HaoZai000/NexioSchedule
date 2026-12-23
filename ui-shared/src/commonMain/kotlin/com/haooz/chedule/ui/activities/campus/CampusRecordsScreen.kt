@@ -123,9 +123,11 @@ private fun CampusCreditRequirementsScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
+        val creditsStale = hasConfiguredRecordsCapability("credits") &&
+            CampusSyncTime.isStale(CampusSyncTime.CREDITS)
         val gradesStale = hasConfiguredRecordsCapability("grades") &&
             CampusSyncTime.isStale(CampusSyncTime.GRADES)
-        if (CampusSyncTime.isStale(CampusSyncTime.CREDITS) || gradesStale) {
+        if (creditsStale || gradesStale) {
             refresh()
         }
     }
@@ -302,7 +304,9 @@ private fun CampusRecordsPage(
     }
 
     LaunchedEffect(Unit) {
-        if (CampusSyncTime.isStale(CampusSyncTime.GRADES)) {
+        val gradesStale = hasConfiguredRecordsCapability("grades") &&
+            CampusSyncTime.isStale(CampusSyncTime.GRADES)
+        if (gradesStale) {
             refresh()
         }
     }
