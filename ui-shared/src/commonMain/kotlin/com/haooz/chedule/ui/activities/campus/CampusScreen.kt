@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -35,7 +34,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -46,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -176,7 +173,6 @@ internal fun CampusScreen(
         val layer = rememberGraphicsLayer()
         remember(layer) { CampusSource(service, TransitionLayerSnapshot(layer)) }
     }
-    var rootSize by remember { mutableStateOf(IntSize.Zero) }
     val windowSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
     val blurTarget = with(density) { 12.dp.toPx() }
@@ -205,24 +201,6 @@ internal fun CampusScreen(
         pull.selectedService = service
     }
 
-    /** 退出中点击被旧页接住：按共享背景缩放把屏幕坐标换回首页坐标，命中另一入口卡就打开它。 */
-    fun clickBackgroundCardAt(tap: Offset) {
-        if (rootSize.width <= 0 || rootSize.height <= 0) return
-        val scale = morph.backdropScale().coerceIn(0.01f, 1f)
-        val centerX = rootSize.width * 0.5f
-        val centerY = rootSize.height * 0.5f
-        val page = Offset(
-            centerX + (tap.x - centerX) / scale,
-            centerY + (tap.y - centerY) / scale,
-        )
-        if (page.x !in 0f..rootSize.width.toFloat() || page.y !in 0f..rootSize.height.toFloat()) return
-        val hit = CampusService.entries.firstOrNull { service ->
-            val bounds = sources.getValue(service).bounds
-            !bounds.isEmpty && bounds.contains(page)
-        } ?: return
-        openService(hit)
-    }
-
     val pageKey = listOf(exams, today, windowSize, cachedUpdatedAt, schoolSummary)
     NavigationBackHandlerFor(
         enabled = pull.showingCampus && !hasSessions,
@@ -230,7 +208,7 @@ internal fun CampusScreen(
         onBackCancelled = {},
     )
     val campusDimDark = isAppDarkTheme()
-    Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }) {
+    Box(Modifier.fillMaxSize()) {
             // 实时首页：缩放 + 四周镜像 + 整屏模糊，进度只在绘制期读，不触发组合重组
             LiveMirroredMorphBackdrop(
                 shrink = { morph.backdropScale() },
@@ -281,10 +259,7 @@ internal fun CampusScreen(
             }
             }
             // 服务详情浮层在背景之上：退出中的旧页继续播完，点开的新页在上层并行展开。
-            CampusMorphSessionHost(
-                morph = morph,
-                onClickBackgroundCard = { tap -> clickBackgroundCardAt(tap) },
-            ) { service, back ->
+            CampusMorphSessionHost(morph = morph) { service, back ->
                 when (service) {
                     CampusService.Login -> CampusLoginScreen(onBack = back, filePicker = filePicker)
                     CampusService.Exams -> ExamScheduleScreen(

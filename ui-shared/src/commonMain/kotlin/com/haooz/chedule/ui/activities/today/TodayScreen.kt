@@ -141,12 +141,15 @@ import com.haooz.chedule.ui.utils.AgendaDateIndex
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.CourseCardCaptureRegistry
 import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.chedule.ui.utils.CourseCardSourceKey
+import com.haooz.chedule.ui.utils.LocalCourseCardCaptureScope
 import com.haooz.chedule.ui.utils.LocalCourseCardCaptures
 import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.captureCourseCards
 import com.haooz.chedule.ui.utils.courseCardCapture
-import com.haooz.chedule.ui.utils.courseCardRects
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
+import com.haooz.chedule.ui.utils.selectCourseCardCaptures
+import com.haooz.chedule.ui.utils.todayCourseCardScope
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberCourseCardCapture
 import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
@@ -552,7 +555,7 @@ fun TodayScreen(
     onCourseExpand: ((
         courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
     ) -> Unit)? = null,
-    expandedCourseIds: Set<String> = emptySet(),
+    hiddenSourceKeys: Set<CourseCardSourceKey> = emptySet(),
     /** 翻日位置来源。 */
     pageState: PageSwitchState,
     /** 主 tab 的翻页状态；顶栏横滑驱动它。null（平板 / 班次）时顶栏横向不接管。 */
@@ -698,7 +701,7 @@ fun TodayScreen(
     // 页面被销毁时（切排班模式等）要把上报复位，否则宿主的底栏采样层会一直挂着
     DisposableEffect(Unit) { onDispose { onDatePickerShowChanged(false) } }
     var expandedCardRequest by remember { mutableStateOf<CourseExpandRequest?>(null) }
-    var ownExpandedIds by remember { mutableStateOf(emptySet<String>()) }
+    var ownExpandedKeys by remember { mutableStateOf(emptySet<CourseCardSourceKey>()) }
     val expandGeneration = remember { intArrayOf(0) }
     // 今日页展开始终单卡：一整天摊在眼前，点哪张展开哪张（摊开一摞是课表页的事）
     val expandTodayCourse: (Course, Rect, Int) -> Unit = { course, anchor, week ->
@@ -709,19 +712,24 @@ fun TodayScreen(
         } else {
             val generation = ++expandGeneration[0]
             scope.launch {
-                val shots = captureCourseCards(
+                val captures = selectCourseCardCaptures(
                     captureRegistry, ids, anchor, preferredSource = CourseCardSource.Today,
                 )
+                val shots = captureCourseCards(captures)
                 if (generation != expandGeneration[0]) return@launch
-                val sourceAnchors = courseCardRects(
-                    captureRegistry, ids, anchor, preferredSource = CourseCardSource.Today,
-                )
-                ownExpandedIds = sourceAnchors.keys
+                val sourceAnchors = captures.mapValues { (_, capture) ->
+                    capture.boundsInRoot() ?: capture.rect
+                }.filterValues { it.width > 0f && it.height > 0f }
+                ownExpandedKeys = captures.entries.mapNotNull { (id, capture) ->
+                    capture.scope?.let { CourseCardSourceKey(it, id) }
+                }.toSet()
                 expandedCardRequest = CourseExpandRequest(
                     courses = cards,
                     anchor = anchor,
                     viewingWeek = week,
                     sourceAnchors = sourceAnchors,
+                    sourceScope = captures.values.firstOrNull()?.scope,
+                    sourceCaptures = captures,
                     cardShots = shots,
                     sourceLayerOrder = ids,
                     sourceCornerRadius = if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
@@ -752,19 +760,24 @@ fun TodayScreen(
         } else {
             val generation = ++expandGeneration[0]
             scope.launch {
-                val shots = captureCourseCards(
+                val captures = selectCourseCardCaptures(
                     captureRegistry, ids, anchor, preferredSource = CourseCardSource.Today,
                 )
+                val shots = captureCourseCards(captures)
                 if (generation != expandGeneration[0]) return@launch
-                val sourceAnchors = courseCardRects(
-                    captureRegistry, ids, anchor, preferredSource = CourseCardSource.Today,
-                )
-                ownExpandedIds = sourceAnchors.keys
+                val sourceAnchors = captures.mapValues { (_, capture) ->
+                    capture.boundsInRoot() ?: capture.rect
+                }.filterValues { it.width > 0f && it.height > 0f }
+                ownExpandedKeys = captures.entries.mapNotNull { (id, capture) ->
+                    capture.scope?.let { CourseCardSourceKey(it, id) }
+                }.toSet()
                 expandedCardRequest = CourseExpandRequest(
                     courses = cards,
                     anchor = anchor,
                     viewingWeek = week,
                     sourceAnchors = sourceAnchors,
+                    sourceScope = captures.values.firstOrNull()?.scope,
+                    sourceCaptures = captures,
                     cardShots = shots,
                     // 今日页只展开一张：它是这一摞里唯一一张卡，层级就是它自己
                     sourceLayerOrder = ids,
@@ -780,12 +793,11 @@ fun TodayScreen(
             }
         }
     }
-    // 形变期间藏掉源卡：宿主用宿主上报的 id，自建浮层用自己测量到的那批 id
-    val expandedSourceId = (if (onCourseExpand == null) ownExpandedIds else expandedCourseIds).firstOrNull()
+    // 形变期间藏掉源卡：宿主用宿主上报的作用域/ id，自建浮层用自己测量到的那批
     LaunchedEffect(pageState) {
         snapshotFlow { pageState.currentPage }.collect {
             expandGeneration[0]++
-            ownExpandedIds = emptySet()
+            ownExpandedKeys = emptySet()
             expandedCardRequest = null
         }
     }
@@ -1051,6 +1063,11 @@ fun TodayScreen(
             ) { physicalPage ->
                 val page = jumpNeighbor?.resolve(physicalPage) ?: physicalPage
                 val pageDate = currentLocalDate.plusDays((page - MAX_DATE_OFFSET).toLong())
+                val pageScope = remember(physicalPage, pageDate) {
+                    todayCourseCardScope(physicalPage, pageDate.toEpochDays().toInt())
+                }
+                val pageHiddenKeys = if (onCourseExpand == null) ownExpandedKeys else hiddenSourceKeys
+                val expandedSourceId = pageHiddenKeys.firstOrNull { it.scope == pageScope }?.id
                 val isPageToday = pageDate == currentLocalDate
                 val pageAgenda = remember(agendaIndex, pageDate) { agendaIndex.on(pageDate) }
                 val agendaById = remember(pageAgenda) { pageAgenda.associateBy { it.id } }
@@ -1060,6 +1077,7 @@ fun TodayScreen(
                 CompositionLocalProvider(
                     LocalTodayExams provides todayExams,
                     LocalAllExams provides allExams,
+                    LocalCourseCardCaptureScope provides pageScope,
                     LocalTextMotionInstant provides (jumpNeighbor?.isBorrowed(physicalPage) == true)
                 ) {
                 val pageEdge =
@@ -1588,7 +1606,7 @@ fun TodayScreen(
                 onDismiss = {
                     expandGeneration[0]++
                     expandedCardRequest = null
-                    ownExpandedIds = emptySet()
+                    ownExpandedKeys = emptySet()
                 },
                 // 按钮玻璃在浮层之上再叠页面层，采到浮层下透出的页面内容
                 addButtonBackdrop = chromeBackdrop,
@@ -1597,7 +1615,7 @@ fun TodayScreen(
                 onEdit = { course ->
                     val agenda = expandedCardRequest?.agendas?.get(course.id)
                     expandedCardRequest = null
-                    ownExpandedIds = emptySet()
+                    ownExpandedKeys = emptySet()
                     if (agenda != null) {
                         viewModel.showEditAgendaDialog(agenda)
                     } else {

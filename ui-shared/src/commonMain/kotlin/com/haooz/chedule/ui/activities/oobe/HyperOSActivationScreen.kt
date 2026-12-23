@@ -247,8 +247,8 @@ internal const val OOBE_LANGUAGE_CARD_SOURCE_ID = "oobe-language-card"
 @Composable
 fun HyperOSActivationScreen(
     onContinue: (LanguagePref, LanguageCardSource) -> Unit,
-    /** 「继续」按钮的根坐标矩形（形变续开时按它判定「点回入口」）。 */
-    onContinueBounds: (Rect) -> Unit = {},
+    /** 选中语言卡实时根坐标：底层列表滚动时，形变落点跟着更新。 */
+    onSelectedBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
     onImmersiveChange: (Boolean) -> Unit = {},
 ) {
@@ -703,6 +703,7 @@ fun HyperOSActivationScreen(
                             // 选中卡是语言页 → 设置页形变的源：录背景快照期间整行跳过
                             .then(
                                 if (isSelected) morphSourceExclusion(OOBE_LANGUAGE_CARD_SOURCE_ID)
+                                    .onGloballyPositioned { onSelectedBoundsChanged(it.boundsInRoot()) }
                                 else Modifier
                             ),
                     )
@@ -812,7 +813,6 @@ fun HyperOSActivationScreen(
                             .navigationBarsPadding()
                             .padding(bottom = 38.dp)
                             .width(listWidth)
-                            .onGloballyPositioned { onContinueBounds(it.boundsInRoot()) }
                             .graphicsLayer {
                                 alpha = barAlphaNow()
                                 translationY = if (reversing) {

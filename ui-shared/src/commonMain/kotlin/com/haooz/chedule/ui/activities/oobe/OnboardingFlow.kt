@@ -25,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.State
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -47,12 +46,13 @@ import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.MorphExitFreeze
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
 import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.morphPage
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.nexioui.window.toShape
@@ -114,8 +114,7 @@ private fun OnboardingFlowContent(
     var page by remember { mutableStateOf(OobePage.Activation) }
     var setupSession by remember { mutableIntStateOf(0) }
     var setupSource by remember { mutableStateOf<LanguageCardSource?>(null) }
-    // 语言页底部「继续」也是形变入口，续开时按它判定命中（跟页面布局走，不写死坐标）
-    val continueBounds = remember { mutableStateOf(Rect.Zero) }
+    var languageCardBounds by remember { mutableStateOf<Rect?>(null) }
 
     val density = LocalDensity.current
     val screenCornerRadius = rememberScreenCornerRadiiPx()
@@ -202,7 +201,7 @@ private fun OnboardingFlowContent(
             ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 HyperOSActivationScreen(
-                    onContinueBounds = { continueBounds.value = it },
+                    onSelectedBoundsChanged = { languageCardBounds = it },
                     onContinue = { pref, source ->
                         if (setupSource == null && !enteringSetup) {
                             enteringSetup = true
@@ -239,11 +238,11 @@ private fun OnboardingFlowContent(
                         screenCornerRadius = screenCornerRadius,
                         onSettled = {},
                         onExitStart = {},
-                        continueBounds = continueBounds,
                         backgroundScale = bgScale,
                         backgroundBlur = bgBlur,
                         backgroundDim = bgDim,
                         backgroundBlurTarget = bgBlurTarget,
+                        liveSourceBounds = { languageCardBounds },
                         onClosed = {
                             page = OobePage.Activation
                             setupSource = null
@@ -297,14 +296,14 @@ private fun OobeSetupMorphLayer(
     screenCornerRadius: ScreenCornerRadiiPx,
     onSettled: (Boolean) -> Unit,
     onExitStart: () -> Unit,
-    /** 语言页底部「继续」的矩形：收起途中点它也算点回入口。 */
-    continueBounds: State<Rect>,
     onClosed: () -> Unit,
     /** 背景缩放/模糊由 morph 统一驱动，这里只做转接。 */
     backgroundScale: Animatable<Float, AnimationVector1D>,
     backgroundBlur: Animatable<Float, AnimationVector1D>,
     backgroundDim: Animatable<Float, AnimationVector1D>,
     backgroundBlurTarget: Float,
+    /** 选中语言卡实时矩形（根坐标）：底层列表滚动时更新起落点。 */
+    liveSourceBounds: () -> Rect?,
     content: @Composable (close: () -> Unit, settled: Boolean, lottieReady: Boolean) -> Unit,
 ) {
     val morph = rememberMorphTransition(
@@ -321,6 +320,7 @@ private fun OobeSetupMorphLayer(
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         sourceIds = setOf(OOBE_LANGUAGE_CARD_SOURCE_ID),
+        sourceBounds = liveSourceBounds,
     )
     val dimDark = isAppDarkTheme()
     // 背景缩放/模糊由 morph 统一驱动（含续开、打断），这里只做转接。
@@ -344,34 +344,11 @@ private fun OobeSetupMorphLayer(
     // 卸载时一定要复位，否则返回语言页后下层还是停绘状态
     DisposableEffect(Unit) { onDispose { onSettled(false) } }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            // 收起途中点回入口（源卡或底部「继续」）→ 从当前位置续播展开
-            .morphReopenOnCardTap(
-                morph,
-                hitTest = { p -> continueBounds.value.contains(p) || morph.cardBounds.contains(p) },
-            )
-            // 独占触摸：形变没铺满时，下面语言页的「继续」也点不到
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                }
-            },
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val s = morph.state.value
-                    clip = false
-                    transformOrigin = TransformOrigin(s.anchorX, 0.5f)
-                    scaleX = s.scale
-                    scaleY = s.scale
-                    translationX = s.translationX
-                    translationY = s.translationY
-                }
-                .morphClip(morph)
+                .morphPage(morph)
                 // 底色须不透明，否则透出下层语言页；用白色（起手帧压在白卡片上不闪浅蓝），
                 // 设置页内部再铺渐变 / 完成页流光。
                 .morphSnapshotBackground(morph, source.snapshot, Color.White, ContinuousRoundedRectangle(source.cornerRadius)),
@@ -381,7 +358,12 @@ private fun OobeSetupMorphLayer(
                     .fillMaxSize()
                     .graphicsLayer { alpha = morph.state.value.contentAlpha },
             ) {
-                content({ morph.close() }, settled, lottieReady)
+                // 退出动画期间页面内容冻结为静态绘制层，触摸原生落到下层语言页
+                MorphExitFreeze(morph, Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize()) {
+                        content({ morph.close() }, settled, lottieReady)
+                    }
+                }
             }
         }
     }

@@ -118,7 +118,10 @@ import com.haooz.chedule.ui.screens.buildExpandCardChain
 import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.utils.AgendaDateIndex
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.CourseCardSourceKey
+import com.haooz.chedule.ui.utils.LocalCourseCardCaptureScope
 import com.haooz.chedule.ui.utils.LocalHostNavigation
+import com.haooz.chedule.ui.utils.scheduleCourseCardScope
 import com.haooz.chedule.ui.utils.cardLayerItem
 import com.haooz.chedule.ui.utils.cardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
@@ -195,7 +198,7 @@ fun MainScheduleScreen(
     onCourseExpand: (
         courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
     ) -> Unit = { _, _, _, _ -> },
-    expandedCourseIds: Set<String> = emptySet(),
+    hiddenSourceKeys: Set<CourseCardSourceKey> = emptySet(),
     // 空白格长按：返回 Root 绝对坐标供上层定位快捷菜单
     onEmptyLongPress: (
         day: Int,
@@ -729,7 +732,7 @@ fun MainScheduleScreen(
                 onGridGeometryChange = onGridGeometryChange,
                 onCourseLongPress = onCourseLongPress,
                 onCourseExpand = onCourseExpand,
-                expandedCourseIds = expandedCourseIds,
+                hiddenSourceKeys = hiddenSourceKeys,
                 onEmptyLongPress = onEmptyLongPress,
                 dateForTeachingPosition = dateForTeachingPosition,
                 specialItemEditor = specialItemEditor,
@@ -1164,7 +1167,7 @@ private fun ScheduleWeekPage(
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
-    expandedCourseIds: Set<String>,
+    hiddenSourceKeys: Set<CourseCardSourceKey>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     specialItemEditor: SpecialItemEditorState,
@@ -1175,8 +1178,15 @@ private fun ScheduleWeekPage(
     val week = page + 1
     // 借位页是「同一页换数据」：整屏文字直接换，不播交叉模糊
     val borrowedPage = jumpNeighbor?.isBorrowed(physicalPage) == true
+    val pageScope = remember(physicalPage, week) { scheduleCourseCardScope(physicalPage, week) }
+    val expandedCourseIds = remember(hiddenSourceKeys, pageScope) {
+        hiddenSourceKeys.filter { it.scope == pageScope }.mapTo(mutableSetOf()) { it.id }
+    }
 
-    CompositionLocalProvider(LocalTextMotionInstant provides borrowedPage) {
+    CompositionLocalProvider(
+        LocalTextMotionInstant provides borrowedPage,
+        LocalCourseCardCaptureScope provides pageScope,
+    ) {
         val dayRange = remember(weekData, week, agendaIndex) { weekData.dayRange(week, agendaIndex) }
         // 屏外页的玻璃不必逐帧重采样：只有 ±1 页可能被拖进视野。距离按物理页算，
         // 借位页（换数据但位置相邻）仍要跟手。引用必须稳定，否则玻璃节点会重录采样。
