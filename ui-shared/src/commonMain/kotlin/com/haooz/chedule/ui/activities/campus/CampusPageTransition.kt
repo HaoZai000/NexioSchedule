@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -19,22 +18,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import com.haooz.chedule.ui.activities.main.rememberCampusColors
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
-import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
-import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
-import com.haooz.nexioui.motion.morphDimAlpha
-import com.haooz.nexioui.motion.HalfResBlurBox
 import com.haooz.nexioui.motion.ParallelMorphCoordinator
 import com.haooz.nexioui.motion.ParallelMorphSession
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.morphOverlayBlur
+import com.haooz.nexioui.motion.morphOverlayDim
 import com.haooz.nexioui.motion.morphReopenOnCardTap
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.motion.rememberMorphTransition
+import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
+import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.melt.GlassMeltGroup
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -53,27 +51,6 @@ internal class CampusPagePayload(
     val source: CampusSource,
     val bounds: Rect,
 )
-
-/**
- * 校园页共享背景：整页快照缩放，露出部分用镜像补齐；缩放/模糊由所有并行会话聚合，
- * 快照切换只重组这里，不牵动首页列表。
- */
-@Composable
-internal fun CampusMorphBackdrop(
-    morph: ParallelMorphCoordinator<CampusPagePayload>,
-    backgroundColor: Color = rememberCampusColors().colorScheme.surface,
-    blurTargetPx: Float = with(LocalDensity.current) { 12.dp.toPx() },
-) {
-    morph.backgroundSnapshot?.let { snapshot ->
-        MirroredSnapshotBackdrop(
-            snapshot = snapshot,
-            shrink = { morph.backdropScale() },
-            modifier = Modifier.fillMaxSize(),
-            backgroundColor = backgroundColor,
-            blurRadiusPx = { morph.backdropBlur() * blurTargetPx },
-        )
-    }
-}
 
 /**
  * 校园页所有并行形变会话的覆盖层宿主：会话增删只重组这里，不连带重组首页与列表。
@@ -128,16 +105,13 @@ private fun CampusSessionOverlay(
         autoStartSignal = { session.started },
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         sourceScale = { morph.otherBackdropScale(session) },
+        sourceIds = session.sourceIds,
     )
     // 形变包装每帧是新建实例，内部 state 稳定；交给协调器时按 state 判等，避免自触发重组。
     // 漏掉这一步，backdropScale()/backdropBlur() 就一直读到默认值 1/0，背景不会缩放/模糊。
     SideEffect { session.attachMorph(transition) }
-    val dimDark = isAppDarkTheme()
-    val dim = if (dimDark) Color(0xFF2C2C2C) else Color.Black
-    HalfResBlurBox(
-        blurRadiusPx = { if (session.exiting) morph.otherBackdropBlur(session) * blurTarget else 0f },
-    ) {
-        Box(
+    val overlayDimDark = isAppDarkTheme()
+    Box(
             Modifier.fillMaxSize()
                 .morphReopenOnCardTap(
                     transition,
@@ -151,18 +125,31 @@ private fun CampusSessionOverlay(
                     },
                     onMiss = { tap -> if (session.exiting) onClickBackgroundCard(tap) },
                 )
-                .blockTouchPassThrough()
-                .drawBehind { drawRect(dim, alpha = transition.state.value.bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD)) },
+                .blockTouchPassThrough(),
         ) {
             Box(
-                Modifier.fillMaxSize().graphicsLayer {
-                    val frame = transition.state.value
-                    transformOrigin = TransformOrigin(frame.anchorX, 0.5f)
-                    scaleX = frame.scale
-                    scaleY = frame.scale
-                    translationX = frame.translationX
-                    translationY = frame.translationY
-                }.morphClip(transition).morphSnapshotBackground(
+                Modifier.fillMaxSize()
+                    // 模糊层放在缩放层外，避免图层边界随页面缩小后被一起裁掉；压暗仍留在 morphClip 内
+                    .morphOverlayBlur { morph.backdropBlurAbove(session) * blurTarget }
+                    .graphicsLayer {
+                        val frame = transition.state.value
+                        transformOrigin = TransformOrigin(frame.anchorX, 0.5f)
+                        scaleX = frame.scale
+                        scaleY = frame.scale
+                        translationX = frame.translationX
+                        translationY = frame.translationY
+                    }
+                    .morphClip(transition)
+                    .morphOverlayDim(
+                        dimAlpha = {
+                            morph.backdropDimAbove(session).morphDimAlpha(
+                                overlayDimDark,
+                                MORPH_BACKGROUND_DIM_LIGHT_CARD,
+                            )
+                        },
+                        dimColor = if (overlayDimDark) Color(0xFF2C2C2C) else Color.Black,
+                    )
+                    .morphSnapshotBackground(
                     transition,
                     data.source.card,
                     NexioTheme.colorScheme.surface,
@@ -174,5 +161,4 @@ private fun CampusSessionOverlay(
                 }
             }
         }
-    }
 }

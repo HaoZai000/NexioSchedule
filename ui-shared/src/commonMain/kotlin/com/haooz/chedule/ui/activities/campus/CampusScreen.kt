@@ -16,17 +16,13 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -78,13 +74,13 @@ import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
-import com.haooz.nexioui.motion.LocalMorphSourceExclusions
 import com.haooz.nexioui.motion.ParallelMorphCoordinator
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
-import com.haooz.nexioui.motion.freezeSource
 import com.haooz.nexioui.motion.morphSourceExclusion
-import com.haooz.nexioui.motion.rememberMorphSourceExclusions
 import com.haooz.nexioui.motion.rememberParallelMorphCoordinator
+import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
+import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.icon.NexioIcons
@@ -119,6 +115,8 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import kotlinx.coroutines.isActive
 import kotlin.math.ceil
 import kotlin.math.floor
+import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
+import com.haooz.chedule.ui.activities.main.rememberCampusColors
 
 internal enum class CampusService(
     val title: L10n,
@@ -178,38 +176,15 @@ internal fun CampusScreen(
         val layer = rememberGraphicsLayer()
         remember(layer) { CampusSource(service, TransitionLayerSnapshot(layer)) }
     }
-    val morphExclusions = rememberMorphSourceExclusions()
-    val pageLayer = rememberGraphicsLayer()
-    var pageRecordRequest by remember { mutableIntStateOf(0) }
-    val pageLastRecorded = remember { intArrayOf(-1) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     val windowSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
     val blurTarget = with(density) { 12.dp.toPx() }
 
-    /** 录一帧首页并冻结成共享背景快照；排除与恢复在同一个 try/finally 里，取消也会恢复源卡。 */
-    suspend fun capturePageSnapshot(exclude: Set<Any> = emptySet()): TransitionLayerSnapshot? {
-        if (exclude.isNotEmpty()) morphExclusions.excludeSources(exclude)
-        try {
-            pageRecordRequest++
-            while (pageLastRecorded[0] != pageRecordRequest) withFrameNanos { }
-            val snapshot = if (pageLayer.size.width > 0 && pageLayer.size.height > 0) {
-                TransitionLayerSnapshot(pageLayer)
-            } else {
-                null
-            }
-            snapshot?.freezeSource()
-            return snapshot
-        } finally {
-            if (exclude.isNotEmpty()) morphExclusions.restoreSources()
-        }
-    }
-
-    // 会话列表由 NexioUI 并行协调器管理；这里同步最上层仍存在的服务给外壳做主题/状态栏判定。
+    // 会话列表由 NexioUI 并行协调器管理；背景不再是快照，首页实时绘制、直接吃缩放与模糊。
     val coordinatorHolder =
         remember { arrayOfNulls<ParallelMorphCoordinator<CampusPagePayload>>(1) }
     val morph = rememberParallelMorphCoordinator<CampusPagePayload>(
-        captureBackdrop = { exclude -> capturePageSnapshot(exclude) },
         onSessionRemoved = { _ ->
             pull.selectedService = coordinatorHolder[0]?.sessions?.lastOrNull()?.payload?.service
         },
@@ -254,27 +229,25 @@ internal fun CampusScreen(
         onBackCompleted = onClose,
         onBackCancelled = {},
     )
-    // 首页内容/尺寸变化时更新共享底图（不重播形变）；只在有会话挂起时重录。
-    LaunchedEffect(pageKey) {
-        if (morph.hasSessions) morph.refreshBackdrop()
-    }
-
-    CompositionLocalProvider(LocalMorphSourceExclusions provides morphExclusions) {
-        Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }) {
+    val campusDimDark = isAppDarkTheme()
+    Box(Modifier.fillMaxSize().onSizeChanged { rootSize = it }) {
+            // 实时首页：缩放 + 四周镜像 + 整屏模糊，进度只在绘制期读，不触发组合重组
+            LiveMirroredMorphBackdrop(
+                shrink = { morph.backdropScale() },
+                blurRadiusPx = { morph.backdropBlur() * blurTarget },
+                backgroundColor = rememberCampusColors().colorScheme.surface,
+                dimAlpha = {
+                    morph.backdropDim().morphDimAlpha(
+                        campusDimDark,
+                        MORPH_BACKGROUND_DIM_LIGHT_CARD,
+                    )
+                },
+                dimColor = if (campusDimDark) Color(0xFF2C2C2C) else Color.Black,
+            ) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .then(if (hasSessions) Modifier.clearAndSetSemantics {} else Modifier)
-                    .drawWithContent {
-                        // 只在被请求时录一帧首页（形变背景用）；共享底图覆盖期间首页整块不画。
-                        if (pageLastRecorded[0] != pageRecordRequest) {
-                            pageLayer.record { this@drawWithContent.drawContent() }
-                            pageLastRecorded[0] = pageRecordRequest
-                            drawLayer(pageLayer)
-                        } else if (morph.backgroundSnapshot == null) {
-                            drawContent()
-                        }
-                    },
+                    .then(if (hasSessions) Modifier.clearAndSetSemantics {} else Modifier),
             ) {
                 CampusHomeFrame(pull) {
                     DocumentPageScaffold(
@@ -306,8 +279,7 @@ internal fun CampusScreen(
                     }
                 }
             }
-            // 首页共享背景：整页快照缩放，露出部分由镜像补齐；缩放/模糊取所有并行会话聚合值。
-            CampusMorphBackdrop(morph = morph, blurTargetPx = blurTarget)
+            }
             // 服务详情浮层在背景之上：退出中的旧页继续播完，点开的新页在上层并行展开。
             CampusMorphSessionHost(
                 morph = morph,
@@ -328,7 +300,6 @@ internal fun CampusScreen(
                 }
             }
         }
-    }
 }
 
 internal fun CampusSource.sourceId(): String = "campus-entry:${service.name}"
