@@ -1,6 +1,7 @@
 package com.haooz.chedule.data.caldav
 
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueEditor
@@ -91,6 +92,7 @@ fun mapOccurrencesToCourses(
         val bucket = groups.getOrPut(key) { WeekBucket(key) }
         bucket.weeks.add(week)
         bucket.occurrences++
+        if (bucket.note.isEmpty() && occ.note.isNotEmpty()) bucket.note = occ.note
     }
 
     val usedIds = HashSet<String>()
@@ -131,6 +133,7 @@ fun mapOccurrencesToCourses(
                 isCustomTime = key.isCustomTime,
                 customStartTime = key.customStart,
                 customEndTime = key.customEnd,
+                note = bucket.note.truncateNote(),
             ),
         )
     }
@@ -153,6 +156,7 @@ private data class GroupKey(
 private class WeekBucket(val key: GroupKey) {
     val weeks = LinkedHashSet<Int>()
     var occurrences = 0
+    var note = ""
 }
 
 private fun formatMinutesOfDay(totalMinutes: Int): String {
@@ -190,7 +194,8 @@ object CalDavCourseMerger {
             } else {
                 course.copy(
                     colorRes = previous.colorRes,
-                    note = previous.note,
+                    // 旧课没写过备注时接受来源备注；用户写过的非空备注（含周备注）优先保留
+                    note = previous.note.ifBlank { course.note },
                     weekNotes = previous.weekNotes,
                 )
             }

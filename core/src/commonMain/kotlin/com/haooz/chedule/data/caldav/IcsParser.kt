@@ -603,6 +603,8 @@ data class CalDavOccurrence(
     val date: LocalDate,
     val startMinute: Int,
     val endMinute: Int,
+    /** 日程 DESCRIPTION 原样转来的课程备注；没有为空串。 */
+    val note: String = "",
 )
 
 data class IcsExpandResult(
@@ -681,9 +683,8 @@ fun expandIcsEvents(
         val rawLocation = event.location.ifBlank { master?.location.orEmpty() }
         val locationParts = parseIcsLocation(rawLocation)
         val classroom = locationParts.classroom.trim()
-        val teacher = locationParts.teacher.ifBlank {
-            extractTeacher(event.description).ifBlank { extractTeacher(master?.description.orEmpty()) }
-        }.trim()
+        val teacher = locationParts.teacher.trim()
+        val description = event.description.ifBlank { master?.description.orEmpty() }
         output.add(
             CalDavOccurrence(
                 uid = event.uid.ifEmpty { master?.uid.orEmpty() },
@@ -693,6 +694,7 @@ fun expandIcsEvents(
                 date = date,
                 startMinute = startMinute,
                 endMinute = endMinute,
+                note = extractNote(description),
             ),
         )
     }
@@ -871,20 +873,5 @@ private fun parseUntil(raw: String?): LocalDateTime? {
 
 fun mondayOf(date: LocalDate): LocalDate = date.minusDays((date.dayOfWeek.isoDayNumber - 1).toLong())
 
-/** 从 DESCRIPTION 中找「教师：xxx / 老师: xxx」一行；找不到返回空串（不猜）。 */
-fun extractTeacher(description: String): String {
-    if (description.isBlank()) return ""
-    val labels = listOf("授课教师", "任课教师", "教师", "老师")
-    for (line in description.split('\n')) {
-        val trimmed = line.trim()
-        for (label in labels) {
-            for (sep in listOf("：", ":")) {
-                val prefix = label + sep
-                if (trimmed.startsWith(prefix)) {
-                    return trimmed.removePrefix(prefix).trim().take(20)
-                }
-            }
-        }
-    }
-    return ""
-}
+/** DESCRIPTION 即外部日历的「备注」，原文保留；教师只认 LOCATION 的 `地点｜教师` 约定，不从 DESCRIPTION 兜底。 */
+fun extractNote(description: String): String = description.trim()

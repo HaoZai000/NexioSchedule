@@ -1020,7 +1020,8 @@ fun buildScheduleCalendarEvents(scheduleName: String): List<ScheduleCalendarEven
                 // 统一 LOCATION 规范：`地点｜教师`（仅教师为 `｜教师`，仅地点为 `地点`），
                 // 不再用前导/尾随空格表达，也无需额外扩展属性。
                 location = formatIcsLocation(course.classroom, course.teacher),
-                description = CommonStr.weekN(week),
+                // 备注写入 ICS DESCRIPTION / 系统日历备注，导入侧按同一口径读回课程备注
+                description = course.noteForWeek(week),
                 start = LocalDateTime(actualDate, startTime),
                 end = LocalDateTime(
                     if (crossesMidnight) actualDate.plusDays(1) else actualDate,
@@ -1050,7 +1051,7 @@ private fun buildExportIcs(scheduleName: String): String? {
         lines += "RRULE:FREQ=WEEKLY;COUNT=1"
         lines += "SUMMARY:${escapeIcsText(title)}"
         if (location.isNotBlank()) lines += "LOCATION:${escapeIcsText(location)}"
-        lines += "DESCRIPTION:${escapeIcsText(description)}"
+        if (description.isNotBlank()) lines += "DESCRIPTION:${escapeIcsText(description)}"
         lines += "END:VEVENT"
     }
 

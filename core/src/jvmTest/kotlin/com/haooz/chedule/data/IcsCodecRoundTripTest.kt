@@ -118,6 +118,68 @@ class IcsCodecRoundTripTest {
         assertEquals("09:45", course.customEndTime)
     }
 
+    // ── 备注 ──────────────────────────────────────────────────
+
+    @Test
+    fun `DESCRIPTION 原样填入课程备注且不从 DESCRIPTION 提取教师`() {
+        val plan = assertNotNull(
+            planOf(
+                ics(
+                    event(
+                        "UID:note-1",
+                        "SUMMARY:高数",
+                        "DESCRIPTION:教师：张老师\\n带教材和计算器",
+                        "DTSTART:20260902T080000",
+                        "DTEND:20260902T094500",
+                    )
+                )
+            )
+        )
+        val course = plan.courses.single()
+        assertEquals("", course.teacher, "教师只认 LOCATION 的 地点｜教师，不从 DESCRIPTION 兜底")
+        assertEquals("教师：张老师\n带教材和计算器", course.note)
+    }
+
+    @Test
+    fun `没有 DESCRIPTION 时备注为空`() {
+        val plan = assertNotNull(
+            planOf(
+                ics(
+                    event(
+                        "UID:note-2",
+                        "SUMMARY:无备注",
+                        "DTSTART:20260902T080000",
+                        "DTEND:20260902T094500",
+                    )
+                )
+            )
+        )
+        assertEquals("", plan.courses.single().note)
+    }
+
+    @Test
+    fun `多周重复事件的 DESCRIPTION 合并后只取首条备注并截断超长内容`() {
+        val longNote = "备".repeat(80)
+        val plan = assertNotNull(
+            planOf(
+                ics(
+                    event(
+                        "UID:note-3",
+                        "SUMMARY:每周课",
+                        "DESCRIPTION:$longNote",
+                        "DTSTART:20260902T080000",
+                        "DTEND:20260902T094500",
+                        "RRULE:FREQ=WEEKLY;COUNT=3",
+                    )
+                )
+            )
+        )
+        val course = plan.courses.single()
+        assertEquals(listOf(1, 2, 3), course.selectedWeeks)
+        assertEquals(50, course.note.length)
+        assertEquals(longNote.take(50), course.note)
+    }
+
     // ── 跨午夜 ────────────────────────────────────────────────
 
     @Test

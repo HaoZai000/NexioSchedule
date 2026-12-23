@@ -337,7 +337,7 @@ END:VCALENDAR</c:calendar-data>
             BEGIN:VEVENT
             UID:daily
             SUMMARY:早读
-            DESCRIPTION:授课教师：李四
+            LOCATION:｜李四
             DTSTART:20260302T070000
             DTEND:20260302T075000
             RRULE:FREQ=DAILY;INTERVAL=2;UNTIL=20260306T235959
@@ -525,7 +525,7 @@ END:VCALENDAR</c:calendar-data>
             Course(
                 id = "cdav_new", name = "新加课", classroom = "", teacher = "",
                 dayOfWeek = 4, startSection = 2, endSection = 2, startWeek = 1, endWeek = 8,
-                weekType = 0, colorRes = 444L,
+                weekType = 0, colorRes = 444L, note = "来源备注",
             ),
         )
         val merged = CalDavCourseMerger.merge(existing, incoming)
@@ -542,6 +542,7 @@ END:VCALENDAR</c:calendar-data>
         assertEquals("我的备注", updated.note)
         assertEquals(mapOf(2 to "第二周备注"), updated.weekNotes)
         assertEquals(444L, merged.single { it.id == "cdav_new" }.colorRes)
+        assertEquals("来源备注", merged.single { it.id == "cdav_new" }.note)
     }
 
     // ---------- 存储（自动导入节奏） ----------
