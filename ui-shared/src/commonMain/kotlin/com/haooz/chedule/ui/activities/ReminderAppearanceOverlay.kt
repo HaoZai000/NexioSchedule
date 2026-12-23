@@ -77,7 +77,7 @@ import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
 import com.haooz.nexioui.motion.morphDimAlpha
-import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.MorphExitFreeze
 import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.button.ButtonDefaults
@@ -93,6 +93,7 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowRight
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.morphPage
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.progressindicator.CircularProgressIndicator
@@ -190,8 +191,8 @@ class ReminderAppearanceHost {
         mounted = false
     }
 
-    /** 收起途中被点回：退出取消，恢复「已挂载」态，之后 close() 才能再次触发退出。 */
-    fun onReopened() {
+    /** 收起途中被源卡点击反向续开：让宿主重新处于展开态，之后仍可正常关闭。 */
+    fun reopen() {
         mounted = true
     }
 
@@ -312,17 +313,20 @@ private fun MorphingPanel(
         ScreenCornerRadiiPx.uniform(with(density) { PANEL_CORNER_DP.dp.toPx() })
     }
 
-    // 入口行矩形换算到面板左上角；行比面板宽时按面板宽夹住，避免起始缩放大于 1。
-    val row = host.origin
-    val card = if (row != null && row.width > 0f && row.height > 0f) {
+    fun entryCardInPanel(): Rect {
+        val row = host.origin ?: return Rect.Zero
+        if (row.width <= 0f || row.height <= 0f) return Rect.Zero
         val w = row.width.coerceAtMost(panelSize.width.toFloat())
         val h = row.height.coerceAtMost(panelSize.height.toFloat())
         val cx = row.center.x - panelBounds.left
         val cy = row.center.y - panelBounds.top
-        Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
-    } else {
-        Rect.Zero
+        return Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
     }
+
+    // 入口行矩形换算到面板左上角；行比面板宽时按面板宽夹住，避免起始缩放大于 1。
+    // 展开放行那一帧定下初始几何，之后滚动中的位置变化交给 sourceBounds，避免每帧滚动重组整层。
+    val card = remember(started) { entryCardInPanel() }
+    val liveCardBounds = { entryCardInPanel().takeIf { !it.isEmpty } ?: card }
 
     val morph = rememberMorphTransition(
         cardLeft = card.left,
@@ -338,17 +342,18 @@ private fun MorphingPanel(
             host.finish()
             onClosed()
         },
-        onReopen = { host.onReopened() },
+        onReopen = { host.reopen() },
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         speed = REMINDER_APPEARANCE_MORPH_SPEED,
         sourceIds = setOf(REMINDER_ENTRY_SOURCE_ID),
+        sourceBounds = liveCardBounds,
     )
 
     val dimDark = isAppDarkTheme()
     // 背景模糊/缩放由 morph 统一驱动（含续开、打断），这里只做转接。
     if (backgroundScale != null && backgroundBlur != null) {
-        LaunchedEffect(morph) {
+        LaunchedEffect(backgroundScale, backgroundBlur, morph.state) {
             snapshotFlow {
                 Triple(morph.backgroundScale.value, morph.backgroundBlur.value, morph.state.value.bgAlpha)
             }.collect { (scale, blur, bgAlpha) ->
@@ -380,23 +385,19 @@ private fun MorphingPanel(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // 只有完全展开后才接管面板外点击；展开/收起动画期间移出命中测试，触摸落到下层实时页面
+            .graphicsLayer {
+                val frame = morph.state.value
+                val settled = !morph.animating.value && frame.progress >= 1f && frame.scale >= 0.999f
+                if (!settled) translationX = -1_000_000f
+            }
             .pointerInput(Unit) { detectTapGestures { host.close() } },
     )
 
     Box(
         modifier = panelModifier
             .onSizeChanged { onPanelSizeChanged(it) }
-            // 收起途中点源行：命中区与 card 同在面板本地坐标系，退出倒着走回全开
-            .morphReopenOnCardTap(morph)
-            .graphicsLayer {
-                val s = morph.state.value
-                transformOrigin = TransformOrigin(s.anchorX, 0.5f)
-                scaleX = s.scale
-                scaleY = s.scale
-                translationX = s.translationX
-                translationY = s.translationY
-            }
-            .morphClip(morph)
+            .morphPage(morph)
             // 圆角随形变进度插值，除以 scale 抵消外层缩放，保证起手帧为源卡圆角。
             .graphicsLayer {
                 val s = morph.state.value
@@ -423,23 +424,28 @@ private fun MorphingPanel(
                 },
                 // 跟随形变淡出，避免收起最后一帧仍有描边。
                 alpha = { morph.state.value.progress },
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {},
+            ),
     ) {
         // 高度变化走卡片标准弹簧，外层背景/裁切每帧跟随实际高度。
-        Box(
-            modifier = Modifier
-                .cardContentSize()
-                .graphicsLayer { alpha = morph.state.value.contentAlpha }
-        ) {
-            ReminderAppearancePanel(
-                host = host,
-                glassBackdrop = glassBackdrop,
-                onClose = { host.close() },
-            )
+        Box(modifier = Modifier.graphicsLayer { alpha = morph.state.value.contentAlpha }) {
+            // 退出动画期间面板内容冻结为静态绘制层，触摸原生落到下层提醒列表
+            MorphExitFreeze(morph) {
+                Box(
+                    modifier = Modifier
+                        .cardContentSize()
+                        // 面板内部点击不落到外层关闭遮罩；随内容一起在退出期移出命中测试。
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {},
+                ) {
+                    ReminderAppearancePanel(
+                        host = host,
+                        glassBackdrop = glassBackdrop,
+                        onClose = { host.close() },
+                    )
+                }
+            }
         }
     }
 }

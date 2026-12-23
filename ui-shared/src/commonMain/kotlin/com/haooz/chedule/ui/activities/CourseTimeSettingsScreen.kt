@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalGraphicsContext
@@ -99,6 +100,8 @@ fun CourseTimeSettingsScreen(
     liquidGlassBackdrop: com.haooz.softglass.backdrop.GlassBackdrop? = null,
     /** 由外壳持有，滚动中给采样层补录用 */
     listState: LazyListState = rememberLazyListState(),
+    /** 行卡实时矩形（窗口坐标），底层列表滚动时供形变落点跟随。 */
+    onRoutineBoundsChanged: ((Long, Rect) -> Unit)? = null,
 ) {
     val hapticFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val repository = remember { CourseRepository() }
@@ -254,7 +257,19 @@ fun CourseTimeSettingsScreen(
                                                     drawContent()
                                                 }
                                             }
-                                            .onGloballyPositioned { cardCoords[0] = it }
+                                            .onGloballyPositioned {
+                                                cardCoords[0] = it
+                                                val pos = it.positionInWindow()
+                                                onRoutineBoundsChanged?.invoke(
+                                                    routine.id,
+                                                    Rect(
+                                                        pos.x,
+                                                        pos.y,
+                                                        pos.x + it.size.width,
+                                                        pos.y + it.size.height,
+                                                    ),
+                                                )
+                                            }
                                     )
                                 }
                             }
