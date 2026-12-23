@@ -630,7 +630,7 @@ object McpLocalServer {
                 startWeek = weeks.first(),
                 endWeek = weeks.last(),
                 weekType = weekType,
-                colorRes = Course.courseColors[courses.size % Course.courseColors.size],
+                colorRes = Course.colorForName(name),
                 selectedWeeks = weeks,
                 scheduleId = repository.getCurrentScheduleId(),
                 isCustomTime = custom,

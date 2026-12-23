@@ -2,6 +2,7 @@ package com.haooz.chedule.data.model
 
 import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.util.CourseTimeSpan
+import com.haooz.chedule.data.util.fnv1a64
 import com.haooz.chedule.data.util.parseHmMinutes
 import kotlin.time.Clock
 
@@ -61,6 +62,17 @@ data class Course(
             0xFF009688L,
             0xFF673AB7L
         )
+
+        /**
+         * 自动配色的唯一入口：只按课程名映射色板，同名课程无论来源、教学班、备注都必须同色。
+         * 用户自定义颜色直接写 [colorRes]，不走这里。
+         */
+        fun colorForName(name: String): Long {
+            val key = name.trim()
+            if (key.isEmpty()) return courseColors.first()
+            val index = ((fnv1a64(key) ushr 1) % courseColors.size).toInt()
+            return courseColors[index]
+        }
 
         val defaultMorningTimes = mapOf(
             1 to "08:00-08:45",

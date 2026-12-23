@@ -102,8 +102,6 @@ fun applyScheduleData(
             parseShareSelectedWeeks(it, maxWeeks = courseWeekHorizon)
         }
         val courses = mutableListOf<Course>()
-        val courseNameColorMap = mutableMapOf<String, Long>()
-        var colorIndex = 0
 
         val classStartTime = viewModel.classStartTime.value
         val defaultClassStartDate = try {
@@ -271,13 +269,9 @@ fun applyScheduleData(
             }
 
             if (selectedWeeks.isNotEmpty() || hasExplicitWeekModel) {
-                // 导出带 colorRes 时原样还原；旧分享包没有则按课名轮询调色板
+                // 导出带 colorRes 时原样还原；旧分享包没有则按课名稳定配色
                 val exportedColor = (courseMap["colorRes"] as? Number)?.toLong()
-                val colorRes = exportedColor ?: courseNameColorMap.getOrPut(name) {
-                    val color = Course.courseColors[colorIndex % Course.courseColors.size]
-                    colorIndex++
-                    color
-                }
+                val colorRes = exportedColor ?: Course.colorForName(name)
                 courses.add(
                     Course(
                         id = randomUuidV4(),
@@ -607,13 +601,8 @@ fun applyThirdPartySharePayload(
             return false to ImportStr.scheduleExists(scheduleName)
         }
 
-        val colorMap = mutableMapOf<String, Long>()
-        var colorIndex = 0
         val courses = payload.courses.map { item ->
-            val color = colorMap.getOrPut(item.name) {
-                Course.courseColors[colorIndex % Course.courseColors.size].also { colorIndex++ }
-            }
-            item.toCourse(scheduleName, color)
+            item.toCourse(scheduleName, Course.colorForName(item.name))
         }
         // 先判空再建表：原来先 addSchedule 再判空，解析不到课程时会留下一张空课表
         if (courses.isEmpty()) {

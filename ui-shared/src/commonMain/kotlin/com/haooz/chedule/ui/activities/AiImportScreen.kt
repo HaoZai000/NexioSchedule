@@ -692,20 +692,12 @@ internal fun parseImportedCourses(text: String, maxSection: Int = 12): Pair<List
 
     // 生成最终课程列表
     val courses = mutableListOf<Course>()
-    val nameColorMap = mutableMapOf<String, Long>()
-    var colorIndex = 0
 
     for ((key, weeks) in mergedData) {
         val meta = metaData[key] ?: continue
         val sortedWeeks = weeks.sorted()
         val minWeek = sortedWeeks.first()
         val maxWeek = sortedWeeks.last()
-
-        val color = nameColorMap.getOrPut(meta.name) {
-            val c = Course.courseColors[colorIndex % Course.courseColors.size]
-            colorIndex++
-            c
-        }
 
         courses.add(
             Course(
@@ -720,7 +712,7 @@ internal fun parseImportedCourses(text: String, maxSection: Int = 12): Pair<List
                 endWeek = maxWeek,
                 weekType = Course.WEEK_TYPE_ALL,
                 selectedWeeks = sortedWeeks,
-                colorRes = color
+                colorRes = Course.colorForName(meta.name)
             )
         )
     }

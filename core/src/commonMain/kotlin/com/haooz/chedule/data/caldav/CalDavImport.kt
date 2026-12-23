@@ -4,6 +4,7 @@ import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueEditor
+import com.haooz.chedule.data.util.fnv1a64Hex
 import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.weeksBetween
@@ -125,7 +126,7 @@ fun mapOccurrencesToCourses(
                 startWeek = weeks.first(),
                 endWeek = weeks.last(),
                 weekType = Course.WEEK_TYPE_ALL,
-                colorRes = colorForName(key.summary),
+                colorRes = Course.colorForName(key.summary),
                 selectedWeeks = weeks,
                 isCustomTime = key.isCustomTime,
                 customStartTime = key.customStart,
@@ -171,23 +172,6 @@ fun parseSectionRanges(sectionTimes: Map<Int, String>): Map<Int, Pair<Int, Int>>
         if (end > start) put(section, start to end)
     }
 }
-
-private fun colorForName(name: String): Long {
-    val palette = Course.courseColors
-    val index = (fnv1a64(name) ushr 1).mod(palette.size.toLong()).toInt()
-    return palette[index]
-}
-
-fun fnv1a64(text: String): Long {
-    var hash = -0x340d631b7bdddcdbL // 0xcbf29ce484222325
-    for (byte in text.encodeToByteArray()) {
-        hash = hash xor (byte.toLong() and 0xFF)
-        hash *= 0x100000001b3L
-    }
-    return hash
-}
-
-fun fnv1a64Hex(text: String): String = fnv1a64(text).toULong().toString(16).padStart(16, '0')
 
 /**
  * CalDAV 导入合并：只替换 `cdav_` 前缀课程，手工课与其他来源（教务/功能包/分享）课程原样保留；

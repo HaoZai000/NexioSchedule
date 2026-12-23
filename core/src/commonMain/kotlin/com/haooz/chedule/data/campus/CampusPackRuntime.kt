@@ -904,14 +904,12 @@ class CampusPackRuntime(
         }
 
         val now = Clock.System.now().toEpochMilliseconds()
-        val palette = Course.courseColors
         return slots.values.map { slot ->
             val weeks = slot.weeks.sorted()
             if (weeks.isEmpty()) return@map null
             val idSeed = listOf(packId, term, slot.code, slot.group, slot.dayOfWeek, slot.startSection, slot.endSection, slot.room, slot.teacher)
                 .joinToString("|")
             val id = "cp_${packId}_" + md5Hex(idSeed).take(16)
-            val colorIndex = md5Hex(slot.code).take(4).toInt(16) % palette.size
             Course(
                 id = id,
                 name = slot.name.take(60),
@@ -923,7 +921,7 @@ class CampusPackRuntime(
                 startWeek = weeks.first(),
                 endWeek = weeks.last(),
                 weekType = Course.WEEK_TYPE_ALL,
-                colorRes = palette[colorIndex],
+                colorRes = Course.colorForName(slot.name),
                 selectedWeeks = weeks,
                 note = slot.note,
                 lastModified = now,

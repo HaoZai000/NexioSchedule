@@ -138,18 +138,23 @@ object CampusCourseMerger {
 
     fun merge(packId: String, existing: List<Course>, incoming: List<Course>): List<Course> {
         val prefix = prefixFor(packId)
-        val oldById = existing.filter { it.id.startsWith(prefix) }.associateBy { it.id }
-        val oldSlotIndex = existing.withIndex()
-            .filter { it.value.id.startsWith(prefix) }
-            .associate { it.value.slotKey() to it.value }
+        val oldSynced = existing.filter { it.id.startsWith(prefix) }
+        val oldById = oldSynced.associateBy { it.id }
+        val oldSlotIndex = oldSynced.associateBy { it.slotKey() }
         val manual = existing.filter { !it.id.startsWith(prefix) }
+        // 同名课程共用一色：旧数据同名颜色一致才当作用户改过的颜色保留；
+        // 旧版按课程代码分色让同名出现多色时，回落到本次按课程名算出的颜色。
+        val preservedNameColors = oldSynced.groupBy { it.name }.mapNotNull { (name, list) ->
+            list.map { it.colorRes }.distinct().singleOrNull()?.let { name to it }
+        }.toMap()
         val synced = incoming.map { course ->
             val previous = oldById[course.id] ?: oldSlotIndex[course.slotKey()]
+            val colorRes = preservedNameColors[course.name] ?: course.colorRes
             if (previous == null) {
-                course
+                course.copy(colorRes = colorRes)
             } else {
                 course.copy(
-                    colorRes = previous.colorRes,
+                    colorRes = colorRes,
                     isCustomTime = previous.isCustomTime,
                     customStartTime = previous.customStartTime,
                     customEndTime = previous.customEndTime,

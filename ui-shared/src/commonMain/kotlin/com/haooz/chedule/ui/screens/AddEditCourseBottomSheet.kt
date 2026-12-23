@@ -285,7 +285,7 @@ fun AddEditCourseBottomSheet(
                 endWeek = maxWeek,
                 weekType = weekType,
                 colorRes = editCourse?.colorRes ?: courses.firstOrNull()?.colorRes
-                ?: Course.courseColors.first(),
+                ?: Course.colorForName(editCourse?.name ?: courses.firstOrNull()?.name.orEmpty()),
                 selectedWeeks = weeksToSave,
                 isCustomTime = isCustomTime,
                 customStartTime = if (isCustomTime) customStartTime else null,

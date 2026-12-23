@@ -142,7 +142,6 @@ internal class BackupTransfer(private val host: RepoHost) {
             host.saveScheduleNames(names)
         }
 
-        var colorIndex = 0
         // 备份不导出课程 id，这里现造。合成键只有「课名+星期+起始节」，不含教室/教师/
         // 结束节/周次 —— 同一门课分两个实验室上（真实备份里就有）会撞 id。撞了的话
         // INSERT OR REPLACE 会把后一条覆盖掉前一条，末尾的行表自校验因尺寸不符失败，
@@ -171,11 +170,7 @@ internal class BackupTransfer(private val host: RepoHost) {
             val endWeek = maxOf(startWeek, explicitEndWeek ?: selectedWeeks.maxOrNull() ?: 20)
 
             val exportedColor = (courseMap["colorRes"] as? Number)?.toLong()
-            val color = exportedColor ?: run {
-                val c = Course.courseColors[colorIndex % Course.courseColors.size]
-                colorIndex++
-                c
-            }
+            val color = exportedColor ?: Course.colorForName(name)
             val baseCourseId = "${scheduleName}_${name}_${dayOfWeek}_$startSection"
             var courseId = baseCourseId
             var idSuffix = 2

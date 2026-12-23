@@ -192,9 +192,6 @@ internal data class EduDraftCourses(
  */
 internal class EduCourseJson {
 
-    private val nameColors = mutableMapOf<String, Long>()
-    private var colorIndex = 0
-
     /** @throws EduBridgeReject JSON 坏掉时（而不是静默给空列表 —— 那会变成「导入成功但没有课」） */
     fun parse(json: String, importTableId: String?): List<Course> {
         val elements = try {
@@ -258,7 +255,7 @@ internal class EduCourseJson {
                 weekType = Course.WEEK_TYPE_ALL,
                 selectedWeeks = weeks,
                 colorRes = o.optInt("color", 0).takeIf { it != 0 }?.toLong()
-                    ?: colorForName(name),
+                    ?: Course.colorForName(name),
                 isCustomTime = custom,
                 customStartTime = customStart.takeIf { custom },
                 customEndTime = customEnd.takeIf { custom },
@@ -348,21 +345,12 @@ internal class EduCourseJson {
             weekType = Course.WEEK_TYPE_ALL,
             selectedWeeks = weeks,
             colorRes = o.optInt("color", 0).takeIf { it != 0 }?.toLong()
-                ?: colorForName(name),
+                ?: Course.colorForName(name),
             isCustomTime = o.optBoolean("isCustomTime"),
             customStartTime = o.optString("customStartTime").takeIf { it.isNotBlank() },
             customEndTime = o.optString("customEndTime").takeIf { it.isNotBlank() },
             scheduleId = importTableId ?: "",
         )
-    }
-
-    private fun colorForName(name: String): Long {
-        val key = name.trim()
-        nameColors[key]?.let { return it }
-        val color = Course.courseColors[colorIndex % Course.courseColors.size]
-        colorIndex++
-        nameColors[key] = color
-        return color
     }
 
     private fun randomId(): String =
