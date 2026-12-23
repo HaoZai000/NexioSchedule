@@ -802,7 +802,7 @@ private fun UpdateActionButton(
                         style = if (m <= 0f) {
                             glassStyle
                         } else {
-                            glassStyle.copy(fill = CustomizeFill(lerp(idleFill, blue, m)))
+                            glassStyle.copy(glassColor = lerp(idleFill, blue, m))
                         },
                         width = size.width,
                         height = size.height,
