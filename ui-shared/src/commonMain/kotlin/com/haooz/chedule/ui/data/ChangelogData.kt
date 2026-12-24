@@ -11,6 +11,18 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
+        version = "v2.0.6-1224",
+        date = "2026-12-24",
+        changes = listOf(
+            L("优化校园失败 Toast 提示", "Improve campus failure toast prompts", "最佳化校園失敗 Toast 提示", "優化校園失敗 Toast 提示", "キャンパスのエラートーストの表示を改善"),
+            L("修复课程颜色分配异常问题", "Fix abnormal course color assignment", "修復課程顏色分配異常問題", "修復課程顏色分配異常問題", "授業の色割り当てがおかしくなる問題を修正"),
+            L("优化 CalDAV 日历导入", "Improve CalDAV calendar import", "最佳化 CalDAV 日曆匯入", "優化 CalDAV 日曆導入", "CalDAV カレンダーのインポートを改善"),
+            L("优化全局连贯动画与展开浮层动效", "Improve app-wide shared-element animations and expanded overlay motion", "最佳化全域連貫動畫與展開浮層動效", "優化全局連貫動畫與展開浮層動效", "アプリ全体の連続アニメーションと展開オーバーレイの動きを改善"),
+            L("修复 iOS 灵动岛课程提醒稳定性", "Fix the stability of iOS Dynamic Island course reminders", "修復 iOS 靈動島課程提醒穩定性", "修復 iOS 靈動島課程提醒穩定性", "iOS のダイナミックアイランド授業リマインダーの安定性を修正"),
+            L("修复底部弹窗导致应用崩溃", "Fix app crashes caused by bottom dialogs", "修復底部彈窗導致應用程式崩潰", "修復底部彈窗導致應用崩潰", "画面下部のポップアップによるアプリのクラッシュを修正"),
+        )
+    ),
+    ChangelogEntry(
         version = "v2.0.5-1222",
         date = "2026-12-22",
         changes = listOf(
