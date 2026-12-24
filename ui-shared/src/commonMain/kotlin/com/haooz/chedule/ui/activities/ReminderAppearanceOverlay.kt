@@ -1,15 +1,14 @@
 package com.haooz.chedule.ui.activities
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,23 +26,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -67,41 +66,44 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ReminderStr
 import com.haooz.chedule.ui.basic.AiSparkleIcon
-import com.haooz.nexioui.dropdown.OptionDropdownMenu
-import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.components.overlayCardColor
+import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
-import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.nexioui.motion.TransitionLayerSnapshot
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
-import com.haooz.nexioui.motion.morphDimAlpha
-import com.haooz.nexioui.motion.MorphExitFreeze
-import com.haooz.nexioui.motion.morphSnapshotBackground
+import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.blurbottomsheet.sheetRimHighlight
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatIconButton
-import com.haooz.nexioui.blurbottomsheet.sheetRimHighlight
+import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.cardexpand.CardExpand
-import com.haooz.nexioui.button.FlatTextButton
+import com.haooz.nexioui.cardexpand.cardContentSize
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowRight
 import com.haooz.nexioui.icon.extended.Close
-import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
+import com.haooz.nexioui.motion.MorphExitFreeze
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
+import com.haooz.nexioui.motion.MorphSourceExclusions
+import com.haooz.nexioui.motion.MorphTransition
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.morphContentAlpha
 import com.haooz.nexioui.motion.morphPage
+import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.motion.rememberMorphTransition
+import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.progressindicator.ProgressIndicatorDefaults
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.surface.Surface
-import com.haooz.nexioui.nativetextfield.NativeTextField
-import com.haooz.nexioui.cardexpand.cardContentSize
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
@@ -151,9 +153,6 @@ class ReminderAppearanceHost {
     var mounted by mutableStateOf(false)
         private set
 
-    var panelSettled by mutableStateOf(false)
-        private set
-
     var canStart by mutableStateOf(false)
         private set
 
@@ -176,14 +175,12 @@ class ReminderAppearanceHost {
 
     var onStyleChange: (Int) -> Unit = {}
     var onRequestShizuku: () -> Unit = {}
-
     var onPrefsChanged: () -> Unit = {}
 
     fun open() {
         session += 1
         attached = true
         mounted = true
-        panelSettled = false
         canStart = false
     }
 
@@ -196,10 +193,6 @@ class ReminderAppearanceHost {
         mounted = true
     }
 
-    fun markSettled() {
-        if (!panelSettled) panelSettled = true
-    }
-
     fun start() {
         canStart = true
     }
@@ -207,45 +200,25 @@ class ReminderAppearanceHost {
     fun finish() {
         mounted = false
         attached = false
-        panelSettled = false
         canStart = false
     }
 }
 
-/**
- * 浮层本体：压暗层 + 从入口行形变展开的面板。
- *
- * 坐标使用窗口像素，分栏 / 分屏下不受外层偏移影响。
- */
+/** 浮层本体：压暗层 + 从入口行形变展开的面板 */
 @Composable
-fun ReminderAppearanceLayer(
+fun ReminderAppearanceScene(
     host: ReminderAppearanceHost,
     glassBackdrop: LayerBackdrop? = null,
-    /** 背景缩放/模糊由 morph 统一驱动，这里只做转接（模糊传像素目标值）。 */
-    backgroundScale: Animatable<Float, AnimationVector1D>? = null,
-    backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
-    backgroundDim: Animatable<Float, AnimationVector1D>? = null,
-    backgroundBlurTarget: Float = 0f,
     onClosed: () -> Unit = {},
+    content: @Composable () -> Unit,
 ) {
-    var panelSize by remember(host.session) { mutableStateOf(IntSize.Zero) }
-    var containerBounds by remember { mutableStateOf(Rect.Zero) }
-    // 面板在容器中居中；尺寸变化时按容器中心重算窗口矩形，保证收起定位准确。
-    val panelBounds = if (containerBounds.width > 0f && panelSize != IntSize.Zero) {
-        val cx = containerBounds.center.x
-        val cy = containerBounds.center.y
-        val hw = panelSize.width / 2f
-        val hh = panelSize.height / 2f
-        Rect(cx - hw, cy - hh, cx + hw, cy + hh)
-    } else {
-        Rect.Zero
-    }
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { containerBounds = it.boundsInWindow() },
-    ) {
+    val currentContent by rememberUpdatedState(content)
+    val page = remember { movableContentOf { currentContent() } }
+    // 通知外观浮层独立一组 morph 注册表：避免路由外残留参与者把本浮层挤出最上层，
+    // 导致 rememberMorphTransition 的返回 handler 被禁用、返回落到 NexioNavStack 页面栈。
+    val sceneExclusions = remember { MorphSourceExclusions() }
+    CompositionLocalProvider(LocalMorphSourceExclusions provides sceneExclusions) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // 面板宽度与列表内容对齐：手机 16dp，平板 20dp。
         val pageHorizontal = if (isTabletWidth()) 20.dp else 16.dp
         val panelWidth = maxWidth - pageHorizontal * 2
@@ -254,10 +227,53 @@ fun ReminderAppearanceLayer(
             .width(panelWidth)
             .heightIn(max = panelMaxHeight)
 
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val measured = panelSize != IntSize.Zero && panelBounds.width > 0f
-            if (!measured) {
-                // 先量一帧，在动画开始前确定面板尺寸与窗口矩形。
+        if (host.attached) {
+            key(host.session) {
+                AttachedReminderAppearance(
+                    host = host,
+                    glassBackdrop = glassBackdrop,
+                    panelModifier = panelModifier,
+                    onClosed = onClosed,
+                    page = page,
+                )
+            }
+        } else {
+            page()
+        }
+    }
+    }
+}
+
+/**
+ * 浮层会话期间的场景：先静默测量面板与入口几何，就绪后才创建 morph。
+ *
+ * 不能先以零几何创建 morph 再补真实矩形：库内收集预测性返回进度的协程捕获的是首次组合时的
+ * `hasCardBounds`，零几何下该值为 false，返回手势进度会被永久跳过（只剩普通返回，没有跟手）。
+ */
+@Composable
+private fun AttachedReminderAppearance(
+    host: ReminderAppearanceHost,
+    glassBackdrop: LayerBackdrop?,
+    panelModifier: Modifier,
+    onClosed: () -> Unit,
+    page: @Composable () -> Unit,
+) {
+    var panelSize by remember(host.session) { mutableStateOf(IntSize.Zero) }
+    var containerBounds by remember(host.session) { mutableStateOf(Rect.Zero) }
+    val origin = host.origin
+    val ready = panelSize != IntSize.Zero &&
+        containerBounds.width > 0f && containerBounds.height > 0f &&
+        origin != null && origin.width > 0f && origin.height > 0f
+
+    if (!ready) {
+        // 测量帧：页面照常显示、源卡不隐藏，面板隐藏着量一次尺寸。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { containerBounds = it.boundsInWindow() },
+        ) {
+            page()
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Box(
                     modifier = panelModifier
                         .onSizeChanged { panelSize = it },
@@ -269,49 +285,47 @@ fun ReminderAppearanceLayer(
                         onClose = { host.close() },
                     )
                 }
-            } else {
-                key(host.session) {
-                    MorphingPanel(
-                        host = host,
-                        panelModifier = panelModifier,
-                        panelSize = panelSize,
-                        panelBounds = panelBounds,
-                        onPanelSizeChanged = { panelSize = it },
-                        glassBackdrop = glassBackdrop,
-                        backgroundScale = backgroundScale,
-                        backgroundBlur = backgroundBlur,
-                        backgroundDim = backgroundDim,
-                        backgroundBlurTarget = backgroundBlurTarget,
-                        onClosed = onClosed,
-                    )
-                }
             }
         }
+    } else {
+        ReminderAppearanceMorph(
+            host = host,
+            glassBackdrop = glassBackdrop,
+            panelModifier = panelModifier,
+            panelSize = panelSize,
+            containerBounds = containerBounds,
+            onContainerBoundsChanged = { containerBounds = it },
+            onPanelSizeChanged = { if (it != panelSize) panelSize = it },
+            onClosed = onClosed,
+            page = page,
+        )
     }
 }
 
-/** 形变中的面板：缩放、位移与裁切交给 morph 库，这里只把几何参数接上。 */
+/** 几何就绪后的形变场景：morph 生命周期与浮层一致，页面在镜像背景里实时绘制。 */
 @Composable
-private fun MorphingPanel(
+private fun ReminderAppearanceMorph(
     host: ReminderAppearanceHost,
+    glassBackdrop: LayerBackdrop?,
     panelModifier: Modifier,
     panelSize: IntSize,
-    panelBounds: Rect,
+    containerBounds: Rect,
+    onContainerBoundsChanged: (Rect) -> Unit,
     onPanelSizeChanged: (IntSize) -> Unit,
-    glassBackdrop: LayerBackdrop?,
-    backgroundScale: Animatable<Float, AnimationVector1D>?,
-    backgroundBlur: Animatable<Float, AnimationVector1D>?,
-    backgroundDim: Animatable<Float, AnimationVector1D>?,
-    backgroundBlurTarget: Float,
     onClosed: () -> Unit,
+    page: @Composable () -> Unit,
 ) {
-    val density = LocalDensity.current
-    var started by remember { mutableStateOf(false) }
-
-    // 容器圆角取面板圆角而非屏幕物理圆角；形变中由 morph 进度把 20dp 插值到 34dp。
-    val panelCorner = remember(density) {
-        ScreenCornerRadiiPx.uniform(with(density) { PANEL_CORNER_DP.dp.toPx() })
+    // 面板在容器中居中；尺寸变化时按容器中心重算窗口矩形，保证收起定位准确。
+    val panelBounds = if (containerBounds.width > 0f && panelSize != IntSize.Zero) {
+        val cx = containerBounds.center.x
+        val cy = containerBounds.center.y
+        val hw = panelSize.width / 2f
+        val hh = panelSize.height / 2f
+        Rect(cx - hw, cy - hh, cx + hw, cy + hh)
+    } else {
+        Rect.Zero
     }
+    val density = LocalDensity.current
 
     fun entryCardInPanel(): Rect {
         val row = host.origin ?: return Rect.Zero
@@ -323,10 +337,15 @@ private fun MorphingPanel(
         return Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
     }
 
-    // 入口行矩形换算到面板左上角；行比面板宽时按面板宽夹住，避免起始缩放大于 1。
-    // 展开放行那一帧定下初始几何，之后滚动中的位置变化交给 sourceBounds，避免每帧滚动重组整层。
-    val card = remember(started) { entryCardInPanel() }
-    val liveCardBounds = { entryCardInPanel().takeIf { !it.isEmpty } ?: card }
+    // 进入本层时几何已就绪：首帧即真实入口矩形，卡片几何锁定在首帧，滚动位置变化交给 sourceBounds。
+    val card = remember(host.session) { entryCardInPanel() }
+    val sourceIds = remember { setOf(REMINDER_ENTRY_SOURCE_ID) }
+    val autoStartSignal: () -> Boolean = remember { { host.canStart } }
+    val liveCardBounds: () -> Rect? = { entryCardInPanel().takeIf { !it.isEmpty } ?: card }
+    // 容器圆角取面板圆角而非屏幕物理圆角；形变中由 morph 进度把 20dp 插值到 34dp。
+    val panelCorner = remember(density) {
+        ScreenCornerRadiiPx.uniform(with(density) { PANEL_CORNER_DP.dp.toPx() })
+    }
 
     val morph = rememberMorphTransition(
         cardLeft = card.left,
@@ -343,42 +362,61 @@ private fun MorphingPanel(
             onClosed()
         },
         onReopen = { host.reopen() },
-        autoStart = started,
+        autoStart = true,
+        autoStartSignal = autoStartSignal,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         speed = REMINDER_APPEARANCE_MORPH_SPEED,
-        sourceIds = setOf(REMINDER_ENTRY_SOURCE_ID),
+        sourceIds = sourceIds,
         sourceBounds = liveCardBounds,
     )
 
-    val dimDark = isAppDarkTheme()
-    // 背景模糊/缩放由 morph 统一驱动（含续开、打断），这里只做转接。
-    if (backgroundScale != null && backgroundBlur != null) {
-        LaunchedEffect(backgroundScale, backgroundBlur, morph.state) {
-            snapshotFlow {
-                Triple(morph.backgroundScale.value, morph.backgroundBlur.value, morph.state.value.bgAlpha)
-            }.collect { (scale, blur, bgAlpha) ->
-                backgroundScale.snapTo(scale)
-                backgroundBlur.snapTo(blur * backgroundBlurTarget)
-                backgroundDim?.snapTo(
-                    bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD)
-                )
-            }
-        }
-    }
-
-    // 先停在入口行大小，等面板布局就位后再放行展开；源行由 morph 按 sourceIds 在形变期间隐藏。
-    LaunchedEffect(Unit) {
-        host.markSettled()
-    }
-    LaunchedEffect(host.canStart) {
-        if (!host.canStart) return@LaunchedEffect
-        withFrameNanos { }
-        started = true
+    // morph 已带真实几何，落位后立即放行展开。
+    LaunchedEffect(host.session) {
+        host.start()
     }
     LaunchedEffect(host.mounted) {
         if (!host.mounted) morph.close()
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned {
+                val bounds = it.boundsInWindow()
+                if (bounds != containerBounds) onContainerBoundsChanged(bounds)
+            },
+    ) {
+        // 实时页面：缩放 + 四周镜像 + 整屏模糊 + 压暗由 morph 统一驱动（含续开、打断与并行聚合）
+        LiveMirroredMorphBackdrop(
+            morph = morph,
+            backgroundColor = NexioTheme.colorScheme.surface,
+            dimLightMax = MORPH_BACKGROUND_DIM_LIGHT_CARD,
+        ) {
+            page()
+        }
+
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            MorphingPanel(
+                host = host,
+                morph = morph,
+                panelModifier = panelModifier,
+                onPanelSizeChanged = onPanelSizeChanged,
+                glassBackdrop = glassBackdrop,
+            )
+        }
+    }
+}
+
+/** 形变中的面板：缩放、位移与裁切交给 morph 库，这里只把几何参数接上。 */
+@Composable
+private fun MorphingPanel(
+    host: ReminderAppearanceHost,
+    morph: MorphTransition,
+    panelModifier: Modifier,
+    onPanelSizeChanged: (IntSize) -> Unit,
+    glassBackdrop: LayerBackdrop?,
+) {
+    val density = LocalDensity.current
     // 面板底色与 bottomsheet 一致：莫奈取 surfaceContainer，否则沿用硬编码。
     val panelColor = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainer
     else if (isAppDarkTheme()) Color(0xFF1E1E1E) else Color(0xFFF2F2F2)
@@ -398,13 +436,18 @@ private fun MorphingPanel(
         modifier = panelModifier
             .onSizeChanged { onPanelSizeChanged(it) }
             .morphPage(morph)
-            // 圆角随形变进度插值，除以 scale 抵消外层缩放，保证起手帧为源卡圆角。
+            // 圆角随形变进度插值，除以 scale 抵消外层缩放，保证起手帧为源卡圆角；
+            // 预测性返回跟手手势沿用库 morphClip 的补偿口径，避免手势中两层圆角裁切不一致。
             .graphicsLayer {
                 val s = morph.state.value
-                val t = (s.progress / 0.7f).coerceIn(0f, 1f)
-                val radius = (ENTRY_CORNER_DP + (PANEL_CORNER_DP - ENTRY_CORNER_DP) * t) /
-                    s.scale.coerceAtLeast(0.05f)
-                shape = ContinuousRoundedRectangle(radius.dp)
+                val scale = s.scale.coerceAtLeast(0.05f)
+                val radiusDp = if (s.gesture > 0f) {
+                    PANEL_CORNER_DP * ((1f - s.gesture) / scale + s.gesture)
+                } else {
+                    val t = (s.progress / 0.7f).coerceIn(0f, 1f)
+                    (ENTRY_CORNER_DP + (PANEL_CORNER_DP - ENTRY_CORNER_DP) * t) / scale
+                }
+                shape = ContinuousRoundedRectangle(radiusDp.dp)
                 clip = true
             }
             .morphSnapshotBackground(
@@ -416,18 +459,27 @@ private fun MorphingPanel(
                 cornerRadius = PANEL_CORNER_DP.dp,
                 animatedRadiusPx = {
                     val s = morph.state.value
-                    val t = (s.progress / 0.7f).coerceIn(0f, 1f)
-                    with(density) {
-                        ((ENTRY_CORNER_DP + (PANEL_CORNER_DP - ENTRY_CORNER_DP) * t) /
-                            s.scale.coerceAtLeast(0.05f)).dp.toPx()
+                    val scale = s.scale.coerceAtLeast(0.05f)
+                    val radiusDp = if (s.gesture > 0f) {
+                        PANEL_CORNER_DP * ((1f - s.gesture) / scale + s.gesture)
+                    } else {
+                        val t = (s.progress / 0.7f).coerceIn(0f, 1f)
+                        (ENTRY_CORNER_DP + (PANEL_CORNER_DP - ENTRY_CORNER_DP) * t) / scale
                     }
+                    with(density) { radiusDp.dp.toPx() }
                 },
                 // 跟随形变淡出，避免收起最后一帧仍有描边。
                 alpha = { morph.state.value.progress },
             ),
     ) {
-        // 高度变化走卡片标准弹簧，外层背景/裁切每帧跟随实际高度。
-        Box(modifier = Modifier.graphicsLayer { alpha = morph.state.value.contentAlpha }) {
+        // 标准内容层：按形变进度整体淡入淡出。不透明面板底色跟内容同层淡入，
+        // 平滑接替快照底，半透明卡片下不会透出快照重影，也不会在尾段跳变。
+        Box(modifier = Modifier.morphContentAlpha(morph)) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(panelColor),
+            )
             // 退出动画期间面板内容冻结为静态绘制层，触摸原生落到下层提醒列表
             MorphExitFreeze(morph) {
                 Box(
@@ -566,7 +618,7 @@ private fun ReminderAppearancePanel(
                 showToast(ReminderStr.alreadyShort())
                 return@launch
             }
-            val text = lines.joinToString("\n") { (from, to) -> "$from=$to" }
+            val text = lines.joinToString("\n") { [from, to] -> "$from=$to" }
             labelAbbreviations = text
             writeStringPref(ClassroomLabel.KEY_ABBREVIATIONS, text)
             showToast(
@@ -782,7 +834,7 @@ private fun ReminderAppearancePanel(
                                 ClassroomLabel.SCOPE_CLASSROOM to ReminderStr.scopeClassroom(),
                                 ClassroomLabel.SCOPE_COURSE to ReminderStr.scopeCourse(),
                                 ClassroomLabel.SCOPE_BOTH to ReminderStr.scopeBoth(),
-                            ).map { (value, label) ->
+                            ).map { [value, label] ->
                                 DropdownItem(
                                     text = label,
                                     selected = labelScope == value,
@@ -881,7 +933,6 @@ private fun ReminderAppearancePanel(
         previewCourses = previewCourses,
         previewClassrooms = previewClassrooms,
         editRaw = previewEditRaw,
-        editAuto = previewEditAuto,
         editText = previewEditText,
         onEditTextChange = { previewEditText = it },
         onStartEdit = { raw, shown, auto ->
@@ -971,7 +1022,6 @@ private fun AbbreviationPreviewDialog(
     previewCourses: List<String>,
     previewClassrooms: List<String>,
     editRaw: String?,
-    editAuto: String,
     editText: String,
     onEditTextChange: (String) -> Unit,
     onStartEdit: (raw: String, shown: String, auto: String) -> Unit,

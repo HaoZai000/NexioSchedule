@@ -273,6 +273,7 @@ fun CourseReminderScreen(
             } else {
                 null
             }
+        appearanceHost.open()
     }
 
     var showPreClassDialog by remember { mutableStateOf(false) }
@@ -711,7 +712,6 @@ fun CourseReminderScreen(
                                 onClick = {
                                     rlog("appearance_overlay_open", "style=${appearanceHost.style}")
                                     entryShotRequested += 1
-                                    appearanceHost.open()
                                 }
                             )
                         }

@@ -128,7 +128,7 @@ import com.haooz.chedule.ui.activities.LicenseScreen
 import com.haooz.chedule.ui.activities.PreferenceSettingsScreen
 import com.haooz.chedule.ui.activities.PrivacyPolicyScreen
 import com.haooz.chedule.ui.activities.ReminderAppearanceHost
-import com.haooz.chedule.ui.activities.ReminderAppearanceLayer
+import com.haooz.chedule.ui.activities.ReminderAppearanceScene
 import com.haooz.chedule.ui.activities.ReminderPermissionRow
 import com.haooz.chedule.ui.activities.ScheduleDataManageMode
 import com.haooz.chedule.ui.activities.UpdateChangelogMorphLayer
@@ -1578,29 +1578,6 @@ fun CourseReminderRoute(
 ) {
     // 浮层状态：浮层本体画在根 Box 里（顶栏之上），与上课时间页的二级编辑页同构
     val appearance = remember { ReminderAppearanceHost() }
-    val appearanceDensity = LocalDensity.current
-    // 与「卡片 → 整页」同一档：12dp 的整屏模糊，缩放 0.9
-    val appearanceBlurPx = remember(appearanceDensity) {
-        with(appearanceDensity) { 12.dp.toPx() }
-    }
-
-    // 形变背景直接作用于实时页面：缩放 + 模糊进度只在绘制期读取，不拍整屏快照。
-    val backdropScale = remember { Animatable(1f) }
-    val backdropBlur = remember { Animatable(0f) }
-    val backdropDim = remember { Animatable(0f) }
-
-    // 打开：待面板以行大小压到源行上后直接放行形变，底层页面保持实时绘制。
-    LaunchedEffect(appearance.session) {
-        if (appearance.session == 0) return@LaunchedEffect
-        // 中途已收起则不再展开
-        snapshotFlow { appearance.panelSettled to appearance.mounted }
-            .first { [settled, mounted] -> settled || !mounted }
-        if (!appearance.mounted) return@LaunchedEffect
-        backdropScale.snapTo(1f)
-        backdropBlur.snapTo(0f)
-        backdropDim.snapTo(0f)
-        appearance.start()
-    }
 
     // 浮层弹窗的采样层：录制「页面快照 + 压暗 + 面板」，只排除弹窗本身；
     // 弹窗由 Scaffold 的 popup 槽绘制，是录制节点的兄弟。范围须铺满全屏，菜单可能探出面板。
@@ -1629,56 +1606,41 @@ fun CourseReminderRoute(
                     }
                 )
         ) {
-            // 实时页面（含折叠顶栏与底部测试按钮）：缩放 + 四周镜像 + 整屏模糊，进度只在绘制期读
-            LiveMirroredMorphBackdrop(
-                shrink = { backdropScale.value },
-                blurRadiusPx = { backdropBlur.value },
-                backgroundColor = NexioTheme.colorScheme.surface,
-                dimAlpha = { backdropDim.value },
-                dimColor = if (isAppDarkTheme()) Color(0xFF2C2C2C) else Color.Black,
+            // 标准 morph 场景：实时页面在镜像背景里，面板从入口行形变展开，背景缩放/模糊/压暗自动跟随
+            ReminderAppearanceScene(
+                host = appearance,
+                glassBackdrop = if (glassAvailable) reminderGlass else null,
+                onClosed = {
+                    appearance.entrySnapshot = null
+                },
             ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(NexioTheme.colorScheme.surface)
-            ) {
-                DocumentPageScaffold(
-                    title = ChromeStr.courseReminders(),
-                    onBack = { router.popBack() },
-                    overlay = { backdrop ->
-                        if (onSendTestNotification != null) {
-                            BottomActionButton(
-                                text = testActionLabel,
-                                backdrop = backdrop,
-                                onClick = onSendTestNotification,
-                            )
-                        }
-                    },
-                ) { scrollBehavior, backdrop ->
-                    CourseReminderScreen(
-                        scrollBehavior = scrollBehavior,
-                        liquidGlassBackdrop = backdrop,
-                        reminderController = reminderController,
-                        hiddenPermissionRows = hiddenPermissionRows,
-                        appearanceHost = appearance,
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(NexioTheme.colorScheme.surface)
+                ) {
+                    DocumentPageScaffold(
+                        title = ChromeStr.courseReminders(),
+                        onBack = { router.popBack() },
+                        overlay = { backdrop ->
+                            if (onSendTestNotification != null) {
+                                BottomActionButton(
+                                    text = testActionLabel,
+                                    backdrop = backdrop,
+                                    onClick = onSendTestNotification,
+                                )
+                            }
+                        },
+                    ) { scrollBehavior, backdrop ->
+                        CourseReminderScreen(
+                            scrollBehavior = scrollBehavior,
+                            liquidGlassBackdrop = backdrop,
+                            reminderController = reminderController,
+                            hiddenPermissionRows = hiddenPermissionRows,
+                            appearanceHost = appearance,
+                        )
+                    }
                 }
-            }
-            }
-
-            if (appearance.attached) {
-                ReminderAppearanceLayer(
-                    host = appearance,
-                    glassBackdrop = if (glassAvailable) reminderGlass else null,
-                    // 背景模糊/缩放由 morph 统一驱动（含续开、打断）
-                    backgroundScale = backdropScale,
-                    backgroundBlur = backdropBlur,
-                    backgroundDim = backdropDim,
-                    backgroundBlurTarget = appearanceBlurPx,
-                    onClosed = {
-                        appearance.entrySnapshot = null
-                    },
-                )
             }
         }
     }
