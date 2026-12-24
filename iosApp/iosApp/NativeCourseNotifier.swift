@@ -312,12 +312,15 @@ enum NativeCourseLiveActivity {
 
     @MainActor
     private static func cancel(_ activity: CourseActivity) async {
-        dismissalTimers.removeValue(forKey: activity.id)?.cancel()
-        if current?.id == activity.id {
-            current = nil
-            endBackgroundTask()
-        }
+        let id = activity.id
+        guard ending.insert(id).inserted else { return }
+        dismissalTimers.removeValue(forKey: id)?.cancel()
+        if current?.id == id { current = nil }
+        // Keep the execution assertion until ActivityKit receives the end request.
+        beginBackgroundTask(for: id)
         await activity.end(nil, dismissalPolicy: .immediate)
+        endBackgroundTask(for: id)
+        ending.remove(id)
     }
 
     @MainActor
@@ -409,7 +412,7 @@ enum NativeCourseLiveActivity {
                     continue
                 }
             }
-            scheduleAutoDismiss(for: activity)
+            await scheduleAutoDismiss(for: activity)
         }
 
         for plan in plans.sorted(by: { $0.trigger < $1.trigger }) {
@@ -421,7 +424,7 @@ enum NativeCourseLiveActivity {
                     alertConfiguration: AlertConfiguration(title: "\(title)", body: "\(body)", sound: .default),
                     start: Date(timeIntervalSince1970: plan.trigger)
                 )
-                scheduleAutoDismiss(for: activity)
+                await scheduleAutoDismiss(for: activity)
                 if plan.sameTime { covered.insert(plan.notice.id) }
             } catch {
                 reminderLog.warning("Course activity scheduling failed: \(error, privacy: .public)")
@@ -436,42 +439,92 @@ enum NativeCourseLiveActivity {
     private static var current: Activity<NexioCourseActivityAttributes>?
 
     private static var dismissalTimers: [String: DispatchWorkItem] = [:]
+    private static var ending = Set<String>()
+    private static var backgroundTasks: [String: UIBackgroundTaskIdentifier] = [:]
 
-    /// Background task assertion to allow timer execution even when backgrounded.
-    private static var bgTaskIdentifier: UIBackgroundTaskIdentifier = .invalid
+    private static func beginBackgroundTask(for id: String) {
+        guard backgroundTasks[id] == nil else { return }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "NexioLiveActivityAutoDismiss") {
+            endBackgroundTask(for: id)
+        }
+        if task != .invalid { backgroundTasks[id] = task }
+    }
 
-    private static func beginBackgroundTask() {
-        endBackgroundTask()
-        bgTaskIdentifier = UIApplication.shared.beginBackgroundTask(withName: "NexioLiveActivityAutoDismiss") {
-            endBackgroundTask()
+    private static func endBackgroundTask(for id: String) {
+        if let task = backgroundTasks.removeValue(forKey: id) {
+            UIApplication.shared.endBackgroundTask(task)
         }
     }
 
-    private static func endBackgroundTask() {
-        if bgTaskIdentifier != .invalid {
-            UIApplication.shared.endBackgroundTask(bgTaskIdentifier)
-            bgTaskIdentifier = .invalid
-        }
-    }
-
-    // Best effort while running. The next foreground reconciliation also removes expired activities.
-    private static func scheduleAutoDismiss(for activity: CourseActivity) {
+    // Wall-clock deadlines survive device sleep, but cannot wake a suspended app.
+    // Recheck the actual bell time on each callback and on returning to the foreground.
+    @MainActor
+    private static func scheduleAutoDismiss(for activity: CourseActivity) async {
         let id = activity.id
-        guard dismissalTimers[id] == nil else { return }
-        let delay = max(0, activity.content.state.endEpochSeconds - Date().timeIntervalSince1970)
+        guard !ending.contains(id) else { return }
+        dismissalTimers.removeValue(forKey: id)?.cancel()
+        guard activity.activityState != .ended, activity.activityState != .dismissed else {
+            endBackgroundTask(for: id)
+            if current?.id == id { current = nil }
+            return
+        }
+        let now = Date().timeIntervalSince1970
+        let start = activity.attributes.startEpochSeconds
+        var state = activity.content.state
+        let end = state.endEpochSeconds
+        guard now < end else {
+            await cancel(activity)
+            return
+        }
+
+        let nextBell = !state.isInClass && now < start ? min(start, end) : end
         let item = DispatchWorkItem {
             dismissalTimers[id] = nil
-            if current?.id == id {
-                endCurrentAndClearSync()
-            } else if let expired = CourseActivity.activities.first(where: { $0.id == id }) {
-                Task { await expired.end(nil, dismissalPolicy: .immediate) }
+            Task { @MainActor in
+                guard !ending.contains(id) else { return }
+                guard let live = CourseActivity.activities.first(where: { $0.id == id }) else {
+                    endBackgroundTask(for: id)
+                    if current?.id == id { current = nil }
+                    return
+                }
+                await scheduleAutoDismiss(for: live)
             }
         }
         dismissalTimers[id] = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + (nextBell - now), execute: item)
+
+        // The pre-class stale date signals the opening bell. Give the in-class
+        // presentation its own stale date so it can retire the timer at the final bell.
+        if !state.isInClass, now >= start, activity.activityState != .pending {
+            state.isInClass = true
+            await activity.update(ActivityContent(
+                state: state, staleDate: Date(timeIntervalSince1970: end),
+                relevanceScore: activity.content.relevanceScore
+            ))
+        }
     }
 
     static func install() {
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            // Independent of notification authorization and the rolling schedule.
+            Task { @MainActor in
+                for activity in CourseActivity.activities {
+                    await scheduleAutoDismiss(for: activity)
+                }
+            }
+        }
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { _ in
+            // Only request brief extra runtime when leaving just before a bell.
+            let now = Date().timeIntervalSince1970
+            for activity in CourseActivity.activities {
+                let remaining = activity.content.state.endEpochSeconds - now
+                if remaining > 0 && remaining <= 30 { beginBackgroundTask(for: activity.id) }
+            }
+        }
         IosCourseLiveActivity.shared.install(
             startOrUpdate: { courseId, courseName, classroom, section, start, end, leftMode, rightMode, inClassRightMode in
                 startOrUpdate(
@@ -541,6 +594,7 @@ enum NativeCourseLiveActivity {
                             staleDate: Date(timeIntervalSince1970: targetSeconds)
                         )
                     )
+                    await scheduleAutoDismiss(for: current)
                 }
                 return
             }
@@ -582,8 +636,7 @@ enum NativeCourseLiveActivity {
                 pushType: nil
             )
             if let current {
-                beginBackgroundTask()
-                scheduleAutoDismiss(for: current)
+                await scheduleAutoDismiss(for: current)
             }
         } catch {
             reminderLog.warning("request failed: \(error, privacy: .public)")
@@ -591,24 +644,11 @@ enum NativeCourseLiveActivity {
     }
 
     private static func endCurrent() {
-        DispatchQueue.main.async { endCurrentAndClearSync() }
+        Task { @MainActor in await endCurrentAndClear() }
     }
 
-    @discardableResult
-    private static func endCurrentAndClearSync() -> Activity<NexioCourseActivityAttributes>? {
-        if let current { dismissalTimers.removeValue(forKey: current.id)?.cancel() }
-        endBackgroundTask()
-        let activity = current
-        current = nil
-        Task {
-            if let activity {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
-        }
-        return activity
-    }
-
+    @MainActor
     private static func endCurrentAndClear() async {
-        await MainActor.run { endCurrentAndClearSync() }
+        if let current { await cancel(current) }
     }
 }

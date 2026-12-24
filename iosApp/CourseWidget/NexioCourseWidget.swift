@@ -133,19 +133,19 @@ struct NexioCourseLiveActivityWidget: Widget {
             // Bottom section: Countdown | Location
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(countdownLabel(context))
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                    let display = countdownDisplay(context)
+                    if let label = display.label {
+                        Text(label)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                    }
 
-                    Text(
-                        timerInterval: countdownRange(context: context),
-                        countsDown: true
-                    )
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
-                    .multilineTextAlignment(.leading)
-                    .foregroundStyle(.white)
+                    display.value
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                        .multilineTextAlignment(.leading)
+                        .foregroundStyle(.white)
                 }
                 .frame(minWidth: 84, alignment: .leading)
 
@@ -176,15 +176,22 @@ struct NexioCourseLiveActivityWidget: Widget {
     private func compactLeadingView(
         context: ActivityViewContext<NexioCourseActivityAttributes>
     ) -> some View {
-        slotView(mode: context.state.leftMode, isLeading: true, context: context)
+        let mode = context.state.leftMode
+        slotView(mode: mode == 2 && showsEndTime(context) ? 0 : mode, isLeading: true, context: context)
     }
 
     @ViewBuilder
     private func compactTrailingView(
         context: ActivityViewContext<NexioCourseActivityAttributes>
     ) -> some View {
-        if Date().timeIntervalSince1970 >= context.state.endEpochSeconds {
+        if hasEnded(context) {
             Text(AppL10n.tr("已下课")).font(.system(size: 12, weight: .semibold))
+        } else if showsEndTime(context) {
+            Text(endTimeSummary(context))
+                .font(.system(size: 12, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         } else if isInClass(context) && context.state.inClassRightMode == 0 {
             HStack(spacing: 3) {
                 Circle()
@@ -243,15 +250,23 @@ struct NexioCourseLiveActivityWidget: Widget {
 
     // MARK: - Minimal Dynamic Island (Circular Countdown)
 
+    @ViewBuilder
     private func minimalView(
         context: ActivityViewContext<NexioCourseActivityAttributes>
     ) -> some View {
-        ProgressView(
-            timerInterval: countdownRange(context: context),
-            countsDown: true
-        )
-        .progressViewStyle(.circular)
-        .tint(isInClass(context) ? Color.green : Color.orange)
+        if hasEnded(context) {
+            Image(systemName: "checkmark.circle")
+        } else if showsEndTime(context) {
+            Image(systemName: "clock")
+                .accessibilityLabel(Text(endTimeSummary(context)))
+        } else {
+            ProgressView(
+                timerInterval: countdownRange(context: context),
+                countsDown: true
+            )
+            .progressViewStyle(.circular)
+            .tint(isInClass(context) ? Color.green : Color.orange)
+        }
     }
 
     // MARK: - Expanded Dynamic Island (Super Island Optimized)
@@ -267,22 +282,22 @@ struct NexioCourseLiveActivityWidget: Widget {
         context: ActivityViewContext<NexioCourseActivityAttributes>
     ) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(
-                timerInterval: countdownRange(context: context),
-                countsDown: true
-            )
-            .font(.system(size: 20, weight: .bold, design: .rounded))
-            .monospacedDigit()
-            .contentTransition(.numericText(countsDown: true))
-            .multilineTextAlignment(.trailing)
-            .frame(width: timerWidth(context: context, compact: false), alignment: .trailing)
-            .foregroundStyle(.white)
-
-            Text(countdownLabel(context))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+            let display = countdownDisplay(context)
+            display.value
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText(countsDown: true))
                 .multilineTextAlignment(.trailing)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .frame(width: showsEndTime(context) ? nil : timerWidth(context: context, compact: false), alignment: .trailing)
+                .foregroundStyle(.white)
+
+            if let label = display.label {
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.trailing, 4)
@@ -327,9 +342,38 @@ struct NexioCourseLiveActivityWidget: Widget {
             Date().timeIntervalSince1970 >= context.attributes.startEpochSeconds
     }
 
-    private func countdownLabel(_ context: ActivityViewContext<NexioCourseActivityAttributes>) -> String {
-        if Date().timeIntervalSince1970 >= context.state.endEpochSeconds { return AppL10n.tr("已下课") }
-        return isInClass(context) ? AppL10n.tr("距离下课") : AppL10n.tr("即将上课")
+    // WidgetKit can prepare the stale presentation before the bell. Its meaning
+    // depends on whether the host last sent a pre-class or an in-class countdown.
+    private func hasEnded(_ context: ActivityViewContext<NexioCourseActivityAttributes>) -> Bool {
+        let end = context.state.endEpochSeconds
+        return Date().timeIntervalSince1970 >= end ||
+            (context.isStale && (context.state.isInClass || context.attributes.startEpochSeconds >= end))
+    }
+
+    // A stale pre-class snapshot has no second refresh scheduled for the final bell.
+    // Resume the countdown when the app supplies an in-class state with its own stale date.
+    private func showsEndTime(_ context: ActivityViewContext<NexioCourseActivityAttributes>) -> Bool {
+        hasEnded(context) || (!context.state.isInClass && isInClass(context))
+    }
+
+    private func endTimeSummary(_ context: ActivityViewContext<NexioCourseActivityAttributes>) -> String {
+        let end = Date(timeIntervalSince1970: context.state.endEpochSeconds)
+        let time = end.formatted(date: .omitted, time: .shortened)
+        return AppL10n.tr("%s下课").replacingOccurrences(of: "%s", with: time)
+    }
+
+    private func countdownDisplay(
+        _ context: ActivityViewContext<NexioCourseActivityAttributes>
+    ) -> (label: String?, value: Text) {
+        if hasEnded(context) {
+            return (nil, Text(AppL10n.tr("已下课")))
+        }
+        if showsEndTime(context) {
+            let end = Date(timeIntervalSince1970: context.state.endEpochSeconds)
+            return (AppL10n.tr("结束"), Text(end, style: .time))
+        }
+        let label = isInClass(context) ? AppL10n.tr("距离下课") : AppL10n.tr("即将上课")
+        return (label, Text(timerInterval: countdownRange(context: context), countsDown: true))
     }
 
     private func timerWidth(
