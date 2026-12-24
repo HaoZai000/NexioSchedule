@@ -11,17 +11,14 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
+import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.nexioui.motion.ParallelMorphCoordinator
 import com.haooz.nexioui.motion.ParallelMorphSession
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
-import com.haooz.nexioui.motion.morphPage
-import com.haooz.nexioui.motion.MorphExitFreeze
-import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
 import com.haooz.nexioui.theme.NexioTheme
@@ -95,25 +92,16 @@ private fun CampusSessionOverlay(
     // 形变包装每帧是新建实例，内部 state 稳定；交给协调器时按 state 判等，避免自触发重组。
     // 漏掉这一步，backdropScale()/backdropBlur() 就一直读到默认值 1/0，背景不会缩放/模糊。
     SideEffect { session.attachMorph(transition) }
-    Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.fillMaxSize()
-                    .morphPage(transition, dimLightMax = MORPH_BACKGROUND_DIM_LIGHT_CARD)
-                    .morphSnapshotBackground(
-                    transition,
-                    data.source.card,
-                    NexioTheme.colorScheme.surface,
-                    ContinuousRoundedRectangle(CampusEntryRadius),
-                ),
-            ) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.state.value.contentAlpha }) {
-                    // 退出动画期间页面内容冻结为静态绘制层，触摸原生落到下层校园首页
-                    MorphExitFreeze(transition, Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize()) {
-                            content(data.service) { transition.close() }
-                        }
-                    }
-                }
-            }
+    MorphOverlayPage(
+        morph = transition,
+        modifier = Modifier.fillMaxSize(),
+        snapshot = data.source.card,
+        sourceShape = ContinuousRoundedRectangle(CampusEntryRadius),
+        backgroundColor = NexioTheme.colorScheme.surface,
+        dimLightMax = MORPH_BACKGROUND_DIM_LIGHT_CARD,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            content(data.service) { transition.close() }
         }
+    }
 }

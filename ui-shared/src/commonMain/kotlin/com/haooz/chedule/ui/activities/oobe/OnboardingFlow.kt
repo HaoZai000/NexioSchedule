@@ -43,16 +43,13 @@ import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.nexioui.motion.morphDimAlpha
+import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.nexioui.motion.MorphExitFreeze
-import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
 import com.haooz.nexioui.motion.OobeSinOutEasing
-import com.haooz.nexioui.motion.morphClip
-import com.haooz.nexioui.motion.morphPage
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.nexioui.window.toShape
@@ -338,27 +335,17 @@ private fun OobeSetupMorphLayer(
     // 卸载时一定要复位，否则返回语言页后下层还是停绘状态
     DisposableEffect(Unit) { onDispose { onSettled(false) } }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .morphPage(morph)
-                // 底色须不透明，否则透出下层语言页；用白色（起手帧压在白卡片上不闪浅蓝），
-                // 设置页内部再铺渐变 / 完成页流光。
-                .morphSnapshotBackground(morph, source.snapshot, Color.White, ContinuousRoundedRectangle(source.cornerRadius)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = morph.state.value.contentAlpha },
-            ) {
-                // 退出动画期间页面内容冻结为静态绘制层，触摸原生落到下层语言页
-                MorphExitFreeze(morph, Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize()) {
-                        content({ morph.close() }, settled, lottieReady)
-                    }
-                }
-            }
+    MorphOverlayPage(
+        morph = morph,
+        modifier = Modifier.fillMaxSize(),
+        snapshot = source.snapshot,
+        // 底色须不透明，否则透出下层语言页；用白色（起手帧压在白卡片上不闪浅蓝），
+        // 设置页内部再铺渐变 / 完成页流光。
+        sourceShape = ContinuousRoundedRectangle(source.cornerRadius),
+        backgroundColor = Color.White,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            content({ morph.close() }, settled, lottieReady)
         }
     }
 }

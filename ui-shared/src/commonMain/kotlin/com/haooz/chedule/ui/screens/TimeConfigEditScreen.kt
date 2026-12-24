@@ -77,8 +77,7 @@ import com.haooz.chedule.ui.activities.classschedule.describeSpecialDays
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.text.material.Text as Text
-import com.haooz.nexioui.motion.MorphExitFreeze
-import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.chedule.ui.utils.NativeDocumentAction
@@ -89,8 +88,6 @@ import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
-import com.haooz.nexioui.motion.morphSnapshotBackground
-import com.haooz.nexioui.motion.morphPage
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
 import com.haooz.softglass.shape.Continuity
@@ -541,24 +538,13 @@ fun TimeConfigEditScreen(
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .morphPage(morph)
-                .morphSnapshotBackground(
-                    morph, cardSnapshot,
-                    background = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.background,
-                    sourceShape = ContinuousRoundedRectangle(cardStartCornerRadius.dp),
-                )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = morph.state.value.contentAlpha }
-            ) {
-                // 退出动画期间页面内容冻结为静态绘制层，触摸原生落到下层作息列表
-                MorphExitFreeze(morph, Modifier.fillMaxSize()) {
+    MorphOverlayPage(
+        morph = morph,
+        modifier = Modifier.fillMaxSize(),
+        snapshot = cardSnapshot,
+        sourceShape = ContinuousRoundedRectangle(cardStartCornerRadius.dp),
+        backgroundColor = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.background,
+    ) {
                 Scaffold(
                     topBar = {
                         // 本页唯一材质状态：按钮玻璃走全站同一判据（本页遮罩常驻，不接 maskAlpha）
@@ -2068,9 +2054,6 @@ fun TimeConfigEditScreen(
                         }
                     }
                 }
-                }
-            }
-        }
     }
 }
 

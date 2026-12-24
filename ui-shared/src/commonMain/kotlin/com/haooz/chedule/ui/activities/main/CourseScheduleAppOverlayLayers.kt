@@ -100,7 +100,7 @@ import com.haooz.chedule.ui.utils.HostedOverlay
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
-import com.haooz.nexioui.motion.MorphExitFreeze
+import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
@@ -124,8 +124,6 @@ import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.OobeSinOutEasing
-import com.haooz.nexioui.motion.morphClip
-import com.haooz.nexioui.motion.morphPage
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.window.addScreenCornerRect
@@ -151,7 +149,6 @@ import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.material3.Text as M3Text
-import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.chedule.ui.components.SETTINGS_BUTTON_SOURCE_ID
 
 /** 时间胶囊与浮层卡片的上间距。 */
@@ -1709,28 +1706,19 @@ private fun SettingsMorphOverlay(
                 )
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .morphPage(morph)
-                // 源卡片快照仍保留：作为目标页起点卡面，内容随后 live 淡入
-                .morphSnapshotBackground(morph, cardSnapshot, NexioTheme.colorScheme.background, ContinuousCapsule()),
+        MorphOverlayPage(
+            morph = morph,
+            modifier = Modifier.fillMaxSize(),
+            snapshot = cardSnapshot,
+            sourceShape = ContinuousCapsule(),
+            backgroundColor = NexioTheme.colorScheme.background,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = morph.state.value.contentAlpha },
-            ) {
-                // 退出动画期间页面内容冻结为静态绘制层，触摸原生落到下层主界面
-                MorphExitFreeze(morph, Modifier.fillMaxSize()) {
-                    SettingsRoute(
-                        router = router,
-                        showUpdateSettings = showUpdateSettings,
-                        settingsPane = settingsPane,
-                        onBack = { morph.close() },
-                    )
-                }
-            }
+            SettingsRoute(
+                router = router,
+                showUpdateSettings = showUpdateSettings,
+                settingsPane = settingsPane,
+                onBack = { morph.close() },
+            )
         }
     }
 }

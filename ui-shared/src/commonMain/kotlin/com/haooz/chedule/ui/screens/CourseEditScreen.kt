@@ -92,8 +92,7 @@ import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.icon.extended.Delete
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.motion.morphClip
-import com.haooz.nexioui.motion.morphPage
+import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
@@ -332,24 +331,14 @@ fun CourseEditScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .morphPage(morph)
-                .morphSnapshotBackground(
-                    morph, cardSnapshot, cardColor.copy(alpha = cardAlpha).compositeOver(NexioTheme.colorScheme.surface),
-                    sourceShape = ContinuousRoundedRectangle(16.dp),
-                    // 快照里垫的是页面底色（surface）：源底色与它一致，圆角边才不会合成出一圈色差
-                )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = morph.state.value.contentAlpha }
-            ) {
-                // 退出动画期间页面内容冻结为静态绘制层，触摸原生落到下层课程网格
-                MorphExitFreeze(morph, Modifier.fillMaxSize()) {
+    MorphOverlayPage(
+        morph = morph,
+        modifier = Modifier.fillMaxSize(),
+        snapshot = cardSnapshot,
+        sourceShape = ContinuousRoundedRectangle(16.dp),
+        // 快照里垫的是页面底色（surface）：源底色与它一致，圆角边才不会合成出一圈色差
+        backgroundColor = cardColor.copy(alpha = cardAlpha).compositeOver(NexioTheme.colorScheme.surface),
+    ) {
                 Scaffold(
                     modifier = Modifier.consumeWindowInsets(PaddingValues(top = nativeBarInset)),
                     topBar = {
@@ -841,9 +830,6 @@ fun CourseEditScreen(
                         totalWeeks = totalWeeks,
                     )
                 }
-                }
-            }
-        }
     }
 }
 
