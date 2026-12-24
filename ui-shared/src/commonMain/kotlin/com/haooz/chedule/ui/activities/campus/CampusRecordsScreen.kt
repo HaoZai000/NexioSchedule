@@ -90,13 +90,11 @@ private fun CampusCreditRequirementsScreen(onBack: () -> Unit) {
     var requirements by remember { mutableStateOf(CampusCreditsStore.load()) }
     var grades by remember { mutableStateOf(CampusGradeStore.load()) }
     var refreshing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun refresh() {
         if (refreshing) return
         refreshing = true
-        error = null
         scope.launch {
             try {
                 val fresh = fetchRecordsForCapability("credits")
@@ -113,9 +111,7 @@ private fun CampusCreditRequirementsScreen(onBack: () -> Unit) {
                 }
                 showToast(CampusStr.creditsUpdated())
             } catch (e: Exception) {
-                val message = briefCampusError(CampusStr.refreshFailed, e)
-                error = message
-                showToast(message)
+                showToast(briefCampusError(CampusStr.refreshFailed, e))
             } finally {
                 refreshing = false
             }
@@ -135,7 +131,7 @@ private fun CampusCreditRequirementsScreen(onBack: () -> Unit) {
     DocumentPageScaffold(
         title = CampusService.Credits.title(),
         onBack = onBack,
-        recordKey = listOf(requirements, grades, refreshing, error),
+        recordKey = listOf(requirements, grades, refreshing),
         endAction = { alpha, shadow, backdrop ->
             CampusRefreshAction(
                 loading = refreshing,
@@ -147,22 +143,9 @@ private fun CampusCreditRequirementsScreen(onBack: () -> Unit) {
             )
         },
     ) { behavior, _ ->
-        val colors = NexioTheme.colorScheme
         val progress = remember(requirements, grades) { CampusCredits.requirements(requirements, grades) }
         val groups = remember(progress) { progress.groupBy { it.group } }
         CampusList(behavior) {
-            error?.let { message ->
-                item(key = "refresh-error") {
-                    Card(
-                        onClick = {},
-                        showIndication = false,
-                        modifier = Modifier.fillMaxWidth(),
-                        insideMargin = PaddingValues(16.dp),
-                    ) {
-                        Text(message, style = NexioTheme.textStyles.body2, color = colors.error)
-                    }
-                }
-            }
             when {
                 requirements.isEmpty() -> item(key = "empty") {
                     LazyPageEmptyState(CampusService.Credits.icon, CampusStr.packNoData(), CampusService.Credits.emptyHint())
@@ -278,14 +261,12 @@ private fun CampusRecordsPage(
 ) {
     var records by remember { mutableStateOf(CampusGradeStore.load()) }
     var refreshing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val today = todayLocalDate()
 
     fun refresh() {
         if (refreshing) return
         refreshing = true
-        error = null
         scope.launch {
             try {
                 val fresh = fetchRecordsForCapability("grades")
@@ -294,9 +275,7 @@ private fun CampusRecordsPage(
                 records = fresh
                 showToast(if (service == CampusService.Credits) CampusStr.creditsUpdated() else CampusStr.gradesUpdated())
             } catch (e: Exception) {
-                val message = briefCampusError(CampusStr.refreshFailed, e)
-                error = message
-                showToast(message)
+                showToast(briefCampusError(CampusStr.refreshFailed, e))
             } finally {
                 refreshing = false
             }
@@ -314,7 +293,7 @@ private fun CampusRecordsPage(
     DocumentPageScaffold(
         title = service.title(),
         onBack = onBack,
-        recordKey = listOf(service, records, refreshing, error),
+        recordKey = listOf(service, records, refreshing),
         endAction = { alpha, shadow, backdrop ->
             CampusRefreshAction(
                 loading = refreshing,
@@ -326,21 +305,8 @@ private fun CampusRecordsPage(
             )
         },
     ) { behavior, _ ->
-        val colors = NexioTheme.colorScheme
         val sections = remember(records, today) { gradeSections(records, today) }
         CampusList(behavior) {
-            error?.let { message ->
-                item(key = "refresh-error") {
-                    Card(
-                        onClick = {},
-                        showIndication = false,
-                        modifier = Modifier.fillMaxWidth(),
-                        insideMargin = PaddingValues(16.dp),
-                    ) {
-                        Text(message, style = NexioTheme.textStyles.body2, color = colors.error)
-                    }
-                }
-            }
             when {
                 records.isEmpty() -> item(key = "empty") {
                     LazyPageEmptyState(service.icon, CampusStr.packNoData(), service.emptyHint())

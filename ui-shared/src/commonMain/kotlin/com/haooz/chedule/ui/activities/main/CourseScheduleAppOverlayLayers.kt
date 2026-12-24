@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
@@ -1661,18 +1662,24 @@ private fun SettingsMorphOverlay(
 
     val shadowDensity = LocalDensity.current
     val shadowEffectSupported = remember { isRenderEffectSupported() }
-    val shadowBlurPx = with(shadowDensity) { 24.dp.toPx() }
-    val shadowSpreadPx = with(shadowDensity) { 2.dp.toPx() }
+    // 投影是 10% 透明的 24dp 大半径软阴影：按半分辨率缓冲渲染再放大，视觉几乎无差，
+    // 但全屏模糊缓冲像素数降到 1/4，避免动画期间整屏阴影离屏模糊拖满 RenderThread。
+    val shadowResolution = if (shadowEffectSupported) 0.5f else 1f
+    val shadowBlurPx = with(shadowDensity) { 24.dp.toPx() * shadowResolution }
+    val shadowSpreadPx = with(shadowDensity) { 2.dp.toPx() * shadowResolution }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 设置圆钮投影跟随该浮层移动，原位置按钮及阴影在形变期间整体隐藏
         Canvas(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxSize(shadowResolution)
                 .graphicsLayer {
+                    scaleX = 1f / shadowResolution
+                    scaleY = 1f / shadowResolution
+                    transformOrigin = TransformOrigin(0f, 0f)
                     val s = morph.state.value
-                    val active = s.progress < 1f || s.scale < 0.999f
-                    renderEffect = if (active && shadowEffectSupported) {
+                    val shadowAlpha = 1f - s.contentAlpha
+                    renderEffect = if (shadowAlpha > 0.001f && shadowEffectSupported) {
                         BlurEffect(null, shadowBlurPx, shadowBlurPx, TileMode.Clamp)
                     } else {
                         null
@@ -1680,23 +1687,28 @@ private fun SettingsMorphOverlay(
                 },
         ) {
             val s = morph.state.value
-            if (s.progress >= 1f && s.scale >= 0.999f) return@Canvas
-            val localOutline = morph.clipShape.createOutline(size, layoutDirection, this)
+            // 圆钮投影只留在起步 / 收尾：设置页内容淡入时阴影同步淡出，展开后不再整屏空模糊。
+            val shadowAlpha = 1f - s.contentAlpha
+            if (shadowAlpha <= 0.001f) return@Canvas
+            // 轮廓必须在整屏坐标系里按原尺寸生成：圆角半径是绝对 px，直接拿半尺寸算会放大圆角。
+            val fullWidth = size.width / shadowResolution
+            val fullHeight = size.height / shadowResolution
+            val localOutline = morph.clipShape.createOutline(Size(fullWidth, fullHeight), layoutDirection, this)
             val path = when (localOutline) {
                 is Outline.Rectangle -> Path().apply { addRect(localOutline.rect) }
                 is Outline.Rounded -> Path().apply { addRoundRect(localOutline.roundRect) }
                 is Outline.Generic -> Path().apply { addPath(localOutline.path) }
             }
-            val pivotX = size.width * s.anchorX
-            val pivotY = size.height * 0.5f
+            val pivotX = fullWidth * s.anchorX
+            val pivotY = fullHeight * 0.5f
             val matrix = Matrix().apply {
-                values[0] = s.scale
-                values[5] = s.scale
-                values[12] = pivotX * (1f - s.scale) + s.translationX
-                values[13] = pivotY * (1f - s.scale) + s.translationY
+                values[0] = s.scale * shadowResolution
+                values[5] = s.scale * shadowResolution
+                values[12] = (pivotX * (1f - s.scale) + s.translationX) * shadowResolution
+                values[13] = (pivotY * (1f - s.scale) + s.translationY) * shadowResolution
             }
             path.transform(matrix)
-            val shadowColor = Color.Black.copy(alpha = 0.1f)
+            val shadowColor = Color.Black.copy(alpha = 0.1f * shadowAlpha)
             drawPath(path, shadowColor)
             if (shadowSpreadPx > 0f) {
                 drawPath(

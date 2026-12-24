@@ -59,7 +59,6 @@ internal fun ExamScheduleScreen(
     var editing by remember { mutableStateOf<AgendaItem?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
-    var refreshError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun edit(item: AgendaItem?) {
         editing = item
@@ -68,16 +67,13 @@ internal fun ExamScheduleScreen(
     fun refresh() {
         if (refreshing) return
         refreshing = true
-        refreshError = null
         scope.launch {
             try {
                 syncExamsFromPacks(viewModel)
                 CampusSyncTime.markSynced(CampusSyncTime.EXAMS)
                 showToast(CampusStr.examsUpdated())
             } catch (e: Exception) {
-                val message = briefCampusError(CampusStr.refreshFailed, e)
-                refreshError = message
-                showToast(message)
+                showToast(briefCampusError(CampusStr.refreshFailed, e))
             } finally {
                 refreshing = false
             }
@@ -93,7 +89,7 @@ internal fun ExamScheduleScreen(
     DocumentPageScaffold(
         title = CampusStr.exams(),
         onBack = onBack,
-        recordKey = Triple(exams, today, refreshError),
+        recordKey = exams to today,
         endAction = { alpha, shadow, backdrop ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -135,19 +131,6 @@ internal fun ExamScheduleScreen(
     ) { behavior, _ ->
         val sections = remember(exams, today) { campusSections(exams, today, ExamSlot::date) }
         CampusList(behavior) {
-            refreshError?.let { message ->
-                item(key = "refresh-error") {
-                    Card(
-                        onClick = {},
-                        showIndication = false,
-                        modifier = Modifier.fillMaxWidth(),
-                        insideMargin = PaddingValues(16.dp),
-                    ) {
-                        Text(message, style = NexioTheme.textStyles.body2,
-                            color = NexioTheme.colorScheme.error)
-                    }
-                }
-            }
             if (exams.isEmpty()) {
                 campusEmptyState(CampusService.Exams)
             } else {
