@@ -35,6 +35,8 @@ class CampusPackRepository(
         const val GITEE_BASE = "https://gitee.com/com_haooz_account/edu-ai-dock/raw/main/campus-packs"
 
         private const val CATALOGUE_NAME = "index.json"
+        /** Release 打包进 assets 的目录副本；首次启动本地无缓存时用它引导 */
+        const val BUNDLED_CATALOGUE_ASSET = "campus/$CATALOGUE_NAME"
         private const val MAX_DOWNLOAD_BYTES = 1L * 1024 * 1024
         private const val TIMEOUT_SECONDS = 20L
 
@@ -80,8 +82,27 @@ class CampusPackRepository(
         return listOf(good) + preferred.filter { it != good }
     }
 
+    /** 内置目录引导：仅当本地目录不存在时，拷贝 Release 打包进 assets 的目录供首启用 */
+    private fun ensureBundledCatalogue() {
+        val file = catalogueFile()
+        if (file.exists()) return
+        try {
+            val bytes = AppFiles.readAsset(BUNDLED_CATALOGUE_ASSET)
+            val catalogue = CampusPackParser.parseCatalogue(bytes.decodeToString())
+            if (catalogue.protocolVersion > CampusPackParser.PROTOCOL_VERSION || catalogue.packs.isEmpty()) return
+            file.writeBytes(bytes)
+            // 构建时已拉过最新目录，视为一次成功更新，不必首启立刻再联网
+            AppStorage.store(PREFS_NAME).edit {
+                putLong(KEY_CATALOGUE_UPDATED_AT, Clock.System.now().toEpochMilliseconds())
+            }
+        } catch (e: Exception) {
+            NexioLog.e(TAG, "读取内置功能包目录失败: ${e.message}")
+        }
+    }
+
     /** 读本地缓存的目录索引（不联网）；不存在或损坏返回 null。 */
     fun cachedCatalogue(): CampusPackCatalogue? {
+        ensureBundledCatalogue()
         val file = catalogueFile()
         if (!file.exists()) return null
         return try {

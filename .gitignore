@@ -44,9 +44,10 @@ native/nexio-native/target/
 native/nexio-native/out/
 temp_*/
 
-# --- 教务索引（release 构建由 downloadEduIndex 拉取，勿提交） ---
+# --- 教务索引与校园功能包目录（release 构建由 downloadEduIndex 拉取，勿提交） ---
 androidApp/src/main/assets/eduloader/school_index.pb
 androidApp/src/main/assets/eduloader/school_index_ai.json
+androidApp/src/main/assets/campus/index.json
 
 # --- 工作助手本地目录 ---
 .workbuddy/

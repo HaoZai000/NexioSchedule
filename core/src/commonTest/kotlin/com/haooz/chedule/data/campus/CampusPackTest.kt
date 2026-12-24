@@ -205,6 +205,31 @@ class CampusPackTest {
     }
 
     @Test
+    fun bundledCatalogueSeedsLocalCacheOnFirstLaunch() = runTest {
+        AppFiles.init(InMemoryAppFile.root(), readAsset = { path ->
+            if (path == CampusPackRepository.BUNDLED_CATALOGUE_ASSET) catalogueJson.toByteArray()
+            else error("未知内置资源: $path")
+        })
+        AppStorage.init { InMemoryKeyValueStore() }
+        val repository = CampusPackRepository(remotes = listOf("https://offline.example"), http = FakeHttp { _, _, _ -> "404" })
+
+        // 本地无缓存时从内置 asset 引导并落盘
+        assertEquals("demo", repository.cachedCatalogue()?.packs?.single()?.id)
+        assertTrue(CampusPackRepository.catalogueFile().exists())
+        // 构建时已拉过最新目录，首启不再判定为需要联网更新
+        assertTrue(!repository.catalogueNeedsRefresh())
+    }
+
+    @Test
+    fun bundledCatalogueWithHigherProtocolIsIgnored() = runTest {
+        AppFiles.init(InMemoryAppFile.root(), readAsset = { """{"protocol_version":999,"packs":[]}""".toByteArray() })
+        AppStorage.init { InMemoryKeyValueStore() }
+        val repository = CampusPackRepository(remotes = listOf("https://offline.example"), http = FakeHttp { _, _, _ -> "404" })
+        assertNull(repository.cachedCatalogue())
+        assertTrue(!CampusPackRepository.catalogueFile().exists())
+    }
+
+    @Test
     fun configValidationRequiresFieldsAndValidUrl() {
         val pack = CampusPackParser.parsePack(packJson)
         assertFailsWith<IllegalArgumentException> {

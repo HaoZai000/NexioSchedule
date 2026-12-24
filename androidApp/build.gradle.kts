@@ -143,20 +143,21 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 
-// ── 教务索引：仅在 release 资产合并前拉取 ────────────────────────────────────
+// ── 教务索引 / 校园功能包目录：仅在 release 资产合并前拉取 ────────────────────
 
 tasks.register<DefaultTask>("downloadEduIndex") {
     group = "eduimport"
-    description = "拉取最新 school_index.pb 与 school_index_ai.json 到 assets/eduloader"
+    description = "拉取最新 school_index.pb、school_index_ai.json 与校园功能包目录 index.json 到 assets"
     val assetsDir = layout.projectDirectory.dir("src/main/assets/eduloader").asFile
+    val campusCatalogue = layout.projectDirectory.file("src/main/assets/campus/index.json").asFile
     // 在配置阶段取值：任务动作里引用 libs/script receiver 会把 Project 捕获进配置缓存。
     val okhttpUserAgent = "okhttp/${libs.versions.okhttp.get()}"
     outputs.upToDateWhen { false }
     doLast {
         assetsDir.mkdirs()
 
-        fun fetch(fileName: String, urls: List<String>) {
-            val target = assetsDir.resolve(fileName)
+        fun fetch(target: File, urls: List<String>) {
+            val fileName = target.name
             for (url in urls) {
                 try {
                     val connection = (URI(url).toURL().openConnection() as HttpURLConnection).apply {
@@ -170,6 +171,7 @@ tasks.register<DefaultTask>("downloadEduIndex") {
                         // 反爬时会返回 HTML 挑战页，不能写进 assets。
                         throw RuntimeException("返回了 HTML 页面（可能被反爬拦截）")
                     }
+                    target.parentFile?.mkdirs()
                     connection.inputStream.use { input ->
                         target.outputStream().use { output -> input.copyTo(output) }
                     }
@@ -183,14 +185,21 @@ tasks.register<DefaultTask>("downloadEduIndex") {
         }
 
         fetch(
-            "school_index.pb",
+            assetsDir.resolve("school_index.pb"),
             listOf("https://gitee.com/XingHeYuZhuan-gh/shiguang_warehouse/raw/index-pb-release/school_index.pb"),
         )
         fetch(
-            "school_index_ai.json",
+            assetsDir.resolve("school_index_ai.json"),
             listOf(
                 "https://gitee.com/com_haooz_account/edu-ai-dock/raw/main/index/school_index.json",
                 "https://raw.githubusercontent.com/HaoZai000/edu-ai-dock/main/index/school_index.json",
+            ),
+        )
+        fetch(
+            campusCatalogue,
+            listOf(
+                "https://gitee.com/com_haooz_account/edu-ai-dock/raw/main/campus-packs/index.json",
+                "https://raw.githubusercontent.com/HaoZai000/edu-ai-dock/main/campus-packs/index.json",
             ),
         )
     }
