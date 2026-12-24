@@ -58,3 +58,6 @@
 
 # Rust JNI 入口：native 方法名参与符号查找
 -keep class com.haooz.chedule.data.NativePixels { *; }
+
+# kotlinx-datetime JvmTimeZone.toString 引用 JDK 的 ZoneRulesProvider，Android 无此类
+-dontwarn java.time.zone.ZoneRulesProvider
