@@ -1643,9 +1643,9 @@ private fun SettingsMorphOverlay(
         embedded = overlaidByRoute,
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
-        // 圆钮 → 整页：启用段锁胶囊
         hold = true,
         sourceIds = setOf(SETTINGS_BUTTON_SOURCE_ID),
+        exitFade = false,
     )
 
     // morph 是背景模糊/缩放的唯一驱动，宿主那两个 Animatable 只做转接（主界面模糊也读它们）。
@@ -1711,7 +1711,7 @@ private fun SettingsMorphOverlay(
             modifier = Modifier.fillMaxSize(),
             snapshot = cardSnapshot,
             sourceShape = ContinuousCapsule(),
-            backgroundColor = NexioTheme.colorScheme.background,
+            backgroundColor = Color.Transparent,
         ) {
             SettingsRoute(
                 router = router,

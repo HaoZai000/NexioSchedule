@@ -83,7 +83,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -468,14 +467,13 @@ internal fun CourseExpandOverlay(
     val listOnTop = listRequested || handoff.active
     val listStageMorphing = handoff.active && !handedOff
     // 列表段卡片是否应当呈现：并排流程里由交接接管点亮，直开流程常亮；不读时间进度
-    val listStageVisible = if (hasOverlapPage) handoff.active else true
+    val listStageVisible = !hasOverlapPage || handoff.active
 
     val morph = rememberDrivenMorphTransition(
         cardLeft = enterRect.left,
         cardTop = enterRect.top,
         cardWidth = enterRect.width,
         cardHeight = enterRect.height,
-        screenWidth = screenWidth,
         screenHeight = screenHeight,
         screenCornerRadius = screenCorners,
         startCornerRadiusDp = sourceRadius.value,
@@ -504,7 +502,7 @@ internal fun CourseExpandOverlay(
                 morph.backgroundBlur.value,
                 morph.state.value.bgAlpha,
             )
-        }.collect { (scale, blur, bgAlpha) ->
+        }.collect { [scale, blur, bgAlpha] ->
             reportBackdrop(
                 scale,
                 blur,
@@ -625,14 +623,19 @@ internal fun CourseExpandOverlay(
             lightOppositeIntensity = glassStyle.lightOppositeIntensity * DETAIL_RIM_GAIN,
         )
     }
+    // 退出穿透（NexioUI ExitPassthrough）会把浮层内容层整体平移出命中测试；
+    // 采样层在平移子树之外的玻璃会带上这个位移，采样落空导致材质消失，这里抵消平移。
+    val samplingGlassBackdrop = remember(glassBackdrop) {
+        glassBackdrop?.let { DisplacedSamplingBackdrop(it) { closing } }
+    }
     // 并排卡与列表卡共用同一份提亮后的描边样式，切页时不能跳档
     val [compactGlass, glass] = remember(
-        glassBackdrop, detailGlassStyle, glassBacking, glassTintAlpha,
+        samplingGlassBackdrop, detailGlassStyle, glassBacking, glassTintAlpha,
         glassSurfaceAlpha, glassBlurSigmaPx, isDark,
     ) {
         fun build(radius: Float) = courseGlass(
             cornerRadius = radius,
-            backdrop = glassBackdrop,
+            backdrop = samplingGlassBackdrop,
             style = detailGlassStyle,
             tintAlpha = glassTintAlpha,
             surfaceAlpha = glassSurfaceAlpha,
@@ -646,7 +649,11 @@ internal fun CourseExpandOverlay(
     // 按钮放在录制层外，避免玻璃自采样
     val fallbackRecordLayer = rememberLayerBackdrop()
     val overlayRecordLayer = recordBackdrop ?: fallbackRecordLayer
-    val actionButtonBackdrop = rememberCombinedBackdrop(addButtonBackdrop, overlayRecordLayer)
+    // 按钮玻璃采样页面层（在退出穿透平移子树之外）需同样抵消位移；浮层自录层同在子树内不用补
+    val buttonPageBackdrop = remember(addButtonBackdrop) {
+        DisplacedSamplingBackdrop(addButtonBackdrop) { closing }
+    }
+    val actionButtonBackdrop = rememberCombinedBackdrop(buttonPageBackdrop, overlayRecordLayer)
     val listScroll = rememberScrollState()
     // 滚动状态须由浮层持有，底板卸载不丢
     val overlapVerticalScroll = rememberScrollState()
@@ -738,7 +745,7 @@ internal fun CourseExpandOverlay(
                         .fillMaxSize()
                         .zIndex(if (listOnTop) 0f else 1f)
                         .inactiveStageShield(
-                            active = { if (hasOverlapPage) page.value < 0.5f else true },
+                            active = { page.value < 0.5f },
                             onBlankTap = { closeOverlay() },
                         ),
                 )
@@ -749,7 +756,6 @@ internal fun CourseExpandOverlay(
                 motion = motion,
                 glass = glass,
                 leadId = leadId,
-                leadSourceRect = sourceRect,
                 leadEnterRect = enterRect,
                 sourceAnchor = { id -> liveSourceAnchor(id) },
                 sourceScale = sourceScale,
@@ -839,7 +845,6 @@ private fun CourseListStage(
     motion: ExpandMotion,
     glass: CourseInfoGlass?,
     leadId: String,
-    leadSourceRect: Rect,
     leadEnterRect: Rect,
     sourceAnchor: (String) -> Rect,
     sourceScale: () -> Float,
@@ -936,7 +941,6 @@ private fun CourseListStage(
                                 staggerCount = staggerCount,
                                 motion = motion,
                                 leadId = leadId,
-                                leadSourceRect = leadSourceRect,
                                 leadEnterRect = leadEnterRect,
                                 sourceAnchor = sourceAnchor,
                                 sourceScale = sourceScale,
@@ -980,7 +984,6 @@ private fun ExpandedCourseCard(
     staggerCount: Int,
     motion: ExpandMotion,
     leadId: String,
-    leadSourceRect: Rect,
     leadEnterRect: Rect,
     sourceAnchor: (String) -> Rect,
     sourceScale: () -> Float,
@@ -2266,6 +2269,31 @@ private fun ExpandActionButton(
     }
 }
 
+/** 退出穿透位移补偿 */
+private const val ExitPassthroughDisplacementPx = -1_000_000f
+
+private class DisplacedSamplingBackdrop(
+    private val delegate: GlassBackdrop,
+    private val displaced: () -> Boolean,
+) : GlassBackdrop {
+    override val isCoordinatesDependent: Boolean get() = delegate.isCoordinatesDependent
+    override val contentVersion: Int get() = delegate.contentVersion
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        if (!displaced()) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
+            return
+        }
+        withTransform({ translate(ExitPassthroughDisplacementPx, 0f) }) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
+        }
+    }
+}
+
 /** 给被外层图层缩放的玻璃做采样补偿 */
 private class ScaleCompensatedBackdrop(
     private val delegate: GlassBackdrop,
@@ -2657,7 +2685,6 @@ private fun Modifier.inactiveStageShield(
             val event = awaitPointerEvent(PointerEventPass.Initial)
             if (!shielding) {
                 if (active()) continue
-                val down = event.changes.firstOrNull { it.changedToDown() } ?: continue
                 shielding = true
                 moved = false
                 event.changes.forEach { it.consume() }
