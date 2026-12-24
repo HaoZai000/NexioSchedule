@@ -95,6 +95,7 @@ internal fun CampusLoginScreen(
     filePicker: ScheduleFileController = NoopScheduleFileController,
 ) {
     val repository = remember { CampusPackRepository.shared }
+    val router = LocalAppRouter.current
     val scope = rememberCoroutineScope()
     val hapticFeedback = LocalHapticFeedback.current
     val lang = DisplayLang.tag
@@ -114,6 +115,24 @@ internal fun CampusLoginScreen(
         selectedId?.let { repository.installedPack(it) }
     }
     val viewing = viewingCapability?.takeIf { it.first == selectedPack?.id }?.second
+
+    LaunchedEffect(CampusCookieCaptureSession.signedInPackId, selectedId) {
+        val completed = CampusCookieCaptureSession.signedInPackId ?: return@LaunchedEffect
+        CampusCookieCaptureSession.signedInPackId = null
+        if (completed == selectedId) {
+            showToast(CampusStr.packTestOk())
+            onBack()
+        }
+    }
+
+    fun openPack(pack: CampusPack) {
+        repository.selectPack(pack.id)
+        selectedId = pack.id
+        if (pack.weComPortal != null && !CampusPackStore.isConfigured(pack)) {
+            CampusCookieCaptureSession.request = pack.weComRequest()
+            router.navigate(AppRoute.CampusCookieCapture)
+        }
+    }
 
     fun refresh() {
         if (refreshing) return
@@ -137,10 +156,9 @@ internal fun CampusLoginScreen(
         downloadingId = summary.id
         scope.launch {
             try {
-                withContext(ioDispatcher) { repository.downloadPack(summary) }
+                val installed = withContext(ioDispatcher) { repository.downloadPack(summary) }
                 installedIds = repository.installedIds()
-                repository.selectPack(summary.id)
-                selectedId = summary.id
+                openPack(installed)
             } catch (e: Exception) {
                 showToast(briefCampusError(CampusStr.packDownloadFailed, e))
             } finally {
@@ -334,10 +352,7 @@ internal fun CampusLoginScreen(
                 searching = searchQuery.isNotBlank(),
                 installedIds = installedIds,
                 downloadingId = downloadingId,
-                onOpen = {
-                    repository.selectPack(it)
-                    selectedId = it
-                },
+                onOpen = { id -> repository.installedPack(id)?.let(::openPack) },
                 onDownload = { download(it) },
                 onPickDebugPack = { pickDebugPack() },
             )
@@ -612,7 +627,24 @@ private fun PackRunnerPanel(
     capturedCookie: Pair<String, String>? = null,
     onRequestCookieCapture: (CampusCookieCaptureRequest) -> Unit = {},
 ) {
-    // 字段完全由功能包声明驱动，应用侧不裁剪任何学校/字段
+    // 统一认证不展示凭据编辑、导入和测试。验证成功后由门户页保存教务会话。
+    if (pack.weComPortal != null) {
+        val configured = CampusPackStore.isConfigured(pack)
+        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+            Text(
+                text = if (configured) CampusStr.webSessionSaved() else CampusStr.portalSignInHint(),
+                color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                style = NexioTheme.textStyles.body2,
+            )
+            FlatTextButton(
+                text = if (configured) CampusStr.portalSignInAgain() else CampusStr.portalSignIn(),
+                onClick = { onRequestCookieCapture(pack.weComRequest()) },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            )
+        }
+        return
+    }
     val colors = NexioTheme.colorScheme
     val lang = DisplayLang.tag
     val runtime = remember { CampusPackRuntime() }

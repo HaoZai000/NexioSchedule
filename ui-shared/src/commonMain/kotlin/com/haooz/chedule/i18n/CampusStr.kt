@@ -1,6 +1,20 @@
 package com.haooz.chedule.i18n
 
 internal object CampusStr {
+    val portalSignIn = L("企业微信登录", "Sign in with WeCom")
+    val portalSignInAgain = L("重新使用企业微信登录", "Sign in again with WeCom")
+    val portalSignInHint = L("请用企业微信扫码或确认授权。成功后自动保存本机教务会话并返回校园生活。", "Use WeCom to scan or confirm. The academic session is saved locally and Campus Life reopens.")
+    val portalLoading = L("正在打开学校智慧门户…", "Opening the school portal…")
+    val portalOpenService = L("若未自动跳转，请点「业务系统」→「教务系统」。", "If needed, open Academic Affairs under Business Systems.")
+    val portalFindingService = L("正在「业务系统」中查找教务系统…", "Looking for Academic Affairs in Business Systems…")
+    val portalStalled = L("已点击教务系统，门户仍未跳转。请点右上角「返回门户」后再试。", "The portal did not open Academic Affairs. Tap Reopen portal and try again.")
+    val portalGateway = L("正在等待学校完成跳转。若出现校方授权提示，请按页面提示操作。", "Waiting for the school to redirect. Follow any authorization prompts on the page.")
+    val portalRedirecting = L("正在进入教务系统…", "Opening Academic Affairs…")
+    val portalRetry = L("返回门户", "Reopen portal")
+    val portalWrongPage = L("学校返回了独立登录页，无需填写教务密码。请返回门户，点「业务系统」→「教务系统」。", "The school returned a separate sign-in page. Reopen the portal and choose Business Systems → Academic Affairs.")
+    val portalChecking = L("正在确认教务登录状态…", "Checking your academic session…")
+    val portalUnavailable = L("未能验证教务会话。请确认已进入本科教务，或返回门户重试。", "Session not confirmed. Enter undergraduate Academic Affairs or reopen the portal.")
+    val webSessionSaved = L("本机已保存教务会话，重启后可复用。过期后请重新认证。", "Session saved locally across restarts. Sign in again when it expires.")
     val title = L("校园生活", "Campus Life", "校園生活", "校園生活", "キャンパスライフ")
     val pull = L("下拉进入校园生活", "Pull down to open Campus Life", "下拉進入校園生活", "下拉進入校園生活", "下に引いてキャンパスライフを開く")
     val release = L("松开进入校园生活", "Release to open Campus Life", "放開進入校園生活", "放手進入校園生活", "指を離してキャンパスライフを開く")

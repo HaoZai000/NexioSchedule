@@ -7,6 +7,7 @@ import com.haooz.chedule.data.platform.HttpTimeouts
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.createHttpService
 import com.haooz.chedule.data.platform.ioDispatcher
+import com.haooz.chedule.data.platform.synchronizedOn
 import com.haooz.chedule.data.school.ScriptRepository
 import com.haooz.chedule.data.storage.AppStorage
 import kotlin.coroutines.cancellation.CancellationException
@@ -253,13 +254,20 @@ object CampusPackStore {
         }.toMap()
     }
 
-    fun save(packId: String, values: Map<String, String>) {
+    fun save(packId: String, values: Map<String, String>) = synchronizedOn(this) {
         prefs.edit {
             for ((key, value) in values) putString("$VALUE_PREFIX$packId:$key", value)
         }
     }
 
-    fun clear(packId: String) {
+    /** 并发请求的旧结果不能覆盖用户刚刚换过的账号或恢复已卸载的登录态。 */
+    internal fun renew(packId: String, previous: String, next: String) = synchronizedOn(this) {
+        if (AppStorage.isReady && next.isNotBlank() && next != previous && get(packId)["cookie"] == previous) {
+            prefs.edit { putString("$VALUE_PREFIX$packId:cookie", next) }
+        }
+    }
+
+    fun clear(packId: String) = synchronizedOn(this) {
         val prefix = "$VALUE_PREFIX$packId:"
         val keys = prefs.all().keys.filter { it.startsWith(prefix) }
         prefs.edit { keys.forEach { remove(it) } }

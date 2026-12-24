@@ -146,6 +146,14 @@ class CampusPackRuntime(
      * 并发的同一账号调用只有第一个真正走登录链，其余等待后复用其结果。
      */
     private suspend fun acquireSession(pack: CampusPack, credentials: Map<String, String>): SessionHandle {
+        if (pack.webSessionUrl != null) {
+            require(credentials["baseUrl"] == pack.webSessionUrl)
+            val initial = credentials["cookie"].orEmpty().split(';').mapNotNull { part ->
+                val key = part.substringBefore('=', "").trim()
+                if (key.isEmpty()) null else key to part.substringAfter('=').trim()
+            }.toMap()
+            return SessionHandle(null, null, CookieJar(initial), fresh = true)
+        }
         val login = pack.login ?: return SessionHandle(null, null, CookieJar(), fresh = true)
         val key = sessionKey(pack, credentials)
         val ttlMillis = login.sessionTtlMinutes * 60_000L
@@ -174,6 +182,7 @@ class CampusPackRuntime(
     private suspend fun <T> withSession(
         pack: CampusPack,
         credentials: Map<String, String>,
+        onValidated: ((String) -> Unit)? = null,
         block: suspend (MutableMap<String, Any?>, CookieJar) -> T,
     ): T {
         var retried = false
@@ -183,7 +192,15 @@ class CampusPackRuntime(
             handle.session?.let { env.putAll(it.outputs) }
             try {
                 runPrepare(pack, env, handle.jar)
-                return block(env, handle.jar)
+                val value = block(env, handle.jar)
+                if (pack.webSessionUrl != null) {
+                    val renewed = handle.jar.header()
+                    if (renewed.isNotBlank()) {
+                        if (onValidated != null) onValidated(renewed)
+                        else CampusPackStore.renew(pack.id, credentials["cookie"].orEmpty(), renewed)
+                    }
+                }
+                return value
             } catch (e: SessionExpiredException) {
                 if (!retried && handle.key != null) {
                     retried = true
@@ -383,7 +400,22 @@ class CampusPackRuntime(
             // 老教务表单常用 GBK：先把中文按目标字符集转字节再做百分号编码，得到纯 ASCII 的请求体
             else -> encodeForm(bodyPairs, requestCharset)
         }
-        val result: HttpResult = if (spec.manualRedirect) {
+        val result: HttpResult = if (pack.webSessionUrl != null) {
+            // 登录跳转交给浏览器，教务查询不把 Cookie 带到其它域名。沿用学校成功响应轮换的会话。
+            require(url.startsWith(pack.webSessionUrl))
+            headers.keys.filter { it.equals("Cookie", ignoreCase = true) }.forEach { headers.remove(it) }
+            if (cookieHeader.isNotEmpty()) headers["Cookie"] = cookieHeader
+            http.requestEx(
+                method, url, bodyText, if (bodyText != null) spec.contentType else null, headers,
+                followRedirects = false, maxBytes = MAX_RESPONSE_BYTES,
+            ).also {
+                if (it.code in 300..399 || it.code == 401 || it.code == 403) {
+                    error(displayText("教务会话已失效，请返回学校登录重新认证", "Sign in to your school again",
+                        "請重新登入學校", "請重新登入學校", "学校に再ログインしてください"))
+                }
+                if (it.isSuccessful) jar.absorb(it.setCookies)
+            }
+        } else if (spec.manualRedirect) {
             // 手动逐跳跟随：每一跳都先吸收 Set-Cookie，再按最新 Cookie 罐发下一跳（3xx 后改 GET、去 body）
             followRedirectsManually(
                 specHeaders = specHeaders,
@@ -535,8 +567,13 @@ class CampusPackRuntime(
      * 测试登录/会话是否可用：执行 login 与 prepare 步骤；若包内没有显式的成功判定
      * （例如仅靠 Cookie 的网页教务），再用第一个能力的请求探测一次。
      */
-    suspend fun testLogin(pack: CampusPack, credentials: Map<String, String>) {
-        withSession(pack, credentials) { env, jar ->
+    suspend fun testLogin(pack: CampusPack, credentials: Map<String, String>): Map<String, String> {
+        var validated = credentials
+        // 门户会话只需第一步校验，后面的校历接口暂不可用时仍应允许登录。
+        val probe = if (pack.weComPortal != null && pack.prepare.firstOrNull()?.check != null) {
+            pack.copy(prepare = pack.prepare.take(1))
+        } else pack
+        withSession(probe, credentials, onValidated = { validated = credentials + ("cookie" to it) }) { env, jar ->
             val hasValidation = pack.login != null || pack.prepare.any { it.check != null }
             if (hasValidation) return@withSession
             when (val capability = pack.capabilities.firstOrNull()) {
@@ -558,6 +595,7 @@ class CampusPackRuntime(
                 else -> Unit
             }
         }
+        return validated
     }
 
     /** 校验 records 能力的响应是否为正常页面；业务拦截页按包内 message/error 抛出。 */
