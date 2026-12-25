@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -1507,8 +1508,12 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     source = settingsButtonRect ?: Rect.Zero,
                     cardSnapshot = settingsCardSnapshot,
                     started = settingsMorphStarted,
-                    onExitStart = { settingsMorphExiting = true },
+                    onExitStart = {
+                        settingsMorphExiting = true
+                        settingsMorphCoversMain = false
+                    },
                     onReopen = { settingsMorphExiting = false },
+                    onCoveredChange = { settingsMorphCoversMain = it },
                     settingsPane = settingsPane,
                     showUpdateSettings = showUpdateSettings,
                     // 背景模糊/缩放由 morph 统一驱动，这里只把当前值转进这两个还被主界面共用的 Animatable
@@ -1539,6 +1544,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             settingsPressFrozen = false
                             settingsMorphActive = false
                             settingsMorphExiting = false
+                            settingsMorphCoversMain = false
                             if (plainExit) settingsButtonRect = null
                             settingsCardSnapshot = null
                             // 背景进度确保归位（正常收起由 morph 动画带回，这里兜底普通退出）
@@ -1613,6 +1619,8 @@ private fun SettingsMorphOverlay(
     onExitStart: () -> Unit,
     /** 收起途中被源卡点击反向续开：撤回退出态，重新挡住下层触摸。 */
     onReopen: () -> Unit,
+    /** 形变完全落定后通知宿主暂停绘制底层主界面。 */
+    onCoveredChange: (Boolean) -> Unit,
     settingsPane: (@Composable (SettingsPaneArgs) -> Unit)?,
     showUpdateSettings: Boolean,
     backgroundScale: Animatable<Float, AnimationVector1D>,
@@ -1648,6 +1656,18 @@ private fun SettingsMorphOverlay(
         sourceIds = setOf(SETTINGS_BUTTON_SOURCE_ID),
         exitFade = false,
     )
+
+    // 形变完全落定、内容全显时通知宿主暂停绘制底层主界面；退出形变自动恢复。
+    val coversMain by remember(morph) {
+        derivedStateOf {
+            morph.state.value.progress >= 0.999f &&
+                morph.state.value.contentAlpha >= 0.999f
+        }
+    }
+    LaunchedEffect(coversMain) { onCoveredChange(coversMain) }
+    DisposableEffect(morph) {
+        onDispose { onCoveredChange(false) }
+    }
 
     // morph 是背景模糊/缩放的唯一驱动，宿主那两个 Animatable 只做转接（主界面模糊也读它们）。
     LaunchedEffect(morph) {

@@ -331,6 +331,8 @@ class CourseScheduleAppState {
     var settingsMorphStarted by mutableStateOf(false)
     /** 设置页 morph 正在准备快照/上屏。 */
     var settingsMorphOpening by mutableStateOf(false)
+    /** 设置页浮层已完全盖住主界面：暂停主界面绘制，避免底层主界面每帧重放拖慢设置页。 */
+    var settingsMorphCoversMain by mutableStateOf(false)
     /** 主界面形变源排除集合（设置圆钮等），由根节点提供给 LocalMorphSourceExclusions。 */
     val morphSourceExclusions = MorphSourceExclusions()
     /** 拍卡片快照期间冻结设置圆钮按压态，让快照拍静止按钮（图标大小与末帧真实按钮一致）。 */

@@ -523,6 +523,7 @@ internal fun CourseScheduleAppMainContent(
                 .then(
                     // 下层不再缩放，无需按缩放重裁圆角；仅搭配页退出时裁成屏幕圆角
                     Modifier.drawWithContent {
+                        if (settingsMorphCoversMain) return@drawWithContent
                         val animClipPx =
                             if (isCustomizeExiting) screenCornerRadius else ScreenCornerRadiiPx.Zero
                         if (animClipPx.maxRadius > 0f) {
