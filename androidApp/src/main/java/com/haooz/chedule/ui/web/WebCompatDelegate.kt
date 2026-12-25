@@ -211,7 +211,7 @@ class WebCompatDelegate(private val webView: WebView) {
     /**
      * 增强 WebView 基础配置（JS / 存储 / Cookie / 缩放 / 桌面视口两选项）
      */
-    fun enhanceSettings(): WebCompatDelegate {
+    fun enhanceSettings(singleWindow: Boolean = false): WebCompatDelegate {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -230,8 +230,9 @@ class WebCompatDelegate(private val webView: WebView) {
                 allowFileAccessFromFileURLs = true
             }
 
-            // 允许 target="_blank" / window.open 触发新窗口回调，实际导航由 onCreateWindow 收回当前 WebView
-            setSupportMultipleWindows(true)
+            // 单点登录由 WebView 在当前页面处理 target="_blank" 和 window.open。
+            // 通过临时窗口拿 URL 再 loadUrl 会丢失表单的 POST 请求体。
+            setSupportMultipleWindows(!singleWindow)
 
             // 两项都保持 true（Chromium「like a browser」配置）：useWideViewPort 让 width=1280
             // 生效，loadWithOverviewMode 负责「内容宽于屏幕就缩到一屏」。关掉后页面按 100%
@@ -252,7 +253,7 @@ class WebCompatDelegate(private val webView: WebView) {
     }
 
     /** 包装 WebViewClient：请求拦截 + 各回调转发给 original + 视口注入/自愈 */
-    fun wrapWebViewClient(original: WebViewClient, isDesktopMode: Boolean): WebViewClient {
+    fun wrapWebViewClient(original: WebViewClient, isDesktopMode: Boolean, importBridge: Boolean): WebViewClient {
         // 转发通道的响应不进 WebView 缓存，靠 OkHttp 侧的 Cache 补（见 installCache）
         WebViewRequestInterceptor.installCache(webView.context.applicationContext)
         val interceptor = WebViewRequestInterceptor()
@@ -261,7 +262,7 @@ class WebCompatDelegate(private val webView: WebView) {
         val currentUserAgent = webView.settings.userAgentString
         return object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                if (request != null) {
+                if (importBridge && request != null) {
                     val interceptedResponse = interceptor.intercept(request, currentUserAgent)
                     if (interceptedResponse != null) {
                         return interceptedResponse
@@ -289,14 +290,16 @@ class WebCompatDelegate(private val webView: WebView) {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 original.onPageStarted(view, url, favicon)
-                view?.evaluateJavascript(JS_INTERCEPT_POST, null)
+                if (importBridge) view?.evaluateJavascript(JS_INTERCEPT_POST, null)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 original.onPageFinished(view, url)
                 view?.let { wv ->
-                    wv.evaluateJavascript(JS_INTERCEPT_POST, null)
-                    wv.evaluateJavascript(JS_PROMISE_BRIDGE, null)
+                    if (importBridge) {
+                        wv.evaluateJavascript(JS_INTERCEPT_POST, null)
+                        wv.evaluateJavascript(JS_PROMISE_BRIDGE, null)
+                    }
                     // 视口已由 document-start 保证；只有老 WebView / 注册失败才兜底注入
                     if (isDesktopMode && !desktopViewportOverrideActive) {
                         injectDesktopViewport(wv)

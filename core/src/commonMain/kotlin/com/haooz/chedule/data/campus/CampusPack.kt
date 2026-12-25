@@ -247,6 +247,9 @@ data class CampusPackSummary(
 
 data class CampusPackCatalogue(val protocolVersion: Int, val packs: List<CampusPackSummary>)
 
+/** 企业微信统一认证只在校方网页进行。门户、认证页和教务会话分别限定到各自的地址。 */
+data class CampusWeComPortal(val entry: String, val authPage: String)
+
 data class CampusPack(
     val id: String,
     val name: CampusLocalizedText,
@@ -261,6 +264,9 @@ data class CampusPack(
     /** 功能包自带的验证码识别模型（表达式函数 `captcha(image, name)` 使用）。 */
     val captchaModels: Map<String, CampusCaptchaModel> = emptyMap(),
     val category: String = CampusPackCategory.SCHOOL,
+    /** 由内嵌网页登录并续用的会话，只允许请求功能包声明的 HTTPS 教务目录。 */
+    val webSessionUrl: String? = null,
+    val weComPortal: CampusWeComPortal? = null,
 ) {
     fun capability(id: String): CampusCapabilitySpec? = capabilities.firstOrNull { it.id == id }
 
@@ -313,6 +319,24 @@ object CampusPackParser {
         }.orEmpty()
         require(capabilities.isNotEmpty()) { "功能包未声明能力" }
         require(capabilities.map { it.id }.toSet().size == capabilities.size) { "功能包能力 id 重复" }
+        val webSessionUrl = if (root.optBoolean("webSession", false)) {
+            require(login == null && fields.any { it.key == "cookie" && it.kind == CampusFieldKind.SECRET && it.required })
+            val entry = fields.single { it.key == "baseUrl" && it.kind == CampusFieldKind.URL }.defaultValue
+            require(Regex("""https://[a-z0-9.-]+(?::[0-9]+)?/(?:[a-zA-Z0-9_-]+/)*""").matches(entry))
+            entry
+        } else null
+        val weComPortal = root.optJsonObject("weComPortal")?.let { portal ->
+            val host = requireNotNull(webSessionUrl).substringAfter("https://").substringBefore('/')
+            val domain = host.substringAfter('.')
+            require(domain.endsWith(".edu.cn") && domain != "edu.cn")
+            val school = Regex.escape(domain)
+            val entry = portal.optString("entry")
+            val auth = portal.optString("authPage")
+            require(Regex("""https://[a-z0-9-]+\.$school/""").matches(entry))
+            require(Regex("""https://[a-z0-9-]+\.$school/cas/login""").matches(auth))
+            require(entry != "https://$host/")
+            CampusWeComPortal(entry, auth)
+        }
         return CampusPack(
             id = id,
             name = root.text("name") ?: CampusLocalizedText(mapOf("zh-CN" to id)),
@@ -326,6 +350,8 @@ object CampusPackParser {
             captchaModels = captchaModels,
             capabilities = capabilities,
             category = category,
+            webSessionUrl = webSessionUrl,
+            weComPortal = weComPortal,
         )
     }
 

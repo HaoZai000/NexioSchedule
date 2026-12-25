@@ -1,5 +1,8 @@
 package com.haooz.chedule.data.campus
 
+import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.storage.InMemoryKeyValueStore
+import kotlin.test.assertFailsWith
 import com.haooz.chedule.data.platform.HttpResult
 import com.haooz.chedule.data.platform.HttpService
 import java.io.File
@@ -56,6 +59,137 @@ class CampusPacksAcceptanceTest {
             followRedirects: Boolean,
             maxBytes: Long,
         ): HttpResult = respond(Req(method, url, body, headers))
+    }
+
+    @Test
+    fun nucUsesSchoolSessionForTimetableGradesAndExams() = runTest {
+        val pack = pack("nuc")
+        val creds = credentials(pack, mapOf("cookie" to "dummy=fixture"))
+        val root = "https://zhjw.nuc.edu.cn/jwglxt/"
+        assertEquals(root, creds["baseUrl"])
+        val http = FakeHttp { r ->
+            assertTrue(r.url.startsWith(root))
+            assertEquals("dummy=fixture", r.headers["Cookie"])
+            when {
+                "cxXskbcxIndex" in r.url ->
+                    """<select id="xnm"><option value="2026"></option></select>
+                       <select id="xqm"><option value="3"></option><option value="12"></option></select>"""
+                "cxZcByXnxq" in r.url ->
+                    """[{"zs":"1","rq":"2026-09-07"},{"zs":"2"},{"zs":"3"},{"zs":"4"}]"""
+                "cxXsgrkb" in r.url ->
+                    """{"kbList":[{"kcmc":"物理","xm":"王老师","cdmc":"A101","xqj":"2","jcs":"1-2","zcd":"1-4周(单)"},
+                       {"kcmc":"物理","xm":"王老师","cdmc":"A101","xqj":"2","jcs":"3-4","zcd":"1-4周(单)"},
+                       {"kcmc":"实验","xqj":"4","jcs":"7-8","zcd":"2,4周"},{"kcmc":"未排课"}]}"""
+                "cjcx_cxXsgrcj" in r.url -> {
+                    assertTrue("xnm=&xqm=" in r.body.orEmpty())
+                    if ("currentPage=1" in r.body.orEmpty()) {
+                        """{"totalResult":2,"items":[{"kcmc":"物理","cj":"91","xf":"3","jd":"4.0","xnmmc":"2025-2026","xqmmc":"第二学期"}]}"""
+                    } else """{"totalResult":2,"items":[{"kcmc":"实验","cj":"50","xf":"1"}]}"""
+                }
+                "kscx_cxXsksxxIndex" in r.url ->
+                    """{"items":[{"kcmc":"物理","ksmc":"期末","kssj":"2027-01-07 09:00-11:00","cdmc":"A101","zwh":"8"}]}"""
+                else -> error("Unexpected request")
+            }
+        }
+        val runtime = CampusPackRuntime(http)
+        runtime.testLogin(pack, creds)
+        val (courses, result) = runtime.syncTimetable(pack, creds)
+        assertEquals(2, courses.size)
+        assertEquals("2026-09-07", result.startDate)
+        assertEquals(4, result.totalWeeks)
+        val physics = courses.single { it.name == "物理" }
+        assertEquals(listOf(1, 3), physics.selectedWeeks)
+        assertEquals(4, physics.endSection)
+        assertEquals(listOf(2, 4), courses.single { it.name == "实验" }.selectedWeeks)
+        val grades = runtime.loadRecords(pack, pack.capability("grades") as CampusRecordsSpec, creds)
+        assertEquals(2, grades.size)
+        assertEquals("2025-2026 第二学期", grades.first().fields["term"])
+        assertEquals(3.0, CampusCredits.summarize(grades).earned)
+        val exams = runtime.loadRecords(pack, pack.capability("exams") as CampusRecordsSpec, creds)
+        val item = CampusExamSync.toAgendaItems(pack.id, exams).single()
+        assertEquals("2027-01-07", item.date)
+        assertEquals("11:00", item.endTime)
+        assertEquals("8", item.exam?.seat)
+        assertEquals("A101", item.location)
+    }
+
+    @Test
+    fun nucRejectsExpiredSessionsAndInvalidRecordPages() = runTest {
+        val pack = pack("nuc")
+        val creds = credentials(pack, mapOf("cookie" to "dummy=expired"))
+        val expired = FakeHttp { "<html>企业微信扫码登录</html>" }
+        assertFailsWith<IllegalStateException> { CampusPackRuntime(expired).testLogin(pack, creds) }
+        assertEquals(1, expired.requests.size)
+        val invalid = FakeHttp { r ->
+            when {
+                "cxXskbcxIndex" in r.url -> """<select id="xnm"><option value="2026"></option></select><select id="xqm"><option value="3"></option></select>"""
+                "cxZcByXnxq" in r.url -> "[]"
+                else -> """{"error":"expired"}"""
+            }
+        }
+        for (spec in pack.recordsCapabilities()) {
+            assertFailsWith<IllegalStateException> { CampusPackRuntime(invalid).loadRecords(pack, spec, creds) }
+        }
+    }
+
+    @Test
+    fun nucOnlyRenewsTheSameSchoolSessionAfterSuccess() = runTest {
+        val store = InMemoryKeyValueStore()
+        AppStorage.init { store }
+        val pack = pack("nuc")
+        val initial = credentials(pack, mapOf("cookie" to "dummy=old"))
+        CampusPackStore.save(pack.id, initial)
+        var generation = "first"
+        val http = FakeHttp { r ->
+            assertEquals("dummy=$generation", r.headers["Cookie"])
+            if ("cxZcByXnxq" in r.url) "[]" else """{"items":[]}"""
+        }
+        http.exHandler = { r ->
+            if ("cxXskbcxIndex" in r.url) {
+                val page = """<select id="xnm"><option value="2026"></option></select><select id="xqm"><option value="3"></option></select>"""
+                HttpResult(200, page.encodeToByteArray(), setCookies = listOf("dummy=$generation; Path=/jwglxt; Secure"))
+            } else null
+        }
+        val runtime = CampusPackRuntime(http)
+        val validated = runtime.testLogin(pack, initial)
+        assertEquals("dummy=first", validated["cookie"])
+        CampusPackStore.save(pack.id, validated)
+        generation = "second"
+        val spec = pack.capability("exams") as CampusRecordsSpec
+        assertTrue(runtime.loadRecords(pack, spec, validated).isEmpty())
+        assertEquals("dummy=second", CampusPackStore.get(pack.id)["cookie"])
+        CampusPackStore.renew(pack.id, "dummy=first", "dummy=stale")
+        assertEquals("dummy=second", CampusPackStore.get(pack.id)["cookie"])
+        http.exHandler = { HttpResult(302, byteArrayOf(), location = "https://login.example/") }
+        assertFailsWith<IllegalStateException> { runtime.testLogin(pack, validated) }
+        assertEquals("dummy=second", CampusPackStore.get(pack.id)["cookie"])
+        assertFailsWith<IllegalArgumentException> {
+            runtime.testLogin(pack, initial + ("baseUrl" to "https://other.example/"))
+        }
+        CampusPackStore.clear(pack.id)
+        CampusPackStore.renew(pack.id, "dummy=second", "dummy=late")
+        assertTrue(CampusPackStore.get(pack.id).isEmpty())
+    }
+
+    @Test
+    fun nucPortalIsSeparateFromTheAcademicSession() = runTest {
+        val pack = pack("nuc")
+        val portal = assertNotNull(pack.weComPortal)
+        assertEquals("https://xmh.nuc.edu.cn/", portal.entry)
+        assertEquals("https://zhrz.nuc.edu.cn/cas/login", portal.authPage)
+        assertEquals("https://zhjw.nuc.edu.cn/jwglxt/", pack.webSessionUrl)
+        val json = File(packsDir, "packs/nuc.json").readText()
+        for (invalid in listOf("http://xmh.nuc.edu.cn/", "https://xmh.nuc.edu.cn.example.org/",
+            "https://xmh.nuc.edu.cn/?redirect=external", "https://zhjw.nuc.edu.cn/")) {
+            assertFailsWith<IllegalArgumentException> { CampusPackParser.parsePack(json.replace(portal.entry, invalid)) }
+        }
+        val http = FakeHttp { r ->
+            assertTrue(r.url.startsWith("https://zhjw.nuc.edu.cn/jwglxt/kbcx/xskbcx_cxXskbcxIndex"))
+            """<select id="xnm"><option value="2026"></option></select><select id="xqm"><option value="3"></option></select>"""
+        }
+        val creds = credentials(pack, mapOf("cookie" to "dummy=valid"))
+        assertEquals(creds, CampusPackRuntime(http).testLogin(pack, creds))
+        assertEquals(1, http.requests.size)
     }
 
     @Test

@@ -44,6 +44,7 @@ class WebHostConfig(
      * 只给 AI 教务导入开：它需要看页面自己打了哪些接口；
      */
     val netRecorderEnabled: Boolean = false,
+    val singleWindowSignIn: Boolean = false,
 )
 
 /**
