@@ -77,6 +77,7 @@ private class LenientGzipInputStream(raw: InputStream) : InputStream() {
 }
 
 private class OkHttpHttpService(private val timeouts: HttpTimeouts) : HttpService {
+    override val supportsStrictNoRedirect get() = true
 
     override suspend fun get(
         url: String,

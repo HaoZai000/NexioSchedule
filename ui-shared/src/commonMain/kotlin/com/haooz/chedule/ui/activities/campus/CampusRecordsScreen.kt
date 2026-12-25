@@ -541,7 +541,7 @@ internal fun configuredRecordsPacks(capabilityId: String): List<ConfiguredRecord
         .mapNotNull { pack ->
             val spec = pack.recordsCapabilities().firstOrNull { it.id == capabilityId }
                 ?: return@mapNotNull null
-            ConfiguredRecordsPack(pack, spec, CampusPackStore.get(pack.id))
+            ConfiguredRecordsPack(pack, spec, CampusPackStore.get(pack))
         }
         .sortedBy { it.pack.id }
     return preferSelected(all) { it.pack.id }
@@ -584,7 +584,7 @@ internal fun configuredTimetablePacks(): List<ConfiguredTimetablePack> {
         .filter { CampusPackStore.isConfigured(it) }
         .mapNotNull { pack ->
             val spec = pack.timetableCapability() ?: return@mapNotNull null
-            ConfiguredTimetablePack(pack, spec, CampusPackStore.get(pack.id))
+            ConfiguredTimetablePack(pack, spec, CampusPackStore.get(pack))
         }
         .sortedBy { it.pack.id }
     return preferSelected(all) { it.pack.id }

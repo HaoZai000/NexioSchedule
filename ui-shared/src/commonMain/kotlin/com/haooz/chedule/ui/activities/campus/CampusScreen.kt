@@ -311,7 +311,7 @@ internal fun loadSchoolSummary(): SchoolSummary {
     val pack = installed.firstOrNull { it.id == selectedId }
         ?: installed.firstOrNull { CampusPackStore.isConfigured(it) }
         ?: installed.first()
-    val stored = CampusPackStore.get(pack.id)
+    val stored = CampusPackStore.get(pack)
     val field = pack.fields.firstOrNull {
         it.required && it.kind == CampusFieldKind.TEXT && stored[it.key].orEmpty().isNotBlank()
     }

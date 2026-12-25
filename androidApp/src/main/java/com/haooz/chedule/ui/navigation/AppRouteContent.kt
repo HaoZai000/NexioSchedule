@@ -439,6 +439,7 @@ private fun AndroidEducationalImportRoute(router: AppRouter) {
 @Composable
 private fun AndroidCampusCookieCaptureRoute(router: AppRouter) {
     CampusCookieCaptureRoute(
+        strictHostFactory = { config, events -> com.haooz.chedule.ui.web.rememberPortalLoginHost(config, events) },
         router = router,
         webHostFactory = { config, events -> rememberAndroidWebHost(config, events) },
     )

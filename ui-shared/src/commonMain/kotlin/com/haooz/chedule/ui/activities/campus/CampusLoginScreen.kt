@@ -300,7 +300,7 @@ internal fun CampusLoginScreen(
                 behavior = behavior,
                 pack = selectedPack,
                 spec = viewing,
-                credentials = CampusPackStore.get(selectedPack.id),
+                credentials = CampusPackStore.get(selectedPack),
             )
         } else if (selectedPack != null) {
             CampusPackDetail(
@@ -517,11 +517,13 @@ private fun CampusPackDetail(
     val dark = NexioTheme.isDark
     val lang = DisplayLang.tag
     val router = LocalAppRouter.current
-    var capturedCookie by remember(pack.id) { mutableStateOf<Pair<String, String>?>(null) }
+    var capturedCookie by remember(pack.id, pack.version, pack.cookieCapture) { mutableStateOf<Pair<String, String>?>(null) }
     val captureResult = CampusCookieCaptureSession.result
-    LaunchedEffect(captureResult) {
+    LaunchedEffect(captureResult, pack.id, pack.version, pack.cookieCapture) {
         captureResult?.let {
-            capturedCookie = it
+            if (it.packId == pack.id && it.packVersion == pack.version && it.policy == pack.cookieCapture) {
+                capturedCookie = it.fieldKey to it.cookie
+            }
             CampusCookieCaptureSession.clearResult()
         }
     }
@@ -617,19 +619,19 @@ private fun PackRunnerPanel(
     val lang = DisplayLang.tag
     val runtime = remember { CampusPackRuntime() }
     val scope = rememberCoroutineScope()
-    var stored by remember(pack.id) { mutableStateOf(CampusPackStore.get(pack.id)) }
-    val draft = remember(pack.id) {
+    var stored by remember(pack.id, pack.version, pack.cookieCapture) { mutableStateOf(CampusPackStore.get(pack)) }
+    val draft = remember(pack.id, pack.version, pack.cookieCapture) {
         mutableStateMapOf<String, String>().apply {
             pack.fields.forEach { field ->
                 put(field.key, stored[field.key] ?: field.defaultValue)
             }
         }
     }
-    var testState by remember(pack.id) { mutableStateOf<PackTestState>(PackTestState.Idle) }
+    var testState by remember(pack.id, pack.version, pack.cookieCapture) { mutableStateOf<PackTestState>(PackTestState.Idle) }
 
     fun save(): Map<String, String> {
         val resolved = CampusPackStore.resolve(pack, stored, draft.toMap())
-        CampusPackStore.save(pack.id, resolved)
+        CampusPackStore.save(pack, resolved)
         stored = resolved
         draft.putAll(resolved)
         return resolved
@@ -715,16 +717,21 @@ private fun PackRunnerPanel(
                                         text = CampusStr.packCookieFetch(),
                                         enabled = !busy,
                                         onClick = {
-                                            val url = entryUrl()
+                                            val policy = pack.cookieCapture
+                                            val url = policy?.entryUrl ?: entryUrl()
                                             if (url.isBlank()) {
                                                 showToast(CampusStr.packCookieNoUrl())
                                             } else {
                                                 onRequestCookieCapture(
                                                     CampusCookieCaptureRequest(
+                                                        packId = pack.id,
+                                                        packVersion = pack.version,
+                                                        policy = policy,
                                                         fieldKey = field.key,
                                                         fieldLabel = field.label.resolve(lang).ifBlank { CampusStr.packCookieCaptureTitle() },
                                                         entryUrl = url,
-                                                        cookieUrl = url,
+                                                        cookieUrl = policy?.targetUrl ?: url,
+                                                        separateEntry = policy != null,
                                                     )
                                                 )
                                             }

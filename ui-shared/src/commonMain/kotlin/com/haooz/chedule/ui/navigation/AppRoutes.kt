@@ -453,6 +453,7 @@ fun AiEduImportHistoryRoute(router: AppRouter) {
 fun CampusCookieCaptureRoute(
     router: AppRouter,
     webHostFactory: WebHostFactory? = null,
+    strictHostFactory: WebHostFactory? = null,
 ) {
     val request = CampusCookieCaptureSession.request
     if (request == null) {
@@ -464,9 +465,10 @@ fun CampusCookieCaptureRoute(
     }
     CampusCookieCaptureScreen(
         request = request,
+        strictHostFactory = strictHostFactory,
         webHostFactoryOverride = webHostFactory,
         onCaptured = { cookie ->
-            CampusCookieCaptureSession.result = request.fieldKey to cookie
+            CampusCookieCaptureSession.result = com.haooz.chedule.ui.activities.campus.CampusCookieCaptureResult(request, cookie)
             router.popBack()
         },
         onClose = { router.popBack() },

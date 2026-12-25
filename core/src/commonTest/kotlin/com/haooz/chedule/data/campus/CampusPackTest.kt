@@ -161,6 +161,102 @@ class CampusPackTest {
         }
     }
 
+    private fun scopedPack() = packJson.replace("\"protocol_version\":2", """
+        "protocol_version":3,"cookie_capture":{
+          "entry_url":"https://gate.example/hall","target_url":"https://jw.example/jsxsd/"
+        }""".trimIndent())
+
+    @Test
+    fun separateCaptureIsExplicitAndRequiresNewProtocol() {
+        assertNull(CampusPackParser.parsePack(packJson).cookieCapture)
+        val p = assertNotNull(CampusPackParser.parsePack(scopedPack()).cookieCapture)
+        assertTrue(p.matchesTarget("https://JW.example:443/jsxsd/"))
+        for (bad in listOf("http://jw.example", "https://evil.example", "https://jw.example.evil.example",
+            "https://jw.example@evil.example", "https://jw.example:8443", "about:blank")) {
+            assertTrue(!p.matchesTarget(bad), bad)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(scopedPack().replace("\"protocol_version\":3", "\"protocol_version\":2"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(scopedPack().replace("https://gate.example", "http://gate.example"))
+        }
+    }
+
+    @Test
+    fun scopedCredentialsCannotCrossAddressChangesOrPackDowngrades() = runTest {
+        AppStorage.init { InMemoryKeyValueStore() }
+        val legacy = CampusPackParser.parsePack(packJson)
+        val pack = CampusPackParser.parsePack(scopedPack())
+        val changedTarget = CampusPackParser.parsePack(scopedPack().replace("/jsxsd/", "/other/"))
+        val changedEntry = CampusPackParser.parsePack(scopedPack().replace("/hall", "/newhall"))
+        val draft = mapOf("baseUrl" to "https://jw.example", "userId" to "test", "key" to "fake-cookie")
+        val legacyValues = CampusPackStore.resolve(legacy, emptyMap(), draft)
+        CampusPackStore.save(legacy, legacyValues)
+        assertEquals(legacyValues, CampusPackStore.get(legacy))
+        assertTrue(CampusPackStore.get(pack).isEmpty())
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackStore.resolve(pack, legacyValues, draft - "key")
+        }
+        val values = CampusPackStore.resolve(pack, emptyMap(), draft)
+        CampusPackStore.save(pack, values)
+        assertEquals(values, CampusPackStore.get(pack))
+        assertEquals(values, CampusPackStore.get(pack.copy(version = "2.0.1")))
+        assertTrue(CampusPackStore.get(legacy).isEmpty())
+        assertTrue(CampusPackStore.get(changedTarget).isEmpty())
+        assertTrue(CampusPackStore.get(changedEntry).isEmpty())
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackStore.resolve(changedTarget, values, draft - "key")
+        }
+
+        val unexpected = FakeHttp { _, _, _ -> error("Unbound credential reached network") }
+        val sent = mutableListOf<String>()
+        val transport = object : HttpService by unexpected {
+            override val supportsStrictNoRedirect get() = true
+            override suspend fun requestEx(method: String, url: String, body: String?,
+                contentType: String?, headers: Map<String, String>, followRedirects: Boolean): HttpResult {
+                assertTrue(!followRedirects)
+                sent += url
+                return HttpResult(200, """{"total":12}""".encodeToByteArray())
+            }
+        }
+        val runtime = CampusPackRuntime(transport)
+        assertFailsWith<IllegalStateException> { runtime.testLogin(legacy, values) }
+        assertFailsWith<IllegalStateException> { runtime.testLogin(pack, legacyValues) }
+        assertFailsWith<IllegalStateException> { runtime.testLogin(changedTarget, values) }
+        assertFailsWith<IllegalStateException> { runtime.testLogin(changedEntry, values) }
+        assertTrue(sent.isEmpty() && unexpected.requests.isEmpty())
+        runtime.testLogin(pack, CampusPackStore.get(pack))
+        assertEquals(1, sent.size)
+        CampusPackStore.clear(pack.id)
+        assertTrue(CampusPackStore.get(pack).isEmpty())
+    }
+
+    @Test
+    fun separateCaptureRuntimeRejectsRedirectsBeforeFollowingAndRejectsForeignInitialOrigin() = runTest {
+        val pack = CampusPackParser.parsePack(scopedPack())
+        val noRequests = FakeHttp { _, _, _ -> error("Legacy or cross-origin transport used") }
+        val calls = mutableListOf<String>()
+        val http = object : HttpService by noRequests {
+            override val supportsStrictNoRedirect get() = true
+            override suspend fun requestEx(method: String, url: String, body: String?,
+                contentType: String?, headers: Map<String, String>, followRedirects: Boolean): HttpResult {
+                assertTrue(!followRedirects)
+                calls += url
+                return HttpResult(302, byteArrayOf(), location = "https://gate.example/login")
+            }
+        }
+        suspend fun probe(base: String, transport: HttpService) {
+            CampusPackRuntime(transport).testLogin(pack, CampusPackStore.resolve(pack, emptyMap(), mapOf("baseUrl" to base, "key" to "test", "userId" to "test")))
+        }
+        assertFailsWith<IllegalStateException> { probe("https://gate.example", http) }
+        assertFailsWith<IllegalStateException> { probe("https://jw.example", noRequests) }
+        assertTrue(calls.isEmpty() && noRequests.requests.isEmpty())
+        assertFailsWith<IllegalStateException> { probe("https://jw.example", http) }
+        assertEquals(1, calls.size)
+        assertTrue(noRequests.requests.isEmpty())
+    }
+
     @Test
     fun repositoryDownloadsToLocalCacheThenAppReadsIt() = runTest {
         AppFiles.init(InMemoryAppFile.root())
@@ -193,15 +289,15 @@ class CampusPackTest {
         val pack = local.installedPack("demo")!!
         val saved = CampusPackStore.resolve(pack, emptyMap(), mapOf("baseUrl" to "https://jw.example/", "userId" to "2024001", "key" to "k"))
         assertEquals("https://jw.example/", saved["baseUrl"])
-        CampusPackStore.save("demo", saved)
+        CampusPackStore.save(pack, saved)
         // 密钥留空沿用已保存值，其余字段更新
-        val updated = CampusPackStore.resolve(pack, CampusPackStore.get("demo"), mapOf("baseUrl" to "https://jw.example", "userId" to "2024002", "key" to ""))
+        val updated = CampusPackStore.resolve(pack, CampusPackStore.get(pack), mapOf("baseUrl" to "https://jw.example", "userId" to "2024002", "key" to ""))
         assertEquals("k", updated["key"])
         assertEquals("2024002", updated["userId"])
 
         local.uninstall("demo")
         assertNull(local.installedPack("demo"))
-        assertTrue(CampusPackStore.get("demo").isEmpty())
+        assertTrue(CampusPackStore.get(pack).isEmpty())
     }
 
     @Test

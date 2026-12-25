@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.chedule.data.campus.CampusCookieCapturePolicy
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.activities.eduimport.WebViewScreen
@@ -44,16 +45,27 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 
 /** 打开内嵌网页让用户登录教务系统，点击「导入」后自动回填 Cookie。 */
 internal data class CampusCookieCaptureRequest(
+    val packId: String,
+    val packVersion: String,
+    val policy: CampusCookieCapturePolicy?,
     val fieldKey: String,
     val fieldLabel: String,
     val entryUrl: String,
     val cookieUrl: String,
+    val separateEntry: Boolean = false,
 )
+
+internal class CampusCookieCaptureResult(request: CampusCookieCaptureRequest, val cookie: String) {
+    val packId = request.packId
+    val packVersion = request.packVersion
+    val policy = request.policy
+    val fieldKey = request.fieldKey
+}
 
 /** 路由没有参数通道：请求与捕获结果经这个会话对象带入带出。 */
 internal object CampusCookieCaptureSession {
     var request: CampusCookieCaptureRequest? by mutableStateOf(null)
-    var result: Pair<String, String>? by mutableStateOf(null)
+    var result: CampusCookieCaptureResult? by mutableStateOf(null)
 
     fun clearRequest() {
         request = null
@@ -114,9 +126,10 @@ internal fun CampusCookieCaptureScreen(
     onCaptured: (String) -> Unit,
     onClose: () -> Unit,
     webHostFactoryOverride: WebHostFactory? = null,
+    strictHostFactory: WebHostFactory? = null,
 ) {
     val colors = NexioTheme.colorScheme
-    val webHostFactory = webHostFactoryOverride ?: LocalWebHostFactory.current
+    val webHostFactory = if (request.separateEntry) strictHostFactory else webHostFactoryOverride ?: LocalWebHostFactory.current
     val hapticFeedback = LocalHapticFeedback.current
     val webViewScrollBehavior = rememberSharedScrollBehavior()
     val webContentBackdrop = rememberLayerBackdrop()
@@ -168,7 +181,7 @@ internal fun CampusCookieCaptureScreen(
             onHostReady = { host = it },
             webHostFactory = webHostFactory,
             dockTitle = request.fieldLabel,
-            dockSubtitle = status ?: CampusStr.packCookieHint(),
+            dockSubtitle = status ?: if (request.separateEntry) CampusStr.packCookieHallHint() else CampusStr.packCookieHint(),
             primaryActionText = CampusStr.packCookieImport(),
             primaryActionEnabled = !importing,
             onPrimaryAction = {
