@@ -1660,8 +1660,8 @@ private fun SettingsMorphOverlay(
     // 形变完全落定、内容全显时通知宿主暂停绘制底层主界面；退出形变自动恢复。
     val coversMain by remember(morph) {
         derivedStateOf {
-            morph.state.value.progress >= 0.999f &&
-                morph.state.value.contentAlpha >= 0.999f
+            morph.state.value.progress >= 1f &&
+                morph.state.value.contentAlpha >= 1f
         }
     }
     LaunchedEffect(coversMain) { onCoveredChange(coversMain) }

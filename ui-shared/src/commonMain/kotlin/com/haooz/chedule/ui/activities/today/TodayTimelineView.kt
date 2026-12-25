@@ -242,7 +242,7 @@ internal fun TodayTimelineViewport(
     agenda: List<AgendaItem> = emptyList(),
     onAgendaExpand: (AgendaItem, Rect) -> Unit = { _, _ -> },
     onPendingAdd: (startMinute: Int, durationMinutes: Int) -> Unit = { _, _ -> },
-    expandedSourceId: String? = null,
+    expandedSourceIds: Set<String> = emptySet(),
     /** 右侧页面间距：左侧刻度贴边不动，只给卡片区右边留出边距 */
     endPadding: Dp = 0.dp,
     /**
@@ -262,7 +262,7 @@ internal fun TodayTimelineViewport(
             agenda = agenda,
             onAgendaExpand = onAgendaExpand,
             onPendingAdd = onPendingAdd,
-            expandedSourceId = expandedSourceId,
+            expandedSourceIds = expandedSourceIds,
             modifier = Modifier.padding(end = endPadding),
         )
         if (bottomPadding > 0.dp) {
@@ -309,7 +309,7 @@ internal fun TodayTimelineSection(
     /** 加号卡片被点：起始分钟 + 时长（打开添加弹窗，滑块默认停在「课程」）。 */
     onPendingAdd: (startMinute: Int, durationMinutes: Int) -> Unit = { _, _ -> },
     /** 宿主形变期间要隐藏的源卡 id；仍参与布局与锚点测量，只是不绘制 */
-    expandedSourceId: String? = null,
+    expandedSourceIds: Set<String> = emptySet(),
     @Suppress("ModifierParameter") modifier: Modifier = Modifier,
 ) {
     // 加号卡片只在本页有效；翻日/换数据不保留（那已经是另一天了）
@@ -385,7 +385,7 @@ internal fun TodayTimelineSection(
                 style = style,
                 onCourseClick = onCourseClick,
                 onAgendaExpand = onAgendaExpand,
-                expandedSourceId = expandedSourceId,
+                expandedSourceIds = expandedSourceIds,
             )
             }
             // 加号卡：首次出现轻微放大淡入，换时段时同一张卡沿落点遮罩曲线滑过去；
@@ -507,7 +507,7 @@ private fun TodayTimelineCardLayer(
     style: TodayTimelineStyle,
     onCourseClick: (Course, Rect) -> Unit,
     onAgendaExpand: (AgendaItem, Rect) -> Unit,
-    expandedSourceId: String?,
+    expandedSourceIds: Set<String>,
 ) {
     if (courseSlots.isEmpty() && agendaSlots.isEmpty()) return
     val entries = remember(courseSlots, agendaSlots) {
@@ -550,7 +550,7 @@ private fun TodayTimelineCardLayer(
                     style = style,
                     onClick = { anchor -> onCourseClick(course.course, anchor) },
                     modifier = cardModifier
-                        .alpha(if (course.course.id == expandedSourceId) 0f else 1f),
+                        .alpha(if (course.course.id in expandedSourceIds) 0f else 1f),
                 )
             } else if (agenda != null) {
                 AgendaTimelineCard(
@@ -575,7 +575,7 @@ private fun TodayTimelineCardLayer(
                     captureSource = CourseCardSource.Today,
                     onClick = { anchor -> onAgendaExpand(agenda.item, anchor) },
                     modifier = cardModifier
-                        .alpha(if (agenda.item.id == expandedSourceId) 0f else 1f),
+                        .alpha(if (agenda.item.id in expandedSourceIds) 0f else 1f),
                 )
             }
         }

@@ -1062,7 +1062,10 @@ fun TodayScreen(
                     todayCourseCardScope(physicalPage, pageDate.toEpochDays().toInt())
                 }
                 val pageHiddenKeys = if (onCourseExpand == null) ownExpandedKeys else hiddenSourceKeys
-                val expandedSourceId = pageHiddenKeys.firstOrNull { it.scope == pageScope }?.id
+                // 并行时同一页可能同时藏多张源卡（上一张退出中、下一张已展开），不能只取第一张
+                val expandedSourceIds = remember(pageHiddenKeys, pageScope) {
+                    pageHiddenKeys.filter { it.scope == pageScope }.mapTo(mutableSetOf()) { it.id }
+                }
                 val isPageToday = pageDate == currentLocalDate
                 val pageAgenda = remember(agendaIndex, pageDate) { agendaIndex.on(pageDate) }
                 val agendaById = remember(pageAgenda) { pageAgenda.associateBy { it.id } }
@@ -1341,7 +1344,7 @@ fun TodayScreen(
                                                 startMinute, durationMinutes,
                                             )
                                         },
-                                        expandedSourceId = expandedSourceId,
+                                        expandedSourceIds = expandedSourceIds,
                                         endPadding = tabletHorizontalPadding,
                                         bottomPadding = nativeChromeInset?.plus(80.dp) ?: 175.dp,
                                     )
@@ -1376,7 +1379,7 @@ fun TodayScreen(
                                     p, showClassroom, showTeacher,
                                     conflicts = todayConflicts,
                                     onCourseExpand = openListCard,
-                                    expandedSourceId = expandedSourceId,
+                                    expandedSourceIds = expandedSourceIds,
                                     isHolidayDate = pageResolution.isHolidayDate,
                                     pageAgenda = pageAgenda,
                                     agendaById = agendaById)
@@ -1474,7 +1477,7 @@ fun TodayScreen(
                                                 startMinute, durationMinutes,
                                             )
                                         },
-                                        expandedSourceId = expandedSourceId,
+                                        expandedSourceIds = expandedSourceIds,
                                         endPadding = tabletHorizontalPadding,
                                         // 与课表页 endSpacer 同一套：滚到底还留出一屏底部的让位
                                         bottomPadding = nativeChromeInset?.plus(80.dp) ?: 175.dp,
@@ -1580,7 +1583,7 @@ fun TodayScreen(
                                 showClassroom, showTeacher,
                                 conflicts = todayConflicts,
                                 onCourseExpand = openListCard,
-                                expandedSourceId = expandedSourceId,
+                                expandedSourceIds = expandedSourceIds,
                                 isHolidayDate = pageResolution.isHolidayDate,
                                 horizontalPadding = tabletHorizontalPadding,
                                 pageAgenda = pageAgenda,
@@ -2096,7 +2099,7 @@ private fun TodayCourseRows(
     showClassroom: Boolean,
     showTeacher: Boolean,
     onCourseExpand: (Course, Rect, Int) -> Unit,
-    expandedSourceId: String?,
+    expandedSourceIds: Set<String>,
     agendaById: Map<String, AgendaItem> = emptyMap(),
 ) {
     val rows = remember(courses, conflicts) { buildTodayCourseRows(courses, conflicts) }
@@ -2154,7 +2157,7 @@ private fun TodayCourseRows(
                                         showClassroom,
                                         showTeacher,
                                         onCourseExpand,
-                                        expandedSourceId,
+                                        expandedSourceIds,
                                         agendaById,
                                     )
                                 }
@@ -2171,7 +2174,7 @@ private fun TodayCourseRows(
                         showClassroom,
                         showTeacher,
                         onCourseExpand,
-                        expandedSourceId,
+                        expandedSourceIds,
                         agendaById,
                     )
                 }
@@ -2196,7 +2199,7 @@ private fun LazyListScope.addCourseSections(
     /** 全天冲突分组结果（[buildTodayConflictInfo]），三个分区共用。 */
     conflicts: Map<String, TodayConflictInfo> = emptyMap(),
     onCourseExpand: (Course, Rect, Int) -> Unit = { _, _, _ -> },
-    expandedSourceId: String? = null,
+    expandedSourceIds: Set<String> = emptySet(),
     isHolidayDate: Boolean = false,
     /** 列表本身无水平 contentPadding 时，由各课程区段自己补页面内边距 */
     horizontalPadding: Dp = 0.dp,
@@ -2214,7 +2217,7 @@ private fun LazyListScope.addCourseSections(
                 )
                 TodayCourseRows(
                     morningCourses, conflicts, sectionTimes, pageDate, pageWeek,
-                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceIds,
                     agendaById,
                 )
             } }
@@ -2229,7 +2232,7 @@ private fun LazyListScope.addCourseSections(
                 )
                 TodayCourseRows(
                     afternoonCourses, conflicts, sectionTimes, pageDate, pageWeek,
-                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceIds,
                     agendaById,
                 )
             } }
@@ -2244,7 +2247,7 @@ private fun LazyListScope.addCourseSections(
                 )
                 TodayCourseRows(
                     eveningCourses, conflicts, sectionTimes, pageDate, pageWeek,
-                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceId,
+                    surfaceOpacity, showClassroom, showTeacher, onCourseExpand, expandedSourceIds,
                     agendaById,
                 )
             } }
@@ -2301,7 +2304,7 @@ private fun CourseItemWithClick(
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
     onCourseExpand: (Course, Rect, Int) -> Unit = { _, _, _ -> },
-    expandedSourceId: String? = null,
+    expandedSourceIds: Set<String> = emptySet(),
     /** 用原始日程区分普通日程的色条与考试票签。 */
     agendaById: Map<String, AgendaItem> = emptyMap(),
 ) {
@@ -2317,7 +2320,7 @@ private fun CourseItemWithClick(
         leftBarColor = if (isExam) null else agendaTint,
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (course.id == expandedSourceId) 0f else 1f)
+            .alpha(if (course.id in expandedSourceIds) 0f else 1f)
             .onGloballyPositioned { coords ->
                 val origin = coords.localToRoot(Offset.Zero)
                 anchor[0] = Rect(origin.x, origin.y, origin.x + coords.size.width, origin.y + coords.size.height)
