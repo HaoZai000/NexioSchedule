@@ -995,8 +995,22 @@ internal fun customTimeVerticalSpanDp(
     if (anchors.isEmpty()) return null
 
     fun timeToY(minutes: Int): Float {
-        if (minutes <= anchors.first().first) return anchors.first().second.coerceIn(0f, columnBottomDp)
-        if (minutes >= anchors.last().first) return columnBottomDp
+        // 与 SpecialGrid.timeToY 同口径：首尾之外按相邻锚点的斜率延伸，而不是直接夹到列底。
+        // 尤其 minutes == 最后一个锚点（末节结束）时，底边必须落在 anchor.second：
+        // 曾在此处一律返回 columnBottomDp，导致结束时间正好等于末节结束（如 20:50）的
+        // 自定义时间课被从末节顶一直拉到列底（19:00-20:50 的 2 行卡撑成 4 行）。
+        if (minutes <= anchors.first().first) {
+            val a0 = anchors[0]
+            val a1 = anchors.getOrElse(1) { a0 }
+            val rate = if (a1.first > a0.first) (a1.second - a0.second) / (a1.first - a0.first) else 0f
+            return (a0.second + (minutes - a0.first) * rate).coerceIn(0f, columnBottomDp)
+        }
+        if (minutes >= anchors.last().first) {
+            val a1 = anchors.last()
+            val a0 = anchors.getOrElse(anchors.lastIndex - 1) { a1 }
+            val rate = if (a1.first > a0.first) (a1.second - a0.second) / (a1.first - a0.first) else 0f
+            return (a1.second + (minutes - a1.first) * rate).coerceIn(0f, columnBottomDp)
+        }
         for (i in 1..anchors.lastIndex) {
             if (minutes <= anchors[i].first) {
                 val a0 = anchors[i - 1]
