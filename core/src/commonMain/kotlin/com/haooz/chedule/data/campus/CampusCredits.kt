@@ -51,7 +51,12 @@ object CampusCredits {
      * 语义键约定（功能包 columns[].key）：
      * - 要求记录：`required` 要求学分、`group` 要求分组（可省略）、`match` 指定与成绩哪一列匹配
      *   （`type` / `category` / `title`，可省略；省略时含「公选」按 `category`，其余按 `type`）。
+     *   `done` 为培养方案或分组级汇总已修学分（可省略）。
      * - 成绩记录：`credits` 学分、`score` 成绩、`type` 课程类别、`category` 课程归属。
+     *
+     * `done` 与成绩匹配的关系：成绩表能按 `match` 匹配出有效学分时以成绩汇总为准；
+     * 该记录是总学分/培养方案级别汇总（未声明 `match`）或成绩表匹配不到有效结果时，
+     * 采用接口返回的 `done`，避免 grades 非空却把它覆盖成 0。
      */
     fun requirements(requirementRecords: List<CampusRecord>, gradeRecords: List<CampusRecord>): List<RequirementProgress> {
         return requirementRecords.mapNotNull { record ->
@@ -61,15 +66,31 @@ object CampusCredits {
             val explicitMatch = record.fields["match"].orEmpty().trim()
             val matchField = explicitMatch.ifEmpty { if (group.contains("公选")) "category" else "type" }
             val title = record.title.trim()
-            val earned = gradeRecords.sumOf { grade ->
+            var matchedGradeCredits = 0.0
+            var matchedAny = false
+            for (grade in gradeRecords) {
                 val matched = when (matchField) {
                     "title" -> grade.title.trim() == title
                     else -> grade.fields[matchField]?.trim() == title
                 }
-                if (matched && !isFailed(scoreOf(grade))) creditsOf(grade) ?: 0.0 else 0.0
+                if (!matched || isFailed(scoreOf(grade))) continue
+                val gradeCredits = creditsOf(grade) ?: continue
+                matchedAny = true
+                matchedGradeCredits += gradeCredits
+            }
+            val explicitDone = parseDone(record)
+            val earned = when {
+                explicitDone == null -> matchedGradeCredits
+                explicitMatch.isEmpty() || !matchedAny -> explicitDone
+                else -> matchedGradeCredits
             }
             RequirementProgress(title, group, required, earned)
         }
+    }
+
+    private fun parseDone(record: CampusRecord): Double? {
+        val raw = record.value("done", listOf("已修学分", "实修学分", "Done"))
+        return raw.replace(",", "").trim().toDoubleOrNull()?.takeIf { it >= 0.0 }
     }
 
     /**
