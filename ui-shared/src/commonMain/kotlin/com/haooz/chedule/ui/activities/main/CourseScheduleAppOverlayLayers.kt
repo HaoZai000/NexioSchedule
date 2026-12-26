@@ -1,8 +1,6 @@
 package com.haooz.chedule.ui.activities.main
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -19,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +29,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -1507,7 +1507,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 SettingsMorphOverlay(
                     source = settingsButtonRect ?: Rect.Zero,
                     cardSnapshot = settingsCardSnapshot,
-                    started = settingsMorphStarted,
+                    started = { settingsMorphStarted },
                     onExitStart = {
                         settingsMorphExiting = true
                         settingsMorphCoversMain = false
@@ -1516,7 +1516,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     onCoveredChange = { settingsMorphCoversMain = it },
                     settingsPane = settingsPane,
                     showUpdateSettings = showUpdateSettings,
-                    // 背景模糊/缩放由 morph 统一驱动，这里只把当前值转进这两个还被主界面共用的 Animatable
+                    // 背景模糊/缩放由 morph 统一驱动，这里只把当前值写进主界面共用的普通状态
                     backgroundScale = settingsBackgroundScale,
                     backgroundBlur = settingsPageBlurRadius,
                     backgroundDim = settingsBackgroundDimAlpha,
@@ -1548,9 +1548,9 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             if (plainExit) settingsButtonRect = null
                             settingsCardSnapshot = null
                             // 背景进度确保归位（正常收起由 morph 动画带回，这里兜底普通退出）
-                            settingsBackgroundScale.snapTo(1f)
-                            settingsPageBlurRadius.snapTo(0f)
-                            settingsBackgroundDimAlpha.snapTo(0f)
+                            settingsBackgroundScale.floatValue = 1f
+                            settingsPageBlurRadius.floatValue = 0f
+                            settingsBackgroundDimAlpha.floatValue = 0f
                             settingsExitAlphaProgress.snapTo(0f)
                             settingsExitScaleProgress.snapTo(0f)
                         }
@@ -1613,8 +1613,8 @@ private fun OverlayCourseCard(
 private fun SettingsMorphOverlay(
     source: Rect,
     cardSnapshot: TransitionLayerSnapshot?,
-    /** 先停在起点卡态，宿主挂载完浮层后再放行。 */
-    started: Boolean,
+    /** 先停在起点卡态，宿主挂载完浮层后再放行（lambda 传递，避免宿主组合期订阅放行状态）。 */
+    started: () -> Boolean,
     /** 形变开始收起：宿主据此放开浮层对下层页面的触摸阻挡。 */
     onExitStart: () -> Unit,
     /** 收起途中被源卡点击反向续开：撤回退出态，重新挡住下层触摸。 */
@@ -1623,9 +1623,9 @@ private fun SettingsMorphOverlay(
     onCoveredChange: (Boolean) -> Unit,
     settingsPane: (@Composable (SettingsPaneArgs) -> Unit)?,
     showUpdateSettings: Boolean,
-    backgroundScale: Animatable<Float, AnimationVector1D>,
-    backgroundBlur: Animatable<Float, AnimationVector1D>,
-    backgroundDim: Animatable<Float, AnimationVector1D>,
+    backgroundScale: MutableFloatState,
+    backgroundBlur: MutableFloatState,
+    backgroundDim: MutableFloatState,
     onClosed: () -> Unit,
 ) {
     val router = LocalAppRouter.current
@@ -1637,6 +1637,8 @@ private fun SettingsMorphOverlay(
     // 设置页上又压了二级/三级路由时，返回必须交给 AppNavHost 逐层出栈；
     // 这里切到 embedded 关掉 morph 自己的返回处理器与跟手，否则会被它抢走穿透到设置页。
     val overlaidByRoute = router.hasOverlay
+    // 放行状态只在本浮层组合期读取，状态翻转不让宿主大函数跟着重组。
+    val startedNow = started()
     val morph = rememberMorphTransition(
         cardLeft = source.left,
         cardTop = source.top,
@@ -1650,7 +1652,7 @@ private fun SettingsMorphOverlay(
         onBack = onClosed,
         onReopen = onReopen,
         embedded = overlaidByRoute,
-        autoStart = started,
+        autoStart = startedNow,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         hold = true,
         sourceIds = setOf(SETTINGS_BUTTON_SOURCE_ID),
@@ -1658,25 +1660,30 @@ private fun SettingsMorphOverlay(
     )
 
     // 形变完全落定、内容全显时通知宿主暂停绘制底层主界面；退出形变自动恢复。
-    val coversMain by remember(morph) {
+    // 只在协程里观察落定状态，组合期不订阅，避免落定那一帧重建浮层组合。
+    val coversMain = remember(morph) {
         derivedStateOf {
             morph.state.value.progress >= 1f &&
                 morph.state.value.contentAlpha >= 1f
         }
     }
-    LaunchedEffect(coversMain) { onCoveredChange(coversMain) }
+    val currentOnCoveredChange by rememberUpdatedState(onCoveredChange)
+    LaunchedEffect(Unit) {
+        snapshotFlow { coversMain.value }.collect { currentOnCoveredChange(it) }
+    }
     DisposableEffect(morph) {
         onDispose { onCoveredChange(false) }
     }
 
-    // morph 是背景模糊/缩放的唯一驱动，宿主那两个 Animatable 只做转接（主界面模糊也读它们）。
+    // morph 是背景模糊/缩放的唯一驱动，宿主这几个状态只做转接（主界面模糊也读它们）；
+    // 直接写普通状态，避免每帧 Animatable.snapTo 的协程切换与互斥开销。
     LaunchedEffect(morph) {
         snapshotFlow {
             Triple(morph.backgroundScale.value, morph.backgroundBlur.value, morph.state.value.bgAlpha)
         }.collect { [scale, blur, bgAlpha] ->
-            backgroundScale.snapTo(scale)
-            backgroundBlur.snapTo(blur * 12f)
-            backgroundDim.snapTo(if (isDark) bgAlpha else bgAlpha.morphDimAlpha(false))
+            backgroundScale.floatValue = scale
+            backgroundBlur.floatValue = blur * 12f
+            backgroundDim.floatValue = if (isDark) bgAlpha else bgAlpha.morphDimAlpha(false)
         }
     }
 
@@ -1687,6 +1694,10 @@ private fun SettingsMorphOverlay(
     val shadowResolution = if (shadowEffectSupported) 0.5f else 1f
     val shadowBlurPx = with(shadowDensity) { 24.dp.toPx() * shadowResolution }
     val shadowSpreadPx = with(shadowDensity) { 2.dp.toPx() * shadowResolution }
+    // 投影只看内容淡入淡出：用 derivedState 盯 shadowAlpha，阴影消失后不再逐帧触发图层与绘制。
+    val shadowAlphaState = remember(morph) {
+        derivedStateOf { 1f - morph.state.value.contentAlpha }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 设置圆钮投影跟随该浮层移动，原位置按钮及阴影在形变期间整体隐藏
@@ -1697,8 +1708,7 @@ private fun SettingsMorphOverlay(
                     scaleX = 1f / shadowResolution
                     scaleY = 1f / shadowResolution
                     transformOrigin = TransformOrigin(0f, 0f)
-                    val s = morph.state.value
-                    val shadowAlpha = 1f - s.contentAlpha
+                    val shadowAlpha = shadowAlphaState.value
                     renderEffect = if (shadowAlpha > 0.001f && shadowEffectSupported) {
                         BlurEffect(null, shadowBlurPx, shadowBlurPx, TileMode.Clamp)
                     } else {
@@ -1706,10 +1716,10 @@ private fun SettingsMorphOverlay(
                     }
                 },
         ) {
-            val s = morph.state.value
             // 圆钮投影只留在起步 / 收尾：设置页内容淡入时阴影同步淡出，展开后不再整屏空模糊。
-            val shadowAlpha = 1f - s.contentAlpha
+            val shadowAlpha = shadowAlphaState.value
             if (shadowAlpha <= 0.001f) return@Canvas
+            val s = morph.state.value
             // 轮廓必须在整屏坐标系里按原尺寸生成：圆角半径是绝对 px，直接拿半尺寸算会放大圆角。
             val fullWidth = size.width / shadowResolution
             val fullHeight = size.height / shadowResolution
