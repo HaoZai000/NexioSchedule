@@ -4,8 +4,6 @@
  */
 package com.haooz.chedule.ui.activities.oobe
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -14,12 +12,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,9 +117,10 @@ private fun OnboardingFlowContent(
     val finishBlurPx = remember(density) { with(density) { OOBE_FINISH_BLUR_DP.dp.toPx() } }
     val blurSupported = remember { isRenderEffectSupported() }
 
-    val bgScale = remember { Animatable(1f) }
-    val bgBlur = remember { Animatable(0f) }
-    val bgDim = remember { Animatable(0f) }
+    // morph 是形变背景的唯一驱动；直接写普通状态，避免每帧 Animatable.snapTo 的协程切换与互斥开销。
+    val bgScale = remember { mutableFloatStateOf(1f) }
+    val bgBlur = remember { mutableFloatStateOf(0f) }
+    val bgDim = remember { mutableFloatStateOf(0f) }
     val bgBlurTarget = remember(density) { with(density) { OOBE_BG_BLUR_DP.dp.toPx() } }
     val scope = rememberCoroutineScope()
 
@@ -207,9 +208,9 @@ private fun OnboardingFlowContent(
                                 morphStarted = false
                                 // 先切页：形变层以起点卡态上屏，底下的欢迎页保持实时绘制
                                 page = OobePage.Setup
-                                bgScale.snapTo(1f)
-                                bgBlur.snapTo(0f)
-                                bgDim.snapTo(0f)
+                                bgScale.floatValue = 1f
+                                bgBlur.floatValue = 0f
+                                bgDim.floatValue = 0f
                                 // 形变层挂载后再放行动画
                                 withFrameNanos { }
                                 morphStarted = true
@@ -243,9 +244,9 @@ private fun OnboardingFlowContent(
                             enteringSetup = false
                             scope.launch {
                                 // 收尾动画可能还差一两帧，直接归位，避免下次进入从 0.9 起手
-                                bgScale.snapTo(1f)
-                                bgBlur.snapTo(0f)
-                                bgDim.snapTo(0f)
+                                bgScale.floatValue = 1f
+                                bgBlur.floatValue = 0f
+                                bgDim.floatValue = 0f
                             }
                         },
                     ) { close, settled, lottieReady ->
@@ -292,9 +293,9 @@ private fun OobeSetupMorphLayer(
     onExitStart: () -> Unit,
     onClosed: () -> Unit,
     /** 背景缩放/模糊由 morph 统一驱动，这里只做转接。 */
-    backgroundScale: Animatable<Float, AnimationVector1D>,
-    backgroundBlur: Animatable<Float, AnimationVector1D>,
-    backgroundDim: Animatable<Float, AnimationVector1D>,
+    backgroundScale: MutableFloatState,
+    backgroundBlur: MutableFloatState,
+    backgroundDim: MutableFloatState,
     backgroundBlurTarget: Float,
     content: @Composable (close: () -> Unit, settled: Boolean, lottieReady: Boolean) -> Unit,
 ) {
@@ -319,10 +320,10 @@ private fun OobeSetupMorphLayer(
         snapshotFlow {
             Triple(morph.backgroundScale.value, morph.backgroundBlur.value, morph.state.value.progress to morph.state.value.bgAlpha)
         }.collect { (scale, blur, state) ->
-            backgroundScale.snapTo(scale)
-            backgroundBlur.snapTo(blur * backgroundBlurTarget)
+            backgroundScale.floatValue = scale
+            backgroundBlur.floatValue = blur * backgroundBlurTarget
             // 铺满那一帧压暗归零（页面已不透明盖住全屏）
-            backgroundDim.snapTo(if (state.first < 1f) state.second.morphDimAlpha(dimDark) else 0f)
+            backgroundDim.floatValue = if (state.first < 1f) state.second.morphDimAlpha(dimDark) else 0f
         }
     }
 
