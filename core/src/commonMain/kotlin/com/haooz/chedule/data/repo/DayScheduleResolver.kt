@@ -85,54 +85,61 @@ object DayScheduleResolver {
         date: LocalDate,
         repository: CourseRepository,
         holidayEntriesByYear: Map<Int, List<HolidayEntry>>? = null,
+        scheduleId: String = repository.getCurrentScheduleId(),
+        timeConfig: com.haooz.chedule.data.model.TimeConfig? = null,
     ): DayScheduleResolution {
         val calendarDay = date.dayOfWeek.isoDayNumber
         val entriesByYear = holidayEntriesByYear ?: HolidayManager.loadAllByYear()
         val holidayEntries = HolidayManager.entriesForDate(entriesByYear, date)
         val targetEntry = holidayEntries.firstOrNull { it.type == HolidayManager.TYPE_WORKSWAP }
-        val datePosition = repository.teachingWeekPositionForDate(date)
-        // 跟随绝对日期 → 按当前课表换算成 (周次, 星期)；换课表自动跟随那一周的课
-        val follow = targetEntry?.let { repository.resolveWorkSwapFollow(it) }
-        val isWorkSwap = follow != null
-        val displayDay = follow?.weekday
-            ?: datePosition.weekday ?: calendarDay
-        // 未配置调休覆盖时，用教学周映射相对今天的偏移，并避免今日调休跟随周次污染。
+        val datePosition = repository.teachingWeekPositionForDate(date, scheduleId)
+        val follow = targetEntry?.let { repository.resolveWorkSwapFollow(it, scheduleId) }
+        val displayDay = follow?.weekday ?: datePosition.weekday ?: calendarDay
         val displayWeek = follow?.week
-            ?: alignedStoredWeekForDate(repository, date)
-        val exclusion = HolidayManager.loadEndCourseExclusion()
-        val beforeExclusion = HolidayManager.loadBeforeCourseExclusion()
+            ?: repository.getLiveTeachingWeek(date, scheduleId)
+        val config = timeConfig?.effective(date) ?: repository.getEffectiveTimeConfig(scheduleId)
+        // TimeConfig 与 PeriodTimeSource 是两套接口：后面排序、节次时刻、节数都要吃
+        // PeriodTimeSource，统一在入口转一次，别让每条分支各自记着该用哪个。
+        val source = config.asPeriodTimeSource()
         return resolveDaySchedule(
             date = date,
             entriesByYear = entriesByYear,
-            exclusion = exclusion,
-            beforeExclusion = beforeExclusion,
+            // 每个课表有自己的排除规则。传入已按 date 选好的作息时，
+            // 节次的起止时刻、课程排序和节数必须来自同一份快照。
+            exclusion = if (timeConfig != null) HolidayManager.loadEndCourseExclusion(scheduleId)
+                else HolidayManager.loadEndCourseExclusion(),
+            beforeExclusion = if (timeConfig != null) HolidayManager.loadBeforeCourseExclusion(scheduleId)
+                else HolidayManager.loadBeforeCourseExclusion(),
             displayDayOfWeek = displayDay,
             displayWeek = displayWeek,
             calendarDayOfWeek = calendarDay,
-            isWorkSwap = isWorkSwap,
+            isWorkSwap = follow != null,
             candidates = {
-                val totalWeeks = repository.getTotalWeeks()
-                val lastWeekWithCourses = repository.getLastWeekWithCourses()
-                if (!canResolveCourseCandidates(
-                        datePosition = datePosition,
-                        workSwapEntry = targetEntry,
-                        displayWeek = displayWeek,
-                        totalWeeks = totalWeeks,
-                        lastWeekWithCourses = lastWeekWithCourses,
-                    )
-                ) {
-                    emptyList()
-                } else {
-                    repository.getAllCourses()
+                if (timeConfig != null) {
+                    // 周范围已由 repository 按目标课表及 displayWeek（含调休映射）核实。
+                    repository.getCoursesForSchedule(scheduleId)
                         .filter { it.dayOfWeek == displayDay && it.isActiveInWeek(displayWeek) }
-                        .sortedBy { getCourseStartTime(it, repository).toMinutes() }
+                        .sortedBy { getCourseStartTime(it, source).toMinutes() }
+                } else {
+                    val courses = repository.getCoursesForSchedule(scheduleId)
+                    val lastWeekWithCourses = courses.maxOfOrNull {
+                        if (it.selectedWeeks.isNotEmpty()) it.selectedWeeks.max() else it.endWeek
+                    } ?: 0
+                    if (!canResolveCourseCandidates(
+                            datePosition, targetEntry, displayWeek, repository.getTotalWeeks(scheduleId),
+                            lastWeekWithCourses,
+                        )
+                    ) {
+                        emptyList()
+                    } else {
+                        courses.filter { it.dayOfWeek == displayDay && it.isActiveInWeek(displayWeek) }
+                            .sortedBy { getCourseStartTime(it, source).toMinutes() }
+                    }
                 }
             },
-            sectionTimes = repository::getCurrentSectionTimes,
-            sectionCount = {
-                repository.getMorningSections() +
-                    repository.getAfternoonSections() + repository.getEveningSections()
-            },
+            sectionTimes = { if (timeConfig != null) source.getSectionTimes()
+                else repository.getSectionTimes(scheduleId) },
+            sectionCount = { config.morningSections + config.afternoonSections + config.eveningSections },
         )
     }
 
@@ -171,8 +178,15 @@ object DayScheduleResolver {
         )
     }
 
-    private fun getCourseStartTime(course: Course, repository: CourseRepository): String? =
-        CourseTimeResolver.getStartTime(course, repository)
+    private fun getCourseStartTime(course: Course, source: com.haooz.chedule.data.model.PeriodTimeSource): String? =
+        CourseTimeResolver.getStartTime(course, source)
+
+    private fun com.haooz.chedule.data.model.TimeConfig.asPeriodTimeSource(): com.haooz.chedule.data.model.PeriodTimeSource =
+        object : com.haooz.chedule.data.model.PeriodTimeSource {
+            override fun getPeriodTimes(period: String): Map<Int, String> = this@asPeriodTimeSource.getPeriodTimes(period)
+            override fun getMorningSections(): Int = this@asPeriodTimeSource.morningSections
+            override fun getAfternoonSections(): Int = this@asPeriodTimeSource.afternoonSections
+        }
 
     /** 解析失败返回 `Int.MAX_VALUE` 而非 0 —— 否则没时间的课会被排到最前面。 */
     private fun String?.toMinutes(): Int =

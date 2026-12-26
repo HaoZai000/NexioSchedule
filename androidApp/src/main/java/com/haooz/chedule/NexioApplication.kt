@@ -169,7 +169,7 @@ class NexioApplication : Application() {
                 CrashLogHelper.trace(feature, event, detail)
             },
             recording = { feature, event, detail ->
-                CrashLogHelper.traceRecording(feature, event, detail)
+                CrashLogHelper.traceRecording(feature, event) { detail }
             },
             isRecording = { CrashLogHelper.isRecording },
         )
