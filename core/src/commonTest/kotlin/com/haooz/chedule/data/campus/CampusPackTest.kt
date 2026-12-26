@@ -9,6 +9,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.InMemoryKeyValueStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -1337,5 +1338,45 @@ class CampusPackTest {
         assertEquals(1, changed.removed)
         assertEquals(1, changed.changed)
         assertEquals(3, changed.total)
+    }
+
+    @Test
+    fun scoreValuesRoundToAtMostTwoDecimals() = runTest {
+        assertEquals("60.95", CampusCredits.formatScore("60.948"))
+        assertEquals("61", CampusCredits.formatScore("60.996"))
+        assertEquals("85.5", CampusCredits.formatScore("85.500"))
+        assertEquals("0.13", CampusCredits.formatScore("0.125"))
+        assertEquals("100", CampusCredits.formatScore("100"))
+        assertEquals("优秀", CampusCredits.formatScore(" 优秀 "))
+        assertEquals("成绩 60.95", CampusCredits.formatDetail("成绩 60.948"))
+        assertEquals("补考成绩 60.95", CampusCredits.formatDetail("补考成绩 60.948"))
+        assertEquals("学分 2.345", CampusCredits.formatDetail("学分 2.345"))
+        assertTrue(CampusCredits.isFailed("59.994"))
+        assertFalse(CampusCredits.isFailed("59.995"))
+        assertEquals("85.56", CampusCredits.formatCredit(85.555))
+    }
+
+    @Test
+    fun recordsNormalizeScoreColumnsToAtMostTwoDecimals() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"score_fmt","version":"1","fields":[],
+             "capabilities":[{"id":"grades","kind":"records","title":"成绩",
+              "request":{"url":"'https://x.edu/g'","raw":true},
+              "rows":"[{'n':'高等数学','s':'60.948','c':'2.345'}]","rowTitle":"row['n']",
+              "columns":[{"key":"score","label":"成绩","expr":"row['s']"},
+                {"label":"补考成绩","expr":"row['s']"},
+                {"key":"credits","label":"学分","expr":"row['c']"}]}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parseSpec(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, "{}".encodeToByteArray())
+        }
+        val record = CampusPackRuntime(http).loadRecords(pack, pack.recordsCapabilities().single(), emptyMap()).single()
+        assertEquals("60.95", record.fields["score"])
+        assertEquals("2.345", record.fields["credits"])
+        assertEquals(listOf("成绩 60.95", "补考成绩 60.95", "学分 2.345"), record.details)
     }
 }

@@ -1010,10 +1010,11 @@ class CampusPackRuntime(
                 if (title.isEmpty()) continue
                 val fields = LinkedHashMap<String, String>()
                 val details = spec.columns.mapNotNull { column ->
-                    val value = toText(column.expr.evalIn(pack, rowEnv)).trim()
-                    if (value.isEmpty()) return@mapNotNull null
-                    if (column.key.isNotEmpty()) fields[column.key] = value
+                    val rawValue = toText(column.expr.evalIn(pack, rowEnv)).trim()
+                    if (rawValue.isEmpty()) return@mapNotNull null
                     val label = column.label?.resolve()?.trim().orEmpty()
+                    val value = if (isScoreColumn(column.key, label)) CampusCredits.formatScore(rawValue) else rawValue
+                    if (column.key.isNotEmpty()) fields[column.key] = value
                     if (label.isEmpty()) value else "$label $value"
                 }
                 out += CampusRecord(title, details, fields)
@@ -1024,6 +1025,14 @@ class CampusPackRuntime(
             }
             out
         }
+    }
+
+    /** 成绩语义列（key=score 或「成绩」类列）统一由应用侧收敛到最多两位小数，包不必各写四舍五入。 */
+    private fun isScoreColumn(key: String, label: String): Boolean {
+        if (key == "score") return true
+        val lower = label.lowercase()
+        return label.contains("成绩") || label.contains("成績") || lower == "score" || lower == "grade" ||
+            lower.startsWith("score ") || lower.startsWith("grade ")
     }
 
     private fun evalRecordRows(spec: CampusRecordsSpec, pack: CampusPack, bodyEnv: Map<String, Any?>): List<Any?> {

@@ -1,6 +1,5 @@
 package com.haooz.chedule.data.campus
 
-import kotlin.math.abs
 
 /**
  * 成绩记录（grades 能力）的学分/成绩提取与汇总。
@@ -114,7 +113,7 @@ object CampusCredits {
         record.value("score", listOf("成绩", "Score", "Grade"))
 
     fun isFailed(score: String): Boolean {
-        val text = score.trim()
+        val text = formatScore(score)
         if (text.isEmpty()) return false
         val numeric = text.toDoubleOrNull()
         if (numeric != null) return numeric < 60.0
@@ -123,9 +122,78 @@ object CampusCredits {
         return false
     }
 
-    /** 对外展示统一保留最多两位小数并去掉多余的 .0。 */
-    fun formatCredit(value: Double): String {
-        val rounded = (value * 100).toLong() / 100.0
-        return if (abs(rounded - rounded.toLong()) < 1e-9) rounded.toLong().toString() else rounded.toString()
+    /**
+     * 成绩对外展示与判定统一保留最多两位小数，超出部分按四舍五入进位，并去掉多余的 .0。
+     * 用十进制字符串进位而不是 Double 乘除，避免 60.945 这类边界值因浮点误差舍错方向。
+     */
+    fun formatScore(raw: String): String {
+        val text = raw.trim()
+        if (text.isEmpty()) return text
+        var sign = ""
+        var body = text
+        if (body.startsWith("-") || body.startsWith("+")) {
+            sign = if (body.startsWith("-")) "-" else ""
+            body = body.substring(1)
+        }
+        val dot = body.indexOf('.')
+        val intRaw = if (dot >= 0) body.substring(0, dot) else body
+        val fracRaw = if (dot >= 0) body.substring(dot + 1) else ""
+        if (intRaw.isEmpty() || !intRaw.all { it.isDigit() } || !fracRaw.all { it.isDigit() } || (dot >= 0 && fracRaw.isEmpty())) {
+            return text
+        }
+        val intPart = intRaw.trimStart('0').ifEmpty { "0" }
+        if (fracRaw.length <= 2) return assembleScore(sign, intPart, fracRaw.trimEnd('0'))
+        val kept = fracRaw.take(2).toMutableList()
+        var intDigits = intPart
+        if (fracRaw[2] >= '5') {
+            var index = kept.size - 1
+            var carry = true
+            while (index >= 0 && carry) {
+                if (kept[index] == '9') {
+                    kept[index] = '0'
+                    index--
+                } else {
+                    kept[index] = kept[index] + 1
+                    carry = false
+                }
+            }
+            if (carry) intDigits = incrementDigits(intDigits)
+        }
+        return assembleScore(sign, intDigits, kept.joinToString("").trimEnd('0'))
     }
+
+    /** 记录详情里的「成绩 60.948」等文本同样按成绩规则格式化。 */
+    fun formatDetail(detail: String): String {
+        val space = detail.indexOf(' ')
+        if (space <= 0) return detail
+        val label = detail.substring(0, space)
+        val lower = label.lowercase()
+        val isScore = label.contains("成绩") || label.contains("成績") || lower == "score" || lower == "grade"
+        if (!isScore) return detail
+        return label + " " + formatScore(detail.substring(space + 1))
+    }
+
+    private fun assembleScore(sign: String, intPart: String, frac: String): String {
+        val unsigned = intPart + if (frac.isEmpty()) "" else ".$frac"
+        val negative = sign == "-" && unsigned != "0"
+        return (if (negative) "-" else "") + unsigned
+    }
+
+    private fun incrementDigits(digits: String): String {
+        val chars = digits.toCharArray()
+        var index = chars.size - 1
+        while (index >= 0) {
+            if (chars[index] == '9') {
+                chars[index] = '0'
+                index--
+            } else {
+                chars[index] = chars[index] + 1
+                return chars.concatToString()
+            }
+        }
+        return "1" + chars.concatToString()
+    }
+
+    /** 对外展示统一保留最多两位小数并去掉多余的 .0。 */
+    fun formatCredit(value: Double): String = formatScore(value.toString())
 }

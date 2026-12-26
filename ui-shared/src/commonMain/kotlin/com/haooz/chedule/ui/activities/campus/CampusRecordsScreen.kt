@@ -341,12 +341,13 @@ private fun LazyListScope.gradeSectionList(
 
 @Composable
 private fun GradeRow(record: CampusRecord) {
-    val score = CampusCredits.scoreOf(record)
+    val rawScore = CampusCredits.scoreOf(record)
+    val score = CampusCredits.formatScore(rawScore)
     RecordRow(
         record = record,
         trailing = score.takeIf { it.isNotBlank() },
         trailingFontSize = 20.sp,
-        failed = CampusCredits.isFailed(score),
+        failed = CampusCredits.isFailed(rawScore),
         metaExcludedPrefixes = listOf("成绩 ", "Score ", "Grade ", "学期 ", "Term "),
     )
 }
@@ -375,7 +376,7 @@ private fun RecordRow(
     val styles = NexioTheme.textStyles
     val meta = record.details.filterNot { detail ->
         metaExcludedPrefixes.any { detail.startsWith(it) }
-    }.joinToString(" · ")
+    }.map { CampusCredits.formatDetail(it) }.joinToString(" · ")
     Card(
         onClick = {},
         showIndication = false,
