@@ -47,12 +47,14 @@ import com.haooz.chedule.data.campus.CampusPackStore
 import com.haooz.chedule.data.campus.CampusPackSummary
 import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.campus.CampusRecordsSpec
+import com.haooz.chedule.data.campus.CampusSessionCache
 import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.navigation.AppRoute
+import com.haooz.chedule.ui.web.clearWebLoginState
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.LazyPageEmptyState
@@ -790,7 +792,37 @@ private fun PackRunnerPanel(
                 )
             }
         }
-
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            FlatTextButton(
+                text = CampusStr.packResetData(),
+                enabled = !busy,
+                onClick = {
+                    CampusPackStore.clear(pack.id)
+                    stored = emptyMap()
+                    pack.fields.forEach { field -> draft[field.key] = field.defaultValue }
+                    testState = PackTestState.Idle
+                    scope.launch { CampusSessionCache.shared.clear() }
+                    clearWebLoginState()
+                    showToast(CampusStr.packResetDone())
+                },
+                colors = ButtonDefaults.textButtonColors(
+                    color = colors.primary,
+                    alpha = 0.14f,
+                    textColor = colors.primary,
+                    disabledColor = colors.onSurface.copy(alpha = 0.06f),
+                    disabledTextColor = colors.onSurface.copy(alpha = 0.38f),
+                ),
+                cornerRadius = 100.dp,
+                minWidth = 0.dp,
+                minHeight = 32.dp,
+                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            )
+        }
     }
 }
 

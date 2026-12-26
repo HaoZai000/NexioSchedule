@@ -254,5 +254,13 @@ internal object CampusStr {
         "正在取得 Cookie…",
         "Cookie を取得中…",
     )
+    val packResetData = L("重置登录数据", "Reset sign-in data", "重置登入資料", "重置登入資料", "ログイン情報をリセット")
+    val packResetDone = L(
+        "已重置当前学校的登录数据，请重新登录",
+        "Sign-in data for this school has been reset. Please sign in again.",
+        "已重置目前學校的登入資料，請重新登入",
+        "已重置目前學校的登入資料，請重新登入",
+        "この学校のログイン情報をリセットしました。再度ログインしてください",
+    )
 
 }
