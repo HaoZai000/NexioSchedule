@@ -79,10 +79,20 @@ object BackupStr {
     val confirmShare = L("确认分享", "Share", "確認分享", "確認分享", "共有を確認")
     val exportToWearable = L("导出到手环", "Export to Wearable", "匯出到手環", "導出到手環", "スマートバンドにエクスポート")
     val exportToWearableSummary = L("打包JSON并推送到手表/手环", "Package as JSON and push to a watch or band", "打包JSON並推送到手錶/手環", "打包JSON並推送到手錶/手環", "JSON にまとめてウォッチ／バンドに送信")
-    // 这里只说「文件生成好了」：推送是异步的，真实结果由 WearableScheduleSync 自己 Toast，
-    // 文案只报「文件生成好了」，不声称推送成功。
-    val wearableExportSuccessN = L("已生成课表文件，正在推送到手环\n%s", "Schedule file created; pushing to the wearable\n%s", "已生成課表檔案，正在推送到手環\n%s", "已生成課表檔案，正在推送到手環\n%s", "時間割ファイルを生成しました。スマートバンドに送信中です\n%s")
-    val wearableExportFailed = L("生成课表文件失败，请重试", "Failed to build the schedule file. Please try again", "生成課表檔案失敗，請重試", "生成課表檔案失敗，請重試", "時間割ファイルの生成に失敗しました。もう一度お試しください")
+    // ---- 导出到手环：进度弹窗 ----
+    // 推送是异步的，中间态没有真正的百分比，能算出来的只有发包的分片比例。
+    val wearableExportPreparing = L("正在生成课表…", "Preparing the schedule…", "正在生成課表…", "正在生成課表…", "時間割を準備しています…")
+    val wearableExportConnectingN = L("已生成课表（%d KB），正在连接手环…", "Schedule ready (%d KB); connecting to the wearable…", "已生成課表（%d KB），正在連接手環…", "已生成課表（%d KB），正在連接手環…", "時間割を生成しました（%d KB）。スマートバンドに接続しています…")
+    val wearableExportSending = L("正在发送课表…", "Sending the schedule…", "正在傳送課表…", "正在發送課表…", "時間割を送信しています…")
+    val wearableExportChunkNK = L("正在发送第 %d/%d 片…", "Sending part %d of %d…", "正在傳送第 %d/%d 片…", "正在發送第 %d/%d 片…", "%d/%d 番目の分割を送信中…")
+    val wearableExportRetrying = L("发送失败，正在重试…", "Send failed; retrying…", "傳送失敗，正在重試…", "發送失敗，正在重試…", "送信に失敗しました。再試行しています…")
+    val wearableExportDoneN = L("已发送到手环（%d KB）", "Sent to the wearable (%d KB)", "已傳送到手環（%d KB）", "已發送到手環（%d KB）", "スマートバンドに送信しました（%d KB）")
+    val wearableExportPercentN = L("已完成 %d%%", "%d%% done", "已完成 %d%%", "已完成 %d%%", "完了 %d%%")
+    val wearableExportLogTitle = L("错误日志", "Error log", "錯誤日誌", "錯誤日誌", "エラーログ")
+    val wearableExportClose = L("关闭", "Close", "關閉", "關閉", "閉じる")
+    val wearableExportConfirm = L("完成", "Done", "完成", "完成", "完了")
+    val wearableExportLogTapToCopy = L("点按复制", "Tap to copy", "點按複製", "點按複製", "タップでコピー")
+    val wearableExportLogCopied = L("日志已复制", "Log copied", "日誌已複製", "日誌已複製", "ログをコピーしました")
     val exportEmptyScheduleN = L("「%s」课表为空，无法导出", "Schedule \"%s\" is empty and cannot be exported", "「%s」課表為空，無法匯出", "「%s」課表為空，無法導出", "時間割「%s」は空のためエクスポートできません")
 
     // ---- 导出到手表（蓝牙） ----

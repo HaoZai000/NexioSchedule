@@ -70,12 +70,17 @@ object WatchPayload {
         context: Context,
         scheduleId: String = ""
     ): String {
+        return packSchedule(repository, scheduleId, todayLocalDate())
+    }
+
+    /** 打包只读所选课表，不依赖当前界面或 Context，转交前切表不会更换数据。 */
+    internal fun packSchedule(
+        repository: CourseRepository,
+        scheduleId: String,
+        today: LocalDate,
+    ): String {
         val sid = scheduleId.ifEmpty { repository.getCurrentScheduleId() }
-        val all = if (sid == repository.getCurrentScheduleId()) {
-            repository.getAllCourses()
-        } else {
-            repository.getCoursesForSchedule(sid)
-        }
+        val all = repository.getCoursesForSchedule(sid)
 
         val courseArr = JSONArray()
         for (course in all) {
@@ -116,7 +121,6 @@ object WatchPayload {
 
         // holidays 与 overrides 共用同一份「推送专用」条目集与窗口：两边看到的假期必须一致，
         // 否则手表用 holidays 推算假、用 overrides 拿答案，两个来源打架比 v4.0 更糟。
-        val today = todayLocalDate()
         val (windowFirst, windowLast) = holidayWindow(repository, sid, today)
         val entriesByYear = HolidayManager.loadAllByYearFor(sid)
         val flatHolidays = HolidayEntries.forFlatPush(
@@ -126,21 +130,14 @@ object WatchPayload {
             windowLast = windowLast,
         )
         val holidaysArr = buildHolidaysJson(flatHolidays)
-        // overrides 依赖 resolveDaySchedule，它内部按「当前课表」取课程与周次；
-        // 推非当前课表时结果会串表 —— 宁可不发（手表回退 v4.0 推算），也不发错答案。
-        //
         // 整段包 runCatching：以前 getTimeConfig / effective 抛异常会直接冒到
         // buildFullJson 外面，整包构建失败 → 手环一条都收不到。overrides 只是增强，
         // 失败就退化成老载荷（手环自己推算），不该拖累主功能。
-        val overridesArr = if (sid == repository.getCurrentScheduleId()) {
-            runCatching {
-                buildOverridesJson(repository, sid, flatHolidays, windowFirst, windowLast, entriesByYear)
-            }.onFailure {
-                NexioLog.w("WatchPayload", "overrides build fail, degrade to plain payload: ${it.message}")
-            }.getOrDefault(JSONArray())
-        } else {
-            JSONArray()
-        }
+        val overridesArr = runCatching {
+            buildOverridesJson(repository, sid, today, flatHolidays, windowFirst, windowLast, entriesByYear)
+        }.onFailure {
+            NexioLog.w("WatchPayload", "overrides build fail, degrade to plain payload: ${it.message}")
+        }.getOrDefault(JSONArray())
         NexioLog.i(
             "WatchPayload",
             "buildFull sid=$sid total=${all.size} packed=${courseArr.length()} " +
@@ -214,6 +211,16 @@ object WatchPayload {
     }
 
     /**
+     * 包里实际带出去的课表名（排障用，只读已组好的 JSON）。
+     *
+     * schedule_name 是打包时 [packSchedule] 定下的，之后谁都不改它 ——
+     * 推送日志直接打这个字段，才能确认「手环收到的到底是哪张课表」，
+     * 而不是只能相信调用链传进来的参数。
+     */
+    fun scheduleNameOf(json: String): String =
+        runCatching { JSONObject(json).optString("schedule_name") }.getOrDefault("")
+
+    /**
      * HolidayEntry → 手表 holidays 数组（字段与 HolidayEntry.toJson 一致）。
      * 数组顺序即优先级，手表只取第一条命中，故排序去重须在手机端（[HolidayEntries.forFlatPush]）做完。
      */
@@ -234,24 +241,31 @@ object WatchPayload {
     private fun buildOverridesJson(
         repository: CourseRepository,
         scheduleId: String,
+        today: LocalDate,
         flatHolidays: List<HolidayEntry>,
         windowFirst: LocalDate,
         windowLast: LocalDate,
         entriesByYear: Map<Int, List<HolidayEntry>>,
     ): JSONArray {
         val arr = JSONArray()
-        val dates = overrideDates(flatHolidays, windowFirst, windowLast)
+        val dates = overrideDates(flatHolidays, windowFirst, windowLast, today)
         if (dates.isEmpty()) return arr
         val config = repository.getTimeConfig(repository.getScheduleTimeConfigId(scheduleId))
         // 推送时刻的全局 times 就是手表收到的 `times` —— 以它为基准，只有偏差日才改写课程时间
-        val pushCtx = DayContext(config.effective(todayLocalDate()))
+        val pushCtx = DayContext(config.effective(today))
         for (date in dates) {
             if (arr.length() >= MAX_OVERRIDE_DAYS) {
                 NexioLog.w("WatchPayload", "overrides truncated at $MAX_OVERRIDE_DAYS days")
                 break
             }
             val resolution = runCatching {
-                DayScheduleResolver.resolveDaySchedule(date, repository, entriesByYear)
+                DayScheduleResolver.resolveDaySchedule(
+                    date = date,
+                    repository = repository,
+                    holidayEntriesByYear = entriesByYear,
+                    scheduleId = scheduleId,
+                    timeConfig = config,
+                )
             }.getOrNull() ?: continue
             // effective(date) 只是扫一遍作息列表挑方案，逐日调用开销可忽略
             arr.put(
@@ -360,9 +374,9 @@ object WatchPayload {
         flatHolidays: List<HolidayEntry>,
         windowFirst: LocalDate,
         windowLast: LocalDate,
+        today: LocalDate,
     ): List<LocalDate> {
         val set = sortedSetOf<LocalDate>()
-        val today = todayLocalDate()
         set.add(today)
         for (entry in flatHolidays) {
             val start = runCatching { LocalDate.parse(entry.date) }.getOrNull() ?: continue

@@ -166,6 +166,7 @@ import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.NoopWatchSyncController
 import com.haooz.chedule.ui.components.WatchSyncController
+import com.haooz.chedule.ui.components.WearableExportProgress
 import com.haooz.chedule.ui.components.rememberPageSwitchState
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.screens.AiFeaturesScreen
@@ -1725,7 +1726,8 @@ fun BackupAndMigrationRoute(
     -> Result<ThirdPartySharePayload> =
         { source, _ -> Result.failure(IllegalStateException(ChromeStr.platformUnsupported(source.displayName))) },
     onShareSchedule: (scheduleName: String, onSharingChanged: (Boolean) -> Unit) -> Unit = { _, _ -> },
-    onExportToWearable: suspend (scheduleName: String) -> String? = { null },
+    onExportToWearable: suspend (scheduleName: String, onProgress: (WearableExportProgress) -> Unit) -> Unit = { _, _ -> },
+    onCopyToClipboard: ((String) -> Unit)? = null,
     watchSyncController: WatchSyncController = NoopWatchSyncController,
     onSyncToCalendar: suspend (scheduleName: String) -> CalendarSyncResult = { CalendarSyncResult.Unsupported },
     showShareCodeExport: Boolean = true,
@@ -1780,6 +1782,7 @@ fun BackupAndMigrationRoute(
                 onImportThirdParty = onImportThirdParty,
                 onShareSchedule = onShareSchedule,
                 onExportToWearable = onExportToWearable,
+                onCopyToClipboard = onCopyToClipboard,
                 watchSyncController = watchSyncController,
                 onSyncToCalendar = onSyncToCalendar,
                 showShareCodeExport = showShareCodeExport,

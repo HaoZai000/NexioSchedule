@@ -29,6 +29,7 @@ import com.haooz.chedule.i18n.AboutStr
 import com.haooz.chedule.R
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.AppLanguage
+import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.SettingsStr
 import com.haooz.chedule.reminder.CourseReminderHelper
 import com.haooz.chedule.reminder.IslandNotificationHelper
@@ -335,8 +336,18 @@ private fun AndroidBackupAndMigrationRoute(
                 onSharingChanged = onSharingChanged,
             )
         },
-        // 手环推送
-        onExportToWearable = { name -> WearableScheduleSync.exportToWearable(context, name) },
+        // 手环推送：打包（几万字节 JSON）与落盘都在 IO 线程，进度回主线程驱动弹窗
+        onExportToWearable = { name, onProgress ->
+            withContext(Dispatchers.IO) {
+                WearableScheduleSync.exportToWearable(context, name, onProgress)
+            }
+            Unit
+        },
+        // 失败弹窗里的日志复制到系统剪贴板（用户反馈时直接粘出来）
+        onCopyToClipboard = { text ->
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText(BackupStr.exportToWearable(), text))
+        },
         // 手表蓝牙推送（扫描 + 分片写入）
         watchSyncController = rememberWatchSyncController(),
         // 同步到日历（缺权限时点一下就申请）

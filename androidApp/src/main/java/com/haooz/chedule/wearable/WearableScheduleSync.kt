@@ -1,18 +1,28 @@
 package com.haooz.chedule.wearable
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.haooz.chedule.data.platform.NexioLog
-import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.L
+import com.haooz.chedule.ui.components.WearableExportProgress
+import com.haooz.chedule.ui.utils.ApiCompat
+import com.haooz.chedule.ui.utils.CrashLogHelper
 import com.xiaomi.xms.wearable.Wearable
 import com.xiaomi.xms.wearable.auth.AuthApi
 import com.xiaomi.xms.wearable.auth.Permission
 import com.xiaomi.xms.wearable.message.MessageApi
 import com.xiaomi.xms.wearable.message.OnMessageReceivedListener
 import com.xiaomi.xms.wearable.node.NodeApi
+import com.xiaomi.xms.wearable.node.Node
+import com.xiaomi.xms.wearable.node.DataQueryResult
+import com.xiaomi.xms.wearable.Status
+import com.xiaomi.xms.wearable.tasks.Task
+import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -47,6 +57,20 @@ object WearableScheduleSync {
     private const val REASON_WATCH_REQUEST = "watch-request"
 
     /**
+     * 单包直发的体积上限；超过就走分片。
+     *
+     * 取 16 KB：明显低于实测能过的 30 KB 级整包，给「字节估算误差」留余量。
+     * 分片的理由见 [splitByUtf8Bytes]。
+     */
+    private const val SINGLE_MESSAGE_BYTES = 16 * 1024
+
+    /** 分片时每片的文本字节数；加上信封后单包稳定在 3 KB 出头。 */
+    private const val CHUNK_TEXT_BYTES = 3 * 1024
+
+    /** 分片信封的 action；手环端见到它先攒片，收齐后按整包解析。 */
+    private const val ACTION_CHUNK = "chunk"
+
+    /**
      * 推送失败后可以唤起手环端的原因。
      *
      * 只包含「用户/手环发起」的推送：自动同步（course-change 等）失败时保持安静，
@@ -75,6 +99,25 @@ object WearableScheduleSync {
     @Volatile
     private var pendingScheduleName: String = ""
 
+    /**
+     * 最近一次「真正打进 payload」的课表名。
+     *
+     * [pendingScheduleName] 只记「谁排了队」，真正的包是在 [doPush] 里按入参重建的；
+     * 入参可能是空串（手环 action=request 的补推），此时 [WatchPayload] 会回退成
+     * 当前课表。所以排障时要看这个字段 —— 它才是包里的 schedule_name。
+     */
+    @Volatile
+    private var pushedScheduleName: String = ""
+
+    /**
+     * 手环端是否声明支持分片（它的 action=request 里带 `chunk:true`）。
+     *
+     * 只用于日志判定，不用于决定发不发分片：手环没配新 rpk 时若据此回退成整包，
+     * 大表就永远推不过去。真正要比对的是审计日志里手环侧的 chunk-part 行。
+     */
+    @Volatile
+    private var receiverChunkCapable: Boolean = false
+
     private lateinit var appContext: Context
     private var nodeApi: NodeApi? = null
     private var messageApi: MessageApi? = null
@@ -86,22 +129,136 @@ object WearableScheduleSync {
     /** 回调统一回主线程：推送链路大部分跑在 scheduler/回调线程上，见 [deliver] */
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
+    private fun recordExport(event: String, detail: (String) -> String = { "" }) {
+        if (!CrashLogHelper.isRecording) return
+        runCatching {
+            CrashLogHelper.traceRecording("导出手环", event, detail(""))
+        }.onFailure { e ->
+            NexioLog.w(TAG, "wearable export trace failed: $event", e)
+        }
+    }
+
+    /** xms 1.4 的异常只保留原文；不反射 SDK 私有状态，不为了采集重发数据。 */
+    private fun exceptionDetail(e: Throwable): String {
+        return buildString {
+            var item: Throwable? = e
+            val seen = java.util.Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+            var depth = 0
+            while (item != null && seen.add(item) && depth < 4) {
+                append(if (depth == 0) "error_type=${item.javaClass.name}; " else "cause_type=${item.javaClass.name}; ")
+                append("error=${item.message?.replace('\n', ' ')?.take(240) ?: "<null>"}; ")
+                item = item.cause
+                depth++
+            }
+        }
+    }
+
+    private fun taskEnvelope(task: Task<*>): String {
+        return runCatching {
+            val done = task.isComplete
+            val successful = if (done) task.isSuccessful else null
+            val cancelled = if (done) task.isCanceled else null
+            "complete=$done; successful=$successful; canceled=$cancelled; wrapper=${task.javaClass.name}"
+        }.getOrElse { "task_probe_error=${exceptionDetail(it)}" }
+    }
+
+    private fun <T> observeDiagnosticTask(task: Task<T>): Task<T> {
+        return runCatching {
+            task.addOnSuccessListener { value ->
+                try {
+                    when (value) {
+                        is Status, is DataQueryResult, is Node -> {
+                            recordExport("sdk_task_done") { "class=${value.javaClass.name}; ${value.toString().replace('\n', ' ')}; ${taskEnvelope(task)}" }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    // 自动调试上报绝不能把原来的成功回调变成失败。
+                    NexioLog.w(TAG, "sdk task diagnostic: ${e.message}")
+                }
+            }.addOnFailureListener { e ->
+                recordExport("sdk_task_failed") { "speaks_protocol=${receiverSpeaksProtocol()}; ${exceptionDetail(e)}" }
+            }
+        }.getOrElse { task }
+    }
+
+    private fun receiverSpeaksProtocol(): String = runCatching {
+        // 空 action 可能来自桥接丢字段，也可能来自跨 JS 运行时读不到默认值。只记录可判定特征。
+        val action = JSONObject("{}").optString("action")
+        val owner = JSONObject::class.java.getMethod("optString", String::class.java).declaringClass
+        // isHidden 是 API 33 才有的 Class 方法，低版本反射必然 NoSuchMethodException；
+        // 这条诊断曾把真正的失败原因淹在一串「java.lang.Class.isHidden []」里，直接不探了。
+        val implReadable = runCatching { owner.getMethod("isHidden").invoke(owner) as? Boolean ?: true }
+            .getOrDefault(true)
+        "json_impl_readable=$implReadable; json_impl=${owner.name}; action_is_default=${action.isEmpty()}"
+    }.getOrElse { "receiver_probe_error=${exceptionDetail(it)}" }
+
+    private fun packageDiagnostics(context: Context): String {
+        return runCatching {
+            val info: PackageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val apk = info.applicationInfo?.sourceDir?.let { java.io.File(it).length() }
+            "app_version=${info.versionName}; app_version_code=${ApiCompat.longVersionCode(info)}; apk_bytes=$apk"
+        }.getOrElse { "package_probe_error=${exceptionDetail(it)}" }
+    }
+
+    private fun recordPushState(reason: String, detail: String) {
+        if (!CrashLogHelper.isRecording) return
+        recordExport("state") {
+            "reason=$reason; node=${nodeId ?: "none"}; initialized=${initialized.get()}; pushing=${pushing.get()}; pending=${pendingPush.get()}; permission=$permissionGranted; pending_schedule=${pendingScheduleName.ifEmpty { "none" }}; pushed_schedule=${pushedScheduleName.ifEmpty { "none" }}; $detail"
+        }
+    }
+
     /**
      * 把结果交回主线程再执行。
      *
-     * SDK Task 监听器在主线程回调，但早退分支在 scheduler 线程回调，那里 showToast 会抛异常中断推送，故统一回主线程执行。
+     * SDK Task 监听器在主线程回调，但早退分支在 scheduler 线程回调，那里碰 UI 会抛异常中断推送，故统一回主线程执行。
+     *
+     * [onProgress] 只在界面发起导出时非空（自动同步传 null，全程安静）；
+     * [stage] 决定弹窗收尾方式：Done 自动关、Pending 提示排队、Failed 停住并摊开日志。
      */
     private fun deliver(
-        onResult: ((ok: Boolean, message: String) -> Unit)?,
+        onProgress: ((WearableExportProgress) -> Unit)?,
         ok: Boolean,
         message: String,
+        stage: WearableExportProgress.Stage = if (ok) WearableExportProgress.Stage.Done else WearableExportProgress.Stage.Failed,
     ) {
-        if (onResult == null) return
+        if (onProgress == null) return
+        val snapshot = WearableExportProgress(
+            fraction = if (stage == WearableExportProgress.Stage.Done) 1f else null,
+            message = message,
+            stage = stage,
+            errorLog = if (stage == WearableExportProgress.Stage.Failed) failureLog() else "",
+        )
+        emit(onProgress, snapshot)
+    }
+
+    /** 过程中的中间态（还没结论），同样回主线程。 */
+    private fun emit(
+        onProgress: ((WearableExportProgress) -> Unit)?,
+        progress: WearableExportProgress,
+    ) {
+        if (onProgress == null) return
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            onResult(ok, message)
+            onProgress(progress)
         } else {
-            mainHandler.post { onResult(ok, message) }
+            mainHandler.post { onProgress(progress) }
         }
+    }
+
+    /**
+     * 失败弹窗里那段日志。
+     *
+     * 只放「用户能原样转给开发者」的内容：推送状态 + 近期 trace（[CrashLogHelper.formatTrace]
+     * 读内存环形缓冲，不做 IO，可在主线程调用）。完整审计仍写 recording 文件。
+     */
+    private fun failureLog(): String = buildString {
+        append("node=").append(nodeId ?: "none")
+        append("; pushing=").append(pushing.get())
+        append("; pending=").append(pendingPush.get())
+        append("; permission=").append(permissionGranted.get())
+        if (pendingScheduleName.isNotEmpty()) append("; pending_schedule=").append(pendingScheduleName)
+        if (pushedScheduleName.isNotEmpty()) append("; pushed_schedule=").append(pushedScheduleName)
+        append('\n')
+        append(CrashLogHelper.formatTrace())
     }
 
     private val messageListener = OnMessageReceivedListener { _, message ->
@@ -111,11 +268,15 @@ object WearableScheduleSync {
             val protocol = json.optString("protocol")
             if (protocol.isNotEmpty() && protocol != PROTOCOL) return@OnMessageReceivedListener
             val action = json.optString("action")
+            if (action.isEmpty()) recordExport("request_format") { "action=empty; keys=${json.keys().asSequence().toList()}; bytes=${message.size}" }
             if (action == "request" || action.isEmpty()) {
+                if (json.optBoolean("chunk", false)) receiverChunkCapable = true
+                recordExport("request") { "action=$action; chunk=${json.optBoolean("chunk", false)}; watch_chunk=$receiverChunkCapable" }
                 pushSchedule(REASON_WATCH_REQUEST)
             }
         } catch (e: Exception) {
             NexioLog.w(TAG, "handle message fail: ${e.message}")
+            recordExport("request_parse_failed") { "error=${e::class.java.simpleName}: ${e.message}" }
         }
     }
 
@@ -128,19 +289,26 @@ object WearableScheduleSync {
             nodeApi = Wearable.getNodeApi(appContext)
             messageApi = Wearable.getMessageApi(appContext)
             authApi = Wearable.getAuthApi(appContext)
+            Log.i(TAG, "wearable Apis initialized: auth=${authApi?.javaClass?.name}, node=${nodeApi?.javaClass?.name}, message=${messageApi?.javaClass?.name}")
         } catch (e: Exception) {
             NexioLog.w(TAG, "wearable api init fail: ${e.message}")
+            recordExport("init_failed") { exceptionDetail(e) }
             initialized.set(false)
             return
         }
         tryResolveNode()
         startNodeWatcher()
+        recordExport("init_ok") { "node=${nodeId ?: "none"}; ${packageDiagnostics(appContext)}; sdk_version_metadata_unknown=true" }
         NexioLog.i(TAG, "init ok")
     }
 
     /** 课程/课表变更后调用（可多次，内部合帧） */
     fun onScheduleChanged(reason: String = "course-change") {
-        if (!initialized.get()) return
+        if (!initialized.get()) {
+            CrashLogHelper.traceRecording("导出手环", "auto_skipped") { "reason=$reason; initialized=false" }
+            return
+        }
+        recordPushState(reason, "stage=auto_queue")
         pendingPush.set(true)
         schedulePush(300L, reason)
     }
@@ -148,17 +316,30 @@ object WearableScheduleSync {
     /**
      * 界面「导出到手环」：打包 JSON 落盘 + 推送到手表。
      *
-     * @return JSON 文件路径（打包失败返回 null）；仅表示文件写好，推送异步结果走 [onDone]。
+     * 整个过程通过 [onProgress] 回传进度快照：打包 → 建链 → 分包发送 → 结果。
+     * 中间态（还没结论）不会打断弹窗，只有 Done / Pending / Failed 是终态。
+     *
+     * @return JSON 文件路径（打包失败返回 null）；仅表示文件写好，推送异步结果走 [onProgress]。
      */
     fun exportToWearable(
         context: Context,
         scheduleName: String = "",
-        onDone: ((ok: Boolean, message: String) -> Unit)? = null
+        onProgress: ((WearableExportProgress) -> Unit)? = null,
     ): String? {
         if (!initialized.get()) {
             init(context)
         }
+        recordExport("manual_start") { "schedule=$scheduleName; initialized=${initialized.get()}" }
+        recordPushState(REASON_MANUAL_EXPORT, "stage=manual_start; schedule=$scheduleName")
+        // 每一条中间态都记一笔，弹窗上显示什么，日志里就能对上什么。
+        val sink: ((WearableExportProgress) -> Unit)? = onProgress?.let { callback ->
+            { progress ->
+                recordExport("manual_progress") { "stage=${progress.stage}; fraction=${progress.fraction}; message=${progress.message}" }
+                callback(progress)
+            }
+        }
         return try {
+            emit(sink, WearableExportProgress(null, BackupStr.wearableExportPreparing(), WearableExportProgress.Stage.Running))
             val repo = CourseRepository.getInstance()
             val json = WatchPayload.buildFullJson(repo, context.applicationContext, scheduleName)
             val dir = java.io.File(context.applicationContext.filesDir, "wearable")
@@ -167,18 +348,15 @@ object WearableScheduleSync {
             file.writeText(json, Charsets.UTF_8)
             val bytes = json.toByteArray(Charsets.UTF_8).size
             NexioLog.i(TAG, "export json -> ${file.absolutePath} (${bytes}B)")
-            val report: (Boolean, String) -> Unit = { ok, message ->
-                onDone?.invoke(ok, message)
-                showToast(message, longDuration = !ok)
-            }
-            report(false, L("已生成课表，正在推送到手环…", "Schedule created; pushing to the wearable…", "已產生課程表，正在推送到手環…", "已產生課程表，正在推送到手環…", "時間割を作成しました。ウェアラブルに送信中…")())
-            ensurePermissionThenPush(REASON_MANUAL_EXPORT, scheduleName, report)
+            recordExport("manual_json_saved") { "file=${file.name}; bytes=$bytes" }
+            ensurePermissionThenPush(REASON_MANUAL_EXPORT, scheduleName, sink)
             file.absolutePath
         } catch (e: Exception) {
             NexioLog.w(TAG, "export build fail: ${e.message}")
             val message = L("导出失败：%s", "Export failed: %s", "匯出失敗：%s", "導出失敗：%s", "書き出しに失敗しました: %s")(e.message ?: L("未知错误", "Unknown error", "未知錯誤", "未知錯誤", "不明なエラー")())
-            onDone?.invoke(false, message)
-            showToast(message, longDuration = true)
+            recordExport("manual_json_failed") { "error=${e.message}" }
+            recordExport("manual_result") { "ok=false; message=$message" }
+            deliver(sink, false, message)
             null
         }
     }
@@ -186,6 +364,7 @@ object WearableScheduleSync {
     /** 立即推送整周课表 */
     fun pushSchedule(reason: String = "manual", scheduleName: String = "") {
         if (!initialized.get()) return
+        recordExport("push_start") { "reason=$reason; schedule=$scheduleName" }
         ensurePermissionThenPush(reason, scheduleName)
     }
 
@@ -193,7 +372,7 @@ object WearableScheduleSync {
     private fun ensurePermissionThenPush(
         reason: String,
         scheduleName: String = "",
-        onResult: ((ok: Boolean, message: String) -> Unit)? = null,
+        onResult: ((WearableExportProgress) -> Unit)? = null,
     ) {
         val exec = scheduler ?: Executors.newSingleThreadScheduledExecutor().also { scheduler = it }
         exec.execute {
@@ -203,12 +382,14 @@ object WearableScheduleSync {
                 // 睡一下会把「手环主动来要数据」的推送一起卡住；节点连上后
                 // tryResolveNode → "node-ready" 会立刻补推。
                 NexioLog.w(TAG, "push skip ($reason): no node, queued")
+                recordExport("node_missing") { "reason=$reason; schedule=$scheduleName; queued=true" }
                 pendingPush.set(true)
                 pendingScheduleName = scheduleName
                 deliver(
                     onResult,
                     false,
-                    L("手环未连接，已排队等待重连后补推", "Wearable not connected. Queued for a retry once reconnected", "手環未連線，已排隊等待重新連線後補推", "手環未連接，已排隊等待重新連接後補推", "ウェアラブルが接続されていません。再接続後に再送のためキューに追加しました")()
+                    L("手环未连接，已排队等待重连后补推", "Wearable not connected. Queued for a retry once reconnected", "手環未連線，已排隊等待重新連線後補推", "手環未連接，已排隊等待重新連接後補推", "ウェアラブルが接続されていません。再接続後に再送のためキューに追加しました")(),
+                    WearableExportProgress.Stage.Pending,
                 )
                 return@execute
             }
@@ -218,6 +399,7 @@ object WearableScheduleSync {
             }
             val auth = authApi ?: run {
                 NexioLog.w(TAG, "authApi null")
+                recordExport("auth_unavailable") { "reason=$reason; schedule=$scheduleName" }
                 deliver(
                     onResult,
                     false,
@@ -229,12 +411,16 @@ object WearableScheduleSync {
                 .addOnSuccessListener { flags ->
                     val granted = flags.isNotEmpty() && flags[0]
                     NexioLog.i(TAG, "checkPermission($id)=$granted")
+                    recordExport("permission_checked") { "reason=$reason; node=$id; granted=$granted" }
                     if (granted) {
                         permissionGranted.set(true)
                         doPush(reason, scheduleName, id, onResult)
                     } else {
                         auth.requestPermission(id, Permission.DEVICE_MANAGER)
                             .addOnSuccessListener { perms ->
+                                recordExport("permission_request_success") {
+                                    "reason=$reason; node=$id; names=${perms.map { it.name }}"
+                                }
                                 // 必须按权限名比较：SDK 的 Permission 没有重写 equals()，
                                 // requestPermission 回传的是 AIDL 反序列化出的新实例
                                 // （Permission(Parcel)），`it == Permission.DEVICE_MANAGER`
@@ -248,6 +434,7 @@ object WearableScheduleSync {
                                     doPush(reason, scheduleName, id, onResult)
                                 } else {
                                     NexioLog.w(TAG, "push fail ($reason): permission not granted")
+                                    recordExport("permission_denied") { "reason=$reason; node=$id" }
                                     deliver(
                                         onResult,
                                         false,
@@ -257,6 +444,7 @@ object WearableScheduleSync {
                             }
                             .addOnFailureListener { e ->
                                 NexioLog.w(TAG, "requestPermission fail: ${e.message}")
+                                recordExport("permission_request_failed") { "reason=$reason; node=$id; error=${e.message}" }
                                 deliver(
                                     onResult,
                                     false,
@@ -267,22 +455,98 @@ object WearableScheduleSync {
                 }
                 .addOnFailureListener { e ->
                     NexioLog.w(TAG, "checkPermission fail: ${e.message}")
-                    deliver(
-                        onResult,
-                        false,
-                        L("查询手环授权失败：%s", "Failed to check wearable permission: %s", "查詢手環授權失敗：%s", "查詢手環授權失敗：%s", "ウェアラブルの権限確認に失敗しました：%s")(e.message)
-                    )
+                    recordExport("permission_check_failed") { "reason=$reason; node=$id; error=${e.message}" }
+                    // checkPermissions 失败 ≠ 没授权。小米运动健康还没把服务绑起来、或它那边
+                    // 缓存的「手环应用安装状态」过期时，这个查询会直接抛 AppNotInstalled /
+                    // permission denied，但发消息其实是通的 —— 用户反馈里就是这种情况：
+                    // 手环端接收日志只有一条 connect-open，一个 recv 都没有，说明包根本没发出去。
+                    // 所以这里不再当场放弃，而是一路降到「先申请授权，申请也拿不准就直接发一包」。
+                    requestThenPush(reason, scheduleName, id, onResult, e.message)
                 }
         }
     }
 
-    private fun schedulePush(delayMs: Long, reason: String) {
+    /**
+     * 授权查询失败后的兜底：再申请一次授权，申请也拿不准就直接发。
+     *
+     * 申请成功且拿到 DEVICE_MANAGER 就正常发；被拒、申请本身失败、穿戴服务状态不明，
+     * 都直接发一包试试 —— 发不出去时 [doPush] 的失败路径会去探测「手环上装没装」并给出
+     * 具体原因，比凭一个查询结果就判死刑准得多。重试次数仍是有限的：`after-launch`
+     * 不在 [WAKE_ON_FAILURE_REASONS] 里，失败了不会再排下一轮。
+     */
+    private fun requestThenPush(
+        reason: String,
+        scheduleName: String,
+        id: String,
+        onResult: ((WearableExportProgress) -> Unit)?,
+        checkError: String?,
+    ) {
+        val auth = authApi
+        if (auth == null) {
+            NexioLog.w(TAG, "authApi null")
+            recordExport("auth_unavailable") { "reason=$reason; schedule=$scheduleName" }
+            deliver(
+                onResult,
+                false,
+                L("手环服务不可用，请确认已安装小米运动健康", "Wearable service unavailable. Please make sure the 小米运动健康 app is installed", "手環服務不可用，請確認已安裝小米運動健康", "手環服務不可用，請確認已安裝小米運動健康", "ウェアラブルサービスを利用できません。小米運動健康がインストールされているか確認してください")()
+            )
+            return
+        }
+        auth.requestPermission(id, Permission.DEVICE_MANAGER)
+            .addOnSuccessListener { perms ->
+                recordExport("permission_request_success") {
+                    "reason=$reason; node=$id; names=${perms.map { it.name }}"
+                }
+                // 必须按权限名比较：SDK 的 Permission 没重写 equals()，
+                // requestPermission 回传的是 AIDL 反序列化出的新实例。
+                val ok = perms.any {
+                    it.name.equals(Permission.DEVICE_MANAGER.name, ignoreCase = true)
+                }
+                NexioLog.i(TAG, "requestPermission result ok=$ok names=${perms.map { it.name }}")
+                permissionGranted.set(ok)
+                if (ok) {
+                    doPush(reason, scheduleName, id, onResult)
+                } else {
+                    pushAnyway(reason, scheduleName, id, onResult, checkError)
+                }
+            }
+            .addOnFailureListener { e ->
+                NexioLog.w(TAG, "requestPermission fail: ${e.message}")
+                recordExport("permission_request_failed") { "reason=$reason; node=$id; error=${e.message}" }
+                pushAnyway(reason, scheduleName, id, onResult, checkError ?: e.message)
+            }
+    }
+
+    /** 查询和申请都给不出确定答案时，直接发一包：发得出去就没事，发不出去交给失败路径解释 */
+    private fun pushAnyway(
+        reason: String,
+        scheduleName: String,
+        id: String,
+        onResult: ((WearableExportProgress) -> Unit)?,
+        detail: String?,
+    ) {
+        NexioLog.i(TAG, "push anyway ($reason): permission state unknown, detail=$detail")
+        recordExport("push_blind") { "reason=$reason; node=$id; detail=$detail" }
+        doPush(reason, scheduleName, id, onResult)
+    }
+
+    /**
+     * 延迟推一次。
+     *
+     * [scheduleName] 必须一路带下去：调用方（导出界面）明确指了「推哪张表」，
+     * 定时器到点后重建包头时若丢掉这个名字，[WatchPayload] 会回退成
+     * `repository.getCurrentScheduleId()` —— 手环收到的就不是用户选的那张表。
+     */
+    private fun schedulePush(delayMs: Long, reason: String, scheduleName: String = "") {
         val exec = scheduler ?: Executors.newSingleThreadScheduledExecutor().also { scheduler = it }
+        recordExport("push_scheduled") { "reason=$reason; delay_ms=$delayMs" }
         exec.schedule({
+            recordExport("push_timer_fired") { "reason=$reason; schedule=$scheduleName; pending=${pendingPush.get()}; forced=${reason in FORCED_PUSH_REASONS}" }
             // 无 pending 的强制原因（手表请求 / 节点就绪 / 上一次推送刚落地）也要推；
             // 其余情况下 pending 已被前面的 compareAndSet 吃掉，就说明没什么要补的。
             if (pendingPush.compareAndSet(true, false) || reason in FORCED_PUSH_REASONS) {
-                ensurePermissionThenPush(reason)
+                recordPushState(reason, "stage=drain")
+                ensurePermissionThenPush(reason, scheduleName)
             }
         }, delayMs, TimeUnit.MILLISECONDS)
     }
@@ -291,27 +555,38 @@ object WearableScheduleSync {
         reason: String,
         scheduleName: String,
         id: String,
-        onResult: ((ok: Boolean, message: String) -> Unit)? = null,
+        onResult: ((WearableExportProgress) -> Unit)? = null,
     ) {
+        recordExport("push_attempt") { "reason=$reason; node=$id; schedule=$scheduleName" }
         if (!pushing.compareAndSet(false, true)) {
+            recordExport("queued") { "reason=$reason; schedule=$scheduleName; busy=true" }
+            recordPushState(reason, "stage=busy; schedule=$scheduleName")
             // 上一次还没发完就记账重排，等它落地再补一次，避免连点「推送到手环」连发多包
             pendingPush.set(true)
             pendingScheduleName = scheduleName
             deliver(
                 onResult,
                 false,
-                L("上一次推送还在进行，已排队，稍后自动补推", "The previous push is still in progress. Queued; it will be sent automatically later", "上一次推送還在進行，已排隊，稍後自動補推", "上一次推送還在進行，已排隊，稍後自動補推", "前回の送信がまだ進行中です。キューに追加し、後で自動的に再送します")()
+                L("上一次推送还在进行，已排队，稍后自动补推", "The previous push is still in progress. Queued; it will be sent automatically later", "上一次推送還在進行，已排隊，稍後自動補推", "上一次推送還在進行，已排隊，稍後自動補推", "前回の送信がまだ進行中です。キューに追加し、後で自動的に再送します")(),
+                WearableExportProgress.Stage.Pending,
             )
             return
         }
         try {
+            val startPushAt = System.nanoTime()
             val repo = CourseRepository.getInstance()
             // v4 整表推送：一次下发完整学期（课程+周次规则+设置+节次时间+假期），
             // 手表自行推算任意日期。
             val payload = WatchPayload.buildFullJson(repo, appContext, scheduleName)
             // 真实字节数：中文载荷按字符数算会低估 1.5–2 倍，排查「到底超没超限」时这个数字很关键
             val payloadBytes = payload.toByteArray(Charsets.UTF_8).size
+            // 包里真正写进去的课表名：scheduleName 为空时 WatchPayload 会回退成当前课表，
+            // 只打入参看不出「手环收到的到底是哪张表」。
+            val packedName = WatchPayload.scheduleNameOf(payload)
+            pushedScheduleName = packedName
+            recordExport("payload_built") { "reason=$reason; schedule=$scheduleName; packed=$packedName; bytes=$payloadBytes" }
             val api = messageApi ?: run {
+                recordExport("message_api_unavailable") { "reason=$reason; node=$id" }
                 releasePushSlot()
                 deliver(
                     onResult,
@@ -320,44 +595,204 @@ object WearableScheduleSync {
                 )
                 return
             }
+            val launchTask = if (reason == REASON_MANUAL_EXPORT) launchWatchApp(id) else null
             // 用户显式导出时先把手环端叫起来：interconnect 随页面建立，不唤起就发，
             // 大概率撞上「通道还没连上」。手环端起来后自己会发 action=request，
             // 所以这一包即使丢了也会被补推带回来（见下面的失败分支）。
-            if (reason == REASON_MANUAL_EXPORT) launchWatchApp(id)
-            api.sendMessage(id, payload.toByteArray(Charsets.UTF_8))
-                .addOnSuccessListener {
-                    NexioLog.i(TAG, "push ok ($reason), node=$id, bytes=$payloadBytes")
-                    // 推送槽在 sendMessage 成功落地后释放；放 finally 会在回调前清标记，导致合帧失效、连点多包。
-                    releasePushSlot()
+            val payloadNow = payload.toByteArray(Charsets.UTF_8)
+            // 整包一次发的体积上限：超过就走分片（理由见 splitByUtf8Bytes）
+            val chunked = payloadNow.size > SINGLE_MESSAGE_BYTES
+            emit(
+                onResult,
+                WearableExportProgress(
+                    fraction = null,
+                    message = BackupStr.wearableExportConnectingN(payloadBytes / 1024),
+                    stage = WearableExportProgress.Stage.Running,
+                )
+            )
+            recordExport("send_dispatched") {
+                "reason=$reason; node=$id; bytes=${payloadNow.size}; manual=${reason == REASON_MANUAL_EXPORT}; packed=$packedName; encoded_chars=${payload.length}; chunked=$chunked; single_limit=$SINGLE_MESSAGE_BYTES; watch_chunk=$receiverChunkCapable; elapsed_to_dispatch_ms=${(System.nanoTime() - startPushAt) / 1_000_000L}; ${launchTask?.let { taskEnvelope(it) } ?: "no_launch_task"}; ${packageDiagnostics(appContext)}"
+            }
+            val sendAt = System.nanoTime()
+
+            // 单包与分片只在「怎么发」上不同：成功/失败收尾、补推、给用户看的原因完全共用。
+            fun onSent(sdkNote: String) {
+                NexioLog.i(TAG, "push ok ($reason), node=$id, bytes=$payloadBytes")
+                recordExport("send_succeeded") { "reason=$reason; node=$id; bytes=${payloadNow.size}; packed=$packedName; elapsed_ms=${(System.nanoTime() - sendAt) / 1_000_000L}; $sdkNote" }
+                // 推送槽在 sendMessage 成功落地后释放；放 finally 会在回调前清标记，导致合帧失效、连点多包。
+                releasePushSlot()
+                deliver(
+                    onResult,
+                    true,
+                    BackupStr.wearableExportDoneN(payloadBytes / 1024),
+                )
+            }
+
+            fun onFailed(e: Throwable, sdkNote: String) {
+                NexioLog.w(TAG, "push fail ($reason), node=$id, bytes=$payloadBytes: ${e.message}")
+                recordExport("send_failed") { "reason=$reason; node=$id; bytes=${payloadNow.size}; packed=$packedName; pushing_slot=${pushing.get()}; elapsed_ms=${(System.nanoTime() - sendAt) / 1_000_000L}; $sdkNote; ${exceptionDetail(e)}" }
+                Log.e(TAG, "sendMessage failed", e)
+                releasePushSlot()
+                // 失败多半是「手环 App 不在前台，interconnect 没连上」。
+                // 这里**不再**主动唤起手环端：唤起由用户点「导出到手环」时的那一次负责
+                // （doPush 里 reason == REASON_MANUAL_EXPORT 的 launchWatchApp），
+                // 失败后再拉起手环会把手环界面从用户手里抢走，而多数失败是通道瞬时问题。
+                // 只保留一次不唤醒的重试 —— 补推的 reason 是 REASON_AFTER_LAUNCH，
+                // 不在这个集合里，所以不会无限重试。
+                if (reason in WAKE_ON_FAILURE_REASONS) {
                     deliver(
                         onResult,
-                        true,
-                        L("已推送到手环（%d KB）", "Pushed to wearable (%d KB)", "已推送到手環（%d KB）", "已推送到手環（%d KB）", "ウェアラブルに送信しました（%d KB）")(payloadBytes / 1024)
+                        false,
+                        BackupStr.wearableExportRetrying(),
+                        WearableExportProgress.Stage.Running,
                     )
+                    // 补推这一包必须是「刚才用户选的那张表」，不能靠 scheduleName 为空回退当前表
+                    schedulePush(LAUNCH_GRACE_MS, REASON_AFTER_LAUNCH, scheduleName)
+                    return
                 }
-                .addOnFailureListener { e ->
-                    NexioLog.w(TAG, "push fail ($reason), node=$id, bytes=$payloadBytes: ${e.message}")
-                    releasePushSlot()
-                    // 失败多半是「手环 App 不在前台，interconnect 没连上」：唤起手环端再补推一包。
-                    // 只对用户/手环发起的推送这么做，自动同步不抢手环前台。
-                    // 只补一次 —— 补推的 reason 是 REASON_AFTER_LAUNCH，不在这个集合里；
-                    // 唤起也救不回来（没装 / 系统拒绝）时才交给 explainFailure 给可执行的原因。
-                    if (reason in WAKE_ON_FAILURE_REASONS && launchWatchApp(id)) {
-                        deliver(
+                explainFailure(payloadBytes, e.message ?: "", onResult)
+            }
+
+            if (chunked && !receiverChunkCapable) {
+                // 手环没声明支持分片：多半是没换新 rpk。照发不误（否则大表永远过不去），
+                // 但留一条，免得下次看到「手环收到一堆不认识的包」时又从头查。
+                recordExport("chunk_without_capability") { "reason=$reason; bytes=${payloadNow.size}" }
+            }
+
+            if (chunked) {
+                val parts = splitByUtf8Bytes(payload, CHUNK_TEXT_BYTES)
+                emit(
+                    onResult,
+                    WearableExportProgress(
+                        fraction = 0f,
+                        message = BackupStr.wearableExportChunkNK(1, parts.size),
+                        stage = WearableExportProgress.Stage.Running,
+                    )
+                )
+                sendChunkAt(
+                    api = api,
+                    node = id,
+                    parts = parts,
+                    chunkId = newChunkId(),
+                    index = 0,
+                    totalChars = payload.length,
+                    reason = reason,
+                    sendAt = sendAt,
+                    onPart = { index, total ->
+                        emit(
                             onResult,
-                            false,
-                            L("手环端未在前台，已唤起并重推…", "The wearable app isn't in the foreground. Launched it and retrying…", "手環端未在前台，已喚起並重推…", "手環端未在前台，已喚起並重推…", "ウェアラブルアプリが前面にないため、起動して再送します…")()
+                            WearableExportProgress(
+                                fraction = index.toFloat() / total.toFloat(),
+                                message = BackupStr.wearableExportChunkNK(index + 1, total),
+                                stage = WearableExportProgress.Stage.Running,
+                            )
                         )
-                        schedulePush(LAUNCH_GRACE_MS, REASON_AFTER_LAUNCH)
-                        return@addOnFailureListener
-                    }
-                    explainFailure(payloadBytes, e.message ?: "", onResult)
-                }
+                    },
+                    onSent = { note -> onSent(note) },
+                    onFailed = { err, note -> onFailed(err, note) },
+                )
+            } else {
+                emit(
+                    onResult,
+                    WearableExportProgress(
+                        fraction = null,
+                        message = BackupStr.wearableExportSending(),
+                        stage = WearableExportProgress.Stage.Running,
+                    )
+                )
+                val sendTask = api.sendMessage(id, payloadNow)
+                recordExport("send_callback_registered") { "reason=$reason; node=$id; ${taskEnvelope(sendTask)}" }
+                observeDiagnosticTask(sendTask)
+                    .addOnSuccessListener { onSent(taskEnvelope(sendTask)) }
+                    .addOnFailureListener { e -> onFailed(e, taskEnvelope(sendTask)) }
+            }
         } catch (e: Exception) {
             NexioLog.w(TAG, "push error ($reason): ${e.message}")
+            recordExport("exception") { "reason=$reason; stage=doPush; ${exceptionDetail(e)}" }
             releasePushSlot()
             deliver(onResult, false, L("推送异常：%s", "Push error: %s", "推送異常：%s", "推送異常：%s", "プッシュエラー：%s")(e.message))
         }
+    }
+
+    /**
+     * 把整包 JSON 按 UTF-8 字节切段（不切断代理对），每段单独发一条消息。
+     *
+     * 为什么要分片：整包一次性 [MessageApi.sendMessage]，体积一大就被系统消息通道
+     * **同步**拒收 —— 实测 38 KB 必挂、30 KB 级能过；表现是手环侧一个字都收不到，
+     * 手机侧 2–9 ms 就回调失败，而 Status 码不在 SDK 已知集合里，[ExceptionUtil]
+     * 只能兜一句 `sendMessage failed`（真实码被吞了）。切成几 KB 一片可绕开阈值；
+     * 失败时 `i/n` 还能说明「第几片死在路上」，把问题定位到一个 3 KB 窗口。
+     */
+    private fun splitByUtf8Bytes(text: String, maxBytes: Int): List<String> {
+        if (text.isEmpty()) return listOf("")
+        val out = ArrayList<String>()
+        var start = 0
+        var bytes = 0
+        var i = 0
+        while (i < text.length) {
+            val hasPair = Character.isHighSurrogate(text[i]) &&
+                i + 1 < text.length && Character.isLowSurrogate(text[i + 1])
+            val codePoint = if (hasPair) Character.toCodePoint(text[i], text[i + 1]) else text[i].code
+            val width = when {
+                codePoint < 0x80 -> 1
+                codePoint < 0x800 -> 2
+                codePoint < 0x10000 -> 3
+                else -> 4
+            }
+            if (bytes + width > maxBytes && i > start) {
+                out.add(text.substring(start, i))
+                start = i
+                bytes = 0
+            }
+            bytes += width
+            i += Character.charCount(codePoint)
+        }
+        if (start < text.length) out.add(text.substring(start))
+        return out
+    }
+
+    private fun newChunkId(): String = "c" + System.currentTimeMillis().toString(36)
+
+    /**
+     * 顺序发第 [index] 片，成功后再发下一片。
+     *
+     * 串行是必须的：小米 interconnect 不保证顺序，且上一片失败就说明通道已断，
+     * 继续灌只会让手环端反复报传输错误。
+     */
+    private fun sendChunkAt(
+        api: MessageApi,
+        node: String,
+        parts: List<String>,
+        chunkId: String,
+        index: Int,
+        totalChars: Int,
+        reason: String,
+        sendAt: Long,
+        onPart: ((index: Int, total: Int) -> Unit)? = null,
+        onSent: (String) -> Unit,
+        onFailed: (Throwable, String) -> Unit,
+    ) {
+        if (index >= parts.size) {
+            onSent("chunked=true; chunks=${parts.size}; chunk_id=$chunkId")
+            return
+        }
+        onPart?.invoke(index, parts.size)
+        val envelope = JSONObject()
+            .put("protocol", PROTOCOL)
+            .put("action", ACTION_CHUNK)
+            .put("chunk", JSONObject().put("id", chunkId).put("i", index).put("n", parts.size).put("total", totalChars))
+            .put("text", parts[index])
+        val body = envelope.toString().toByteArray(Charsets.UTF_8)
+        recordExport("chunk_send") { "reason=$reason; node=$node; id=$chunkId; i=${index + 1}/${parts.size}; bytes=${body.size}; total_chars=$totalChars" }
+        val task = api.sendMessage(node, body)
+        observeDiagnosticTask(task)
+            .addOnSuccessListener {
+                sendChunkAt(api, node, parts, chunkId, index + 1, totalChars, reason, sendAt, onPart, onSent, onFailed)
+            }
+            .addOnFailureListener { e ->
+                recordExport("chunk_send_failed") { "reason=$reason; node=$node; id=$chunkId; i=${index + 1}/${parts.size}; bytes=${body.size}; elapsed_ms=${(System.nanoTime() - sendAt) / 1_000_000L}; ${exceptionDetail(e)}" }
+                onFailed(e, "chunked=true; failed_at=${index + 1}/${parts.size}; bytes=${body.size}; chunk_id=$chunkId")
+            }
     }
 
     /**
@@ -365,19 +800,24 @@ object WearableScheduleSync {
      *
      * 手环收不到推送有三类原因，用户动作各不相同：
      * 1. 手环没装 / 装的是别的包 —— `isWearAppInstalled` 可直接判定；
-     * 2. 装了但没在前台（interconnect 随页面建立）—— 拉起手环 App 自愈：它打开后发 action=request，手机随即整包推送；
+     * 2. 装了但没在前台（interconnect 随页面建立）—— 只能提示用户在手环上打开 Nexio；
      * 3. 签名 / 包名不一致 —— sendMessage 直接失败且无可读信息，只能提示装配套版本。
+     *
+     * 这里**不**主动唤起手环端：唤起只在用户点「导出到手环」时做一次（见 [doPush]），
+     * 走到这里说明该唤醒已经发生过或这本来就是自动同步，再拉一次只会抢用户前台。
      */
     private fun explainFailure(
         bytes: Int,
         detail: String,
-        onResult: ((ok: Boolean, message: String) -> Unit)? = null,
+        onResult: ((WearableExportProgress) -> Unit)? = null,
     ) {
         val pkg = appContext.packageName
         val node = nodeApi
         val suffix = if (detail.isBlank()) "" else L("（%s）", " (%s)", "（%s）", "（%s）", "（%s）")(detail)
         // 先看是不是体积问题：这一条最确定（自己算出来的字节数），不用问系统
         if (bytes > WatchPayload.MAX_PAYLOAD_BYTES) {
+            NexioLog.w(TAG, "push fail ($detail): payload ${bytes}B over limit ${WatchPayload.MAX_PAYLOAD_BYTES}B")
+            recordExport("payload_over_limit") { "bytes=$bytes; limit=${WatchPayload.MAX_PAYLOAD_BYTES}; error=$detail" }
             deliver(
                 onResult,
                 false,
@@ -386,6 +826,8 @@ object WearableScheduleSync {
             return
         }
         if (node == null) {
+            NexioLog.w(TAG, "push fail ($detail): node api unavailable")
+            recordExport("node_api_unavailable") { "bytes=$bytes; error=$detail" }
             deliver(
                 onResult,
                 false,
@@ -395,8 +837,10 @@ object WearableScheduleSync {
         }
         node.isWearAppInstalled(pkg)
             .addOnSuccessListener { installed ->
+                recordExport("wear_app_checked") { "node=$nodeId; installed=$installed; requested_package=$pkg; device_manager_permission=$permissionGranted; ${packageDiagnostics(appContext)}" }
                 if (!installed) {
                     NexioLog.w(TAG, "wear app not installed: $pkg")
+                    recordExport("wear_app_not_installed") { "node=$nodeId; app_package=$pkg; error=$detail" }
                     deliver(
                         onResult,
                         false,
@@ -404,16 +848,15 @@ object WearableScheduleSync {
                     )
                     return@addOnSuccessListener
                 }
-                val launched = launchWatchApp(nodeId)
-                NexioLog.i(TAG, "wear app installed, launch=$launched")
                 deliver(
                     onResult,
                     false,
-                    if (launched) L("推送失败，已尝试唤起手环端，请稍候再看手环", "Push failed. Tried to launch the wearable app; check the wearable in a moment", "推送失敗，已嘗試喚起手環端，請稍候再看手環", "推送失敗，已嘗試喚起手環端，請稍候再看手環", "送信に失敗しました。ウェアラブル側の起動を試みました。しばらくしてからご確認ください")()
-                    else L("推送失败%s，请在手环上打开 Nexio 后重试", "Push failed%s. Open Nexio on the wearable and try again", "推送失敗%s，請在手環上開啟 Nexio 後重試", "推送失敗%s，請在手環上開啟 Nexio 後重試", "送信に失敗しました%s。ウェアラブルで Nexio を開いてから再試行してください")(suffix),
+                    L("推送失败%s，请在手环上打开 Nexio 后重试", "Push failed%s. Open Nexio on the wearable and try again", "推送失敗%s，請在手環上開啟 Nexio 後重試", "推送失敗%s，請在手環上開啟 Nexio 後重試", "送信に失敗しました%s。ウェアラブルで Nexio を開いてから再試行してください")(suffix),
                 )
             }
-            .addOnFailureListener {
+            .addOnFailureListener { e ->
+                NexioLog.w(TAG, "wear app check fail: ${e.message}")
+                recordExport("wear_app_check_failed") { "node=$nodeId; ${exceptionDetail(e)}" }
                 // 老版本小米运动健康没有这项查询：不阻断，退回通用文案
                 deliver(
                     onResult,
@@ -426,8 +869,10 @@ object WearableScheduleSync {
     /** 释放推送槽；期间又攒下了变更就立刻补推一次。 */
     private fun releasePushSlot() {
         pushing.set(false)
+        recordPushState("release", "stage=slot_released")
         if (pendingPush.get()) {
-            schedulePush(0L, REASON_PUSH_DRAINED)
+            // 排队的可能是「用户刚选的那张表」，补推要接着用它，不能回退成当前表
+            schedulePush(0L, REASON_PUSH_DRAINED, pendingScheduleName)
         }
     }
 
@@ -440,25 +885,42 @@ object WearableScheduleSync {
      * 手环端的 interconnect 连接随页面建立，App 不在前台时 sendMessage 必然失败；
      * 以前只能在失败后提示用户「请在手环上打开 Nexio」，现在推之前 / 失败时都能唤起它。
      *
-     * @return 是否成功发起；true 也不代表手环端一定打开了（uri 由手环端自己解析）
+     * @return SDK 唤起任务（无法发起时为 null），由调用方监听结果；任务派发不代表手环端一定打开了
      */
-    private fun launchWatchApp(id: String?): Boolean {
-        val node = nodeApi ?: return false
-        val target = id ?: return false
-        val ok = runCatching { node.launchWearApp(target, watchLaunchUri()) }.isSuccess
-        NexioLog.i(TAG, "launchWearApp=$ok node=$target uri=${watchLaunchUri()}")
+    private fun launchWatchApp(id: String?): Task<Void>? {
+        val node = nodeApi ?: run {
+            recordExport("launch_watch_app") { "node=${id ?: "none"}; launched=false; reason=node_api_unavailable" }
+            return null
+        }
+        val target = id ?: run {
+            recordExport("launch_watch_app") { "node=none; launched=false; reason=node_id_missing" }
+            return null
+        }
+        val ok = runCatching {
+            val task = node.launchWearApp(target, watchLaunchUri())
+            recordExport("launch_requested") { "node=$target; uri=${watchLaunchUri()}; envelope=${taskEnvelope(task)}" }
+            observeDiagnosticTask(task)
+                .addOnSuccessListener { recordExport("launch_succeeded") { "node=$target; ${taskEnvelope(task)}" } }
+                .addOnFailureListener { e ->
+                    recordExport("launch_failed") { "node=$target; ${taskEnvelope(task)}; ${exceptionDetail(e)}" }
+                }
+        }.getOrElse { e ->
+            recordExport("launch_call_exception") { "node=$target; ${exceptionDetail(e)}" }
+            return null
+        }
         return ok
     }
 
     private fun tryResolveNode() {
         val api = nodeApi ?: return
         try {
-            api.connectedNodes
+            observeDiagnosticTask(api.connectedNodes)
                 .addOnSuccessListener { nodes ->
                     val first = nodes?.firstOrNull()
                     if (first != null) {
                         val changed = nodeId != first.id
                         nodeId = first.id
+                        recordPushState("node-ready", "stage=node_resolved; changed=$changed; nodes_count=${nodes?.size}; node_name_present=${!first.name.isNullOrBlank()}; node_name_matches_id=${first.name == first.id}")
                         NexioLog.i(TAG, "node ready: ${first.id} changed=$changed pending=${pendingPush.get()}")
                         bindMessageListener(first.id)
                         // 连上后补推排队的课表
@@ -467,14 +929,17 @@ object WearableScheduleSync {
                         }
                     } else {
                         NexioLog.w(TAG, "connectedNodes empty")
+                        recordExport("node_empty") { "reason=connectedNodes empty" }
                         nodeId = null
                     }
                 }
                 .addOnFailureListener { e ->
                     NexioLog.w(TAG, "getConnectedNodes fail: ${e.message}")
+                    recordExport("node_query_failed") { exceptionDetail(e) }
                 }
         } catch (e: Exception) {
             NexioLog.w(TAG, "tryResolveNode fail: ${e.message}")
+            recordExport("node_resolve_exception") { exceptionDetail(e) }
         }
     }
 
@@ -487,21 +952,27 @@ object WearableScheduleSync {
     private fun bindMessageListener(id: String) {
         val api = messageApi ?: return
         try {
-            api.addListener(id, messageListener)
+            val registered = observeDiagnosticTask(api.addListener(id, messageListener))
+            recordExport("listener_registration") { "node=$id; envelope=${taskEnvelope(registered)}" }
+            registered
                 .addOnSuccessListener {
                     NexioLog.i(TAG, "message listener bound: $id")
+                    recordExport("listener_bound") { "node=$id; successful=${registered.isSuccessful}" }
                 }
                 .addOnFailureListener { e ->
                     // 已注册属正常（重连/重复 bind），不刷警告
                     val msg = e.message ?: ""
                     if (msg.contains("registered")) {
                         NexioLog.i(TAG, "message listener already bound")
+                        recordExport("listener_already_bound") { "node=$id; ${exceptionDetail(e)}" }
                     } else {
                         NexioLog.w(TAG, "bind listener fail: $msg")
+                        recordExport("listener_bind_failed") { "node=$id; ${exceptionDetail(e)}" }
                     }
                 }
         } catch (e: Exception) {
             NexioLog.w(TAG, "bind listener error: ${e.message}")
+            recordExport("listener_bind_exception") { "node=$id; ${exceptionDetail(e)}" }
         }
     }
 

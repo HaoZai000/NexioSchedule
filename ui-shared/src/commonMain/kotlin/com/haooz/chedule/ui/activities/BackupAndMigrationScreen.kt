@@ -57,6 +57,8 @@ import com.haooz.chedule.ui.components.NoopWatchSyncController
 import com.haooz.chedule.ui.components.ScheduleImportConfirmDialog
 import com.haooz.chedule.ui.components.WatchSyncController
 import com.haooz.chedule.ui.components.WatchSyncSheet
+import com.haooz.chedule.ui.components.WearableExportDialog
+import com.haooz.chedule.ui.components.WearableExportProgress
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.miuix.Text as Text
 import com.haooz.chedule.ui.navigation.AppRoute
@@ -127,7 +129,9 @@ fun BackupAndMigrationScreen(
     /** 口令分享导出（上传 + 出图 + 系统分享，Android 专有，宿主注入）。 */
     onShareSchedule: (scheduleName: String, onSharingChanged: (Boolean) -> Unit) -> Unit = { _, _ -> },
     /** 导出到手环（Android 专有；未连接/不支持时返回 null） */
-    onExportToWearable: suspend (scheduleName: String) -> String? = { null },
+    onExportToWearable: suspend (scheduleName: String, onProgress: (WearableExportProgress) -> Unit) -> Unit = { _, _ -> },
+    /** 把失败弹窗里的日志复制到系统剪切板；各端注入，未注入时灰框不可点 */
+    onCopyToClipboard: ((String) -> Unit)? = null,
     /** 导出到手表（蓝牙）：扫描 + 分片推送，宿主注入；未注入的平台走占位实现 */
     watchSyncController: WatchSyncController = NoopWatchSyncController,
     /** 同步到系统日历（Android 专有；未实现的平台保持默认值 → 点按只提示不支持） */
@@ -169,6 +173,9 @@ fun BackupAndMigrationScreen(
 
     var showShareExportConfirmDialog by remember { mutableStateOf(false) }
     var isSharingExport by remember { mutableStateOf(false) }
+    // 导出到手环：进度弹窗（null = 不显示）。发送途中不响应关闭，避免「点了关以为没发」
+    var wearableExportProgress by remember { mutableStateOf<WearableExportProgress?>(null) }
+    var wearableExporting by remember { mutableStateOf(false) }
     // 导出到手表：面板常驻挂载（靠 show 驱动），发送途中切走也不会中断传输
     var showWatchSyncSheet by remember { mutableStateOf(false) }
 
@@ -549,12 +556,20 @@ fun BackupAndMigrationScreen(
                                         title = BackupStr.exportToWearable(),
                                         summary = BackupStr.exportToWearableSummary(),
                                         onClick = {
+                                            // 正在导出时忽略重复点击：弹窗还在，再发一包只会排队
+                                            if (wearableExporting) return@ArrowPreference
+                                            wearableExporting = true
+                                            wearableExportProgress = WearableExportProgress(
+                                                message = BackupStr.wearableExportPreparing(),
+                                                stage = WearableExportProgress.Stage.Running,
+                                            )
                                             scope.launch {
-                                                val path = onExportToWearable(selectedExportSchedule)
-                                                if (path != null) {
-                                                    showToast(BackupStr.wearableExportSuccessN(path), longDuration = true)
-                                                } else {
-                                                    showToast(BackupStr.wearableExportFailed())
+                                                try {
+                                                    onExportToWearable(selectedExportSchedule) { progress ->
+                                                        wearableExportProgress = progress
+                                                    }
+                                                } finally {
+                                                    wearableExporting = false
                                                 }
                                             }
                                         }
@@ -610,6 +625,15 @@ fun BackupAndMigrationScreen(
             showImportConfirmDialog = false
             pendingImportData = null
         }
+    )
+
+    // 导出到手环：进度弹窗。失败时停住并摊开日志，成功/排队态自动收
+    WearableExportDialog(
+        progress = wearableExportProgress,
+        scheduleName = selectedExportSchedule,
+        liquidGlassBackdrop = liquidGlassBackdrop,
+        onCopyLog = onCopyToClipboard,
+        onDismiss = { wearableExportProgress = null },
     )
 
     // 导出到手表：蓝牙扫描 + 分片推送。常驻挂载，关闭只切 show，避免传输被组合销毁打断
