@@ -110,7 +110,7 @@ internal object CampusStr {
         "已保存，留空沿用", "Saved, leave blank to keep", "已儲存，留空沿用", "已儲存，留空沿用", "保存済み（空欄ならそのまま）"
     )
     val packActivate = L("验证并启用", "Verify and use", "驗證並啟用", "驗證並啟用", "確認して使用")
-    val packActivateHint = L("验证成功后保存并切换学校", "Verify to save and switch schools", "驗證成功後儲存並切換學校", "驗證成功後儲存並切換學校", "確認後に保存し学校を切り替えます")
+    val packActivateHint = L("验证后保存", "Save after verification", "驗證後儲存", "驗證後儲存", "確認後に保存")
     val packActive = L("当前使用的学校", "Current school", "目前使用的學校", "目前使用的學校", "使用中の学校")
     val packTest = L("测试", "Test", "測試", "測試", "テスト")
     val packTestIdle = L("尚未测试", "Not tested yet", "尚未測試", "尚未測試", "未テスト")

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -533,13 +534,10 @@ private fun CampusPackDetail(
     val dark = NexioTheme.isDark
     val lang = DisplayLang.tag
     val router = LocalAppRouter.current
-    var capturedCookie by remember(pack.id) { mutableStateOf<Pair<String, String>?>(null) }
-    val captureResult = CampusCookieCaptureSession.result
-    LaunchedEffect(captureResult) {
-        captureResult?.let {
-            capturedCookie = it
-            CampusCookieCaptureSession.clearResult()
-        }
+    val repository = CampusPackRepository.shared
+    val debug = repository.isDebugPack(pack.id)
+    val form = rememberCampusLoginForm(pack, debug) {
+        if (debug) repository.debugValues else CampusPackStore.get(pack.id)
     }
     Box(modifier = Modifier.fillMaxSize()) {
     CampusList(behavior) {
@@ -596,14 +594,13 @@ private fun CampusPackDetail(
             }
         }
         item(key = "runner") {
-            PackRunnerPanel(
-                pack = pack,
-                capturedCookie = capturedCookie,
-                onRequestCookieCapture = { request ->
+            // 换表单时同步重建原生输入框，避免 Android 的监听器继续写旧草稿。
+            key(form) {
+                PackRunnerPanel(pack, form, debug) { request ->
                     CampusCookieCaptureSession.request = request
                     router.navigate(AppRoute.CampusCookieCapture)
-                },
-            )
+                }
+            }
         }
         pack.recordsCapabilities().filter { it.id !in setOf("grades", "exams", "credits") }.forEach { spec ->
             item(key = "records:" + spec.id) {
@@ -631,37 +628,58 @@ private fun CampusPackDetail(
     }
 }
 
+internal class CampusLoginForm(pack: CampusPack, initial: Map<String, String>) {
+    var stored by mutableStateOf(initial)
+        private set
+    val draft = mutableStateMapOf<String, String>()
+
+    init {
+        reset(pack, initial)
+    }
+
+    fun reset(pack: CampusPack, values: Map<String, String>) {
+        stored = values
+        draft.clear()
+        for (field in pack.fields) {
+            draft[field.key] = if (field.kind == CampusFieldKind.SECRET) "" else values[field.key] ?: field.defaultValue
+        }
+    }
+
+    fun resolve(pack: CampusPack) = CampusPackStore.resolve(pack, stored, draft.toMap())
+}
+
+// 同版重新解析会产生新的表达式实例。草稿跟随学校和字段，在列表项离屏时也由详情页保留。
+@Composable
+internal fun rememberCampusLoginForm(
+    pack: CampusPack,
+    debug: Boolean,
+    readStored: () -> Map<String, String>,
+): CampusLoginForm = remember(pack.id, pack.version, pack.fields, if (debug) pack else null) {
+    CampusLoginForm(pack, readStored())
+}
+
 @Composable
 private fun PackRunnerPanel(
     pack: CampusPack,
-    capturedCookie: Pair<String, String>? = null,
-    onRequestCookieCapture: (CampusCookieCaptureRequest) -> Unit = {},
+    form: CampusLoginForm,
+    debug: Boolean,
+    onRequestCookieCapture: (CampusCookieCaptureRequest) -> Unit,
 ) {
     // 字段完全由功能包声明驱动，应用侧不裁剪任何学校/字段
     val colors = NexioTheme.colorScheme
     val lang = DisplayLang.tag
     val repository = CampusPackRepository.shared
-    val debug = repository.isDebugPack(pack.id)
-    val runtime = remember(pack, debug) {
+    val runtime = remember(form) {
         if (debug) CampusPackRuntime(sessionCache = repository.debugSessions) else CampusPackRuntime()
     }
     val scope = rememberCoroutineScope()
-    var stored by remember(pack, debug) {
-        mutableStateOf(if (debug) repository.debugValues else CampusPackStore.get(pack.id))
-    }
-    val draft = remember(pack, debug) {
-        mutableStateMapOf<String, String>().apply {
-            pack.fields.forEach { field ->
-                put(field.key, if (field.kind == CampusFieldKind.SECRET) "" else stored[field.key] ?: field.defaultValue)
-            }
-        }
-    }
-    var testState by remember(pack, debug) { mutableStateOf<PackTestState>(PackTestState.Idle) }
+    val draft = form.draft
+    var testState by remember { mutableStateOf<PackTestState>(PackTestState.Idle) }
 
     fun runTest() {
         if (testState == PackTestState.Running) return
         val creds = try {
-            CampusPackStore.resolve(pack, stored, draft.toMap())
+            form.resolve(pack)
         } catch (e: Exception) {
             testState = PackTestState.Failed(safeCampusReason(e))
             return
@@ -673,14 +691,11 @@ private fun PackRunnerPanel(
                 if (debug) repository.saveDebug(pack, creds)
                 else {
                     check(!repository.isDebugPack(pack.id) && repository.installedPack(pack.id)?.version == pack.version &&
-                        CampusPackStore.get(pack.id) == stored) { CampusStr.sourceChanged() }
+                        CampusPackStore.get(pack.id) == form.stored) { CampusStr.sourceChanged() }
                     CampusPackStore.save(pack.id, creds)
                     repository.selectPack(pack.id)
                 }
-                stored = creds
-                pack.fields.forEach { f ->
-                    draft[f.key] = if (f.kind == CampusFieldKind.SECRET) "" else creds[f.key].orEmpty()
-                }
+                form.reset(pack, creds)
                 PackTestState.Ok
             } catch (e: CancellationException) {
                 throw e
@@ -691,11 +706,15 @@ private fun PackRunnerPanel(
     }
 
     val busy = testState == PackTestState.Running
-    LaunchedEffect(capturedCookie) {
-        capturedCookie?.let { [key, value] ->
-            draft[key] = value
-            if (testState != PackTestState.Running) testState = PackTestState.Idle
-            showToast(CampusStr.packCookieDone())
+    val captureResult = CampusCookieCaptureSession.result
+    LaunchedEffect(captureResult) {
+        captureResult?.let { [fieldKey, value] ->
+            CampusCookieCaptureSession.clearResult()
+            if (fieldKey in draft) {
+                draft[fieldKey] = value
+                if (!busy) testState = PackTestState.Idle
+                showToast(CampusStr.packCookieDone())
+            }
         }
     }
     val entryUrlField = pack.fields.firstOrNull { it.key.equals("baseUrl", ignoreCase = true) }
@@ -735,7 +754,7 @@ private fun PackRunnerPanel(
                                 draft[field.key] = it
                                 if (testState != PackTestState.Running) testState = PackTestState.Idle
                             },
-                            hint = if (secret && !stored[field.key].isNullOrEmpty()) CampusStr.packKeepSecret() else "",
+                            hint = if (secret && !form.stored[field.key].isNullOrEmpty()) CampusStr.packKeepSecret() else "",
                             enabled = !busy,
                             masked = secret,
                             keyboardType = when (field.kind) {
@@ -799,7 +818,7 @@ private fun PackRunnerPanel(
                     text = when (status) {
                         PackTestState.Idle -> when {
                             debug -> CampusStr.packTestIdle()
-                            repository.selectedPackId() == pack.id && stored.isNotEmpty() -> CampusStr.packActive()
+                            repository.selectedPackId() == pack.id && form.stored.isNotEmpty() -> CampusStr.packActive()
                             else -> CampusStr.packActivateHint()
                         }
                         PackTestState.Running -> CampusStr.packTesting()
@@ -838,8 +857,7 @@ private fun PackRunnerPanel(
                 enabled = !busy,
                 onClick = {
                     if (debug) repository.saveDebug(pack, emptyMap()) else CampusPackStore.clear(pack.id)
-                    stored = emptyMap()
-                    pack.fields.forEach { field -> draft[field.key] = field.defaultValue }
+                    form.reset(pack, emptyMap())
                     testState = PackTestState.Idle
                     scope.launch { (if (debug) repository.debugSessions else CampusSessionCache.shared).clearPack(pack.id) }
                     if (!debug) clearWebLoginState()
