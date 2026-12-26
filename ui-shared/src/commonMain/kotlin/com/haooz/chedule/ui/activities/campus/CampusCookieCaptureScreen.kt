@@ -92,19 +92,21 @@ internal fun hostOfUrl(rawUrl: String): String {
 /** 合并入口 URL 与当前页面的 Cookie；同名项以当前页面为准，避免打断点后当前页路径 Cookie 丢失旧 Cookie。 */
 internal fun mergeCookieHeaders(currentPage: String?, entryUrl: String?): String? {
     val cookies = LinkedHashMap<String, String>()
-    fun add(header: String?) {
+    fun add(header: String?, takeOverExisting: Boolean) {
         if (header.isNullOrBlank()) return
+        val seen = HashSet<String>()
         for (part in header.split(';')) {
             val entry = part.trim()
             if (entry.isEmpty()) continue
             val eq = entry.indexOf('=')
             if (eq <= 0) continue
             val name = entry.substring(0, eq).trim()
-            if (name.isNotEmpty()) cookies[name] = entry
+            if (name.isEmpty() || !seen.add(name)) continue
+            if (takeOverExisting || !cookies.containsKey(name)) cookies[name] = entry
         }
     }
-    add(entryUrl)
-    add(currentPage)
+    add(entryUrl, takeOverExisting = false)
+    add(currentPage, takeOverExisting = true)
     return cookies.values.takeIf { it.isNotEmpty() }?.joinToString("; ")
 }
 
