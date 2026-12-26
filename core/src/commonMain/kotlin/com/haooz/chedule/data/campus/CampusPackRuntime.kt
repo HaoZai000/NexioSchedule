@@ -55,6 +55,8 @@ data class CampusTimetableSyncResult(
     val term: String,
     val startDate: String? = null,
     val timeSlots: List<CampusTimeSlot> = emptyList(),
+    /** 因节次为空/非法或超出 maxSections 被跳过的原始行数（周次展开前），便于排查静默丢课。 */
+    val skippedRows: Int = 0,
 )
 
 /**
@@ -118,6 +120,13 @@ class CampusPackRuntime(
     }
 
     private data class Executed(val body: Any?, val finalUrl: String, val code: Int)
+
+    private fun Map<String, Any?>.withResponse(executed: Executed): Map<String, Any?> =
+        HashMap(this).apply {
+            put("body", executed.body)
+            put("finalUrl", executed.finalUrl)
+            put("httpStatus", executed.code.toLong())
+        }
 
     /** 会话失效（401 / 被重定向回登录页 / 包内 sessionExpired 表达式命中），由外层清缓存并重登一次重试。 */
     private class SessionExpiredException(message: String) : Exception(message)
@@ -542,8 +551,8 @@ class CampusPackRuntime(
             when (val capability = pack.capabilities.firstOrNull()) {
                 is CampusTimetableSpec -> {
                     val probeWeek = if (capability.probe) null else 1L
-                    val body = execute(capability.request, pack, env + ("week" to probeWeek), jar).body
-                    val bodyEnv = env + ("body" to body) + ("week" to probeWeek)
+                    val executed = execute(capability.request, pack, env + ("week" to probeWeek), jar)
+                    val bodyEnv = env.withResponse(executed) + ("week" to probeWeek)
                     capability.totalWeeks?.let { expr ->
                         val totalWeeks = toInt(expr.evalIn(pack, bodyEnv), "totalWeeks")
                         check(totalWeeks in 1..MAX_WEEKS) {
@@ -552,8 +561,8 @@ class CampusPackRuntime(
                     }
                 }
                 is CampusRecordsSpec -> {
-                    val body = execute(capability.request, pack, env, jar).body
-                    requireRecordsCheck(capability, env + ("body" to body), pack)
+                    val executed = execute(capability.request, pack, env, jar)
+                    requireRecordsCheck(capability, env.withResponse(executed), pack)
                 }
                 else -> Unit
             }
@@ -593,8 +602,9 @@ class CampusPackRuntime(
             )
         return withSession(pack, credentials) { baseEnv, jar ->
             val probeWeek = if (spec.probe) null else 1L
-            var firstBody = execute(spec.request, pack, baseEnv + ("week" to probeWeek), jar).body
-            var firstEnv: Map<String, Any?> = baseEnv + ("body" to firstBody) + ("week" to probeWeek)
+            var firstExecuted = execute(spec.request, pack, baseEnv + ("week" to probeWeek), jar)
+            var firstBodyEnv: Map<String, Any?> = baseEnv.withResponse(firstExecuted)
+            var firstEnv: Map<String, Any?> = firstBodyEnv + ("week" to probeWeek)
 
             // once 模式空结果回退：按包内候选变量（如其它候选学期）重跑预请求与课表请求
             val fallback = spec.fallback
@@ -612,12 +622,14 @@ class CampusPackRuntime(
                         candidateEnv[name] = v
                     }
                     runPrepare(pack, candidateEnv, jar)
-                    val body = execute(spec.request, pack, candidateEnv + ("week" to probeWeek), jar).body
-                    val env = candidateEnv + ("body" to body) + ("week" to probeWeek)
+                    val executed = execute(spec.request, pack, candidateEnv + ("week" to probeWeek), jar)
+                    val candidateBodyEnv = candidateEnv.withResponse(executed)
+                    val env = candidateBodyEnv + ("week" to probeWeek)
                     if (evalOnceRows(spec, pack, env).isNotEmpty()) {
                         baseEnv.clear()
                         baseEnv.putAll(candidateEnv)
-                        firstBody = body
+                        firstExecuted = executed
+                        firstBodyEnv = candidateBodyEnv
                         firstEnv = env
                         break
                     }
@@ -644,17 +656,18 @@ class CampusPackRuntime(
                 parseTimeSlots(expr.evalIn(pack, firstEnv))
             }.orEmpty()
 
-            val bodiedByWeek = HashMap<Int, Any?>()
-            if (probeWeek != null) bodiedByWeek[1] = firstBody
+            val bodiedByWeek = HashMap<Int, Executed>()
+            if (probeWeek != null) bodiedByWeek[1] = firstExecuted
 
             val occurrences = ArrayList<Occurrence>()
+            var skippedRows = 0
             var totalWeeks: Int
             if (spec.once) {
                 // 整学期一次返回（如正方课表）：响应自带每门课的周次，按行展开
                 val rows = evalOnceRows(spec, pack, firstEnv)
                 val pending = ArrayList<Triple<Map<String, Any?>, Int, List<Int>>>()
                 for (row in rows) {
-                    val rowEnv: Map<String, Any?> = baseEnv + ("body" to firstBody) + ("row" to row)
+                    val rowEnv: Map<String, Any?> = baseEnv.withResponse(firstExecuted) + ("row" to row)
                     val day = spec.row.day?.let { toIntOrNull(it.evalIn(pack, rowEnv)) } ?: continue
                     if (day !in 1..7) continue
                     val rawWeeks = spec.row.weeks?.evalIn(pack, rowEnv) as? List<*> ?: emptyList<Any?>()
@@ -669,7 +682,7 @@ class CampusPackRuntime(
                 for ((rowEnv, day, rawWeeks) in pending) {
                     val weeks = rawWeeks.filter { it in 1..totalWeeks }
                     for (week in weeks) {
-                        appendOccurrence(occurrences, day, week, rowEnv, spec.row, pack, maxSections)
+                        if (!appendOccurrence(occurrences, day, week, rowEnv, spec.row, pack, maxSections)) skippedRows++
                     }
                 }
             } else {
@@ -681,15 +694,15 @@ class CampusPackRuntime(
                     val fetched = coroutineScope {
                         chunk.map { week ->
                             async {
-                                week to execute(spec.request, pack, baseEnv + ("week" to week.toLong()), jar).body
+                                week to execute(spec.request, pack, baseEnv + ("week" to week.toLong()), jar)
                             }
                         }.awaitAll()
                     }
-                    for ((week, body) in fetched) bodiedByWeek[week] = body
+                    for ((week, executed) in fetched) bodiedByWeek[week] = executed
                 }
                 for (week in 1..totalWeeks) {
-                    val body = bodiedByWeek[week]
-                    val envWeek = baseEnv + ("body" to body) + ("week" to week.toLong())
+                    val executed = bodiedByWeek[week] ?: error("缺少第 $week 周响应")
+                    val envWeek = baseEnv.withResponse(executed) + ("week" to week.toLong())
                     val weekNumber = spec.weekNumber?.let { toInt(it.evalIn(pack, envWeek), "weekNumber") } ?: week
                     val reportedTotal = toInt(checkNotNull(spec.totalWeeks).evalIn(pack, envWeek), "totalWeeks")
                     val reportedTerm = toText(spec.term.evalIn(pack, envWeek)).trim()
@@ -712,9 +725,10 @@ class CampusPackRuntime(
                             val rowEnv: Map<String, Any?> = envWeek + ("row" to row)
                             val day = spec.row.day?.let { toIntOrNull(it.evalIn(pack, rowEnv)) } ?: continue
                             if (day !in 1..7) continue
-                            appendOccurrence(occurrences, day, week, rowEnv, spec.row, pack, maxSections)
+                            if (!appendOccurrence(occurrences, day, week, rowEnv, spec.row, pack, maxSections)) skippedRows++
                         }
                     } else {
+                        val body = executed.body
                         val root = body as? Map<*, *> ?: throw IllegalStateException(
                             displayText("课表响应格式不正确", "Unexpected timetable response", "課表回應格式不正確", "課表回應格式不正確", "時間割の応答形式が不正です")
                         )
@@ -722,7 +736,7 @@ class CampusPackRuntime(
                             val rows = root[key] as? List<*> ?: continue
                             for (row in rows) {
                                 val rowEnv: Map<String, Any?> = envWeek + ("row" to row)
-                                appendOccurrence(occurrences, dayIndex + 1, week, rowEnv, spec.row, pack, maxSections)
+                                if (!appendOccurrence(occurrences, dayIndex + 1, week, rowEnv, spec.row, pack, maxSections)) skippedRows++
                             }
                         }
                     }
@@ -743,6 +757,7 @@ class CampusPackRuntime(
                 term = term,
                 startDate = startDate,
                 timeSlots = timeSlots,
+                skippedRows = skippedRows,
             )
         }
     }
@@ -804,7 +819,7 @@ class CampusPackRuntime(
         return parts[0].toInt() * 60 + parts[1].toInt()
     }
 
-    /** 把同一天、同一课程且首尾相接的节次（如第 1 节与第 2 节）合并成 1-2 节。 */
+    /** 把同一天、同一课程且首尾相接的节次（如第 1 节与第 2 节）合并成 1-2 节；带真实时间时仅时间连续的才合并。 */
     private fun mergeAdjacent(occurrences: List<Occurrence>): List<Occurrence> {
         val keyed = occurrences.groupBy { o ->
             listOf(o.dayOfWeek, o.week, o.name, o.code, o.group, o.teacher, o.room, o.note).joinToString("|")
@@ -815,8 +830,11 @@ class CampusPackRuntime(
             var current: Occurrence? = null
             for (o in sorted) {
                 val cur = current
-                if (cur != null && o.startSection <= cur.endSection + 1) {
-                    current = cur.copy(endSection = maxOf(cur.endSection, o.endSection))
+                if (cur != null && o.startSection <= cur.endSection + 1 && canMergeAdjacent(cur, o)) {
+                    current = cur.copy(
+                        endSection = maxOf(cur.endSection, o.endSection),
+                        customEndTime = o.customEndTime ?: cur.customEndTime,
+                    )
                 } else {
                     cur?.let { out += it }
                     current = o
@@ -827,6 +845,16 @@ class CampusPackRuntime(
         return out
     }
 
+    /** 均无真实时间按节次直接合并；都有真实时间时要求前一段结束时刻等于后一段开始时刻。 */
+    private fun canMergeAdjacent(a: Occurrence, b: Occurrence): Boolean {
+        val aCustom = a.customStartTime != null && a.customEndTime != null
+        val bCustom = b.customStartTime != null && b.customEndTime != null
+        if (!aCustom && !bCustom) return true
+        if (!aCustom || !bCustom) return false
+        return a.customEndTime == b.customStartTime &&
+            clockMinutes(a.customStartTime!!) < clockMinutes(b.customEndTime!!)
+    }
+
     private fun appendOccurrence(
         occurrences: MutableList<Occurrence>,
         dayOfWeek: Int,
@@ -835,14 +863,18 @@ class CampusPackRuntime(
         row: CampusTimetableRowSpec,
         pack: CampusPack,
         maxSections: Int,
-    ) {
+    ): Boolean {
         val name = toText(row.name.evalIn(pack, rowEnv)).trim()
-        if (name.isEmpty()) return
-        val sections = row.sections.evalIn(pack, rowEnv) as? List<*> ?: return
-        if (sections.size < 2) return
-        val start = toIntOrNull(sections[0]) ?: return
-        val end = toIntOrNull(sections[1]) ?: return
-        if (start !in 1..end || end > maxSections) return
+        if (name.isEmpty()) return false
+        val sections = row.sections.evalIn(pack, rowEnv) as? List<*> ?: return false
+        if (sections.size < 2) return false
+        val start = toIntOrNull(sections[0]) ?: return false
+        val end = toIntOrNull(sections[1]) ?: return false
+        if (start !in 1..end || end > maxSections) return false
+        val rawStart = row.startTime?.let { normalizeClock(toText(it.evalIn(pack, rowEnv)).trim()) }
+        val rawEnd = row.endTime?.let { normalizeClock(toText(it.evalIn(pack, rowEnv)).trim()) }
+        val customStart = rawStart?.takeIf { s -> rawEnd != null && clockMinutes(s) < clockMinutes(rawEnd) }
+        val customEnd = if (customStart != null) rawEnd else null
         occurrences += Occurrence(
             dayOfWeek = dayOfWeek,
             startSection = start,
@@ -854,7 +886,10 @@ class CampusPackRuntime(
             teacher = toText(row.teacher.evalIn(pack, rowEnv)).trim(),
             room = toText(row.room.evalIn(pack, rowEnv)).trim(),
             note = toText(row.note.evalIn(pack, rowEnv)).trim().truncateNote(),
+            customStartTime = customStart,
+            customEndTime = customEnd,
         )
+        return true
     }
 
     private data class Occurrence(
@@ -868,6 +903,8 @@ class CampusPackRuntime(
         val teacher: String,
         val room: String,
         val note: String,
+        val customStartTime: String? = null,
+        val customEndTime: String? = null,
     )
 
     private fun buildCourses(packId: String, term: String, occurrences: List<Occurrence>): List<Course> {
@@ -880,36 +917,43 @@ class CampusPackRuntime(
             val group: String,
             val teacher: String,
             val room: String,
+            val customStartTime: String? = null,
+            val customEndTime: String? = null,
             val weeks: MutableSet<Int> = LinkedHashSet(),
             var note: String = "",
         )
 
         val slots = LinkedHashMap<String, Slot>()
-        for ((dayOfWeek, startSection, endSection, week, name, code, group, teacher, room, note) in occurrences) {
-            val codeKey = code.ifBlank { "name:$name" }
+        for (o in occurrences) {
+            val codeKey = o.code.ifBlank { "name:${o.name}" }
             val key = listOf(term, codeKey,
-                group,
-                dayOfWeek,
-                startSection,
-                endSection,
-                room,
-                teacher
+                o.group,
+                o.dayOfWeek,
+                o.startSection,
+                o.endSection,
+                o.room,
+                o.teacher,
+                o.customStartTime.orEmpty(),
+                o.customEndTime.orEmpty(),
             )
                 .joinToString("|")
             val slot = slots.getOrPut(key) {
-                Slot(dayOfWeek, startSection, endSection, name, codeKey, group, teacher, room)
+                Slot(o.dayOfWeek, o.startSection, o.endSection, o.name, codeKey, o.group, o.teacher, o.room,
+                    o.customStartTime, o.customEndTime)
             }
-            slot.weeks += week
-            if (slot.note.isEmpty() && note.isNotEmpty()) slot.note = note
+            slot.weeks += o.week
+            if (slot.note.isEmpty() && o.note.isNotEmpty()) slot.note = o.note
         }
 
         val now = Clock.System.now().toEpochMilliseconds()
         return slots.values.map { slot ->
             val weeks = slot.weeks.sorted()
             if (weeks.isEmpty()) return@map null
-            val idSeed = listOf(packId, term, slot.code, slot.group, slot.dayOfWeek, slot.startSection, slot.endSection, slot.room, slot.teacher)
+            val idSeed = listOf(packId, term, slot.code, slot.group, slot.dayOfWeek, slot.startSection, slot.endSection,
+                slot.room, slot.teacher, slot.customStartTime.orEmpty(), slot.customEndTime.orEmpty())
                 .joinToString("|")
             val id = "cp_${packId}_" + md5Hex(idSeed).take(16)
+            val customTime = slot.customStartTime != null && slot.customEndTime != null
             Course(
                 id = id,
                 name = slot.name.take(60),
@@ -923,8 +967,11 @@ class CampusPackRuntime(
                 weekType = Course.WEEK_TYPE_ALL,
                 colorRes = Course.colorForName(slot.name),
                 selectedWeeks = weeks,
-                note = slot.note,
                 lastModified = now,
+                isCustomTime = customTime,
+                customStartTime = slot.customStartTime,
+                customEndTime = slot.customEndTime,
+                note = slot.note,
             )
         }.filterNotNull()
     }
@@ -941,8 +988,8 @@ class CampusPackRuntime(
             val collected = ArrayList<Pair<Any?, Map<String, Any?>>>()
             val pagination = spec.pagination
             if (pagination == null) {
-                val body = execute(spec.request, pack, env, jar).body
-                val bodyEnv = env + ("body" to body)
+                val executed = execute(spec.request, pack, env, jar)
+                val bodyEnv = env.withResponse(executed)
                 requireRecordsCheck(spec, bodyEnv, pack)
                 for (row in evalRecordRows(spec, pack, bodyEnv)) collected += row to bodyEnv
             } else {
@@ -953,8 +1000,8 @@ class CampusPackRuntime(
                         put("page", page.toLong())
                         put("pageSize", pagination.size.toLong())
                     }
-                    val body = execute(spec.request, pack, pageEnv, jar).body
-                    val bodyEnv = pageEnv + ("body" to body)
+                    val executed = execute(spec.request, pack, pageEnv, jar)
+                    val bodyEnv = pageEnv.withResponse(executed)
                     requireRecordsCheck(spec, bodyEnv, pack)
                     val rows = evalRecordRows(spec, pack, bodyEnv)
                     for (row in rows) collected += row to bodyEnv

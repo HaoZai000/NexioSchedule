@@ -142,6 +142,9 @@ data class CampusTimetableRowSpec(
     val day: CampusExpr? = null,
     /** 整学期单次返回模式必填：行内周次数组（如 `weekRanges(row['zcd'])`）。 */
     val weeks: CampusExpr? = null,
+    /** 可选：单课真实开始/结束时间（HH:mm）；两者同时合法且 end > start 时覆盖全局作息。 */
+    val startTime: CampusExpr? = null,
+    val endTime: CampusExpr? = null,
 )
 
 /** once 课表返回空结果时的通用回退：按候选变量组合（如其它候选学期）重试。 */
@@ -498,6 +501,8 @@ object CampusPackParser {
                 note = expr(row.optString("note", "\"\""), "row.note"),
                 day = rowDay,
                 weeks = rowWeeks,
+                startTime = row.optString("startTime").trim().takeIf { it.isNotEmpty() }?.let { expr(it, "row.startTime") },
+                endTime = row.optString("endTime").trim().takeIf { it.isNotEmpty() }?.let { expr(it, "row.endTime") },
             ),
             fallback = fallback,
         )
