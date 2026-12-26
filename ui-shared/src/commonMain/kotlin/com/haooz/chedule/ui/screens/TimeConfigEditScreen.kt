@@ -520,17 +520,15 @@ fun TimeConfigEditScreen(
 
     // Chrome follows destination intent, not animation completion. Opening remains
     // interruptible; closing restores the parent controls on its very first frame.
-    NativeDocumentEditorEffect(
-        if (morph.animating.value) null else NativeDocumentEditorChrome(
-            title = screenTitle,
-            cancel = NativeDocumentAction("xmark", CommonStr.cancel()) {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                triggerExitAndBack()
-            },
-            save = NativeDocumentAction("checkmark", TimeEditStr.saveAndClose()) {
-                requestSave()
-            },
-        )
+    // 形变状态收进小组件里读，退出起止翻转不把整页拖进重组。
+    TimeConfigNativeChrome(
+        animating = { morph.animating.value },
+        title = screenTitle,
+        onCancel = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+            triggerExitAndBack()
+        },
+        onSave = { requestSave() },
     )
 
     val isDark = isAppDarkTheme()
@@ -2057,6 +2055,27 @@ fun TimeConfigEditScreen(
     }
 }
 
+
+/** 原生文档编辑栏：形变状态只在这个小组件里读，退出起止翻转不把整页拖进重组。 */
+@Composable
+private fun TimeConfigNativeChrome(
+    animating: () -> Boolean,
+    title: String,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+) {
+    NativeDocumentEditorEffect(
+        if (animating()) {
+            null
+        } else {
+            NativeDocumentEditorChrome(
+                title = title,
+                cancel = NativeDocumentAction("xmark", CommonStr.cancel()) { onCancel() },
+                save = NativeDocumentAction("checkmark", TimeEditStr.saveAndClose()) { onSave() },
+            )
+        }
+    )
+}
 
 /** 与 continuousSurface 相同的 G2 连续圆角遮罩，但圆角在绘制期读，展开/收起不逐帧重组整张卡。 */
 @Composable
