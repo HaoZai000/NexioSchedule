@@ -31,6 +31,8 @@ object CampusUpdateStore {
     private const val KEY_REMOVED = "last_removed"
     private const val KEY_CHANGED = "last_changed"
     private const val KEY_TOTAL = "last_total"
+    private const val KEY_BOUND_SOURCE = "bound_source"
+    private const val KEY_BOUND_TARGET = "bound_target"
     private const val KEY_SYNCED_SCHEDULES = "synced_schedules"
 
     /** 自动更新间隔选项（小时）；0 表示仅手动更新。 */
@@ -64,10 +66,17 @@ object CampusUpdateStore {
         return syncedSchedules().contains(scheduleId)
     }
 
+    fun isBoundTo(source: String, target: String): Boolean {
+        val prefs = AppStorage.store(PREFS_NAME)
+        return target.isNotBlank() && source.isNotBlank() && hasSynced(target) &&
+            prefs.getString(KEY_BOUND_SOURCE, "") == source && prefs.getString(KEY_BOUND_TARGET, "") == target
+    }
+
     fun markUpdated(
         diff: CampusCourseDiff,
         scheduleId: String? = null,
         now: Long = Clock.System.now().toEpochMilliseconds(),
+        source: String? = null,
     ) {
         val prefs = AppStorage.store(PREFS_NAME)
         prefs.edit {
@@ -77,6 +86,10 @@ object CampusUpdateStore {
             putInt(KEY_CHANGED, diff.changed)
             putInt(KEY_TOTAL, diff.total)
             if (!scheduleId.isNullOrBlank()) {
+                if (source != null) {
+                    putString(KEY_BOUND_SOURCE, source)
+                    putString(KEY_BOUND_TARGET, scheduleId)
+                }
                 putString(KEY_SYNCED_SCHEDULES, (syncedSchedules() + scheduleId).joinToString("\n"))
             }
         }
@@ -136,19 +149,21 @@ object CampusUpdateStore {
 object CampusCourseMerger {
     fun prefixFor(packId: String): String = "cp_${packId}_"
 
+    fun owns(id: String, packId: String): Boolean =
+        id.substringBeforeLast('_', "") == "cp_$packId" && id.substringAfterLast('_').isNotEmpty()
+
     fun merge(packId: String, existing: List<Course>, incoming: List<Course>): List<Course> {
-        val prefix = prefixFor(packId)
-        val oldSynced = existing.filter { it.id.startsWith(prefix) }
+        val oldSynced = existing.filter { owns(it.id, packId) }
         val oldById = oldSynced.associateBy { it.id }
-        val oldSlotIndex = oldSynced.associateBy { it.slotKey() }
-        val manual = existing.filter { !it.id.startsWith(prefix) }
+        val oldSlotIndex = oldSynced.groupBy { it.slotKey() }
+        val manual = existing.filter { !owns(it.id, packId) }
         // 同名课程共用一色：旧数据同名颜色一致才当作用户改过的颜色保留；
         // 旧版按课程代码分色让同名出现多色时，回落到本次按课程名算出的颜色。
         val preservedNameColors = oldSynced.groupBy { it.name }.mapNotNull { (name, list) ->
             list.map { it.colorRes }.distinct().singleOrNull()?.let { name to it }
         }.toMap()
         val synced = incoming.map { course ->
-            val previous = oldById[course.id] ?: oldSlotIndex[course.slotKey()]
+            val previous = oldById[course.id] ?: oldSlotIndex[course.slotKey()]?.singleOrNull()
             val colorRes = preservedNameColors[course.name] ?: course.colorRes
             if (previous == null) {
                 course.copy(colorRes = colorRes)

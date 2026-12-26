@@ -34,6 +34,10 @@ class SqliteCourseRowStore(private val database: NexioDatabase) : CourseRowStore
         NexioLog.w(TAG, "课程已整表写入：schedule=${anchor.scheduleId}，${courses.size} 门")
     }
 
+    override fun syncTransaction(block: () -> Unit) {
+        database.transactionWithResult { block() }
+    }
+
     override fun writeDiff(anchor: CourseRowAnchor, previous: List<Course>, next: List<Course>) {
         val diff = diffCourses(previous, next)
         if (diff.deleted.isEmpty() && diff.updated.isEmpty()) return

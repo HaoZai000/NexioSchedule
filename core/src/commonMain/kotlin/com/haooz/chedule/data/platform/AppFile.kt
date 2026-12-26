@@ -18,6 +18,9 @@ interface AppFile {
     /** 覆盖写入。**会自动创建缺失的父目录**（调用方不必再手动 mkdirs）。 */
     fun writeBytes(bytes: ByteArray)
 
+    /** iOS 的 writeBytes 已为原子写入，JVM 需要显式使用同目录临时文件。 */
+    fun replaceBytes(bytes: ByteArray) = writeBytes(bytes)
+
     /** 把本路径当作目录创建（含父级）。 */
     fun mkdirs()
 
@@ -35,6 +38,9 @@ object AppFiles {
 
     /** 是否已初始化。 */
     val isReady: Boolean get() = rootFile != null
+
+    /** 桌面端和离线测试可以只注入文件目录，不提供安装包资源。 */
+    internal val hasAssetReader: Boolean get() = assetReader != null
 
     /**
      * @param root 应用私有目录（Android 传 `context.filesDir`）

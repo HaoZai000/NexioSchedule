@@ -86,6 +86,7 @@ class NexioApplication : Application() {
 
     private fun initStorage() {
         AndroidSqlStorage.init(this)
+        com.haooz.chedule.data.campus.CampusPackStore.cipher = AndroidCampusCredentials
         AppStorage.init { name -> AndroidSqlStorage.store(name) }
         CourseStorage.install { AndroidSqlStorage.courseRows() }
     }

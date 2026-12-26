@@ -125,6 +125,12 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach {
+    if (name == "jvmTest") {
+        providers.environmentVariable("CAMPUS_PACKS_DIR").orNull?.let { root ->
+            inputs.files(fileTree(root) { include("index.json", "packs/*.json", "cases/**/*.json") })
+            environment("CAMPUS_PACKS_DIR", root)
+        }
+    }
     // sqlite-jdbc 走 System.load；JDK 24+ 不给这个开关就会打 restricted method 警告。
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     testLogging {

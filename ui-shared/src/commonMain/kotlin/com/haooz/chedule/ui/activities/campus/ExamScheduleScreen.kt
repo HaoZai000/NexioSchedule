@@ -69,9 +69,13 @@ internal fun ExamScheduleScreen(
         refreshing = true
         scope.launch {
             try {
-                syncExamsFromPacks(viewModel)
-                CampusSyncTime.markSynced(CampusSyncTime.EXAMS)
-                showToast(CampusStr.examsUpdated())
+                val count = syncExamsFromPacks(viewModel)
+                if (count > 0) {
+                    CampusSyncTime.markSynced(CampusSyncTime.EXAMS)
+                    showToast(CampusStr.examsUpdated())
+                } else {
+                    showToast(CampusStr.examsKept())
+                }
             } catch (e: Exception) {
                 showToast(briefCampusError(CampusStr.refreshFailed, e))
             } finally {

@@ -33,6 +33,9 @@ interface CourseRowStore {
     /** 行级差量写：只写 [previous] 与 [next] 之间变了的课。 */
     fun writeDiff(anchor: CourseRowAnchor, previous: List<Course>, next: List<Course>)
 
+    /** 同步仅在读取的快照仍有效时提交。 */
+    fun syncTransaction(block: () -> Unit) = block()
+
     /** 课表改名：把行数据搬到新名字下。删了等重新导入会丢掉改名后的全部改动。 */
     fun renameSchedule(oldId: String, newId: String)
 

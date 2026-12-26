@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
 class CampusSessionCache {
     private data class Entry(
         val id: Long,
-        val cookies: Map<String, String>,
+        val cookies: List<CampusCookie>,
         val outputs: Map<String, Any?>,
         val expiresAtMillis: Long,
     )
@@ -31,24 +31,24 @@ class CampusSessionCache {
             entries.remove(key)
             return@withLock null
         }
-        CachedSession(entry.id, LinkedHashMap(entry.cookies), LinkedHashMap(entry.outputs))
+        CachedSession(entry.id, entry.cookies.toList(), LinkedHashMap(entry.outputs))
     }
 
     internal suspend fun put(
         key: String,
-        cookies: Map<String, String>,
+        cookies: List<CampusCookie>,
         outputs: Map<String, Any?>,
         ttlMillis: Long,
         nowMillis: Long,
     ): CachedSession = mutex.withLock {
         val entry = Entry(
             id = nextId++,
-            cookies = LinkedHashMap(cookies),
+            cookies = cookies.toList(),
             outputs = LinkedHashMap(outputs),
             expiresAtMillis = nowMillis + ttlMillis,
         )
         entries[key] = entry
-        CachedSession(entry.id, LinkedHashMap(entry.cookies), LinkedHashMap(entry.outputs))
+        CachedSession(entry.id, entry.cookies.toList(), LinkedHashMap(entry.outputs))
     }
 
     /** 仅当当前缓存的会话仍是 [expectedId]（或 [expectedId] 为空）时才删除，返回是否删除了缓存。 */
@@ -61,6 +61,12 @@ class CampusSessionCache {
 
     internal suspend fun keyLock(key: String): Mutex = mutex.withLock {
         keyLocks.getOrPut(key) { Mutex() }
+    }
+
+    suspend fun clearPack(packId: String) {
+        mutex.withLock {
+            entries.keys.removeAll { it.startsWith("$packId:") }
+        }
     }
 
     /** 清空全部会话（测试/账号切换时使用）。 */
@@ -79,6 +85,6 @@ class CampusSessionCache {
 
 internal data class CachedSession(
     val id: Long,
-    val cookies: Map<String, String>,
+    val cookies: List<CampusCookie>,
     val outputs: Map<String, Any?>,
 )

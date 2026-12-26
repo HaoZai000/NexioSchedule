@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.AgendaItem
+import com.haooz.chedule.data.campus.CampusExamSync
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.platform.AgendaCalendarBridge
@@ -588,9 +589,8 @@ class CourseViewModel : ViewModel() {
      * 功能包同步的整份替换：按 id 前缀删除旧记录并写入新记录，同时对齐系统日历。
      * 本地日程仓库落盘后 [agendaItems] 会由变更监听自动刷新。
      */
-    fun replaceAgendaPrefix(prefix: String, items: List<AgendaItem>) {
-        val oldIds = agendaRepository.getAll().filter { it.id.startsWith(prefix) }.map { it.id }.toSet()
-        agendaRepository.replacePrefix(prefix, items)
+    fun replaceCampusExams(packId: String, items: List<AgendaItem>) {
+        val oldIds = agendaRepository.replaceMatching(items) { CampusExamSync.owns(it, packId) }
         val bridge = AgendaCalendarBridge
         if (!bridge.supported) return
         viewModelScope.launch(ioDispatcher) {

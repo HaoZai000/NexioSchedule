@@ -16,6 +16,106 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 class CampusPackTest {
+    @Test
+    fun campusSyncOwnershipAndConsent() {
+        assertTrue(CampusSyncCoordinator.needsOverwriteConfirmation(true, 1))
+        assertEquals(false, CampusSyncCoordinator.needsOverwriteConfirmation(true, 0))
+        assertEquals(false, CampusSyncCoordinator.needsOverwriteConfirmation(false, 1))
+        for ((short, long) in listOf("fafu" to "fafu_jsxy", "lyu" to "lyu_webvpn", "kingosoft" to "kingosoft_web")) {
+            for ((owner, other) in listOf(short to long, long to short)) {
+                val course = CampusCourseMerger.prefixFor(owner) + "0123456789abcdef"
+                val exam = CampusExamSync.prefixFor(owner) + "0123456789abcdef"
+                assertTrue(CampusCourseMerger.owns(course, owner))
+                assertTrue(CampusExamSync.owns(exam, owner))
+                assertEquals(false, CampusCourseMerger.owns(course, other))
+                assertEquals(false, CampusExamSync.owns(exam, other))
+            }
+        }
+    }
+
+    @Test
+    fun strictPackAndVersionContract() {
+        assertFailsWith<IllegalArgumentException> { CampusPackParser.parsePack(packJson.replace("\"protocol_version\":2,", "")) }
+        assertFailsWith<IllegalArgumentException> { CampusPackParser.parsePack(packJson.replace("\"timetable\",\"kind\"", "\"other\",\"kind\"")) }
+        assertTrue(CampusPackRepository.newer("1.10.0", "1.9.9"))
+        assertEquals(false, CampusPackRepository.newer("1.1.1", "1.1.2"))
+        val credentials = CampusPackStore.resolve(CampusPackParser.parsePack(packJson), emptyMap(),
+            mapOf("userId" to "sample", "baseUrl" to "https://example.test", "key" to "  x. "))
+        assertEquals("  x. ", credentials["key"])
+    }
+
+    @Test
+    fun failedTimetableCheckStopsBeforeMapping() = runTest {
+        val pack = CampusPackParser.parsePack(packJson.replace("\"probe\":true", "\"check\":\"false\",\"error\":\"rejected\",\"probe\":true"))
+        val http = FakeHttp { _, _, _ -> "{}" }
+        val error = assertFailsWith<IllegalStateException> {
+            CampusPackRuntime(http).syncTimetable(pack, mapOf("userId" to "sample", "baseUrl" to "https://example.test"))
+        }
+        assertEquals("rejected", error.message)
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
+    fun cachesFollowSelectedAccountAndDebugCannotRemoveInstalledPack() {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        AppStorage.store("campus_packs").edit { putStringSet("installed", setOf("demo", "other")) }
+        val repo = CampusPackRepository.shared
+        repo.selectPack("demo")
+        CampusPackStore.save("demo", mapOf("userId" to "sample"))
+        CampusGradeStore.save(listOf(CampusRecord("sample", emptyList(), emptyMap())))
+        repo.selectPack("other")
+        assertTrue(CampusGradeStore.load().isEmpty())
+        repo.selectPack("demo")
+        assertEquals(1, CampusGradeStore.load().size)
+        repo.loadDebugPack(packJson)
+        assertTrue(repo.debugValues.isEmpty())
+        repo.uninstall("demo")
+        assertEquals("sample", CampusPackStore.get("demo")["userId"])
+        CampusPackStore.save("demo", mapOf("userId" to "new"))
+        assertTrue(CampusGradeStore.load().isEmpty())
+    }
+
+    @Test
+    fun cookieScopeSurvivesSessionSnapshot() = runTest {
+        val jar = CookieJar()
+        jar.absorb("https://a.example.test/app/login", listOf("a=one; Secure; Path=/app", "b=two; Path=/"))
+        val copied = CookieJar(jar.snapshot())
+        assertEquals("a=one; b=two", copied.header("https://a.example.test/app/home"))
+        assertEquals("b=two", copied.header("https://a.example.test/apple"))
+        assertEquals("", copied.header("https://b.example.test/app"))
+        assertEquals("", copied.header("http://a.example.test/app"))
+        copied.absorb("https://a.example.test/app", listOf("a=gone; Path=/app; Max-Age=0"))
+        assertEquals("b=two", copied.header("https://a.example.test/app"))
+    }
+
+    @Test
+    fun credentialsMigrateOnlyAfterVerifiedReadback() {
+        AppStorage.init { InMemoryKeyValueStore() }
+        val store = AppStorage.store("campus_packs")
+        store.edit { putString("v:demo:example", "sample") }
+        var available = false
+        CampusPackStore.cipher = object : CampusCredentialCipher {
+            override fun seal(packId: String, data: String) = data.reversed()
+            override fun open(packId: String, data: String): String {
+                check(available)
+                return data.reversed()
+            }
+        }
+        try {
+            assertEquals("sample", CampusPackStore.get("demo")["example"])
+            assertTrue("v:demo:example" in store.all())
+            available = true
+            assertEquals("sample", CampusPackStore.get("demo")["example"])
+            assertTrue("v:demo:example" !in store.all())
+            assertEquals("sample", CampusPackStore.get("demo")["example"])
+            CampusPackStore.clear("demo")
+            assertTrue(CampusPackStore.get("demo").isEmpty())
+        } finally {
+            CampusPackStore.cipher = null
+        }
+    }
+
     private val encodeParamExpr =
         """fn(plain, key) { let shift = int(((len(plain) + 2) / 3 * 6) % len(key)); let digits = join(map(range(len(plain)), fn(i) { padStart(str((charCodeAt(plain, i) + charCodeAt(key, i % len(key)) + shift) % 1000), 3, "0") }), ""); join(map(chunk(digits, 9), fn(piece) { takeLast(padStart(base36(piece), 6, "0"), 6) }), "") }"""
     private val encodeParam2Expr =
@@ -168,7 +268,10 @@ class CampusPackTest {
         val base = "https://packs.example/campus-packs"
         val http = FakeHttp { _, url, _ ->
             when (url) {
-                "$base/index.json" -> catalogueJson
+                "$base/index.json" -> catalogueJson.replace(
+                    """{"id":"timetable","title":{"zh-CN":"学期课表"}}""",
+                    """{"id":"timetable","title":{"zh-CN":"学期课表"}},{"id":"grades","title":"学期成绩"}""",
+                )
                 "$base/packs/demo.json" -> packJson
                 else -> "404"
             }
@@ -238,7 +341,15 @@ class CampusPackTest {
         assertFailsWith<IllegalArgumentException> {
             CampusPackStore.resolve(pack, emptyMap(), mapOf("baseUrl" to "https://jw.example", "userId" to "", "key" to "k"))
         }
-        assertNotNull(CampusPackStore.resolve(pack, mapOf("key" to "old"), mapOf("baseUrl" to "https://jw.example", "userId" to "1", "key" to "")))
+        val stored = mapOf("key" to "old", "baseUrl" to "https://jw.example")
+        val draft = mapOf("baseUrl" to "https://jw.example", "userId" to "1", "key" to "")
+        assertEquals("old", CampusPackStore.resolve(pack, stored, draft)["key"])
+        val changed = draft + ("baseUrl" to "https://other.example")
+        assertFailsWith<IllegalArgumentException> { CampusPackStore.resolve(pack, stored, changed) }
+        assertEquals("new", CampusPackStore.resolve(pack, stored, changed + ("key" to "new"))["key"])
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackStore.resolve(pack, emptyMap(), changed + mapOf("key" to "new", "baseUrl" to "https://name@jw.example"))
+        }
     }
 
     @Test
@@ -408,6 +519,22 @@ class CampusPackTest {
         val records = runtime.loadRecords(pack, pack.recordsCapabilities().single(), creds)
         assertEquals(listOf(CampusRecord("数据结构", listOf("成绩 92"))), records)
         assertEquals("TK123", http.headers.last()["token"])
+    }
+
+    @Test
+    fun missingWeekListIsNotAnEmptyWeek() = runTest {
+        val pack = CampusPackParser.parsePack(qiangzhiStylePackJson.replace("\"rows\":\"body\"", "\"rows\":\"body['list']\""))
+        val http = RecordingHttp { _, url, _ ->
+            when {
+                url.contains("method=authUser") -> """{"flag":"1","token":"sample"}"""
+                url.contains("method=getCurrentTime") -> """{"xnxqh":"2025-2026-1","zc":"2"}"""
+                url.contains("zc=1") -> """{"list":[{"kcmc":"Sample","kcsj":"50304"}]}"""
+                else -> "{}"
+            }
+        }
+        assertFailsWith<IllegalStateException> {
+            CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://example.test", "xh" to "x", "pwd" to "y"))
+        }
     }
 
     @Test
@@ -686,7 +813,7 @@ class CampusPackTest {
                 {"key":"seat","label":{"zh-CN":"座位号"},"expr":"row['seat']"}
               ]}]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
                 HttpResult(200, "".encodeToByteArray())
@@ -735,7 +862,7 @@ class CampusPackTest {
               "rows":"flatMap(htmlGrids(body), fn(g) { let cells = g['cells']; let h = filter(cells, fn(c) { c['row'] == 0 && contains(c['text'], '课程名称') }); let r = filter(cells, fn(c) { c['row'] == 1 }); len(h) > 0 && len(r) > 0 ? [{ v: r[0]['text'], s: r[1]['text'] }] : [] })",
               "rowTitle":"row['v']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         val html = "<html><head><meta charset=\"gb2312\"></head><body><table><tr><td>布局</td></tr></table><table><tr><td>课程名称</td><td>成绩</td></tr><tr><td>高等数学</td><td>92</td></tr></table></body></html>"
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = HttpResult(200, java.nio.charset.Charset.forName("GBK").let { html.toByteArray(it) })
@@ -803,7 +930,7 @@ class CampusPackTest {
                "request":{"method":"GET","url":"sBase + '/grades?xh=' + trim(username) + '&xm=' + xmParam"},
                "rows":"body['items']","rowTitle":"row['n']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         var loginPageCalls = 0
         var postCalls = 0
         val requested = mutableListOf<String>()
@@ -870,7 +997,7 @@ class CampusPackTest {
                "request":{"method":"GET","url":"sBase + '/grades'"},
                "rows":"body['items']","rowTitle":"row['n']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         var posts = 0
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
@@ -910,7 +1037,7 @@ class CampusPackTest {
                "rows":"[]","rowTitle":"'x'","columns":[]}
              ]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
                 HttpResult(200, "<script>alert('请先完成教学质量评价');</script>".encodeToByteArray(), finalUrl = url)
@@ -986,7 +1113,7 @@ class CampusPackTest {
                  {"key":"match","expr":"row['match']"}]}
              ]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
             override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")

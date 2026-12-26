@@ -109,6 +109,9 @@ internal object CampusStr {
     val packKeepSecret = L(
         "已保存，留空沿用", "Saved, leave blank to keep", "已儲存，留空沿用", "已儲存，留空沿用", "保存済み（空欄ならそのまま）"
     )
+    val packActivate = L("验证并启用", "Verify and use", "驗證並啟用", "驗證並啟用", "確認して使用")
+    val packActivateHint = L("验证成功后保存并切换学校", "Verify to save and switch schools", "驗證成功後儲存並切換學校", "驗證成功後儲存並切換學校", "確認後に保存し学校を切り替えます")
+    val packActive = L("当前使用的学校", "Current school", "目前使用的學校", "目前使用的學校", "使用中の学校")
     val packTest = L("测试", "Test", "測試", "測試", "テスト")
     val packTestIdle = L("尚未测试", "Not tested yet", "尚未測試", "尚未測試", "未テスト")
     val packTesting = L("登录测试中…", "Testing sign-in…", "登入測試中…", "登入測試中…", "ログインをテスト中…")
@@ -155,6 +158,7 @@ internal object CampusStr {
     val creditsFailedCount = L("未通过 %d 门", "%d failed", "未通過 %d 門", "未通過 %d 門", "単位未修得 %d 件")
     val creditsValue = L("%s 学分", "%s credits", "%s 學分", "%s 學分", "%s 単位")
     val refreshCredits = L("刷新学分", "Refresh credits", "重新整理學分", "重新整理學分", "単位を更新")
+    val examsKept = L("未获取到可写入的考试，已保留原日程", "No scheduled exams found. Existing events kept.", "沒有可寫入的考試，已保留原行程", "沒有可寫入的考試，已保留原行程", "登録可能な試験がないため既存の予定を保持しました")
     val examsUpdated = L("考试安排已更新", "Exam schedule updated", "考試安排已更新", "考試安排已更新", "試験日程を更新しました")
     val gradesUpdated = L("成绩已更新", "Grades updated", "成績已更新", "成績已更新", "成績を更新しました")
     val creditsUpdated = L("学分已更新", "Credits updated", "學分已更新", "學分已更新", "単位を更新しました")
@@ -194,13 +198,24 @@ internal object CampusStr {
     val updateManualMode = L("仅手动更新", "Manual only", "僅手動更新", "僅手動更新", "手動のみ")
     val updateNextPending = L("更新后开始计时", "Starts after first update", "更新後開始計時", "更新後開始計時", "初回更新後に開始")
     val updateNextAt = L("%s", "%s", "%s", "%s", "%s")
+    val overwriteTitle = L("首次同步将覆盖课表", "Replace this timetable?", "首次同步將覆蓋課表", "首次同步將覆蓋課表", "初回同期で時間割を上書きします")
+    val overwriteBody = L(
+        "同步成功后，「%s」中现有的 %d 门课程（含手动添加的课程）将全部被替换。后续同步会保留手动课程。",
+        "The first successful sync will replace all courses in “%s” (%d), including manual entries. Later syncs keep manual courses.",
+        "同步成功後，「%s」中現有的 %d 門課程（含手動新增的課程）將全部被替換。後續同步會保留手動課程。",
+        "同步成功後，「%s」中現有的 %d 門課程（包括手動新增的課程）將全部被取代。之後同步會保留手動課程。",
+        "初回同期に成功すると「%s」の既存の授業 %d 件（手動登録を含む）を置き換えます。次回からは手動登録を保持します。",
+    )
+    val overwriteConfirm = L("覆盖并同步", "Replace and sync", "覆蓋並同步", "覆蓋並同步", "上書きして同期")
+    val overwriteCancel = L("取消", "Cancel", "取消", "取消", "キャンセル")
+    val sourceChanged = L("学校、课表或配置已变化，请重新选择后同步", "School, timetable or settings changed. Select again.", "學校、課表或設定已變更，請重新選擇", "學校、課表或設定已變更，請重新選擇", "学校、時間割または設定が変わりました。再選択してください")
     val updateNow = L("立即更新", "Update now", "立即更新", "立即更新", "今すぐ更新")
     val updateTargetTitle = L("更新到课表", "Update to timetable", "更新到課表", "更新到課表", "更新先の時間割")
     val updateNoSourceTitle = L("尚未接入课表更新", "Timetable update not configured", "尚未接入課表更新", "尚未接入課表更新", "時間割更新が未設定")
     val updateNoSourceHint = L(
-        "请先在「学校登录」中下载学校专属适配", "Download a school-exclusive adapter in School sign-in first.",
-        "請先在「學校登入」中下載學校專屬適配", "請先在「學校登入」中下載學校專屬適配",
-        "先に「学校アカウントでログイン」で学校専用アダプタをダウンロードしてください",
+        "请先在「学校登录」中验证并启用学校", "Verify and use a school in School sign-in first.",
+        "請先在「學校登入」中驗證並啟用學校", "請先在「學校登入」中驗證並啟用學校",
+        "先に「学校アカウントでログイン」で学校を確認して有効にしてください",
     )
 
     fun updateIntervalLabel(hours: Int): String {

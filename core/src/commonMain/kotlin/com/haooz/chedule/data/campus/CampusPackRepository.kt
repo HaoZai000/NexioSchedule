@@ -11,6 +11,9 @@ import com.haooz.chedule.data.school.ScriptRepository
 import com.haooz.chedule.data.storage.AppStorage
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
+import com.haooz.chedule.data.platform.synchronizedOn
 import kotlinx.coroutines.withContext
 import com.haooz.chedule.data.platform.displayText
 
@@ -29,6 +32,15 @@ class CampusPackRepository(
     ),
 ) {
     companion object {
+        private val installLock = Any()
+
+        internal fun newer(candidate: String, installed: String): Boolean {
+            val a = candidate.split('.').map { it.toIntOrNull() ?: return false }
+            val b = installed.split('.').map { it.toIntOrNull() ?: return false }
+            if (a.size != 3 || b.size != 3 || (a + b).any { it < 0 }) return false
+            return a.indices.firstOrNull { a[it] != b[it] }?.let { a[it] > b[it] } ?: false
+        }
+
         private const val TAG = "CampusPackRepository"
 
         const val GITHUB_BASE = "https://raw.githubusercontent.com/HaoZai000/edu-ai-dock/main/campus-packs"
@@ -61,13 +73,30 @@ class CampusPackRepository(
 
     /** 通过「调试功能包」从本地 JSON 临时加载的包；不落盘、不进已安装集合，进程退出即失效。 */
     private var debugPack: CampusPack? = null
+    var debugValues: Map<String, String> = emptyMap()
+        private set
+    var debugSessions = CampusSessionCache()
+        private set
+
+    fun saveDebug(pack: CampusPack, values: Map<String, String>) {
+        check(debugPack === pack)
+        debugValues = values.toMap()
+    }
+
+    fun closeDebug() {
+        debugPack = null
+        debugValues = emptyMap()
+        debugSessions = CampusSessionCache()
+    }
 
     fun isDebugPack(id: String): Boolean = debugPack?.id == id
 
     /** 解析并临时加载本地功能包 JSON；解析失败抛异常，旧调试包保留。 */
     fun loadDebugPack(json: String): CampusPack {
+        require(json.encodeToByteArray().size <= MAX_DOWNLOAD_BYTES)
         val pack = CampusPackParser.parsePack(json)
         require(pack.id.isNotBlank()) { "功能包 id 不合法" }
+        closeDebug()
         debugPack = pack
         return pack
     }
@@ -83,20 +112,21 @@ class CampusPackRepository(
     }
 
     /** 内置目录引导：仅当本地目录不存在时，拷贝 Release 打包进 assets 的目录供首启用 */
-    private fun ensureBundledCatalogue() {
+    private fun ensureBundledCatalogue(repair: Boolean = false) {
+        if (!AppFiles.hasAssetReader) return
         val file = catalogueFile()
-        if (file.exists()) return
+        if (file.exists() && !repair) return
         try {
             val bytes = AppFiles.readAsset(BUNDLED_CATALOGUE_ASSET)
             val catalogue = CampusPackParser.parseCatalogue(bytes.decodeToString())
             if (catalogue.protocolVersion > CampusPackParser.PROTOCOL_VERSION || catalogue.packs.isEmpty()) return
-            file.writeBytes(bytes)
+            file.replaceBytes(bytes)
             // 构建时已拉过最新目录，视为一次成功更新，不必首启立刻再联网
             AppStorage.store(PREFS_NAME).edit {
                 putLong(KEY_CATALOGUE_UPDATED_AT, Clock.System.now().toEpochMilliseconds())
             }
         } catch (e: Exception) {
-            NexioLog.e(TAG, "读取内置功能包目录失败: ${e.message}")
+            NexioLog.e(TAG, "读取内置功能包目录失败: ${e::class.simpleName}")
         }
     }
 
@@ -106,10 +136,10 @@ class CampusPackRepository(
         val file = catalogueFile()
         if (!file.exists()) return null
         return try {
-            CampusPackParser.parseCatalogue(file.readText())
-        } catch (e: Exception) {
-            NexioLog.e(TAG, "功能包目录解析失败: ${e.message}")
-            null
+            CampusPackParser.parseCatalogue(file.readText()).also { check(it.packs.isNotEmpty()) }
+        } catch (_: Exception) {
+            ensureBundledCatalogue(repair = true)
+            runCatching { CampusPackParser.parseCatalogue(file.readText()) }.getOrNull()?.takeIf { it.packs.isNotEmpty() }
         }
     }
 
@@ -123,14 +153,15 @@ class CampusPackRepository(
             val catalogue = try {
                 CampusPackParser.parseCatalogue(bytes.decodeToString())
             } catch (e: Exception) {
-                NexioLog.e(TAG, "功能包目录解析失败: ${e.message}")
+                NexioLog.e(TAG, "功能包目录解析失败: ${e::class.simpleName}")
                 continue
             }
             // 协议版本高于客户端：不覆盖本地缓存，避免把可用旧目录写成空表
             if (catalogue.protocolVersion > CampusPackParser.PROTOCOL_VERSION) continue
             if (catalogue.packs.isEmpty()) continue
+            if (catalogue.incomplete && cachedCatalogue()?.incomplete == false) continue
             lastGoodBase = base
-            catalogueFile().writeBytes(bytes)
+            catalogueFile().replaceBytes(bytes)
             AppStorage.store(PREFS_NAME).edit { putLong(KEY_CATALOGUE_UPDATED_AT, Clock.System.now().toEpochMilliseconds()) }
             return@withContext catalogue
         }
@@ -149,15 +180,23 @@ class CampusPackRepository(
             val pack = try {
                 CampusPackParser.parsePack(bytes.decodeToString())
             } catch (e: Exception) {
-                NexioLog.e(TAG, "功能包解析失败: ${e.message}")
+                NexioLog.e(TAG, "功能包解析失败: ${e::class.simpleName}")
                 continue
             }
-            if (pack.id != summary.id) continue
+            if (pack.id != summary.id || pack.version != summary.version || pack.category != summary.category) continue
+            if (summary.capabilities.isNotEmpty() &&
+                summary.capabilities.map { it.id } != pack.capabilities.map { it.id }) continue
+            synchronizedOn(installLock) {
+                val old = persistedPack(pack.id)
+                if (old != null && old.version != pack.version && !newer(pack.version, old.version)) {
+                    error("拒绝安装较旧版本")
+                }
+                packFile(summary.id).replaceBytes(bytes)
+                if (isDebugPack(summary.id)) closeDebug()
+                val installed = persistedIds() + summary.id
+                AppStorage.store(PREFS_NAME).edit { putStringSet(KEY_INSTALLED, installed) }
+            }
             lastGoodBase = base
-            if (debugPack?.id == summary.id) debugPack = null
-            packFile(summary.id).writeBytes(bytes)
-            val installed = installedIds() + summary.id
-            AppStorage.store(PREFS_NAME).edit { putStringSet(KEY_INSTALLED, installed) }
             return@withContext pack
         }
         error("功能包下载失败")
@@ -167,25 +206,22 @@ class CampusPackRepository(
     suspend fun updateInstalledPack(pack: CampusPack): CampusPack = withContext(ioDispatcher) {
         if (isDebugPack(pack.id)) return@withContext pack
         val current = installedPack(pack.id) ?: pack
-        val catalogue = runCatching { refreshCatalogue() }.getOrNull() ?: cachedCatalogue()
-        val summary = catalogue?.packs?.firstOrNull { it.id == current.id }
-        val latest = if (summary != null && summary.version != current.version) {
-            runCatching { downloadPack(summary) }.getOrNull() ?: current
+        val catalogue = refreshCatalogue()
+        val summary = catalogue.packs.firstOrNull { it.id == current.id }
+        val latest = if (summary != null && newer(summary.version, current.version)) {
+            downloadPack(summary)
         } else current
         AppStorage.store(PREFS_NAME).edit {
-            putLong(KEY_PACK_CHECKED_AT, Clock.System.now().toEpochMilliseconds())
+            putLong("$KEY_PACK_CHECKED_AT:" + pack.id, Clock.System.now().toEpochMilliseconds())
             remove(KEY_LEGACY_PACK_CHECKED_AT)
         }
         latest
     }
 
     /** 距上次检查功能包更新超过 7 天或从未检查过时需要自动检查。 */
-    fun packCheckNeedsRefresh(now: Long = Clock.System.now().toEpochMilliseconds()): Boolean {
+    fun packCheckNeedsRefresh(id: String, now: Long = Clock.System.now().toEpochMilliseconds()): Boolean {
         val prefs = AppStorage.store(PREFS_NAME)
-        val last = maxOf(
-            prefs.getLong(KEY_PACK_CHECKED_AT, 0L),
-            prefs.getLong(KEY_LEGACY_PACK_CHECKED_AT, 0L),
-        )
+        val last = prefs.getLong("$KEY_PACK_CHECKED_AT:$id", 0L)
         return last <= 0L || now - last > AUTO_UPDATE_INTERVAL_MS
     }
 
@@ -199,19 +235,20 @@ class CampusPackRepository(
     /** 上次选中的适配器 id；未安装或未选择返回 null。 */
     fun selectedPackId(): String? {
         val id = AppStorage.store(PREFS_NAME).getString(KEY_SELECTED, "").trim()
-        if (!CampusPackParser.isValidId(id) || id !in installedIds()) return null
+        if (!CampusPackParser.isValidId(id) || id !in persistedIds()) return null
         return id
     }
 
     fun selectPack(id: String) {
-        if (!CampusPackParser.isValidId(id) || id !in installedIds()) return
+        if (!CampusPackParser.isValidId(id) || id !in persistedIds() || isDebugPack(id)) return
         AppStorage.store(PREFS_NAME).edit { putString(KEY_SELECTED, id) }
     }
 
-    fun installedIds(): Set<String> {
-        val persisted = AppStorage.store(PREFS_NAME).getStringSet(KEY_INSTALLED, emptySet())
+    private fun persistedIds(): Set<String> = AppStorage.store(PREFS_NAME).getStringSet(KEY_INSTALLED, emptySet())
             .filter { CampusPackParser.isValidId(it) }
             .toSet()
+    fun installedIds(): Set<String> {
+        val persisted = persistedIds()
         val debugId = debugPack?.id ?: return persisted
         return persisted + debugId
     }
@@ -219,13 +256,17 @@ class CampusPackRepository(
     /** 读取已下载到本地的功能包；未安装或文件损坏返回 null。调试包优先于同 id 的已安装包。 */
     fun installedPack(id: String): CampusPack? {
         debugPack?.takeIf { it.id == id }?.let { return it }
-        if (id !in installedIds()) return null
+        return persistedPack(id)
+    }
+
+    private fun persistedPack(id: String): CampusPack? {
+        if (id !in persistedIds()) return null
         val file = packFile(id)
         if (!file.exists()) return null
         return try {
-            CampusPackParser.parsePack(file.readText())
+            CampusPackParser.parsePack(file.readText()).takeIf { it.id == id }
         } catch (e: Exception) {
-            NexioLog.e(TAG, "本地功能包解析失败: ${e.message}")
+            NexioLog.e(TAG, "本地功能包解析失败: ${e::class.simpleName}")
             null
         }
     }
@@ -234,14 +275,22 @@ class CampusPackRepository(
 
     /** 卸载功能包：删本地清单并清掉该包保存的账号配置。 */
     fun uninstall(id: String) {
-        if (debugPack?.id == id) debugPack = null
+        if (isDebugPack(id)) {
+            closeDebug()
+            return
+        }
+        synchronizedOn(installLock) { uninstallInstalled(id) }
+    }
+
+    private fun uninstallInstalled(id: String) {
         if (CampusPackParser.isValidId(id)) packFile(id).delete()
-        val remaining = installedIds() - id
+        val remaining = persistedIds() - id
         val prefs = AppStorage.store(PREFS_NAME)
         val selected = prefs.getString(KEY_SELECTED, "")
         prefs.edit {
             putStringSet(KEY_INSTALLED, remaining)
             if (selected == id) remove(KEY_SELECTED)
+            remove("$KEY_PACK_CHECKED_AT:$id")
         }
         CampusPackStore.clear(id)
     }
@@ -256,6 +305,12 @@ class CampusPackRepository(
     }
 }
 
+/** 平台密钥不进入通用数据库，平台适配层只处理已验证的配置。 */
+interface CampusCredentialCipher {
+    fun seal(packId: String, data: String): String
+    fun open(packId: String, data: String): String
+}
+
 /**
  * 功能包账号配置的通用存储：不关心字段含义，按「包 id + 字段 key」原样存取。
  * 字段定义（key、标签、是否必填、是否密钥）全部来自云端包清单。
@@ -263,10 +318,18 @@ class CampusPackRepository(
 object CampusPackStore {
     private const val PREFS_NAME = "campus_packs"
     private const val VALUE_PREFIX = "v:"
+    private const val SEALED = "protected:"
+    private val lock = Any()
+    var cipher: CampusCredentialCipher? = null
 
     private val prefs get() = AppStorage.store(PREFS_NAME)
 
-    fun get(packId: String): Map<String, String> {
+    fun activeSource(): String =
+        CampusPackRepository.shared.selectedPackId()?.let { sourceKey(it) } ?: "unbound"
+
+    fun sourceKey(packId: String): String = packId + ":" + prefs.getString("profile:$packId", "initial")
+
+    private fun legacy(packId: String): Map<String, String> {
         val prefix = "$VALUE_PREFIX$packId:"
         return prefs.all().mapNotNull { (key, value) ->
             if (!key.startsWith(prefix) || value !is String) return@mapNotNull null
@@ -274,22 +337,81 @@ object CampusPackStore {
         }.toMap()
     }
 
-    fun save(packId: String, values: Map<String, String>) {
+    private fun protect(platform: CampusCredentialCipher, packId: String, values: Map<String, String>): String {
+        val json = Json.encodeToString(values)
+        val sealed = platform.seal(packId, json)
+        check(platform.open(packId, sealed) == json)
+        return sealed
+    }
+
+    fun get(packId: String): Map<String, String> = synchronizedOn(lock) {
+        val platform = cipher
+        val sealed = prefs.getString(SEALED + packId, "")
+        if (sealed.isNotEmpty()) {
+            // 系统密钥失效或设备已变更时要求重新登录，不回退到旧账号。
+            return@synchronizedOn try {
+                if (platform == null) emptyMap() else Json.decodeFromString<Map<String, String>>(platform.open(packId, sealed))
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+        val old = legacy(packId)
+        if (platform != null && old.isNotEmpty()) {
+            try {
+                val next = protect(platform, packId, old)
+                prefs.edit {
+                    putString(SEALED + packId, next)
+                    old.keys.forEach { remove("$VALUE_PREFIX$packId:$it") }
+                }
+            } catch (_: Exception) {
+                // 迁移未成功时保留原配置，下次读取再试。
+            }
+        }
+        old
+    }
+
+    fun save(packId: String, values: Map<String, String>) = synchronizedOn(lock) {
+        val previous = get(packId)
+        val sealed = cipher?.let { protect(it, packId, values) }
+        val oldKeys = legacy(packId).keys
+        if (previous != values) clearCachedRecords(packId)
         prefs.edit {
-            for ((key, value) in values) putString("$VALUE_PREFIX$packId:$key", value)
+            if (previous != values) putString("profile:$packId", kotlin.uuid.Uuid.random().toString())
+            oldKeys.forEach { remove("$VALUE_PREFIX$packId:$it") }
+            if (sealed != null) {
+                putString(SEALED + packId, sealed)
+            } else {
+                check(prefs.getString(SEALED + packId, "").isEmpty())
+                for ((key, value) in values) putString("$VALUE_PREFIX$packId:$key", value)
+            }
         }
     }
 
-    fun clear(packId: String) {
+    private fun clearCachedRecords(packId: String) {
+        val source = sourceKey(packId)
+        CampusGradeStore.clear(source)
+        CampusCreditsStore.clear(source)
+        CampusSyncTime.clearSource(source)
+    }
+
+    fun clear(packId: String) = synchronizedOn(lock) {
+        clearCachedRecords(packId)
         val prefix = "$VALUE_PREFIX$packId:"
         val keys = prefs.all().keys.filter { it.startsWith(prefix) }
-        prefs.edit { keys.forEach { remove(it) } }
+        prefs.edit {
+            keys.forEach { remove(it) }
+            remove("profile:$packId")
+            remove(SEALED + packId)
+        }
     }
 
     /** 是否已保存了该包的全部必填字段（自动拉取成绩/考试前用来跳过未配置的包）。 */
     fun isConfigured(pack: CampusPack): Boolean {
         val values = get(pack.id)
-        return pack.fields.filter { it.required }.all { values[it.key].orEmpty().isNotBlank() }
+        return pack.fields.filter { it.required }.all {
+            val value = values[it.key].orEmpty()
+            if (it.kind == CampusFieldKind.SECRET) value.isNotEmpty() else value.isNotBlank()
+        }
     }
 
     /**
@@ -299,20 +421,21 @@ object CampusPackStore {
     fun resolve(pack: CampusPack, stored: Map<String, String>, draft: Map<String, String>): Map<String, String> {
         val result = LinkedHashMap<String, String>()
         for ((key, label1, kind, required, defaultValue) in pack.fields) {
-            val input = draft[key]?.trim().orEmpty()
+            val raw = draft[key].orEmpty()
+            val input = if (kind == CampusFieldKind.SECRET) raw else raw.trim()
             val value = when {
                 kind == CampusFieldKind.SECRET && input.isEmpty() -> stored[key].orEmpty()
                 input.isEmpty() && defaultValue.isNotEmpty() -> defaultValue
                 else -> input
             }
             val label = label1.resolve()
-            if (required && value.isBlank()) {
+            if (required && (if (kind == CampusFieldKind.SECRET) value.isEmpty() else value.isBlank())) {
                 throw IllegalArgumentException(
                     displayText("请填写：$label", "Fill in: $label", "請填寫：$label", "請填寫：$label", "入力してください：$label")
                 )
             }
             if (kind == CampusFieldKind.URL && value.isNotBlank() &&
-                !Regex("""https?://[^/?#\s]+(?:/[^?#\s]*)?""").matches(value.trimEnd('/'))
+                !Regex("""https?://[^/?#@\\\s]+(?:/[^?#\\\s]*)?""").matches(value.trimEnd('/'))
             ) {
                 throw IllegalArgumentException(
                     displayText(
@@ -323,6 +446,20 @@ object CampusPackStore {
                 )
             }
             result[key] = value
+        }
+        // 学期、周数等普通选项允许修改。更换登录目标时不能把旧凭据自动送给新地址。
+        val addressChanged = pack.fields.any { field ->
+            field.kind == CampusFieldKind.URL &&
+                stored[field.key].orEmpty().trimEnd('/') != result[field.key].orEmpty().trimEnd('/')
+        }
+        if (addressChanged && pack.fields.any {
+                it.kind == CampusFieldKind.SECRET && draft[it.key].isNullOrEmpty() && !stored[it.key].isNullOrEmpty()
+            }) {
+            throw IllegalArgumentException(displayText(
+                "教务地址已变更，请重新填写登录凭据", "Address changed. Enter your credentials again.",
+                "教務位址已變更，請重新填寫登入資料", "教務地址已變更，請重新填寫登入資料",
+                "接続先が変更されました。ログイン情報を再入力してください",
+            ))
         }
         return result
     }

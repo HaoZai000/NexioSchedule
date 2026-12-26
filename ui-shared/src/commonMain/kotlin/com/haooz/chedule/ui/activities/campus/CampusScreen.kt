@@ -165,7 +165,10 @@ internal fun CampusScreen(
     val cacheKey = pull.selectedService
     val cachedGrades = remember(cacheKey) { CampusGradeStore.load() }
     val cachedCredits = remember(cacheKey) { CampusCreditsStore.load() }
-    val cachedUpdatedAt = remember(cacheKey) { CampusUpdateStore.load().lastUpdatedAt }
+    val cachedUpdatedAt = remember(cacheKey) {
+        val update = CampusUpdateStore.load()
+        if (CampusUpdateStore.isBoundTo(CampusPackStore.activeSource(), update.targetScheduleId)) update.lastUpdatedAt else 0L
+    }
     val schoolSummary = remember(cacheKey) { loadSchoolSummary() }
     val exams = remember(items, today, minute) { examSchedule(items, today, minute) }
     // 图层由页面持有，避免列表项离开可视区域时释放返回动画的源卡。
@@ -305,12 +308,9 @@ internal data class SchoolSummary(
 /** 学校登录卡的外显：优先当前选中的功能包，其次已配置、已安装的第一个。 */
 internal fun loadSchoolSummary(): SchoolSummary {
     val repository = CampusPackRepository.shared
-    val installed = repository.installedPacks()
-    if (installed.isEmpty()) return SchoolSummary()
-    val selectedId = repository.selectedPackId()
-    val pack = installed.firstOrNull { it.id == selectedId }
-        ?: installed.firstOrNull { CampusPackStore.isConfigured(it) }
-        ?: installed.first()
+    val id = repository.selectedPackId() ?: return SchoolSummary()
+    if (repository.isDebugPack(id)) return SchoolSummary()
+    val pack = repository.installedPack(id) ?: return SchoolSummary()
     val stored = CampusPackStore.get(pack.id)
     val field = pack.fields.firstOrNull {
         it.required && it.kind == CampusFieldKind.TEXT && stored[it.key].orEmpty().isNotBlank()

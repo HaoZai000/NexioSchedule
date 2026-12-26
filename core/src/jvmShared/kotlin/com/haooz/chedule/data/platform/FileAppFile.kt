@@ -22,6 +22,21 @@ class FileAppFile(private val file: File) : AppFile {
         file.writeBytes(bytes)
     }
 
+    override fun replaceBytes(bytes: ByteArray) {
+        val parent = file.absoluteFile.parentFile
+        parent?.mkdirs()
+        val temp = File.createTempFile("campus-", ".tmp", parent)
+        try {
+            temp.writeBytes(bytes)
+            java.nio.file.Files.move(
+                temp.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            temp.delete()
+        }
+    }
+
     override fun mkdirs() {
         file.mkdirs()
     }

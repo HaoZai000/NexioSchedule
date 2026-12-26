@@ -34,6 +34,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout campus contract data
+        uses: actions/checkout@v4
+        with:
+          repository: HaoZai000/edu-ai-dock
+          ref: ${{ vars.CAMPUS_PACKS_REF || 'main' }}
+          path: build/campus-contract
+          persist-credentials: false
+          sparse-checkout: |
+            campus-packs/index.json
+            campus-packs/packs
+            campus-packs/cases
+          sparse-checkout-cone-mode: false
+
+      - name: Require an explicit pack snapshot
+        run: |
+          test -f build/campus-contract/campus-packs/index.json
+          test -d build/campus-contract/campus-packs/cases
+          git -C build/campus-contract rev-parse HEAD
+          echo "CAMPUS_PACKS_DIR=$GITHUB_WORKSPACE/build/campus-contract/campus-packs" >> "$GITHUB_ENV"
+
       # gradle/gradle-daemon-jvm.properties 要求 toolchainVersion=25。
       # 只装 17/21 会让 Gradle 卡在 toolchain 解析（本地实测卡过 20 分钟无输出），
       # 不是报错而是静默挂起，很难从日志看出来。
@@ -86,7 +106,18 @@ jobs:
         run: ./gradlew :core:check :ui-shared:check
 
       - name: Core JVM tests
-        run: ./gradlew :core:jvmTest --rerun-tasks
+        run: |
+          ./gradlew :core:jvmTest --rerun-tasks
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for name in ("CampusPacksAcceptanceTest", "CampusCasesTest"):
+              files = list(Path("core/build/test-results/jvmTest").glob(f"TEST-*.{name}.xml"))
+              assert files, name
+              for path in files:
+                  suite = ET.parse(path).getroot()
+                  assert int(suite.get("tests")) > 0 and int(suite.get("skipped")) == 0, name
+          PY
 
       - name: Android assemble (debug)
         run: ./gradlew :androidApp:assembleDebug --stacktrace 2>&1 | tee assemble.log

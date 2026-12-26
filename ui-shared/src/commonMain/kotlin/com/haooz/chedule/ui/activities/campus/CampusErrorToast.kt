@@ -20,7 +20,7 @@ private val NeedSchoolAccount = L("请先配置学校账号", "Configure a schoo
  * （以「失败」结尾）或属于未配置提示时，直接返回原因，不再重复套前缀。
  */
 internal fun briefCampusError(prefix: L10n, e: Throwable): String {
-    val raw = normalizeErrorMessage(e)
+    val raw = safeCampusReason(e)
     val lower = raw.lowercase()
     val name = e::class.simpleName.orEmpty().lowercase()
     val reason = when {
@@ -32,6 +32,18 @@ internal fun briefCampusError(prefix: L10n, e: Throwable): String {
         else -> raw
     }
     return if (reason == NeedSchoolAccount() || reason.endsWith("失败")) reason else prefix(reason)
+}
+
+private val sensitiveResponse = Regex(
+    """(?i)https?://|<(?:!doctype|html|body|form)|(?:cookie|authorization|token|ticket|password|sessionid|密码)\s*[:=]|bearer\s+""",
+)
+
+/** 不在登录页、同步页或提示中回显带凭据的地址和响应正文。 */
+internal fun safeCampusReason(e: Throwable, values: Collection<String> = emptyList()): String {
+    val line = normalizeErrorMessage(e).take(512)
+    if (line.isBlank() || sensitiveResponse.containsMatchIn(line)) return UnknownError()
+    return values.filter { it.isNotBlank() }.sortedByDescending { it.length }
+        .fold(line) { message, value -> message.replace(value, "•••") }.take(120)
 }
 
 /** 取首行消息并去掉 `java.lang.IllegalStateException: ` 这类异常类前缀。 */

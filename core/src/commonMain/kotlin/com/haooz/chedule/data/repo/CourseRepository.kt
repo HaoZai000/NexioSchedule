@@ -568,6 +568,30 @@ class CourseRepository private constructor() : PeriodTimeSource {
         if (notify) dispatchCourseChanged("bulk", "")
     }
 
+    /** 同步不能把存储故障当成空表，也不能临时切换用户的当前课表。 */
+    internal fun syncSnapshot(target: String): List<Course> {
+        check(target in getScheduleNames())
+        return checkNotNull(CourseStorage.rows).load(target)
+    }
+
+    internal fun commitSync(
+        target: String, previous: List<Course>, next: List<Course>,
+        totalWeeks: Int, start: String?, changedMessage: String, commitSettings: () -> Unit,
+    ) {
+        val rows = checkNotNull(CourseStorage.rows)
+        val normalized = next.normalizeScheduleId(target)
+        check(normalized.isNotEmpty() && totalWeeks in 1..MAX_TOTAL_WEEKS)
+        rows.syncTransaction {
+            check(target in getScheduleNames() && rows.load(target) == previous) { changedMessage }
+            rows.writeDiff(courseRowAnchor(target), previous, normalized)
+            rows.writeSettings(target, null, totalWeeks, start)
+            commitSettings()
+        }
+        synchronizedOn(cacheLock) { courseCache = courseCache + (target to normalized) }
+        markScheduleSettingsChanged(target)
+        dispatchCourseChanged("bulk", "")
+    }
+
     /** 统一 scheduleId：调用方传进来的课程可能带着别的课表 id。 */
     private fun List<Course>.normalizeScheduleId(scheduleId: String): List<Course> =
         if (all { it.scheduleId == scheduleId }) this

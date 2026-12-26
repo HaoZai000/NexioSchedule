@@ -141,7 +141,6 @@ internal fun CampusLoginScreen(
             try {
                 withContext(ioDispatcher) { repository.downloadPack(summary) }
                 installedIds = repository.installedIds()
-                repository.selectPack(summary.id)
                 selectedId = summary.id
             } catch (e: Exception) {
                 showToast(briefCampusError(CampusStr.packDownloadFailed, e))
@@ -161,7 +160,6 @@ internal fun CampusLoginScreen(
                 try {
                     val pack = withContext(ioDispatcher) { repository.loadDebugPack(text) }
                     installedIds = repository.installedIds()
-                    repository.selectPack(pack.id)
                     selectedId = pack.id
                     viewingCapability = null
                     packRevision++
@@ -201,7 +199,8 @@ internal fun CampusLoginScreen(
 
     LaunchedEffect(selectedId) {
         viewingCapability = null
-        if (repository.packCheckNeedsRefresh()) {
+        val id = selectedId
+        if (id != null && !repository.isDebugPack(id) && repository.packCheckNeedsRefresh(id)) {
             checkUpdates()
         }
     }
@@ -215,7 +214,19 @@ internal fun CampusLoginScreen(
         title = viewing?.title?.resolve(lang)?.takeIf { it.isNotBlank() }
             ?: selectedPack?.name?.resolve(lang)
             ?: CampusStr.loginMethods(),
-        onBack = { if (viewing != null) viewingCapability = null else onBack() },
+        onBack = {
+            when {
+                viewing != null -> viewingCapability = null
+                selectedPack != null && repository.isDebugPack(selectedPack.id) -> {
+                    repository.closeDebug()
+                    selectedId = repository.selectedPackId()
+                    installedIds = repository.installedIds()
+                    packRevision++
+                }
+                selectedPack != null -> selectedId = null
+                else -> onBack()
+            }
+        },
         recordKey = listOf(selectedId, installedIds, catalogue, refreshing, downloadingId, searchQuery, searchExpanded, selectedTab, lang, viewing?.id),
         endAction = if (viewing != null) null else { { backdropAlpha, shadowAlpha, backdrop ->
             RefreshAction(
@@ -302,14 +313,18 @@ internal fun CampusLoginScreen(
                 behavior = behavior,
                 pack = selectedPack,
                 spec = viewing,
-                credentials = CampusPackStore.get(selectedPack.id),
+                credentials = if (repository.isDebugPack(selectedPack.id)) repository.debugValues
+                    else CampusPackStore.get(selectedPack.id),
             )
         } else if (selectedPack != null) {
             CampusPackDetail(
                 behavior = behavior,
                 pack = selectedPack,
+                onRecords = { viewingCapability = selectedPack.id to it },
                 onUninstall = {
+                    val debug = repository.isDebugPack(selectedPack.id)
                     repository.uninstall(selectedPack.id)
+                    if (!debug) scope.launch { CampusSessionCache.shared.clearPack(selectedPack.id) }
                     installedIds = repository.installedIds()
                     selectedId = null
                     viewingCapability = null
@@ -321,7 +336,7 @@ internal fun CampusLoginScreen(
                 val category = if (selectedTab == 0) CampusPackCategory.SCHOOL else CampusPackCategory.TOOL
                 catalogue.orEmpty().filter { item ->
                     val tabMatch = item.category == category
-                    val searchMatch = query.isEmpty() ||
+                    val searchMatch = query.isEmpty() || item.id.contains(query, ignoreCase = true) ||
                         item.name.resolve(lang).contains(query, ignoreCase = true) ||
                         item.description.resolve(lang).contains(query, ignoreCase = true) ||
                         item.capabilities.any { it.title.resolve(lang).contains(query, ignoreCase = true) }
@@ -336,10 +351,8 @@ internal fun CampusLoginScreen(
                 searching = searchQuery.isNotBlank(),
                 installedIds = installedIds,
                 downloadingId = downloadingId,
-                onOpen = {
-                    repository.selectPack(it)
-                    selectedId = it
-                },
+                // 浏览或下载其他学校不改变正在使用的学校。验证通过后才切换。
+                onOpen = { selectedId = it },
                 onDownload = { download(it) },
                 onPickDebugPack = { pickDebugPack() },
             )
@@ -513,6 +526,7 @@ private fun PackList(
 private fun CampusPackDetail(
     behavior: SharedScrollBehavior,
     pack: CampusPack,
+    onRecords: (CampusRecordsSpec) -> Unit,
     onUninstall: () -> Unit,
 ) {
     val colors = NexioTheme.colorScheme
@@ -591,6 +605,15 @@ private fun CampusPackDetail(
                 },
             )
         }
+        pack.recordsCapabilities().filter { it.id !in setOf("grades", "exams", "credits") }.forEach { spec ->
+            item(key = "records:" + spec.id) {
+                Card(
+                    onClick = { onRecords(spec) },
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(16.dp),
+                ) { Text(spec.title.resolve(lang), style = NexioTheme.textStyles.body2) }
+            }
+        }
         item(key = "uninstall") {
             FlatTextButton(
                 text = CampusStr.packUninstall(),
@@ -617,43 +640,52 @@ private fun PackRunnerPanel(
     // 字段完全由功能包声明驱动，应用侧不裁剪任何学校/字段
     val colors = NexioTheme.colorScheme
     val lang = DisplayLang.tag
-    val runtime = remember { CampusPackRuntime() }
+    val repository = CampusPackRepository.shared
+    val debug = repository.isDebugPack(pack.id)
+    val runtime = remember(pack, debug) {
+        if (debug) CampusPackRuntime(sessionCache = repository.debugSessions) else CampusPackRuntime()
+    }
     val scope = rememberCoroutineScope()
-    var stored by remember(pack.id) { mutableStateOf(CampusPackStore.get(pack.id)) }
-    val draft = remember(pack.id) {
+    var stored by remember(pack, debug) {
+        mutableStateOf(if (debug) repository.debugValues else CampusPackStore.get(pack.id))
+    }
+    val draft = remember(pack, debug) {
         mutableStateMapOf<String, String>().apply {
             pack.fields.forEach { field ->
-                put(field.key, stored[field.key] ?: field.defaultValue)
+                put(field.key, if (field.kind == CampusFieldKind.SECRET) "" else stored[field.key] ?: field.defaultValue)
             }
         }
     }
-    var testState by remember(pack.id) { mutableStateOf<PackTestState>(PackTestState.Idle) }
-
-    fun save(): Map<String, String> {
-        val resolved = CampusPackStore.resolve(pack, stored, draft.toMap())
-        CampusPackStore.save(pack.id, resolved)
-        stored = resolved
-        draft.putAll(resolved)
-        return resolved
-    }
+    var testState by remember(pack, debug) { mutableStateOf<PackTestState>(PackTestState.Idle) }
 
     fun runTest() {
         if (testState == PackTestState.Running) return
         val creds = try {
-            save()
+            CampusPackStore.resolve(pack, stored, draft.toMap())
         } catch (e: Exception) {
-            testState = PackTestState.Failed(e.message ?: e.toString())
+            testState = PackTestState.Failed(safeCampusReason(e))
             return
         }
         testState = PackTestState.Running
         scope.launch {
             testState = try {
                 withContext(ioDispatcher) { runtime.testLogin(pack, creds) }
+                if (debug) repository.saveDebug(pack, creds)
+                else {
+                    check(!repository.isDebugPack(pack.id) && repository.installedPack(pack.id)?.version == pack.version &&
+                        CampusPackStore.get(pack.id) == stored) { CampusStr.sourceChanged() }
+                    CampusPackStore.save(pack.id, creds)
+                    repository.selectPack(pack.id)
+                }
+                stored = creds
+                pack.fields.forEach { f ->
+                    draft[f.key] = if (f.kind == CampusFieldKind.SECRET) "" else creds[f.key].orEmpty()
+                }
                 PackTestState.Ok
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                PackTestState.Failed(e.message ?: e.toString())
+                PackTestState.Failed(safeCampusReason(e, creds.values))
             }
         }
     }
@@ -703,7 +735,7 @@ private fun PackRunnerPanel(
                                 draft[field.key] = it
                                 if (testState != PackTestState.Running) testState = PackTestState.Idle
                             },
-                            hint = "",
+                            hint = if (secret && !stored[field.key].isNullOrEmpty()) CampusStr.packKeepSecret() else "",
                             enabled = !busy,
                             masked = secret,
                             keyboardType = when (field.kind) {
@@ -765,9 +797,13 @@ private fun PackRunnerPanel(
                 val status = testState
                 Text(
                     text = when (status) {
-                        PackTestState.Idle -> CampusStr.packTestIdle()
+                        PackTestState.Idle -> when {
+                            debug -> CampusStr.packTestIdle()
+                            repository.selectedPackId() == pack.id && stored.isNotEmpty() -> CampusStr.packActive()
+                            else -> CampusStr.packActivateHint()
+                        }
                         PackTestState.Running -> CampusStr.packTesting()
-                        PackTestState.Ok -> CampusStr.packTestOk()
+                        PackTestState.Ok -> if (debug) CampusStr.packTestOk() else CampusStr.packActive()
                         is PackTestState.Failed -> CampusStr.packTestFailed(status.message)
                     },
                     fontSize = 17.sp,
@@ -781,7 +817,7 @@ private fun PackRunnerPanel(
                         .padding(end = 12.dp),
                 )
                 FlatTextButton(
-                    text = CampusStr.packTest(),
+                    text = if (debug) CampusStr.packTest() else CampusStr.packActivate(),
                     enabled = !busy,
                     onClick = { runTest() },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -801,12 +837,12 @@ private fun PackRunnerPanel(
                 text = CampusStr.packResetData(),
                 enabled = !busy,
                 onClick = {
-                    CampusPackStore.clear(pack.id)
+                    if (debug) repository.saveDebug(pack, emptyMap()) else CampusPackStore.clear(pack.id)
                     stored = emptyMap()
                     pack.fields.forEach { field -> draft[field.key] = field.defaultValue }
                     testState = PackTestState.Idle
-                    scope.launch { CampusSessionCache.shared.clear() }
-                    clearWebLoginState()
+                    scope.launch { (if (debug) repository.debugSessions else CampusSessionCache.shared).clearPack(pack.id) }
+                    if (!debug) clearWebLoginState()
                     showToast(CampusStr.packResetDone())
                 },
                 colors = ButtonDefaults.textButtonColors(
@@ -837,7 +873,11 @@ private fun PackRecordsView(
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
     val lang = DisplayLang.tag
-    val runtime = remember { CampusPackRuntime() }
+    val repository = CampusPackRepository.shared
+    val debug = repository.isDebugPack(pack.id)
+    val runtime = remember(pack, debug) {
+        if (debug) CampusPackRuntime(sessionCache = repository.debugSessions) else CampusPackRuntime()
+    }
     var records by remember(pack.id, spec.id) { mutableStateOf<List<CampusRecord>>(emptyList()) }
     var loading by remember(pack.id, spec.id) { mutableStateOf(true) }
     var error by remember(pack.id, spec.id) { mutableStateOf<String?>(null) }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
+import kotlin.coroutines.cancellation.CancellationException
 
 /** 通用「行记录」结果（成绩、考试、等级考试等）；每行是标题 + 若干「列名 值」。 */
 data class CampusRecord(
@@ -85,40 +86,6 @@ class CampusPackRuntime(
     private fun CampusExpr.evalIn(pack: CampusPack, env: Map<String, Any?>): Any? =
         eval(env, pack.defs, pack.captchaModels)
 
-    /** 会话 Cookie 罐：吸收每次响应的 Set-Cookie，后续请求自动带上；可快照/恢复以复用内存会话。 */
-    private class CookieJar(initial: Map<String, String> = emptyMap()) {
-        private val cookies = LinkedHashMap<String, String>(initial)
-        private val mutex = Mutex()
-
-        suspend fun header(): String = mutex.withLock {
-            cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
-        }
-
-        suspend fun snapshot(): Map<String, String> = mutex.withLock { LinkedHashMap(cookies) }
-
-        suspend fun clear() = mutex.withLock { cookies.clear() }
-
-        suspend fun absorb(setCookies: List<String>) {
-            if (setCookies.isEmpty()) return
-            mutex.withLock {
-                for (raw in setCookies) {
-                    for (part in SPLIT_SET_COOKIE.split(raw)) {
-                        val pair = part.substringBefore(';').trim()
-                        val name = pair.substringBefore('=', "").trim()
-                        val value = pair.substringAfter('=', "").trim()
-                        if (name.isEmpty()) continue
-                        if (value.isEmpty() || value == "deleted") cookies.remove(name) else cookies[name] = value
-                    }
-                }
-            }
-        }
-
-        companion object {
-            /** Expires 里的逗号后跟的是日期而不是新 cookie，用「逗号 + name=」切分合并后的多个 Set-Cookie。 */
-            private val SPLIT_SET_COOKIE = Regex(",(?=\\s*[A-Za-z0-9_\\-]+=)")
-        }
-    }
-
     private data class Executed(val body: Any?, val finalUrl: String, val code: Int)
 
     private fun Map<String, Any?>.withResponse(executed: Executed): Map<String, Any?> =
@@ -147,7 +114,7 @@ class CampusPackRuntime(
     /** 按 功能包 id + 凭据指纹（哈希，不保存明文密码）生成会话缓存键。 */
     private fun sessionKey(pack: CampusPack, credentials: Map<String, String>): String {
         val canonical = credentials.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${it.value}" }
-        return md5Hex(pack.id + "\n" + canonical)
+        return pack.id + ":" + md5Hex(pack.version + "\n" + canonical)
     }
 
     /**
@@ -183,7 +150,7 @@ class CampusPackRuntime(
     private suspend fun <T> withSession(
         pack: CampusPack,
         credentials: Map<String, String>,
-        block: suspend (MutableMap<String, Any?>, CookieJar) -> T,
+        block: suspend (MutableMap<String, Any?>, CookieJar, Map<String, Any?>) -> T,
     ): T {
         var retried = false
         while (true) {
@@ -191,8 +158,9 @@ class CampusPackRuntime(
             val handle = acquireSession(pack, credentials)
             handle.session?.let { env.putAll(it.outputs) }
             try {
+                val beforePrepare = env.toMap()
                 runPrepare(pack, env, handle.jar)
-                return block(env, handle.jar)
+                return block(env, handle.jar, beforePrepare)
             } catch (e: SessionExpiredException) {
                 if (!retried && handle.key != null) {
                     retried = true
@@ -229,6 +197,8 @@ class CampusPackRuntime(
             for ((request, outputs, check, message, errorText) in login.steps) {
                 val executed = try {
                     execute(request, pack, attemptEnv, jar, detectSession = false)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // 单次尝试内的网络抖动/WAF 拦截也按失败处理，换新会话重试
                     attemptError = e.message
@@ -363,18 +333,15 @@ class CampusPackRuntime(
         jar: CookieJar,
         detectSession: Boolean = true,
     ): Executed {
-        val cookieHeader = jar.header()
         val env = HashMap(baseEnv)
-        if (cookieHeader.isNotEmpty()) env["cookies"] = cookieHeader
+        env["cookies"] = ""
         for ((name, expr) in spec.vars) env[name] = expr.evalIn(pack, env)
         val rawUrl = toText(spec.url.evalIn(pack, env)).trim()
         check(rawUrl.isNotEmpty()) { "功能包请求地址为空" }
+        val cookieHeader = jar.header(rawUrl)
+        env["cookies"] = cookieHeader
         // 包内显式声明的头（不含 Cookie）；Cookie 每跳按 Cookie 罐现算
         val specHeaders = spec.headers.associate { (key, expr) -> key to toText(expr.evalIn(pack, env)) }
-        val headers = specHeaders.toMutableMap()
-        if (cookieHeader.isNotEmpty() && headers.keys.none { it.equals("Cookie", ignoreCase = true) }) {
-            headers["Cookie"] = cookieHeader
-        }
         val bodyPairs = spec.body.map { (key, expr) -> key to toText(expr.evalIn(pack, env)) }
         val method = spec.method
         val requestCharset = normalizeCharset(spec.charset)
@@ -392,25 +359,9 @@ class CampusPackRuntime(
             // 老教务表单常用 GBK：先把中文按目标字符集转字节再做百分号编码，得到纯 ASCII 的请求体
             else -> encodeForm(bodyPairs, requestCharset)
         }
-        val result: HttpResult = if (spec.manualRedirect) {
-            // 手动逐跳跟随：每一跳都先吸收 Set-Cookie，再按最新 Cookie 罐发下一跳（3xx 后改 GET、去 body）
-            followRedirectsManually(
-                specHeaders = specHeaders,
-                method = method,
-                url = url,
-                bodyText = bodyText,
-                contentType = spec.contentType,
-                jar = jar,
-            )
-        } else {
-            http.request(
-                method = method,
-                url = url,
-                body = bodyText,
-                contentType = if (bodyText != null) spec.contentType else null,
-                headers = headers,
-            ).also { jar.absorb(it.setCookies) }
-        }
+        val result = followRedirectsManually(
+            specHeaders, method, url, bodyText, spec.contentType, jar, spec.manualRedirect,
+        )
         if (!result.isSuccessful && !spec.acceptHttpError) {
             if (result.code == 401 && detectSession && pack.login != null) {
                 throw SessionExpiredException(sessionExpiredMessage())
@@ -471,15 +422,17 @@ class CampusPackRuntime(
         bodyText: String?,
         contentType: String?,
         jar: CookieJar,
+        forceGet: Boolean,
     ): HttpResult {
         var currentMethod = method
         var currentUrl = url
         var currentBody = bodyText
         var currentContentType = if (bodyText != null) contentType else null
         var hops = 0
+        var allowExplicit = true
         while (true) {
-            val hopHeaders = specHeaders.toMutableMap()
-            val hopCookie = jar.header()
+            val hopHeaders = if (allowExplicit) specHeaders.toMutableMap() else mutableMapOf()
+            val hopCookie = jar.header(currentUrl)
             if (hopCookie.isNotEmpty() && hopHeaders.keys.none { it.equals("Cookie", ignoreCase = true) }) {
                 hopHeaders["Cookie"] = hopCookie
             }
@@ -490,14 +443,24 @@ class CampusPackRuntime(
                 contentType = currentContentType,
                 headers = hopHeaders,
                 followRedirects = false,
+                maxBytes = MAX_RESPONSE_BYTES,
             )
-            jar.absorb(hop.setCookies)
+            jar.absorb(hop.finalUrl.ifBlank { currentUrl }, hop.setCookies)
             val location = hop.location.trim()
-            if (hop.code in 300..399 && location.isNotEmpty() && hops < MAX_REDIRECT_HOPS) {
+            if (hop.code in setOf(301, 302, 303, 307, 308) && location.isNotEmpty()) {
+                check(hops < MAX_REDIRECT_HOPS) { "重定向次数过多" }
+                val from = CampusOrigin.parse(currentUrl)
                 currentUrl = resolveRedirect(currentUrl, location)
-                currentMethod = "GET"
-                currentBody = null
-                currentContentType = null
+                val to = CampusOrigin.parse(currentUrl)
+                check(from.scheme != "https" || to.scheme == "https") { "拒绝降级重定向" }
+                if (from.key != to.key) allowExplicit = false
+                if (forceGet || hop.code !in setOf(307, 308)) {
+                    currentMethod = "GET"
+                    currentBody = null
+                    currentContentType = null
+                } else {
+                    check(from.key == to.key || currentBody == null) { "拒绝跨站转发请求体" }
+                }
                 hops++
                 continue
             }
@@ -515,7 +478,8 @@ class CampusPackRuntime(
         if (location.startsWith("//")) return baseUrl.substring(0, schemeEnd + 1) + location
         if (location.startsWith("/")) return origin + location
         val basePath = baseUrl.substringBefore('?').substringBefore('#')
-        val dir = basePath.substringBeforeLast('/', basePath)
+        if (location.startsWith("?")) return basePath + location
+        val dir = if (slash < 0) origin else basePath.substringBeforeLast('/', basePath)
         return "$dir/$location"
     }
 
@@ -545,7 +509,7 @@ class CampusPackRuntime(
      * （例如仅靠 Cookie 的网页教务），再用第一个能力的请求探测一次。
      */
     suspend fun testLogin(pack: CampusPack, credentials: Map<String, String>) {
-        withSession(pack, credentials) { env, jar ->
+        withSession(pack, credentials) { env, jar, _ ->
             val hasValidation = pack.login != null || pack.prepare.any { it.check != null }
             if (hasValidation) return@withSession
             when (val capability = pack.capabilities.firstOrNull()) {
@@ -553,6 +517,7 @@ class CampusPackRuntime(
                     val probeWeek = if (capability.probe) null else 1L
                     val executed = execute(capability.request, pack, env + ("week" to probeWeek), jar)
                     val bodyEnv = env.withResponse(executed) + ("week" to probeWeek)
+                    requireResponseCheck(capability, bodyEnv, pack)
                     capability.totalWeeks?.let { expr ->
                         val totalWeeks = toInt(expr.evalIn(pack, bodyEnv), "totalWeeks")
                         check(totalWeeks in 1..MAX_WEEKS) {
@@ -562,15 +527,15 @@ class CampusPackRuntime(
                 }
                 is CampusRecordsSpec -> {
                     val executed = execute(capability.request, pack, env, jar)
-                    requireRecordsCheck(capability, env.withResponse(executed), pack)
+                    requireResponseCheck(capability, env.withResponse(executed), pack)
                 }
                 else -> Unit
             }
         }
     }
 
-    /** 校验 records 能力的响应是否为正常页面；业务拦截页按包内 message/error 抛出。 */
-    private fun requireRecordsCheck(spec: CampusRecordsSpec, bodyEnv: Map<String, Any?>, pack: CampusPack) {
+    /** 校验能力的响应是否为正常页面；业务拦截页按包内 message/error 抛出。 */
+    private fun requireResponseCheck(spec: CampusCapabilitySpec, bodyEnv: Map<String, Any?>, pack: CampusPack) {
         val check = spec.check ?: return
         if (truthy(check.evalIn(pack, bodyEnv))) return
         val serverMessage = spec.message?.let {
@@ -595,36 +560,38 @@ class CampusPackRuntime(
         pack: CampusPack,
         credentials: Map<String, String>,
         existingCourses: List<Course> = emptyList(),
+        targetScheduleId: String? = null,
     ): Pair<List<Course>, CampusTimetableSyncResult> {
         val spec = pack.timetableCapability()
             ?: throw IllegalStateException(
                 displayText("该功能包不支持课表同步", "This pack has no timetable capability", "該功能包不支援課表同步", "該功能包不支援課表同步", "このパックは時間割に対応していません")
             )
-        return withSession(pack, credentials) { baseEnv, jar ->
+        return withSession(pack, credentials) { baseEnv, jar, beforePrepare ->
             val probeWeek = if (spec.probe) null else 1L
             var firstExecuted = execute(spec.request, pack, baseEnv + ("week" to probeWeek), jar)
             var firstBodyEnv: Map<String, Any?> = baseEnv.withResponse(firstExecuted)
             var firstEnv: Map<String, Any?> = firstBodyEnv + ("week" to probeWeek)
 
+            requireResponseCheck(spec, firstEnv, pack)
             // once 模式空结果回退：按包内候选变量（如其它候选学期）重跑预请求与课表请求
             val fallback = spec.fallback
             if (spec.once && fallback != null && evalOnceRows(spec, pack, firstEnv).isEmpty()) {
-                val rawCandidates = try {
-                    fallback.candidates.evalIn(pack, firstEnv) as? List<*>
-                } catch (_: Exception) {
-                    null
-                } ?: emptyList<Any?>()
+                val rawCandidates = fallback.candidates.evalIn(pack, firstEnv) as? List<*>
+                    ?: error("fallback.candidates 必须返回数组")
                 for (rawCandidate in rawCandidates.take(fallback.maxTries)) {
                     val candidate = rawCandidate as? Map<*, *> ?: continue
-                    val candidateEnv = HashMap(baseEnv)
+                    val candidateEnv = HashMap(beforePrepare)
                     for ((k, v) in candidate) {
                         val name = k?.toString() ?: continue
+                        require(name !in credentials && name !in beforePrepare &&
+                            name !in setOf("cookies", "body", "httpStatus", "finalUrl", "row", "week", "maxSections"))
                         candidateEnv[name] = v
                     }
                     runPrepare(pack, candidateEnv, jar)
                     val executed = execute(spec.request, pack, candidateEnv + ("week" to probeWeek), jar)
                     val candidateBodyEnv = candidateEnv.withResponse(executed)
                     val env = candidateBodyEnv + ("week" to probeWeek)
+                    requireResponseCheck(spec, env, pack)
                     if (evalOnceRows(spec, pack, env).isNotEmpty()) {
                         baseEnv.clear()
                         baseEnv.putAll(candidateEnv)
@@ -694,7 +661,10 @@ class CampusPackRuntime(
                     val fetched = coroutineScope {
                         chunk.map { week ->
                             async {
-                                week to execute(spec.request, pack, baseEnv + ("week" to week.toLong()), jar)
+                                val requestEnv = baseEnv + ("week" to week.toLong())
+                                val response = execute(spec.request, pack, requestEnv, jar)
+                                requireResponseCheck(spec, requestEnv.withResponse(response), pack)
+                                week to response
                             }
                         }.awaitAll()
                     }
@@ -714,9 +684,11 @@ class CampusPackRuntime(
                     val rowsExpr = spec.rows
                     if (rowsExpr != null) {
                         // 平铺模式：整个响应就是一个行数组，行内各自带星期
-                        val rows = when (val rawRows = rowsExpr.evalIn(pack, envWeek)) {
-                            null -> emptyList<Any?>()
-                            is List<*> -> rawRows
+                        val rawRows = rowsExpr.evalIn(pack, envWeek)
+                        val rows = when {
+                            // 强智无课周返回整个 JSON null。对象缺字段仍应报错，不能当成空周。
+                            rawRows == null && executed.body == null -> emptyList<Any?>()
+                            rawRows is List<*> -> rawRows
                             else -> throw IllegalStateException(
                                 displayText("课表响应格式不正确", "Unexpected timetable response", "課表回應格式不正確", "課表回應格式不正確", "時間割の応答形式が不正です")
                             )
@@ -744,7 +716,13 @@ class CampusPackRuntime(
             }
 
             val finalOccurrences = if (spec.mergeAdjacent) mergeAdjacent(occurrences) else occurrences
-            val incoming = buildCourses(pack.id, term, finalOccurrences)
+            // 课程 id 是全库主键。同一包写入第二张表时不能搬走第一张表的课程。
+            val existingIds = existingCourses.mapTo(mutableSetOf()) { it.id }
+            val incoming = buildCourses(pack.id, term, finalOccurrences).map { course ->
+                if (targetScheduleId == null || course.id in existingIds) course
+                else course.copy(id = CampusCourseMerger.prefixFor(pack.id) +
+                    md5Hex("$targetScheduleId|" + course.id).take(16))
+            }
             if (incoming.isEmpty()) {
                 throw IllegalStateException(
                     displayText("没有解析到课程，请检查账号配置", "No courses found, check your account settings", "沒有解析到課程，請檢查帳號設定", "沒有解析到課程，請檢查帳號設定", "授業が見つかりません。アカウント設定を確認してください")
@@ -764,8 +742,8 @@ class CampusPackRuntime(
 
     private fun evalOnceRows(spec: CampusTimetableSpec, pack: CampusPack, env: Map<String, Any?>): List<Any?> {
         val rowsExpr = spec.rows ?: return emptyList()
-        return when (val raw = rowsExpr.evalIn(pack, env)) {
-            null -> emptyList()
+        val limit = toInt(spec.maxSections.evalIn(pack, env), "maxSections").coerceIn(1, 30)
+        return when (val raw = rowsExpr.evalIn(pack, env + ("maxSections" to limit.toLong()))) {
             is List<*> -> raw
             else -> throw IllegalStateException(
                 displayText("课表响应格式不正确", "Unexpected timetable response", "課表回應格式不正確", "課表回應格式不正確", "時間割の応答形式が不正です")
@@ -983,18 +961,23 @@ class CampusPackRuntime(
         spec: CampusRecordsSpec,
         credentials: Map<String, String>,
     ): List<CampusRecord> {
-        return withSession(pack, credentials) { env, jar ->
+        return withSession(pack, credentials) { env, jar, _ ->
             if (spec.prepare.isNotEmpty()) runPrepareSteps(spec.prepare, pack, env, jar)
             val collected = ArrayList<Pair<Any?, Map<String, Any?>>>()
             val pagination = spec.pagination
             if (pagination == null) {
                 val executed = execute(spec.request, pack, env, jar)
                 val bodyEnv = env.withResponse(executed)
-                requireRecordsCheck(spec, bodyEnv, pack)
+                requireResponseCheck(spec, bodyEnv, pack)
                 for (row in evalRecordRows(spec, pack, bodyEnv)) collected += row to bodyEnv
             } else {
                 var page = 1
                 var knownTotal: Int? = null
+                var previousPage: List<Any?>? = null
+                fun incomplete(): Nothing = error(displayText(
+                    "查询结果不完整，请重试", "Incomplete result, please retry", "查詢結果不完整，請重試",
+                    "查詢結果不完整，請重試", "結果が不完全です。再試行してください",
+                ))
                 while (page <= pagination.maxPages) {
                     val pageEnv = HashMap(env).apply {
                         put("page", page.toLong())
@@ -1002,17 +985,21 @@ class CampusPackRuntime(
                     }
                     val executed = execute(spec.request, pack, pageEnv, jar)
                     val bodyEnv = pageEnv.withResponse(executed)
-                    requireRecordsCheck(spec, bodyEnv, pack)
+                    requireResponseCheck(spec, bodyEnv, pack)
                     val rows = evalRecordRows(spec, pack, bodyEnv)
+                    if (rows.isNotEmpty() && rows == previousPage) incomplete()
+                    previousPage = rows
                     for (row in rows) collected += row to bodyEnv
-                    val totalExpr = pagination.total
-                    if (totalExpr != null) {
-                        toIntOrNull(totalExpr.evalIn(pack, bodyEnv))?.let { knownTotal = it }
-                        val total = knownTotal
-                        if (total != null && collected.size >= total) break
+                    val reported = pagination.total?.let { toIntOrNull(it.evalIn(pack, bodyEnv)) }
+                    if (reported != null && reported > 0) {
+                        if (knownTotal != null && knownTotal != reported) incomplete()
+                        knownTotal = reported
                     }
-                    if (rows.isEmpty()) break
-                    if (totalExpr == null && rows.size < pagination.size) break
+                    val total = knownTotal
+                    if (total != null && collected.size >= total) break
+                    if (rows.isEmpty() && total != null) incomplete()
+                    if (total == null && rows.size < pagination.size) break
+                    if (page == pagination.maxPages) incomplete()
                     page++
                 }
             }
@@ -1031,6 +1018,10 @@ class CampusPackRuntime(
                 }
                 out += CampusRecord(title, details, fields)
             }
+            check(collected.isEmpty() || out.isNotEmpty()) {
+                displayText("记录缺少标题，请检查功能包", "Records have no titles. Check the pack.",
+                    "記錄缺少標題，請檢查功能包", "記錄缺少標題，請檢查功能包", "レコードのタイトルがありません")
+            }
             out
         }
     }
@@ -1038,7 +1029,6 @@ class CampusPackRuntime(
     private fun evalRecordRows(spec: CampusRecordsSpec, pack: CampusPack, bodyEnv: Map<String, Any?>): List<Any?> {
         return when (val raw = spec.rows.evalIn(pack, bodyEnv)) {
             is List<*> -> raw
-            null -> emptyList<Any?>()
             else -> throw IllegalStateException(
                 displayText("数据格式不正确", "Unexpected data format", "資料格式不正確", "資料格式不正確", "データ形式が不正です")
             )

@@ -52,6 +52,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.alpha
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import com.haooz.chedule.data.campus.CampusPackStore
+import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
+import com.haooz.nexioui.overlaydialog.OverlayDialog
 
 internal object CampusUpdateRuntime {
     var screenVisible by mutableStateOf(false)
@@ -66,6 +71,8 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
     var loaded by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf(CampusUpdateStore.load()) }
     var running by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    var summary by remember { mutableStateOf("") }
     var autoStarted by remember { mutableStateOf(false) }
     var sessionId by remember { mutableIntStateOf(0) }
     var runError by remember { mutableStateOf<String?>(null) }
@@ -88,6 +95,11 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
 
     LaunchedEffect(loaded, scheduleNames, currentScheduleName) {
         if (!loaded) return@LaunchedEffect
+        if (scheduleNames.isEmpty()) return@LaunchedEffect
+        if (state.targetScheduleId.isNotBlank() && state.targetScheduleId !in scheduleNames) {
+            runError = CampusStr.sourceChanged()
+            return@LaunchedEffect
+        }
         val validTarget = state.targetScheduleId.takeIf { it in scheduleNames }
             ?: currentScheduleName.takeIf { it in scheduleNames }
             ?: scheduleNames.firstOrNull()
@@ -99,7 +111,9 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
         if (!autoStarted && source != null) {
             autoStarted = true
             val latest = CampusUpdateStore.load()
-            if (CampusUpdateStore.needsUpdate(latest)) {
+            if (CampusUpdateStore.needsUpdate(latest) &&
+                CampusUpdateStore.isBoundTo(CampusPackStore.sourceKey(checkNotNull(source).pack.id), validTarget)
+            ) {
                 sessionId += 1
                 running = true
             }
@@ -112,6 +126,46 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
         recordKey = listOf(source?.pack?.id, loaded),
     ) { behavior, backdrop ->
         val current = source
+        fun respond(approved: Boolean) {
+            pending?.complete(approved)
+            pending = null
+        }
+        OverlayDialog(
+            title = CampusStr.overwriteTitle(),
+            summary = summary,
+            show = pending != null,
+            liquidGlassBackdrop = backdrop,
+            onDismissRequest = { respond(false) },
+        ) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlatTextButton(text = CampusStr.overwriteCancel(), onClick = { respond(false) }, modifier = Modifier.weight(1f))
+                FlatTextButton(
+                    text = CampusStr.overwriteConfirm(), onClick = { respond(true) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(), modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        // 执行器不能挂在懒列表项上，否则滚出屏幕后会取消任务或重复请求。
+        if (running && current != null) {
+            val target = state.targetScheduleId
+            key(sessionId) {
+                PackAutoUpdateRunner(
+                    source = current,
+                    targetScheduleId = target,
+                    courseViewModel = viewModel,
+                    hidden = true,
+                    onDone = { state = CampusUpdateStore.load(); running = false },
+                    onError = { runError = it },
+                    confirm = { count ->
+                        val answer = CompletableDeferred<Boolean>()
+                        summary = CampusStr.overwriteBody(target, count)
+                        pending = answer
+                        try { answer.await() } finally { if (pending === answer) pending = null }
+                    },
+                    showResult = true,
+                )
+            }
+        }
         when {
             !loaded -> Unit
             current == null -> CampusList(behavior) {
@@ -142,6 +196,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                                             text = scheduleId,
                                             selected = scheduleId == state.targetScheduleId.ifBlank { currentScheduleName },
                                             onClick = {
+                                                runError = null
                                                 CampusUpdateStore.setTargetSchedule(scheduleId)
                                                 state = CampusUpdateStore.load()
                                             },
@@ -170,6 +225,10 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                     item(key = "start") {
                         Card(
                             onClick = {
+                                if (state.targetScheduleId !in scheduleNames) {
+                                    runError = CampusStr.sourceChanged()
+                                    return@Card
+                                }
                                 runError = null
                                 sessionId += 1
                                 running = true
@@ -190,20 +249,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                     }
                 } else {
                     item(key = "runner") {
-                        key(sessionId) {
-                            val targetScheduleId = state.targetScheduleId.ifBlank { currentScheduleName }
-                            val onDone = {
-                                state = CampusUpdateStore.load()
-                                running = false
-                            }
-                            PackAutoUpdateRunner(
-                                source = current,
-                                targetScheduleId = targetScheduleId,
-                                courseViewModel = viewModel,
-                                onDone = onDone,
-                                onError = { message -> runError = message },
-                            )
-                        }
+                        Text(CampusStr.updateRunning(), modifier = Modifier.padding(16.dp))
                     }
                 }
                 item(key = "interval") {
@@ -241,7 +287,8 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
 private fun UpdateOverviewCard(source: ConfiguredTimetablePack, state: CampusUpdateState) {
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
-    val hasHistory = state.lastUpdatedAt > 0L
+    val hasHistory = state.lastUpdatedAt > 0L &&
+        CampusUpdateStore.isBoundTo(CampusPackStore.sourceKey(source.pack.id), state.targetScheduleId)
     val lastText = if (hasHistory) campusTimestamp(state.lastUpdatedAt) else CampusStr.updateNever()
     val changesText = when {
         !hasHistory -> CampusStr.updateNever()
@@ -316,6 +363,8 @@ internal fun PackAutoUpdateRunner(
     courseViewModel: CourseViewModel,
     onDone: () -> Unit,
     hidden: Boolean = false,
+    showResult: Boolean = !hidden,
+    confirm: suspend (Int) -> Boolean = { false },
     onError: (String) -> Unit = {},
 ) {
     val scheduleViewModel = scheduleViewModel()
@@ -331,15 +380,16 @@ internal fun PackAutoUpdateRunner(
                 source = source,
                 targetScheduleId = targetScheduleId,
                 settingsViewModel = settingsViewModel,
+                confirm = { count -> withContext(kotlinx.coroutines.Dispatchers.Main) { confirm(count) } },
             )
-            if (!hidden) showToast(ImportStr.coursesSavedN(result.courseCount))
+            if (showResult && result != null) showToast(ImportStr.coursesSavedN(result.courseCount))
             completed.value = true
             onDone()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             completed.value = true
-            onError(e.message ?: e.toString())
+            onError(safeCampusReason(e, source.credentials.values))
             onDone()
         }
     }
@@ -387,9 +437,8 @@ internal fun CampusAutoUpdateHost(courseViewModel: CourseViewModel, resumeCount:
         if (!CampusUpdateStore.needsUpdate(state, now)) return@LaunchedEffect
         val source = withContext(ioDispatcher) { runCatching { resolveUpdateSource() }.getOrNull() }
             ?: return@LaunchedEffect
-        val target = state.targetScheduleId.takeIf { it in scheduleNames }
-            ?: currentScheduleName.takeIf { it in scheduleNames }
-            ?: scheduleNames.firstOrNull().orEmpty()
+        val target = state.targetScheduleId.takeIf { it in scheduleNames } ?: return@LaunchedEffect
+        if (!CampusUpdateStore.isBoundTo(CampusPackStore.sourceKey(source.pack.id), target)) return@LaunchedEffect
         request = HiddenUpdateRun(source, target, nextRunId++)
     }
 

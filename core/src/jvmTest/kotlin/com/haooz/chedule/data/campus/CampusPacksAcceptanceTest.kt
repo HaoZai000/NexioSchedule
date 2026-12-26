@@ -17,7 +17,9 @@ class CampusPacksAcceptanceTest {
 
     @Before
     fun requirePackRepository() {
-        assumeTrue("CAMPUS_PACKS_DIR not set; skipping live campus pack acceptance", packsDir?.isDirectory == true)
+        assumeTrue("CAMPUS_PACKS_DIR not set", packsDir != null)
+        val root = checkNotNull(packsDir)
+        check(root.resolve("index.json").isFile && root.resolve("packs").isDirectory)
     }
 
     private fun pack(id: String): CampusPack {
@@ -63,7 +65,15 @@ class CampusPacksAcceptanceTest {
         val dir = packsDir ?: error("CAMPUS_PACKS_DIR not set")
         val files = File(dir, "packs").listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }
         assertTrue(files.isNotEmpty())
-        files.forEach { CampusPackParser.parsePack(it.readText()) }
+        val catalogue = CampusPackParser.parseCatalogue(dir.resolve("index.json").readText())
+        assertEquals(files.map { it.nameWithoutExtension }, catalogue.packs.map { it.id }.sorted())
+        for (summary in catalogue.packs) {
+            val current = pack(summary.id)
+            assertEquals(summary.id, current.id)
+            assertEquals(summary.version, current.version)
+            assertEquals(summary.category, current.category)
+            assertEquals(summary.capabilities.map { it.id }, current.capabilities.map { it.id })
+        }
 
         val cqwu = pack("cqwu")
         val cqwuTimetable = cqwu.timetableCapability()!!
@@ -157,8 +167,11 @@ class CampusPacksAcceptanceTest {
 
     @Test
     fun zfsoftJwglxtSyncsTimetableAndRecords() = runTest {
+        val (year, term) = expectedAutoTerm()
         val http = FakeHttp { r ->
             when {
+                r.url.contains("xskbcx_cxXskbcxIndex.html") -> """<select id="xnm"></select><select id="xqm"><option value="$term"></option></select>"""
+                r.url.contains("xskbcxZccx_cxZcByXnxq.html") -> """[{"zs":"1","rq":"2025-09-01"},{"zs":"2"}]"""
                 r.url.contains("xskbcx_cxXsgrkb.html") -> """{"kbList":[{"kcmc":"操作系统","kcbh":"CS301","jxbmc":"1班","xm":"李老师","cdmc":"B101","jcs":"1-2","xqj":"1","zcd":"1-2周"}]}"""
                 r.url.contains("cjcx_cxDgXscj.html") -> """{"items":[{"kcmc":"操作系统","cj":"92","jd":"4.0","xf":"3.0","xqmmc":"第一学期"}]}"""
                 r.url.contains("kscx_cxXsksxxIndex.html") -> """{"items":[{"kcmc":"操作系统","ksmc":"期末考试","kssj":"2026-01-05 08:00","cdmc":"B101","zwh":"12"}]}"""
@@ -166,13 +179,16 @@ class CampusPacksAcceptanceTest {
             }
         }
         val pack = pack("zfsoft")
-        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/jwglxt", "xh" to "2024001", "cookie" to "JSESSIONID=x", "xnm" to "2025", "xqm" to "3", "weeks" to "2"))
+        val creds = credentials(pack, mapOf("baseUrl" to "https://jw.example/jwglxt", "xh" to "2024001", "cookie" to "JSESSIONID=x"))
         val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, creds)
-        assertEquals("2025-3", result.term)
+        assertEquals("$year-$term", result.term)
+        assertEquals(2, result.totalWeeks)
+        assertEquals("2025-09-01", result.startDate)
         val c = courses.single()
         assertEquals("操作系统", c.name); assertEquals(listOf(1, 2), c.selectedWeeks); assertEquals("B101", c.classroom)
         assertTrue(http.requests.any { it.url.contains("xskbcx_cxXsgrkb.html") && it.url.contains("gnmkdm=N2151") && it.headers["Cookie"] == "JSESSIONID=x" })
-        assertTrue(http.requests[0].body.orEmpty().contains("xnm=2025") && http.requests[0].body.orEmpty().contains("xqm=3"))
+        val request = http.requests.single { it.url.contains("xskbcx_cxXsgrkb.html") }
+        assertTrue(request.body.orEmpty().contains("xnm=$year") && request.body.orEmpty().contains("xqm=$term"))
         val grades = CampusPackRuntime(http).loadRecords(pack, pack.recordsCapabilities().first { it.id == "grades" }, creds)
         assertEquals("92", grades.single().fields["score"])
         val exams = CampusPackRuntime(http).loadRecords(pack, pack.recordsCapabilities().first { it.id == "exams" }, creds)
@@ -654,7 +670,7 @@ class CampusPacksAcceptanceTest {
                 HttpResult(
                     200,
                     """{"code":200,"data":{"enToken":"a-b-$loginKey"}}""".encodeToByteArray(),
-                    setCookies = listOf("access_token=tok1"),
+                    setCookies = listOf("access_token=tok1; Path=/"),
                     finalUrl = r.url,
                 )
             }
@@ -662,7 +678,7 @@ class CampusPacksAcceptanceTest {
                 HttpResult(
                     200,
                     """{"code":200,"data":{"token":"T"},"messages":"OK"}""".encodeToByteArray(),
-                    setCookies = listOf("access_token=en1"),
+                    setCookies = listOf("access_token=en1; Path=/"),
                     finalUrl = r.url,
                 )
             r.url == urls.ssoEntry && !cookie.contains("GUESTSESSIONID=gs1") ->
@@ -757,7 +773,7 @@ class CampusPacksAcceptanceTest {
                     HttpResult(
                         200,
                         """{"code":200,"data":{"enToken":"a-b-$loginKey"}}""".encodeToByteArray(),
-                        setCookies = listOf("access_token=tok1"),
+                        setCookies = listOf("access_token=tok1; Path=/"),
                         finalUrl = r.url,
                     )
 
@@ -770,7 +786,7 @@ class CampusPacksAcceptanceTest {
                     HttpResult(
                         200,
                         """{"code":200,"data":{"token":"T"},"messages":"OK"}""".encodeToByteArray(),
-                        setCookies = listOf("access_token=en1"),
+                        setCookies = listOf("access_token=en1; Path=/"),
                         finalUrl = r.url,
                     )
                 }
@@ -1521,7 +1537,8 @@ class CampusPacksAcceptanceTest {
                     """{"code":0,"message":"OK","data":null}"""
                 }
                 r.url == urls.authCheck -> {
-                    assertTrue(cookie.contains("TGC=t1"), "authCheck 需带 CAS 种下的 TGC：$cookie")
+                    assertTrue("TGC=t1" !in cookie, "CAS 主机会话不应转发给 VPN")
+                    assertTrue("VPN=v1" in cookie, "authCheck 应携带 VPN 自己的会话")
                     """{"code":0,"message":"成功","data":{"sidTicket":"s1"}}"""
                 }
                 r.url == "${urls.eams}/dataQuery.action" && r.body.orEmpty().contains("dataType=semesterCalendar") -> semestersJs
@@ -1563,7 +1580,8 @@ class CampusPacksAcceptanceTest {
                     HttpResult(302, ByteArray(0), setCookies = listOf("TGC=t1; Path=/cas"), finalUrl = r.url, location = urls.shortcut)
                 }
                 r.url == urls.shortcut ->
-                    HttpResult(200, "<html><script src='shortcut_main.js'></script></html>".encodeToByteArray(), finalUrl = r.url)
+                    HttpResult(200, "<html><script src='shortcut_main.js'></script></html>".encodeToByteArray(),
+                        setCookies = listOf("VPN=v1; Path=/; Secure"), finalUrl = r.url)
                 r.url == "${urls.eams}/loginExt.action" ->
                     HttpResult(302, ByteArray(0), finalUrl = r.url, location = urls.casEams)
                 r.url == urls.casEams -> {

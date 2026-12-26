@@ -34,6 +34,23 @@ class CourseRoundTripTest {
     }
 
     @Test
+    fun syncRollbackProtectsCoursesAndCalendar() {
+        val a = anchor()
+        val previous = listOf(fullCourse())
+        store.replaceAll(a, previous)
+        val settings = store.settingsOf(a.scheduleId)
+        kotlin.test.assertFailsWith<IllegalStateException> {
+            store.syncTransaction {
+                store.writeDiff(a, previous, emptyList())
+                store.writeSettings(a.scheduleId, null, 29, "2025-09-01")
+                error("cancel")
+            }
+        }
+        assertEquals(previous, store.load(a.scheduleId))
+        assertEquals(settings, store.settingsOf(a.scheduleId))
+    }
+
+    @Test
     fun `整表写入之后每个字段都能原样读回`() {
         val anchor = anchor()
         val full = fullCourse()

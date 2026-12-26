@@ -527,24 +527,24 @@ internal data class ConfiguredTimetablePack(
     val credentials: Map<String, String>,
 )
 
-/** 多个功能包都提供同一能力时，优先最近打开/选中的包，否则取列表第一个，避免两所学校的记录混在一起。 */
-private fun <T> preferSelected(items: List<T>, packId: (T) -> String): List<T> {
-    if (items.size <= 1) return items
-    val selected = CampusPackRepository.shared.selectedPackId()
-    return listOf(items.firstOrNull { packId(it) == selected } ?: items.first())
+/** 所有能力共享明确选择的学校，不能将另一所学校的学分要求与本校成绩组合。 */
+private fun selectedConfiguredPack(): CampusPack? {
+    val repo = CampusPackRepository.shared
+    val id = repo.selectedPackId() ?: return null
+    if (repo.isDebugPack(id)) return null
+    return repo.installedPack(id)?.takeIf { CampusPackStore.isConfigured(it) }
 }
 
 /** 找出已安装、已填完必填配置且声明了指定记录能力（grades/exams/credits/自定义）的功能包。 */
 internal fun configuredRecordsPacks(capabilityId: String): List<ConfiguredRecordsPack> {
-    val all = CampusPackRepository.shared.installedPacks()
-        .filter { CampusPackStore.isConfigured(it) }
+    val all = listOfNotNull(selectedConfiguredPack())
         .mapNotNull { pack ->
             val spec = pack.recordsCapabilities().firstOrNull { it.id == capabilityId }
                 ?: return@mapNotNull null
             ConfiguredRecordsPack(pack, spec, CampusPackStore.get(pack.id))
         }
         .sortedBy { it.pack.id }
-    return preferSelected(all) { it.pack.id }
+    return all
 }
 
 /** 当前已配置的功能包中是否有能力提供指定记录类型。 */
@@ -553,12 +553,15 @@ internal fun hasConfiguredRecordsCapability(capabilityId: String): Boolean =
 
 /** 自动拉取某类记录；未配置对应功能包时抛出可直接展示的提示。 */
 internal suspend fun fetchRecordsForCapability(capabilityId: String): List<CampusRecord> {
+    val source = CampusPackStore.activeSource()
     val packs = configuredRecordsPacks(capabilityId)
     if (packs.isEmpty()) throw IllegalStateException(CampusStr.packMissingForService())
     val runtime = CampusPackRuntime()
-    return withContext(ioDispatcher) {
+    val records = withContext(ioDispatcher) {
         packs.flatMap { runtime.loadRecords(it.pack, it.spec, it.credentials) }
     }
+    check(source == CampusPackStore.activeSource()) { CampusStr.sourceChanged() }
+    return records
 }
 
 /** 拉取考试并写入本地日程（按功能包前缀整份替换，保留手动添加的考试）。返回写入场次数。 */
@@ -572,7 +575,9 @@ internal suspend fun syncExamsFromPacks(viewModel: CourseViewModel): Int {
             runtime.loadRecords(pack, spec, credentials)
         }
         val items = CampusExamSync.toAgendaItems(pack.id, records)
-        viewModel.replaceAgendaPrefix(CampusExamSync.prefixFor(pack.id), items)
+        if (items.isEmpty()) return 0
+        check(CampusPackRepository.shared.selectedPackId() == pack.id && CampusPackStore.get(pack.id) == credentials) { CampusStr.sourceChanged() }
+        viewModel.replaceCampusExams(pack.id, items)
         total += items.size
     }
     return total
@@ -580,14 +585,13 @@ internal suspend fun syncExamsFromPacks(viewModel: CourseViewModel): Int {
 
 /** 已安装、已配置且声明了 timetable 能力的功能包。 */
 internal fun configuredTimetablePacks(): List<ConfiguredTimetablePack> {
-    val all = CampusPackRepository.shared.installedPacks()
-        .filter { CampusPackStore.isConfigured(it) }
+    val all = listOfNotNull(selectedConfiguredPack())
         .mapNotNull { pack ->
             val spec = pack.timetableCapability() ?: return@mapNotNull null
             ConfiguredTimetablePack(pack, spec, CampusPackStore.get(pack.id))
         }
         .sortedBy { it.pack.id }
-    return preferSelected(all) { it.pack.id }
+    return all
 }
 
 /** 解析课表更新来源：已配置的 timetable 功能包。 */
@@ -603,60 +607,27 @@ internal suspend fun syncTimetableFromPack(
     scheduleViewModel: ScheduleViewModel,
     source: ConfiguredTimetablePack,
     targetScheduleId: String,
-    recordUpdate: Boolean = true,
     settingsViewModel: SettingsViewModel? = null,
-): CampusTimetableSyncResult {
+    confirm: suspend (Int) -> Boolean,
+): CampusTimetableSyncResult? {
     val repository = CourseRepository.getInstance()
-    val writeId = targetScheduleId.ifBlank { repository.getCurrentScheduleId() }
-    val oldCourses = withContext(ioDispatcher) {
-        runCatching { repository.getCoursesForSchedule(writeId) }.getOrDefault(emptyList())
+    val changed = CampusStr.sourceChanged()
+    val result = withContext(ioDispatcher) {
+        com.haooz.chedule.data.campus.CampusSyncCoordinator.sync(
+            source.pack, source.credentials, targetScheduleId, changed, confirm,
+        ) { applyCampusTimeSlots(repository, targetScheduleId, it) }
+    } ?: return null
+    if (targetScheduleId == repository.getCurrentScheduleId()) {
+        settingsViewModel?.refreshSettings()
+        courseViewModel.reloadCourses()
     }
-    val firstSync = !CampusUpdateStore.hasSynced(writeId)
-    val [synced, result] = try {
-        withContext(ioDispatcher) {
-            CampusPackRuntime().syncTimetable(
-                source.pack,
-                source.credentials,
-                existingCourses = if (firstSync) emptyList() else oldCourses,
-            )
-        }
-    } catch (e: CancellationException) {
-        throw e
-    }
-    writeScheduleCourses(courseViewModel, scheduleViewModel, writeId, synced)
-    // 功能包可声明 startDate：写入目标课表的开学日与总周数，避免同步完课程但周次对不上日历
-    val isCurrentSchedule = writeId == repository.getCurrentScheduleId()
-    val normalizedStart = CourseRepository.normalizeClassStartDate(result.startDate)
-    if (normalizedStart != null) {
-        if (isCurrentSchedule) {
-            courseViewModel.setClassStartTime(normalizedStart)
-        } else if (writeId.isNotBlank()) {
-            repository.setClassStartTime(writeId, normalizedStart)
-        }
-    }
-    if (result.totalWeeks in 1..CourseRepository.MAX_TOTAL_WEEKS) {
-        if (isCurrentSchedule) {
-            courseViewModel.setTotalWeeks(result.totalWeeks)
-        } else if (writeId.isNotBlank()) {
-            repository.setTotalWeeks(writeId, result.totalWeeks)
-        }
-    }
-    if (result.timeSlots.isNotEmpty() && writeId.isNotBlank()) {
-        applyCampusTimeSlots(settingsViewModel, repository, writeId, isCurrentSchedule, result.timeSlots)
-    }
-    if (recordUpdate) {
-        CampusUpdateStore.markUpdated(CampusUpdateStore.diff(oldCourses, synced), scheduleId = writeId)
-    }
+    scheduleViewModel.refreshScheduleList()
     return result
 }
 
-
-/** 功能包声明 timeSlots 时按目标课表现有节数拆入早/中/晚作息；脚本导入与直连同步共用同一套数据模型。 */
 private fun applyCampusTimeSlots(
-    settingsViewModel: SettingsViewModel?,
     repository: CourseRepository,
     scheduleId: String,
-    isCurrentSchedule: Boolean,
     slots: List<CampusTimeSlot>,
 ) {
     val morningSections = repository.getMorningSections(scheduleId)
@@ -674,16 +645,9 @@ private fun applyCampusTimeSlots(
                 evening[slot.number - morningSections - afternoonSections] = range
         }
     }
-    if (isCurrentSchedule && settingsViewModel != null) {
-        if (morning.isNotEmpty()) settingsViewModel.saveMorningTimes(morning)
-        if (afternoon.isNotEmpty()) settingsViewModel.saveAfternoonTimes(afternoon)
-        if (evening.isNotEmpty()) settingsViewModel.saveEveningTimes(evening)
-        return
-    }
     if (morning.isNotEmpty()) repository.savePeriodTimes("morning", morning, scheduleId)
     if (afternoon.isNotEmpty()) repository.savePeriodTimes("afternoon", afternoon, scheduleId)
     if (evening.isNotEmpty()) repository.savePeriodTimes("evening", evening, scheduleId)
-    if (isCurrentSchedule) repository.notifyTimeConfigChanged()
 }
 
 /**

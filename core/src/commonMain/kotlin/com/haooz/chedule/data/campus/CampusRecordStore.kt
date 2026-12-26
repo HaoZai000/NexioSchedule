@@ -18,7 +18,7 @@ private class CampusRecordCache(private val prefsName: String) {
     private val prefs get() = AppStorage.store(prefsName)
 
     fun load(): List<CampusRecord> {
-        val raw = prefs.getString(KEY_RECORDS, "")
+        val raw = prefs.getString("$KEY_RECORDS:" + CampusPackStore.activeSource(), "")
         if (raw.isBlank()) return emptyList()
         return runCatching {
             parseJsonArray(raw).mapNotNull { element ->
@@ -47,11 +47,11 @@ private class CampusRecordCache(private val prefsName: String) {
                 "fields" to record.fields,
             )
         }
-        prefs.edit { putString(KEY_RECORDS, toJsonElement(payload).toString()) }
+        prefs.edit { putString("$KEY_RECORDS:" + CampusPackStore.activeSource(), toJsonElement(payload).toString()) }
     }
 
-    fun clear() {
-        prefs.edit { remove(KEY_RECORDS) }
+    fun clear(source: String) {
+        prefs.edit { remove("$KEY_RECORDS:$source") }
     }
 
     private companion object {
@@ -67,7 +67,7 @@ object CampusGradeStore {
 
     fun save(records: List<CampusRecord>) = cache.save(records)
 
-    fun clear() = cache.clear()
+    fun clear(source: String = CampusPackStore.activeSource()) = cache.clear(source)
 }
 
 /** 学分要求（credits 能力）的本地缓存。 */
@@ -78,7 +78,7 @@ object CampusCreditsStore {
 
     fun save(records: List<CampusRecord>) = cache.save(records)
 
-    fun clear() = cache.clear()
+    fun clear(source: String = CampusPackStore.activeSource()) = cache.clear(source)
 }
 
 /** 校园功能包各能力的最近同步时间；用于「24 小时内不重复自动刷新」判断。 */
@@ -92,10 +92,16 @@ object CampusSyncTime {
 
     private val prefs get() = AppStorage.store(PREFS_NAME)
 
-    fun lastSyncedAt(key: String): Long = prefs.getLong(key, 0L)
+    private fun scoped(key: String) = CampusPackStore.activeSource() + ":" + key
+
+    fun clearSource(source: String) {
+        prefs.edit { listOf(GRADES, EXAMS, CREDITS).forEach { remove("$source:$it") } }
+    }
+
+    fun lastSyncedAt(key: String): Long = prefs.getLong(scoped(key), 0L)
 
     fun markSynced(key: String, at: Long = Clock.System.now().toEpochMilliseconds()) {
-        prefs.edit { putLong(key, at) }
+        prefs.edit { putLong(scoped(key), at) }
     }
 
     fun isStale(
@@ -108,7 +114,7 @@ object CampusSyncTime {
     }
 
     fun clear(key: String) {
-        prefs.edit { remove(key) }
+        prefs.edit { remove(scoped(key)) }
     }
 }
 
@@ -122,6 +128,9 @@ object CampusExamSync {
     private const val PREFIX = "cp_exam_"
 
     fun prefixFor(packId: String): String = "$PREFIX${packId}_"
+
+    fun owns(id: String, packId: String): Boolean =
+        id.substringBeforeLast('_', "") == "$PREFIX$packId" && id.substringAfterLast('_').isNotEmpty()
 
     fun toAgendaItems(
         packId: String,

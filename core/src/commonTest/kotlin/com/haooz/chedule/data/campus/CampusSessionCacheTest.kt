@@ -104,7 +104,7 @@ class CampusSessionCacheTest {
 
     @Test
     fun sessionCacheReusesLoginAcrossCapabilitiesAndRuntimeInstances() = runTest {
-        val pack = CampusPackParser.parsePack(packJson("cache_reuse"))
+        val pack = CampusPackParser.parseSpec(packJson("cache_reuse"))
         val grades = pack.recordsCapabilities().first { it.id == "grades" }
         val exams = pack.recordsCapabilities().first { it.id == "exams" }
         var loginCalls = 0
@@ -154,7 +154,7 @@ class CampusSessionCacheTest {
 
     @Test
     fun sessionCacheExpiresAfterTtlAndLogsInAgain() = runTest {
-        val pack = CampusPackParser.parsePack(packJson("cache_expiry", ttlMinutes = 10))
+        val pack = CampusPackParser.parseSpec(packJson("cache_expiry", ttlMinutes = 10))
         val grades = pack.recordsCapabilities().first { it.id == "grades" }
         var now = 5_000_000L
         var loginCalls = 0
@@ -197,7 +197,7 @@ class CampusSessionCacheTest {
 
     @Test
     fun sessionExpiredBy401OrLoginRedirectInvalidatesCacheAndRetriesOnce() = runTest {
-        val pack = CampusPackParser.parsePack(
+        val pack = CampusPackParser.parseSpec(
             packJson(
                 "cache_invalidate",
                 sessionExpired = "httpStatus == 401 || contains(finalUrl, 'login_slogin')",
@@ -269,7 +269,7 @@ class CampusSessionCacheTest {
 
     @Test
     fun sessionCacheSingleFlightPreventsConcurrentDuplicateLogins() = runTest {
-        val pack = CampusPackParser.parsePack(packJson("cache_singleflight"))
+        val pack = CampusPackParser.parseSpec(packJson("cache_singleflight"))
         val grades = pack.recordsCapabilities().first { it.id == "grades" }
         val exams = pack.recordsCapabilities().first { it.id == "exams" }
         var loginCalls = 0
@@ -301,7 +301,7 @@ class CampusSessionCacheTest {
 
     @Test
     fun recordsPaginationMergesPagesAndStopsAtTotalResult() = runTest {
-        val pack = CampusPackParser.parsePack(packJson("cache_paging", pageSize = 2))
+        val pack = CampusPackParser.parseSpec(packJson("cache_paging", pageSize = 2))
         val grades = pack.recordsCapabilities().first { it.id == "grades" }
         val requested = mutableListOf<String>()
         val http = SessionFakeHttp { _, url, _, body ->
