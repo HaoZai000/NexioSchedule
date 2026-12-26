@@ -27,6 +27,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
 /**
@@ -98,6 +101,45 @@ object WearableScheduleSync {
     /** 无节点时暂存的课表名，连上后补推 */
     @Volatile
     private var pendingScheduleName: String = ""
+
+    /**
+     * 「用户手动导出时排的队」那个进度回调。
+     *
+     * 自动同步排的队没人等结果，重连后直接补推；手动导出的弹窗还挂着，
+     * 重连后要先用这个回调问用户一句（[WearableExportProgress.Stage.AwaitingConfirm]），
+     * 不然用户既看不到进度，也没机会说「不发了」。
+     */
+    @Volatile
+    private var pendingConfirmSink: ((WearableExportProgress) -> Unit)? = null
+
+    /**
+     * 是否已弹出「重连后是否继续发送」并等着用户答复。
+     *
+     * 没有它，节点监视器每 30 秒一次的 [tryResolveNode] 会把同一个确认框反复弹出来。
+     */
+    private val awaitingConfirm = AtomicBoolean(false)
+
+    /**
+     * 「导出手环」弹窗的当前状态，由 App 根部统一渲染。
+     *
+     * 以前这份状态是导出页自己的 `remember`，页面一走就没了 —— 用户在别的界面
+     * 收到「手环已连接」，弹窗根本没地方显示，只能再点一次导出。改成放在这里，
+     * 进度和确认框就跟页面生命周期解耦，任何界面都能弹。
+     *
+     * null 表示不显示。只有「用户手动导出」会往里写，自动同步不打扰用户。
+     */
+    private val _exportProgress = MutableStateFlow<WearableExportProgress?>(null)
+    val exportProgress: StateFlow<WearableExportProgress?> = _exportProgress.asStateFlow()
+
+    /** 弹窗副标题用的课表名，导出发起时记下。 */
+    private val _exportScheduleName = MutableStateFlow("")
+    val exportScheduleName: StateFlow<String> = _exportScheduleName.asStateFlow()
+
+    /** 手动导出的进度统一写进 [exportProgress]；自动同步用 null 回调，不写。 */
+    private val exportUiSink: (WearableExportProgress) -> Unit = { progress ->
+        recordExport("manual_progress") { "stage=${progress.stage}; fraction=${progress.fraction}; message=${progress.message}" }
+        _exportProgress.value = progress
+    }
 
     /**
      * 最近一次「真正打进 payload」的课表名。
@@ -316,28 +358,25 @@ object WearableScheduleSync {
     /**
      * 界面「导出到手环」：打包 JSON 落盘 + 推送到手表。
      *
-     * 整个过程通过 [onProgress] 回传进度快照：打包 → 建链 → 分包发送 → 结果。
-     * 中间态（还没结论）不会打断弹窗，只有 Done / Pending / Failed 是终态。
+     * 进度不走回调，直接写进全局的 [exportProgress] —— 弹窗挂在 App 根部，
+     * 用户切到任何界面、甚至把导入导出页关掉，进度和「要不要继续发」都还在。
+     * 中间态（还没结论）不会打断弹窗，只有 Done / Pending / AwaitingConfirm / Failed 是终态。
      *
-     * @return JSON 文件路径（打包失败返回 null）；仅表示文件写好，推送异步结果走 [onProgress]。
+     * @return JSON 文件路径（打包失败返回 null）；仅表示文件写好，推送异步结果走 [exportProgress]。
      */
     fun exportToWearable(
         context: Context,
         scheduleName: String = "",
-        onProgress: ((WearableExportProgress) -> Unit)? = null,
     ): String? {
         if (!initialized.get()) {
             init(context)
         }
         recordExport("manual_start") { "schedule=$scheduleName; initialized=${initialized.get()}" }
         recordPushState(REASON_MANUAL_EXPORT, "stage=manual_start; schedule=$scheduleName")
-        // 每一条中间态都记一笔，弹窗上显示什么，日志里就能对上什么。
-        val sink: ((WearableExportProgress) -> Unit)? = onProgress?.let { callback ->
-            { progress ->
-                recordExport("manual_progress") { "stage=${progress.stage}; fraction=${progress.fraction}; message=${progress.message}" }
-                callback(progress)
-            }
-        }
+        // 弹窗副标题用这次导出的表名，不跟着用户在页面里换选中项乱跳。
+        _exportScheduleName.value = scheduleName
+        // 每一条中间态都记一笔，弹窗上显示什么，日志里就能对上什么（见 exportUiSink）。
+        val sink: (WearableExportProgress) -> Unit = exportUiSink
         return try {
             emit(sink, WearableExportProgress(null, BackupStr.wearableExportPreparing(), WearableExportProgress.Stage.Running))
             val repo = CourseRepository.getInstance()
@@ -368,6 +407,49 @@ object WearableScheduleSync {
         ensurePermissionThenPush(reason, scheduleName)
     }
 
+    /**
+     * 用户在「手环已重新连接，是否继续发送课表？」里点了「继续发送」。
+     *
+     * 只在对应用户确认时才生效；重复点击由 [awaitingConfirm] 的 compareAndSet 挡掉，
+     * 避免连点发出多包。
+     */
+    fun confirmPendingPush() {
+        if (!awaitingConfirm.compareAndSet(true, false)) return
+        val name = pendingScheduleName
+        pendingPush.set(false)
+        recordExport("confirm_push") { "schedule=$name" }
+        NexioLog.i(TAG, "user confirmed queued push: schedule=$name")
+        // 先切回「发送中」：doPush 第一帧是建链，中间有空档；
+        // 不先切的话按钮还写着「继续发送」，用户会以为没点上而连点。
+        _exportProgress.value = WearableExportProgress(
+            fraction = null,
+            message = BackupStr.wearableExportSending(),
+            stage = WearableExportProgress.Stage.Running,
+        )
+        ensurePermissionThenPush(REASON_MANUAL_EXPORT, name, exportUiSink)
+    }
+
+    /**
+     * 用户在确认弹窗里点了「取消」：放弃这次排队的推送。
+     *
+     * 四样东西都要清：待确认标记、排队标记、排队的表名、弹窗状态 ——
+     * 少清一个，下次重连就会又冒出一个确认框。
+     */
+    fun cancelPendingPush() {
+        val hadConfirm = awaitingConfirm.getAndSet(false)
+        pendingPush.set(false)
+        pendingConfirmSink = null
+        pendingScheduleName = ""
+        _exportProgress.value = null
+        recordExport("cancel_push") { "had_confirm=$hadConfirm" }
+        NexioLog.i(TAG, "user cancelled queued push")
+    }
+
+    /** 用户关掉导出弹窗（成功 / 失败 / 排队态都可以关）。 */
+    fun dismissExportUi() {
+        _exportProgress.value = null
+    }
+
     /** 先确认 DEVICE_MANAGER 授权，再发消息（permission denied 的根因） */
     private fun ensurePermissionThenPush(
         reason: String,
@@ -384,11 +466,23 @@ object WearableScheduleSync {
                 NexioLog.w(TAG, "push skip ($reason): no node, queued")
                 recordExport("node_missing") { "reason=$reason; schedule=$scheduleName; queued=true" }
                 pendingPush.set(true)
-                pendingScheduleName = scheduleName
+                // 手环主动 request 时不带课表名（空串 = 用当前表）。若队列里已经有
+                // 用户手动导出选的那张表，别用空串把它盖掉，否则确认后发的是另一张表。
+                if (scheduleName.isNotEmpty() || pendingScheduleName.isEmpty()) {
+                    pendingScheduleName = scheduleName
+                }
+                // 手动导出才知道「有个弹窗在等结果」。留住回调，重连后用它问用户一句。
+                if (onResult != null) pendingConfirmSink = onResult
                 deliver(
                     onResult,
                     false,
-                    L("手环未连接，已排队等待重连后补推", "Wearable not connected. Queued for a retry once reconnected", "手環未連線，已排隊等待重新連線後補推", "手環未連接，已排隊等待重新連接後補推", "ウェアラブルが接続されていません。再接続後に再送のためキューに追加しました")(),
+                    L(
+                        "手环未连接，已排队；连接后请确认是否继续发送",
+                        "Wearable not connected. Queued; you will be asked to continue once it reconnects",
+                        "手環未連線，已排隊；連線後請確認是否繼續傳送",
+                        "手環未連接，已排隊；連接後請確認是否繼續發送",
+                        "スマートバンド未接続のため待機中です。再接続後に送信を続けるか確認します",
+                    )(),
                     WearableExportProgress.Stage.Pending,
                 )
                 return@execute
@@ -573,6 +667,9 @@ object WearableScheduleSync {
             return
         }
         try {
+            // 真的开始发了，这个回调就用完了：留着它会让下一次自动同步排的队
+            // 在重连时也弹「是否继续发送」，而那次根本没有用户在等。
+            pendingConfirmSink = null
             val startPushAt = System.nanoTime()
             val repo = CourseRepository.getInstance()
             // v4 整表推送：一次下发完整学期（课程+周次规则+设置+节次时间+假期），
@@ -923,8 +1020,30 @@ object WearableScheduleSync {
                         recordPushState("node-ready", "stage=node_resolved; changed=$changed; nodes_count=${nodes?.size}; node_name_present=${!first.name.isNullOrBlank()}; node_name_matches_id=${first.name == first.id}")
                         NexioLog.i(TAG, "node ready: ${first.id} changed=$changed pending=${pendingPush.get()}")
                         bindMessageListener(first.id)
-                        // 连上后补推排队的课表
-                        if (changed || pendingPush.get()) {
+                        // 连上后补推排队的课表。
+                        //
+                        // 但「用户手动导出时排的队」不能擅自发：那个弹窗可能早被关掉，
+                        // 用户也可能已经改主意了。以前这里无条件补推，弹窗关掉后
+                        // 进度回调只交给 null，界面就永远停在「已排队」—— 看起来像无限加载，
+                        // 实际上包已经发出去了好几遍。现在改成交回弹窗、等用户确认。
+                        val confirmSink = pendingConfirmSink
+                        if (confirmSink != null && pendingPush.get()) {
+                            val firstTime = awaitingConfirm.compareAndSet(false, true)
+                            if (firstTime) {
+                                recordPushState("node-ready", "stage=awaiting_confirm; schedule=$pendingScheduleName")
+                                NexioLog.i(TAG, "node ready, awaiting user confirm: schedule=$pendingScheduleName")
+                            }
+                            // 每次都重发这份状态：旋转屏幕 / 进程被回收会让界面把等待态丢掉，
+                            // 再发一次同样的它不会引起重组，却能让弹窗自己回来。
+                            emit(
+                                confirmSink,
+                                WearableExportProgress(
+                                    fraction = null,
+                                    message = BackupStr.wearableExportAwaitConfirm(),
+                                    stage = WearableExportProgress.Stage.AwaitingConfirm,
+                                )
+                            )
+                        } else if (!awaitingConfirm.get() && (changed || pendingPush.get())) {
                             ensurePermissionThenPush("node-ready", pendingScheduleName)
                         }
                     } else {

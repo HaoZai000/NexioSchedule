@@ -91,6 +91,10 @@ object BackupStr {
     val wearableExportLogTitle = L("错误日志", "Error log", "錯誤日誌", "錯誤日誌", "エラーログ")
     val wearableExportClose = L("关闭", "Close", "關閉", "關閉", "閉じる")
     val wearableExportConfirm = L("完成", "Done", "完成", "完成", "完了")
+    /** 手环没连上时排了队，重连后不擅自发送，先问一句 */
+    val wearableExportAwaitConfirm = L("手环已重新连接，是否继续发送课表？", "The wearable is connected again. Continue sending the schedule?", "手環已重新連線，是否繼續傳送課表？", "手環已重新連接，是否繼續發送課表？", "スマートバンドが再接続されました。時間割の送信を続けますか？")
+    val wearableExportContinue = L("继续发送", "Continue", "繼續傳送", "繼續發送", "送信を続ける")
+    val wearableExportCancel = L("取消", "Cancel", "取消", "取消", "キャンセル")
     val wearableExportLogTapToCopy = L("点按复制", "Tap to copy", "點按複製", "點按複製", "タップでコピー")
     val wearableExportLogCopied = L("日志已复制", "Log copied", "日誌已複製", "日誌已複製", "ログをコピーしました")
     val exportEmptyScheduleN = L("「%s」课表为空，无法导出", "Schedule \"%s\" is empty and cannot be exported", "「%s」課表為空，無法匯出", "「%s」課表為空，無法導出", "時間割「%s」は空のためエクスポートできません")

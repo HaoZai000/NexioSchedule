@@ -30,10 +30,12 @@ object WatchPayload {
     private const val PROTOCOL = "nexio.schedule"
 
     /**
-     * 协议版本 4.1 = 4 + [buildOverridesJson] 的逐日裁决覆盖。
-     * 顶层结构、courses/settings/times/holidays 的语义与 4.0 完全一致。
+     * 协议版本 4.2 = 4.1 + settings 里的课前提醒开关与节次范围
+     * （pre_class_reminder / _start_section / _end_section）。
+     * 顶层结构、courses/settings/times/holidays 的语义与 4.1 完全一致；
+     * 新增字段老手表直接忽略，所以升版本只是为了排查时能一眼看出包是新的。
      */
-    private const val VERSION = 4.1
+    private const val VERSION = 4.2
 
     /**
      * 假期下发窗口在学期首尾 / 今天之外的额外余量（天）。
@@ -111,8 +113,15 @@ object WatchPayload {
             .put("morning_sections", repository.getMorningSections(sid))
             .put("afternoon_sections", repository.getAfternoonSections(sid))
             .put("evening_sections", repository.getEveningSections(sid))
-            // 手表据此判定「快上课了」的提前量；不下发时手表端固定用 15 分钟。
+            // 手表据此判定「快上课了」的提前量；不下发时手表端按 20 分钟兜底。
             .put("pre_class_reminder_minutes", repository.getPreClassReminderMinutes())
+            // 课前提醒的开关与节次范围（v4.2 起下发；老手表忽略这三个字段，
+            // 因此它们只是让手表跟随手机设置，不构成兼容性负担）。
+            // 注意「开关」默认是关的（见 CourseRepository.getPreClassReminder），
+            // 用户没开过课前提醒时手表也不该显示「快上课了」。
+            .put("pre_class_reminder", repository.getPreClassReminder())
+            .put("pre_class_reminder_start_section", repository.getPreClassReminderStartSection())
+            .put("pre_class_reminder_end_section", repository.getPreClassReminderEndSection())
 
         val times = JSONObject()
             .put("morning", periodTimesJson(repository, "morning", sid))

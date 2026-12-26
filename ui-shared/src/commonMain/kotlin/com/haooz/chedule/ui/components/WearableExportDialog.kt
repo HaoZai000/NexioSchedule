@@ -59,8 +59,21 @@ data class WearableExportProgress(
         /** 正在发送 */
         Running,
 
-        /** 已排队：手环没连上，等它连上后自动补推，不需要用户做什么 */
+        /**
+         * 已排队：手环没连上，等它连上后自动补推，不需要用户做什么
+         *
+         * 注意：这条分支只在**自动同步**里走。用户手动导出时排了队，
+         * 重连后进的是 [AwaitingConfirm]，不擅自发送。
+         */
         Pending,
+
+        /**
+         * 手环重连了，但这次推送是用户手动发起的：先问一句再发。
+         *
+         * 以前这里是无条件自动补推 —— 弹窗关掉后用户看不到进度，
+         * 也可能早就不想发了。等用户点「继续发送」才真正开始发。
+         */
+        AwaitingConfirm,
 
         /** 发送成功 */
         Done,
@@ -87,6 +100,10 @@ fun WearableExportDialog(
     liquidGlassBackdrop: GlassBackdrop? = null,
     /** 把错误日志写进系统剪切板；null 表示该端没注入，灰框不显示「点按复制」也不可点 */
     onCopyLog: ((String) -> Unit)? = null,
+    /** 手环重连后用户点了「继续发送」；null 表示该端没注入，这时不给确认按钮 */
+    onConfirmSend: (() -> Unit)? = null,
+    /** 手环重连后用户点了「取消」，放弃这次排队 */
+    onCancelSend: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -100,12 +117,18 @@ fun WearableExportDialog(
         summary = scheduleName.ifBlank { null },
         liquidGlassBackdrop = liquidGlassBackdrop,
         // 发送途中不给关：关掉了也停不下来，只会让人以为没发。
+        // 等确认态同理 —— 点了「关闭」等于偷偷放弃，用户会以为还在等。
         onDismissRequest = {
-            if (stage != WearableExportProgress.Stage.Running) onDismiss()
+            if (stage != WearableExportProgress.Stage.Running &&
+                stage != WearableExportProgress.Stage.AwaitingConfirm
+            ) {
+                onDismiss()
+            }
         },
     ) {
         val state = progress ?: return@OverlayDialog
         val running = state.stage == WearableExportProgress.Stage.Running
+        val awaiting = state.stage == WearableExportProgress.Stage.AwaitingConfirm
         val done = state.stage == WearableExportProgress.Stage.Done
         val failed = state.stage == WearableExportProgress.Stage.Failed
 
@@ -213,8 +236,51 @@ fun WearableExportDialog(
                 }
             }
 
-            // 只要不在发送中，就给一个明确的收尾按钮：成功是「完成」，其余是「关闭」
-            if (!running) {
+            // 重连确认：两个按钮都得给，不能只留一个「关闭」——
+            // 用户需要明确选择「继续发」还是「不发了」，而不是靠关窗口猜。
+            if (awaiting && onConfirmSend != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onCancelSend?.invoke()
+                        },
+                        colors = ButtonDefaults.buttonColors(),
+                    ) {
+                        Text(
+                            text = BackupStr.wearableExportCancel(),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onConfirmSend.invoke()
+                        },
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        Text(
+                            text = BackupStr.wearableExportContinue(),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+
+            // 只要不在发送中，就给一个明确的收尾按钮：成功是「完成」，其余是「关闭」。
+            // 确认态没注入回调时也走这里，否则弹窗就成了关不掉的黑洞。
+            if (!running && (!awaiting || onConfirmSend == null)) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Button(

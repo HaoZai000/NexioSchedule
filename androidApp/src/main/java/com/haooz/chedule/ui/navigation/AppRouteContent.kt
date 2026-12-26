@@ -336,10 +336,11 @@ private fun AndroidBackupAndMigrationRoute(
                 onSharingChanged = onSharingChanged,
             )
         },
-        // 手环推送：打包（几万字节 JSON）与落盘都在 IO 线程，进度回主线程驱动弹窗
-        onExportToWearable = { name, onProgress ->
+        // 手环推送：打包（几万字节 JSON）与落盘都在 IO 线程；进度写进 WearableScheduleSync 的
+        // 全局状态，由 App 根部的弹窗渲染 —— 导出页关掉了也照样能弹确认框。
+        onExportToWearable = { name ->
             withContext(Dispatchers.IO) {
-                WearableScheduleSync.exportToWearable(context, name, onProgress)
+                WearableScheduleSync.exportToWearable(context, name)
             }
             Unit
         },
