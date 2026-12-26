@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +47,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -80,12 +84,14 @@ import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.platform.isRenderEffectSupported
 import kotlin.math.abs
 
-internal enum class CampusPhase { Home, Pulling, Rebounding, Entering, Campus, Leaving }
+internal enum class CampusPhase { Home, Pulling, Rebounding, Entering, Campus, Dismissing, Leaving }
 
 internal class CampusPullState : NestedScrollConnection {
     var phase by mutableStateOf(CampusPhase.Home)
         private set
-    val showingCampus get() = phase == CampusPhase.Entering || phase == CampusPhase.Campus || phase == CampusPhase.Leaving
+    val showingCampus
+        get() = phase == CampusPhase.Entering || phase == CampusPhase.Campus ||
+            phase == CampusPhase.Dismissing || phase == CampusPhase.Leaving
     var armed by mutableStateOf(false)
         private set
     var selectedService by mutableStateOf<CampusService?>(null)
@@ -96,6 +102,14 @@ internal class CampusPullState : NestedScrollConnection {
     private var threshold = 0f
     private var distance = 0f
     private var tracking = false
+    private var reserve = 0f
+    private var dismissDistance = 0f
+    private var dismissTracking = false
+
+    // 首页高度以布局为准：退场拖拽要把手指位移反解成进度，必须和绘制共用同一份高度。
+    fun setViewport(heightPx: Float) {
+        if (heightPx > 0f) viewport = heightPx
+    }
 
     fun begin(heightPx: Float, thresholdPx: Float) {
         if (phase != CampusPhase.Home || tracking || heightPx <= 0f || thresholdPx <= 0f) return
@@ -105,6 +119,58 @@ internal class CampusPullState : NestedScrollConnection {
         armed = false
         fraction = 0f
         tracking = true
+    }
+
+    /**
+     * 按住返回区开始往回拉。起点就是停稳时的端点，所以要按 [homeTop] 的分段映射反推进度，
+     * 否则返回区那 64dp 会先空转一段才带动页面。
+     */
+    fun beginDismiss(reservePx: Float): Boolean {
+        if (phase != CampusPhase.Campus || tracking || dismissTracking || viewport <= 0f) return false
+        reserve = reservePx.coerceIn(0f, viewport / 2f)
+        dismissDistance = 0f
+        dismissTracking = true
+        phase = CampusPhase.Dismissing
+        return true
+    }
+
+    fun dismissBy(upDistance: Float) {
+        if (!dismissTracking) return
+        dismissDistance = (dismissDistance + upDistance).coerceIn(0f, viewport)
+        fraction = fractionAt(viewport - reserve - dismissDistance)
+    }
+
+    /**
+     * 松手：上甩或拖过一半就走退场，否则弹回校园页。
+     * 手势被打断时按当前进度收尾（[velocityY] 传 0），页面不会停在半路。
+     */
+    fun endDismiss(velocityY: Float, flingPx: Float = 0f) {
+        if (!dismissTracking) return
+        dismissTracking = false
+        dismissDistance = 0f
+        val leaving = when {
+            flingPx > 0f && velocityY <= -flingPx -> true
+            flingPx > 0f && velocityY >= flingPx -> false
+            else -> fraction <= CampusDismissKeepFraction
+        }
+        phase = when {
+            leaving -> CampusPhase.Leaving
+            fraction >= 1f -> CampusPhase.Campus
+            else -> CampusPhase.Entering
+        }
+        if (phase == CampusPhase.Campus) fraction = 1f
+    }
+
+    // homeTop 分段映射的逆：前半屏按整屏高度，后半屏扣掉返回区。
+    private fun fractionAt(top: Float): Float {
+        val height = viewport
+        if (height <= 0f) return 0f
+        val value = when {
+            top <= height * 0.5f -> top / height
+            height <= 2f * reserve -> 1f
+            else -> (top - reserve) / (height - 2f * reserve)
+        }
+        return value.coerceIn(0f, 1f)
     }
 
     fun cancel() {
@@ -160,10 +226,24 @@ internal class CampusPullState : NestedScrollConnection {
     }
 
     fun close() {
-        if (phase == CampusPhase.Campus || phase == CampusPhase.Entering) phase = CampusPhase.Leaving
+        // 拖拽中被返回手势打断时先松开手指跟踪，让随后到达的松手事件不再改判阶段。
+        if (dismissTracking) dismissTracking = false
+        dismissDistance = 0f
+        if (phase == CampusPhase.Campus || phase == CampusPhase.Entering ||
+            phase == CampusPhase.Dismissing
+        ) phase = CampusPhase.Leaving
+    }
+
+    // 弹簧到位才开放交互；单测也走这里跨过动画，让阶段推进只有一处判定。
+    fun arrive() {
+        if (phase != CampusPhase.Entering) return
+        if (fraction < 1f) fraction = 1f
+        phase = CampusPhase.Campus
     }
 
     suspend fun settle() {
+        // 起点即终点时动画块不会执行，先落到校园态，免得卡在没有交互的 Entering。
+        if (phase == CampusPhase.Entering && fraction >= 1f) return arrive()
         val spec = when (phase) {
             CampusPhase.Rebounding -> tween(200, easing = LinearOutSlowInEasing)
             CampusPhase.Entering, CampusPhase.Leaving -> spring(
@@ -178,7 +258,7 @@ internal class CampusPullState : NestedScrollConnection {
         AnimationState(fraction).animateTo(target, animationSpec = spec) {
             fraction = value
             // 首次到位就可点击，弹簧仍继续回稳；点击返回时由新的退场动画接管。
-            if (entering && value >= 1f && phase == CampusPhase.Entering) phase = CampusPhase.Campus
+            if (entering && value >= 1f) arrive()
         }
         if (!entering) phase = CampusPhase.Home
     }
@@ -247,6 +327,10 @@ internal fun Modifier.campusPull(state: CourseScheduleAppState, page: Int): Modi
 
 internal val CampusReturnHeight = 64.dp
 private val CampusTopRadius = 20.dp
+
+// 拖过半程就回首页：再弹回来会让人白拖一趟。
+private const val CampusDismissKeepFraction = 0.5f
+private val CampusDismissFling = 200.dp
 
 internal fun ScreenCornerRadiiPx.campusCorners(targetPx: Float, fraction: Float): ScreenCornerRadiiPx {
     val progress = fraction.coerceIn(0f, 1f)
@@ -358,7 +442,8 @@ private fun CampusHomeContent(pull: CampusPullState, content: @Composable () -> 
     val reduceMotion = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     // 与 morph 背景同款压暗色：深色 #2C2C2C，浅色黑。
     val dim = if (NexioTheme.isDark) Color(0xFF2C2C2C) else Color.Black
-    Box(Modifier.fillMaxSize()) {
+    // 退场拖拽要把手指位移反打进进度，高度取这里实际布局到的首页尺寸。
+    Box(Modifier.fillMaxSize().onSizeChanged { pull.setViewport(it.height.toFloat()) }) {
         Box(
             Modifier.fillMaxSize().drawWithContent {
                 // 只变换画面，避免服务卡记录到缩放中的 positionInRoot，点开时形变起点偏移。
@@ -389,14 +474,20 @@ private fun CampusHomeContent(pull: CampusPullState, content: @Composable () -> 
         // 留在校园首页快照内，打开服务详情时跟随整页退到背景，不覆盖详情页。
         if (pull.showingCampus) {
             val bars = WindowInsets.navigationBars
+            val density = LocalDensity.current
             val corners = rememberScreenCornerRadiiPx()
+            val reserve = with(density) { CampusReturnHeight.toPx() } + bars.getBottom(density)
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
-                    translationY = homeTop(size.height, CampusReturnHeight.toPx() + bars.getBottom(this), pull.fraction)
+                    translationY = homeTop(size.height, reserve, pull.fraction)
                     shape = corners.campusCorners(CampusTopRadius.toPx(), pull.fraction).toShape(this)
                     clip = true
                 }.background(if (NexioTheme.isDark) Color(0xFF484D53) else Color.White)
-                    .clickable(enabled = pull.phase == CampusPhase.Campus, role = Role.Button, onClick = pull::close),
+                    .clickable(
+                        enabled = pull.phase == CampusPhase.Campus,
+                        role = Role.Button,
+                        onClick = pull::close,
+                    ),
             ) {
                 Box(Modifier.fillMaxWidth().height(CampusReturnHeight), contentAlignment = Alignment.Center) {
                     Text(
@@ -434,3 +525,81 @@ private fun CampusPullHint(pull: CampusPullState) {
         )
     }
 }
+
+/**
+ * 返回区「按住上滑跟手回首页」的手势层，挂在应用根 Box 的最上层。
+ *
+ * 不挂在返回条自己身上：一按住就会切到 [CampusPhase.Dismissing]，那一步要重组出全屏吃触摸层、
+ * 把校园层压到课表页后面、并翻转返回条的 enabled，返回条那棵子树会被整块重建，挂在它上面的
+ * pointerInput 会在 10~20ms 后丢掉指针（实测 logcat：beginDismiss 之后立刻 release、v=0、
+ * 进度只推进到 0.99 就弹回）。放在层级不变的根层，拖拽期间状态怎么翻都不影响手势本身。
+ */
+@Composable
+internal fun BoxScope.CampusDismissGesture(pull: CampusPullState) {
+    val density = LocalDensity.current
+    val barsBottom = WindowInsets.navigationBars.getBottom(density)
+    val reserve = with(density) { CampusReturnHeight.toPx() } + barsBottom
+    val fling = with(density) { CampusDismissFling.toPx() }
+    // 只盖返回区那一条，不铺满全屏：手势层压着谁，谁就再也收不到触摸
+    // （命中链在第一个命中它的兄弟节点处就停），铺满会连带废掉内容区里
+    // 「上滑到列表底继续上推退出」那条 closeAtEnd 手势。
+    Box(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(CampusReturnHeight + with(density) { barsBottom.toDp() })
+            .campusDismissDrag(pull, reserve, fling),
+    )
+}
+
+// 返回区按住上滑：位移反推进度让页面跟手。没过 touchSlop 前不消费，轻点由这里补上返回。
+// 与其他下拉手势一致在 Initial 阶段观察：这个位置的按下/移动可能已被下层页面或 clickable 抢先消费，
+// Main 阶段再读会拿到 consumed 从而整个手势被跳过，表现为「按着拖不动」。
+private fun Modifier.campusDismissDrag(pull: CampusPullState, reservePx: Float, flingPx: Float): Modifier =
+    pointerInput(pull, reservePx, flingPx) {
+        val tracker = VelocityTracker()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (pull.phase != CampusPhase.Campus) return@awaitEachGesture
+            tracker.resetTracking()
+            tracker.addPosition(down.uptimeMillis, down.position)
+            var travel = Offset.Zero
+            var tracking = false
+            var release: Float? = null
+            var lifted = false
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial)
+                    .changes.firstOrNull { it.id == down.id } ?: break
+                tracker.addPosition(change.uptimeMillis, change.position)
+                if (!change.pressed) {
+                    if (change.changedToUp()) {
+                        release = tracker.calculateVelocity().y
+                        lifted = true
+                    }
+                    break
+                }
+                // 起手阶段被别人抢先消费就放弃；已经开始拖之后一律由这里接管，避免中途被拆。
+                if (change.isConsumed && !tracking) break
+                val delta = change.position - change.previousPosition
+                if (!tracking) {
+                    travel += delta
+                    if (travel.getDistance() < viewConfiguration.touchSlop) continue
+                    // 只认向上的竖滑；横向或下压不接管，留给页面自己处理。
+                    if (travel.y > 0f || abs(travel.y) < abs(travel.x)) break
+                    if (!pull.beginDismiss(reservePx)) break
+                    tracking = true
+                    // 扣掉起手阈值，跨过阈值的那一刻页面不会突然跳一段。
+                    pull.dismissBy(-travel.y - viewConfiguration.touchSlop)
+                    continue
+                }
+                change.consume()
+                pull.dismissBy(-delta.y)
+            }
+            if (tracking) {
+                pull.endDismiss(release ?: 0f, flingPx)
+            } else if (lifted && travel.getDistance() < viewConfiguration.touchSlop) {
+                // 手势层独占了这一条，轻点返回要在这里补：原来挂返回条上的 clickable 收不到了。
+                pull.close()
+            }
+        }
+    }
