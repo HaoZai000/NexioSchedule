@@ -167,5 +167,6 @@ object CampusCourseMerger {
     }
 
     private fun Course.slotKey(): String =
-        listOf(name.trim(), dayOfWeek, startSection, endSection, startWeek, endWeek).joinToString("|")
+        listOf(name.trim(), dayOfWeek, startSection, endSection, startWeek, endWeek,
+            customStartTime.orEmpty(), customEndTime.orEmpty()).joinToString("|")
 }
