@@ -1083,4 +1083,132 @@ class CampusPackTest {
         CampusGradeStore.clear()
         assertTrue(CampusGradeStore.load().isEmpty())
     }
+
+    @Test
+    fun timetableRowCustomTimesOverrideSlotsAndGuardMerging() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"row_time","version":"1","fields":[],
+             "capabilities":[{"id":"timetable","kind":"timetable","title":"课表",
+              "request":{"method":"GET","url":"'https://jw.example/kb'"},
+              "once":true,"mergeAdjacent":true,"probe":false,"totalWeeks":"4","term":"'2026-1'","maxSections":"12",
+              "rows":"body['rows']",
+              "row":{"name":"row['name']","code":"row['code']","teacher":"row['teacher']","room":"row['room']",
+                "sections":"row['sections']","day":"row['day']","weeks":"row['weeks']",
+                "startTime":"row['startTime']","endTime":"row['endTime']"}}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val responseBody = """
+            {"rows":[
+              {"name":"实验课","code":"E1","teacher":"王","room":"实验楼","sections":[3,4],"day":2,"weeks":[1],"startTime":"10:20","endTime":"12:00"},
+              {"name":"实验课","code":"E1","teacher":"王","room":"实验楼","sections":[3,4],"day":2,"weeks":[1],"startTime":"10:20","endTime":"11:50"},
+              {"name":"主课","code":"M1","teacher":"张","room":"A1","sections":[1,1],"day":1,"weeks":[1],"startTime":"08:00","endTime":"08:45"},
+              {"name":"主课","code":"M1","teacher":"张","room":"A1","sections":[2,2],"day":1,"weeks":[1],"startTime":"08:45","endTime":"09:30"},
+              {"name":"普通课","code":"P1","teacher":"李","room":"B1","sections":[5,6],"day":3,"weeks":[1],"startTime":"8:00","endTime":"7:00"},
+              {"name":"普通课","code":"P2","teacher":"李","room":"B2","sections":[5,6],"day":3,"weeks":[1],"startTime":"8:00"},
+              {"name":"超界课","code":"X1","teacher":"李","room":"B3","sections":[13,14],"day":4,"weeks":[1]}
+            ]}
+        """.trimIndent()
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, responseBody.encodeToByteArray(), finalUrl = url)
+        }
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, emptyMap())
+        assertEquals(1, result.skippedRows)
+        val lab = courses.filter { it.name == "实验课" }
+        assertEquals(2, lab.size, "同节次真实时间不同不得合并: $lab")
+        assertEquals(setOf("10:20" to "12:00", "10:20" to "11:50"), lab.map { it.customStartTime to it.customEndTime }.toSet())
+        assertTrue(lab.all { it.isCustomTime && it.startSection == 3 && it.endSection == 4 })
+        val main = courses.single { it.name == "主课" }
+        assertEquals(1, main.startSection)
+        assertEquals(2, main.endSection)
+        assertTrue(main.isCustomTime)
+        assertEquals("08:00", main.customStartTime)
+        assertEquals("09:30", main.customEndTime)
+        val normal = courses.filter { it.name == "普通课" }
+        assertEquals(2, normal.size)
+        assertTrue(normal.none { it.isCustomTime || it.customStartTime != null || it.customEndTime != null })
+    }
+
+    @Test
+    fun creditsKeepExplicitDoneWhenGradesCannotMatchOrSummaryRecord() {
+        val requirements = listOf(
+            CampusRecord("毕业学分要求", emptyList(), mapOf("required" to "160", "group" to "毕业学分要求", "done" to "98")),
+            CampusRecord("通识必修", emptyList(), mapOf("required" to "40", "group" to "毕业学分要求", "match" to "category", "done" to "25")),
+            CampusRecord("公共课", emptyList(), mapOf("required" to "43", "group" to "毕业学分要求", "match" to "type", "done" to "99")),
+            CampusRecord("坏数据", emptyList(), mapOf("required" to "10", "group" to "其他", "done" to "-1")),
+        )
+        val grades = listOf(
+            CampusRecord("体育", emptyList(), mapOf("type" to "公共课", "category" to "其他", "credits" to "2", "score" to "80")),
+        )
+        val byTitle = CampusCredits.requirements(requirements, grades).associateBy { it.title }
+        assertEquals(98.0, byTitle.getValue("毕业学分要求").earned)
+        assertEquals(25.0, byTitle.getValue("通识必修").earned)
+        // match 能匹配到有效成绩时仍以成绩汇总为准，不被 done 覆盖
+        assertEquals(2.0, byTitle.getValue("公共课").earned)
+        assertEquals(0.0, byTitle.getValue("坏数据").earned)
+    }
+
+    @Test
+    fun capabilityExpressionsSeeHttpStatusAndFinalUrl() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"env_test","version":"1","fields":[],
+             "capabilities":[
+              {"id":"timetable","kind":"timetable","title":"课表",
+               "request":{"method":"GET","url":"'https://jw.example/kb'"},
+               "once":true,"probe":false,"totalWeeks":"1","term":"'2026-1'","maxSections":"12",
+               "rows":"httpStatus == 200 && contains(finalUrl, '/kb-redirect') ? [{'name': '课表-' + str(httpStatus), 'day': 1}] : []",
+               "row":{"name":"row['name']","code":"''","sections":"[1,2]","day":"row['day']","weeks":"[1]"}},
+              {"id":"grades","kind":"records","title":"成绩","action":"查成绩",
+               "request":{"method":"GET","url":"'https://jw.example/grades'","raw":true},
+               "check":"httpStatus == 200 && contains(finalUrl, '/grades-redirect')",
+               "rows":"[{'n': trim(body), 's': str(httpStatus), 'u': finalUrl}]",
+               "rowTitle":"row['n']",
+               "columns":[{"key":"score","label":"成绩","expr":"row['s'] + '|' + row['u']"}]}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                when {
+                    url.endsWith("/kb") -> HttpResult(200, """{"name":"高数"}""".encodeToByteArray(), finalUrl = "https://jw.example/kb-redirect")
+                    else -> HttpResult(200, "数学".encodeToByteArray(), finalUrl = "https://jw.example/grades-redirect")
+                }
+        }
+        val runtime = CampusPackRuntime(http)
+        val (courses, _) = runtime.syncTimetable(pack, emptyMap())
+        assertEquals(listOf("课表-200"), courses.map { it.name })
+        val record = runtime.loadRecords(pack, pack.recordsCapabilities().single(), emptyMap()).single()
+        assertEquals("数学", record.title)
+        assertEquals("200|https://jw.example/grades-redirect", record.fields["score"])
+    }
+
+    @Test
+    fun multiSegmentDiffKeepsDistinctSegmentsWithoutFalseChanges() {
+        fun course(id: String, room: String, startWeek: Int, endWeek: Int, weeks: List<Int>, customStart: String? = null) = Course(
+            id = id, name = "高等数学", classroom = room, teacher = "张老师",
+            dayOfWeek = 1, startSection = 1, endSection = 2,
+            startWeek = startWeek, endWeek = endWeek, weekType = Course.WEEK_TYPE_ALL,
+            colorRes = 0L, selectedWeeks = weeks,
+            isCustomTime = customStart != null, customStartTime = customStart,
+            customEndTime = customStart?.let { "10:30" },
+        )
+        val old = listOf(
+            course("a", "A101", 1, 8, (1..8).toList(), "08:00"),
+            course("b", "B202", 9, 16, (9..16).toList()),
+            course("c", "C303", 1, 16, listOf(2, 4, 6)),
+        )
+        val same = old.reversed()
+        val unchanged = CampusUpdateStore.diff(old, same)
+        assertEquals(CampusCourseDiff(added = 0, removed = 0, changed = 0, total = 3), unchanged)
+        val moved = listOf(old[0].copy(classroom = "D404"), old[1], old[2])
+        val changed = CampusUpdateStore.diff(old, moved)
+        assertEquals(1, changed.added)
+        assertEquals(1, changed.removed)
+        assertEquals(1, changed.changed)
+        assertEquals(3, changed.total)
+    }
 }

@@ -59,6 +59,34 @@ class CampusPacksAcceptanceTest {
     }
 
     @Test
+    fun allPacksParseAndDeclareNewOptionalSemantics() {
+        val dir = packsDir ?: error("CAMPUS_PACKS_DIR not set")
+        val files = File(dir, "packs").listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }
+        assertTrue(files.isNotEmpty())
+        files.forEach { CampusPackParser.parsePack(it.readText()) }
+
+        val cqwu = pack("cqwu")
+        val cqwuTimetable = cqwu.timetableCapability()!!
+        assertNotNull(cqwuTimetable.row.startTime)
+        assertNotNull(cqwuTimetable.row.endTime)
+        val cqwuRow = mapOf("row" to mapOf("beginTime" to "12:10", "endTime" to "12:55"))
+        assertEquals("12:10", cqwuTimetable.row.startTime!!.eval(cqwuRow, cqwu.defs))
+        assertEquals("12:55", cqwuTimetable.row.endTime!!.eval(cqwuRow, cqwu.defs))
+        assertTrue(cqwu.recordsCapabilities().first { it.id == "credits" }.columns.any { it.key == "done" })
+
+        val hfut = pack("hfut")
+        val hfutTimetable = hfut.timetableCapability()!!
+        assertNotNull(hfutTimetable.row.startTime)
+        val hfutRow = mapOf("row" to mapOf("startTime" to "0815", "endTime" to "0900"))
+        assertEquals("08:15", hfutTimetable.row.startTime!!.eval(hfutRow, hfut.defs))
+        assertEquals("09:00", hfutTimetable.row.endTime!!.eval(hfutRow, hfut.defs))
+        assertNotNull(hfutTimetable.fallback)
+
+        val xisu = pack("xisu")
+        assertTrue(xisu.recordsCapabilities().first { it.id == "credits" }.columns.any { it.key == "done" })
+    }
+
+    @Test
     fun kingosoftSyncsRosterAndRecords() = runTest {
         val pack = pack("kingosoft")
         fun expectedParam(plain: String): String =
