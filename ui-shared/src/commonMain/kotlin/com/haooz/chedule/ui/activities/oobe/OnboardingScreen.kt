@@ -1296,6 +1296,16 @@ internal fun HyperLottie(
     }
     val text = json ?: return
 
+    HyperLottieContent(text = text, modifier = modifier, active = active)
+}
+
+/** [HyperLottie] 拿到 json 后的正文：每次重组无条件走同一组 compottie 调用，槽位顺序固定。 */
+@Composable
+private fun HyperLottieContent(
+    text: String,
+    modifier: Modifier,
+    active: Boolean,
+) {
     val composition by rememberLottieComposition(LottieCompositionSpec.JsonString(text))
     val painter = rememberLottiePainter(
         composition = composition,
