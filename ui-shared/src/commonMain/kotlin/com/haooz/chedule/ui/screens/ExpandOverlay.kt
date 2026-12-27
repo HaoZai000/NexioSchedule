@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -398,6 +399,11 @@ internal fun CourseExpandOverlay(
 
     val scope = rememberCoroutineScope()
     val leadId = courses.first().id
+    val liveImeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val currentImeBottom = rememberUpdatedState(liveImeBottom)
+    // 退出期间冻结 IME 留白：编辑备注时弹键盘会把卡片顶起，点空白退出后键盘收起若继续改
+    // imePadding，卡片布局基座会在形变途中下移，导致退回源卡的落点整体偏移。
+    var closingImeBottom by remember(leadId) { mutableStateOf<Dp?>(null) }
     val windowInfo = LocalWindowInfo.current
     val screenWidth = windowInfo.containerSize.width.toFloat()
     val screenHeight = windowInfo.containerSize.height.toFloat()
@@ -428,6 +434,7 @@ internal fun CourseExpandOverlay(
     var listRequested by remember(page) { mutableStateOf(!hasOverlapPage) }
 
     var closing by remember(leadId) { mutableStateOf(false) }
+    val listImeBottom = if (closing) closingImeBottom ?: liveImeBottom else liveImeBottom
     var reopenRequested by remember(leadId) { mutableStateOf(false) }
     var addAfterClose by remember { mutableStateOf<Course?>(null) }
     var pageTransition by remember { mutableStateOf<Job?>(null) }
@@ -513,6 +520,7 @@ internal fun CourseExpandOverlay(
 
     fun beginClose() {
         if (closing) return
+        closingImeBottom = currentImeBottom.value
         closing = true
         currentOnExitStart()
     }
@@ -770,6 +778,7 @@ internal fun CourseExpandOverlay(
                 listStageVisible = listStageVisible,
                 firstTarget = listTarget,
                 sectionTimes = sectionTimes,
+                imeBottom = listImeBottom,
                 scrollState = listScroll,
                 onLeadMeasured = { rect ->
                     if (!closing) {
@@ -863,6 +872,8 @@ private fun CourseListStage(
     listStageVisible: Boolean,
     firstTarget: Rect?,
     sectionTimes: Map<Int, String>,
+    /** 列表区底部 IME 留白；退出时固定为关闭瞬间的值，避免键盘收起改变卡片布局基座 */
+    imeBottom: Dp,
     /** 由浮层持有，随滚动重录 */
     scrollState: ScrollState,
     onLeadMeasured: (Rect) -> Unit,
@@ -894,8 +905,8 @@ private fun CourseListStage(
     Box(
         modifier = modifier
             .fillMaxSize()
-            // 键盘弹出时抬高可视区
-            .imePadding()
+            // 键盘弹出时抬高可视区；退出期间用 beginClose 冻结的 IME 留白
+            .padding(bottom = imeBottom)
             .inactiveStageShield(active = interactive, onBlankTap = onBlankTap),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
