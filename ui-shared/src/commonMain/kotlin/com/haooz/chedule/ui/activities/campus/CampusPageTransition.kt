@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
+import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.nexioui.motion.ParallelMorphCoordinator
@@ -50,14 +51,19 @@ internal fun CampusMorphSessionHost(
     content: @Composable (CampusService, onBack: () -> Unit) -> Unit,
 ) {
     val sessions = morph.sessions
-    sessions.forEach { session ->
-        key(session.id) {
-            GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
-                CampusSessionOverlay(
-                    session = session,
-                    morph = morph,
-                    content = content,
-                )
+    if (sessions.isEmpty()) return
+    // 整个会话宿主作为最上层满屏兄弟节点：空白处也保持可命中，彻底挡住下层的「返回首页」。
+    // 这里只占位、不消费事件，会话页内的按钮、列表与手势仍正常收到触摸。
+    Box(Modifier.fillMaxSize().blockTouchPassThrough()) {
+        sessions.forEach { session ->
+            key(session.id) {
+                GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
+                    CampusSessionOverlay(
+                        session = session,
+                        morph = morph,
+                        content = content,
+                    )
+                }
             }
         }
     }
@@ -100,7 +106,7 @@ private fun CampusSessionOverlay(
         backgroundColor = NexioTheme.colorScheme.surface,
         dimLightMax = MORPH_BACKGROUND_DIM_LIGHT_CARD,
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().blockTouchPassThrough()) {
             content(data.service) { transition.close() }
         }
     }

@@ -45,8 +45,6 @@ internal object CampusStr {
     val extraReset = L("重置此账号", "Reset this account", "重設此帳號", "重設此帳戶", "このアカウントをリセット")
     val extraFailure = L("拓展加载失败，请检查更新", "Update to retry", "拓展載入失敗，請檢查更新", "拓展載入失敗，請檢查更新", "更新して再試行してください")
     val title = L("校园生活", "Campus Life", "校園生活", "校園生活", "キャンパスライフ")
-    val pull = L("下拉进入校园生活", "Pull down to open Campus Life", "下拉進入校園生活", "下拉進入校園生活", "下に引いてキャンパスライフを開く")
-    val release = L("松开进入校园生活", "Release to open Campus Life", "放開進入校園生活", "放手進入校園生活", "指を離してキャンパスライフを開く")
     val open = L("进入校园生活", "Open Campus Life", "進入校園生活", "進入校園生活", "キャンパスライフを開く")
     val returnHome = L("返回首页", "Back to Home", "返回首頁", "返回首頁", "ホームに戻る")
 

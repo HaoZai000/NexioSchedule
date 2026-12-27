@@ -963,8 +963,11 @@ fun CourseScheduleApp(
                     CampusHomePreloader()
                     CampusPullLayer(campusPull, viewModel, scheduleFileController)
                     // 返回区上滑手势挂在校园层之外：退场时校园层要重排到课表页后面，
-                    // 挂在里面的手势会跟着被拆掉。
-                    if (campusPull.showingCampus) CampusDismissGesture(campusPull)
+                    // 挂在里面的手势会跟着被拆掉。服务全屏页打开时收起该手势，
+                    // 否则它压在最上层，点击全屏页底部也会被误判成返回首页。
+                    if (campusPull.showingCampus && campusPull.selectedService == null) {
+                        CampusDismissGesture(campusPull)
+                    }
                     CampusAutoUpdateHost(viewModel, resumeCount)
                     CalDavAutoImportHost(viewModel, resumeCount)
                 }

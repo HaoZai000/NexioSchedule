@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,7 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
@@ -75,6 +81,8 @@ import com.haooz.chedule.ui.utils.consumeAllTouches
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.viewmodel.CourseViewModel
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.theme.NexioDarkColorScheme
 import com.haooz.nexioui.theme.NexioLightColorScheme
 import com.haooz.nexioui.theme.NexioTheme
@@ -82,9 +90,14 @@ import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.platform.isRenderEffectSupported
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
 internal enum class CampusPhase { Home, Pulling, Rebounding, Entering, Campus, Dismissing, Leaving }
+
+// 与进入阈值保持一致：进入用 0→0.24，退出镜像用 1→0.76。
+private const val CampusPullCueSpan = 0.24f
 
 internal class CampusPullState : NestedScrollConnection {
     var phase by mutableStateOf(CampusPhase.Home)
@@ -111,10 +124,12 @@ internal class CampusPullState : NestedScrollConnection {
         if (heightPx > 0f) viewport = heightPx
     }
 
-    fun begin(heightPx: Float, thresholdPx: Float) {
-        if (phase != CampusPhase.Home || tracking || heightPx <= 0f || thresholdPx <= 0f) return
+    fun begin(heightPx: Float, reservePx: Float = 0f) {
+        if (phase != CampusPhase.Home || tracking || heightPx <= 0f) return
         viewport = heightPx
-        threshold = minOf(thresholdPx, heightPx * 0.42f)
+        reserve = reservePx.coerceIn(0f, heightPx / 2f)
+        // 下拉到窗口高度的 0.24 倍即可进入。
+        threshold = heightPx * 24f / 100f
         distance = 0f
         armed = false
         fraction = 0f
@@ -179,10 +194,11 @@ internal class CampusPullState : NestedScrollConnection {
     }
 
     private fun drag(delta: Float) {
-        // 用手指原始距离判定松手；显示距离逐渐衰减。限幅后反拉立即生效。
-        distance = (distance + delta).coerceIn(0f, 2f * threshold)
+        // 与退场共用同一套 homeTop 分段映射，手指拉多少页面就走多少；允许一直拉到完整页面。
+        val maxDistance = (viewport - reserve).coerceAtLeast(threshold)
+        distance = (distance + delta).coerceIn(0f, maxDistance)
         armed = distance >= threshold
-        fraction = 0.72f * distance / (1f + 0.2f * distance / threshold) / viewport
+        fraction = fractionAt(distance)
         phase = if (distance > 0f) CampusPhase.Pulling else CampusPhase.Home
     }
 
@@ -288,9 +304,11 @@ private fun CourseScheduleAppState.canPullCampus(page: Int): Boolean {
 internal fun Modifier.campusPull(state: CourseScheduleAppState, page: Int): Modifier {
     val pull = state.campusPull
     val openLabel = CampusStr.open()
+    val density = LocalDensity.current
+    val reserve = with(density) { CampusReturnHeight.toPx() } + WindowInsets.navigationBars.getBottom(density)
     return this.nestedScroll(pull).semantics {
         customActions = listOf(CustomAccessibilityAction(openLabel) { state.canPullCampus(page) && pull.open() })
-    }.pointerInput(state, page) {
+    }.pointerInput(state, page, reserve) {
         // 观察指针但不抢事件：区分真实松手、系统取消和滚轮；位移只由嵌套滚动提供。
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -315,7 +333,7 @@ internal fun Modifier.campusPull(state: CourseScheduleAppState, page: Int): Modi
                         if (motion.getDistance() < viewConfiguration.touchSlop) continue
                         if (abs(motion.x) >= abs(motion.y)) break
                         vertical = true
-                        pull.begin(size.height.toFloat(), 168.dp.toPx())
+                        pull.begin(size.height.toFloat(), reserve)
                     }
                 }
             } finally {
@@ -411,18 +429,81 @@ internal fun CampusPullLayer(
 internal fun CampusReveal(pull: CampusPullState, content: @Composable () -> Unit) {
     if (pull.phase == CampusPhase.Home) return
     val interactive = pull.phase == CampusPhase.Campus
+    val haptic = LocalHapticFeedback.current
     // 到位开放交互不重启协程，否则入场弹簧刚越过 1 就会被取消。
     LaunchedEffect(if (interactive) CampusPhase.Entering else pull.phase) { pull.settle() }
+    LaunchedEffect(pull.armed) {
+        if (pull.armed) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+    }
     val layer = if (interactive) Modifier.blockTouchPassThrough() else Modifier.zIndex(-1f).clearAndSetSemantics {}
-    val surface = rememberCampusColors().colorScheme.surface
-    Box(Modifier.fillMaxSize().then(layer).drawWithContent {
+    val campusColors = rememberCampusColors()
+    val surface = campusColors.colorScheme.surface
+    var viewportHeight by remember { mutableFloatStateOf(0f) }
+    Box(Modifier.fillMaxSize().then(layer).onSizeChanged { viewportHeight = it.height.toFloat() }.drawWithContent {
         // 首页整页向上过冲时，露出的下沿由外壳底色承接，不再绘制校园页。
         if (pull.fraction > 0f) drawContent()
     }.background(surface)) {
         content()
-        if (!pull.showingCampus) AppNexioTheme(rememberCampusColors()) { CampusPullHint(pull) }
+        AppNexioTheme(campusColors) { CampusPullCue(pull, viewportHeight) }
     }
     if (pull.showingCampus && !interactive) Box(Modifier.fillMaxSize().consumeAllTouches())
+}
+
+/**
+ * 下拉/上推时的跟手小提示：在露出的校园页区域中心渐显，达到阈值前再淡出。
+ * 图标方向跟随手势，缩放与透明度都按当前进度直接计算，没有额外动画延迟。
+ */
+@Composable
+private fun BoxScope.CampusPullCue(pull: CampusPullState, viewportHeightPx: Float) {
+    val statusBars = WindowInsets.statusBars
+    val navigationBars = WindowInsets.navigationBars
+    val colors = NexioTheme.colorScheme
+    val exiting = pull.showingCampus
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .graphicsLayer {
+                val fraction = pull.fraction
+                val progress = if (exiting) {
+                    // 退出末尾：fraction 从 0.24 收向 0 时才出现。
+                    ((CampusPullCueSpan - fraction) / CampusPullCueSpan).coerceIn(0f, 1f)
+                } else {
+                    (fraction / CampusPullCueSpan).coerceIn(0f, 1f)
+                }
+                val wave: Float
+                val cueScale: Float
+                if (exiting) {
+                    // 退出：满尺寸淡入，随后缩小并淡出。
+                    wave = sin(PI * progress).toFloat().coerceIn(0f, 1f)
+                    cueScale = if (progress <= 0.5f) {
+                        1f
+                    } else {
+                        1f - 0.22f * ((progress - 0.5f) * 2f)
+                    }
+                } else {
+                    // 进入：淡入时略微放大到原尺寸，接近 0.24 淡出时保持原大小。
+                    wave = sin(PI * progress).toFloat().coerceIn(0f, 1f)
+                    cueScale = 0.78f + 0.22f * minOf(1f, progress * 2f)
+                }
+                val inset = statusBars.getTop(this).toFloat()
+                val reserve = CampusReturnHeight.toPx() + navigationBars.getBottom(this)
+                val exposedBottom = homeTop(viewportHeightPx, reserve, fraction)
+                translationY = inset + (exposedBottom - inset) / 2f - size.height / 2f
+                alpha = wave
+                scaleX = cueScale
+                scaleY = cueScale
+            }
+            .size(36.dp)
+            .background(Color.White.copy(alpha = 0.4f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            NexioIcons.ChevronForward,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp).offset(y = if (exiting) (-1).dp else 1.dp).rotate(if (exiting) 270f else 90f),
+            tint = colors.primary,
+        )
+    }
 }
 
 @Composable
@@ -502,30 +583,6 @@ private fun CampusHomeContent(pull: CampusPullState, content: @Composable () -> 
     }
 }
 
-@Composable
-private fun CampusPullHint(pull: CampusPullState) {
-    val status = WindowInsets.statusBars
-    val haptic = LocalHapticFeedback.current
-    LaunchedEffect(pull.armed) {
-        if (pull.armed) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-    }
-    Box(
-        Modifier.fillMaxSize().graphicsLayer {
-            val inset = status.getTop(this).toFloat()
-            val gap = size.height * pull.fraction - inset
-            translationY = inset + (gap - size.height) / 2f
-            alpha = ((gap - 18.dp.toPx()) / 24.dp.toPx()).coerceIn(0f, 1f)
-        },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            if (pull.armed) CampusStr.release() else CampusStr.pull(),
-            style = NexioTheme.textStyles.body2,
-            color = if (pull.armed) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.onSurface,
-        )
-    }
-}
-
 /**
  * 返回区「按住上滑跟手回首页」的手势层，挂在应用根 Box 的最上层。
  *
@@ -560,7 +617,7 @@ private fun Modifier.campusDismissDrag(pull: CampusPullState, reservePx: Float, 
         val tracker = VelocityTracker()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (pull.phase != CampusPhase.Campus) return@awaitEachGesture
+            if (pull.phase != CampusPhase.Campus || pull.selectedService != null) return@awaitEachGesture
             tracker.resetTracking()
             tracker.addPosition(down.uptimeMillis, down.position)
             var travel = Offset.Zero
@@ -597,7 +654,9 @@ private fun Modifier.campusDismissDrag(pull: CampusPullState, reservePx: Float, 
             }
             if (tracking) {
                 pull.endDismiss(release ?: 0f, flingPx)
-            } else if (lifted && travel.getDistance() < viewConfiguration.touchSlop) {
+            } else if (lifted && travel.getDistance() < viewConfiguration.touchSlop &&
+                pull.selectedService == null
+            ) {
                 // 手势层独占了这一条，轻点返回要在这里补：原来挂返回条上的 clickable 收不到了。
                 pull.close()
             }
