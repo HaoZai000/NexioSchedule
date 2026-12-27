@@ -264,7 +264,9 @@ private fun ExamRow(slot: ExamSlot, today: LocalDate, minute: Int, onClick: () -
                                 append(countdown.groupValues[2])
                             }
                         } else {
-                            append(statusText)
+                            withStyle(SpanStyle(fontSize = 17.sp)) {
+                                append(statusText)
+                            }
                         }
                     }
                     Text(

@@ -215,7 +215,7 @@ private fun CreditRequirementSummary(progress: List<CampusCredits.RequirementPro
                 )
                 Text(
                     "${(fraction * 100).roundToInt()}%",
-                    fontSize = 16.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.primary,
                 )
