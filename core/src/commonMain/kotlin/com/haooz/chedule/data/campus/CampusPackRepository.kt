@@ -78,6 +78,8 @@ class CampusPackRepository(
         private set
     var debugSessions = CampusSessionCache()
         private set
+    private val parsedPackCache = mutableMapOf<String, Pair<String, CampusPack>>()
+    private val parsedExtensionCache = mutableMapOf<String, Pair<String, CampusExtension>>()
 
     fun saveDebug(pack: CampusPack, values: Map<String, String>) {
         check(debugPack === pack)
@@ -236,10 +238,23 @@ class CampusPackRepository(
         if (isDebugPack(pack.id) || pack.id !in persistedIds()) return null
         val file = extensionFile(pack.id)
         if (!file.exists()) return null
+        val text = runCatching { file.readText() }.getOrNull() ?: return null
+        val cached = synchronizedOn(installLock) {
+            parsedExtensionCache[pack.id]?.let { (cachedText, cached) ->
+                if (cachedText == text) {
+                    val marker = AppStorage.store(PREFS_NAME).getString("ext:" + pack.id, "")
+                    if (marker == pack.version + ":" + cached.version) cached else null
+                } else null
+            }
+        }
+        if (cached != null) return cached
         return runCatching {
-            val ext = CampusExtension.parse(pack, file.readText())
+            val ext = CampusExtension.parse(pack, text)
             val marker = AppStorage.store(PREFS_NAME).getString("ext:" + pack.id, "")
-            ext.takeIf { marker == pack.version + ":" + it.version }
+            if (marker == pack.version + ":" + ext.version) {
+                synchronizedOn(installLock) { parsedExtensionCache[pack.id] = text to ext }
+                ext
+            } else null
         }.getOrNull()
     }
 
@@ -329,8 +344,15 @@ class CampusPackRepository(
         if (id !in persistedIds()) return null
         val file = packFile(id)
         if (!file.exists()) return null
+        val text = runCatching { file.readText() }.getOrNull() ?: return null
+        val cached = synchronizedOn(installLock) {
+            parsedPackCache[id]?.takeIf { it.first == text }?.second
+        }
+        if (cached != null) return cached
         return try {
-            CampusPackParser.parsePack(file.readText()).takeIf { it.id == id }
+            CampusPackParser.parsePack(text).takeIf { it.id == id }?.also { pack ->
+                synchronizedOn(installLock) { parsedPackCache[id] = text to pack }
+            }
         } catch (e: Exception) {
             NexioLog.e(TAG, "本地功能包解析失败: ${e::class.simpleName}")
             null
@@ -351,6 +373,10 @@ class CampusPackRepository(
     private fun uninstallInstalled(id: String) {
         require(CampusPackParser.isValidId(id))
         packFile(id).delete()
+        synchronizedOn(installLock) {
+            parsedPackCache.remove(id)
+            parsedExtensionCache.remove(id)
+        }
         val remaining = persistedIds() - id
         val prefs = AppStorage.store(PREFS_NAME)
         val selected = prefs.getString(KEY_SELECTED, "")
@@ -503,8 +529,10 @@ object CampusPackStore {
     }
 
     /** 是否已保存了该包的全部必填字段（自动拉取成绩/考试前用来跳过未配置的包）。 */
-    fun isConfigured(pack: CampusPack): Boolean {
-        val values = get(pack.id)
+    fun isConfigured(pack: CampusPack): Boolean = isConfigured(pack, get(pack.id))
+
+    /** 复用已读取的配置判断，避免同一轮刷新重复解密/读取。 */
+    fun isConfigured(pack: CampusPack, values: Map<String, String>): Boolean {
         if (pack.webLogin != null && pack.webLogin.target != values["baseUrl"]) return false
         return pack.fields.filter { it.required }.all {
             val value = values[it.key].orEmpty()

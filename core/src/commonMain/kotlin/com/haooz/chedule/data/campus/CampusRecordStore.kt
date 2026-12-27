@@ -12,15 +12,29 @@ import kotlin.time.Clock
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.ExamInfo
 import kotlinx.datetime.LocalDate
+import kotlin.concurrent.Volatile
 
 /** 记录列表（成绩、学分要求等）的本地缓存；刷新成功后整份覆盖，离线也能查看上次结果。 */
 private class CampusRecordCache(private val prefsName: String) {
     private val prefs get() = AppStorage.store(prefsName)
 
+    @Volatile
+    private var cachedKey: String? = null
+
+    @Volatile
+    private var cachedRecords: List<CampusRecord> = emptyList()
+
     fun load(): List<CampusRecord> {
-        val raw = prefs.getString("$KEY_RECORDS:" + CampusPackStore.activeSource(), "")
-        if (raw.isBlank()) return emptyList()
-        return runCatching {
+        val key = CampusPackStore.activeSource()
+        val raw = prefs.getString("$KEY_RECORDS:$key", "")
+        val cacheKey = key + "\u0000" + raw
+        if (cacheKey == cachedKey) return cachedRecords
+        if (raw.isBlank()) {
+            cachedRecords = emptyList()
+            cachedKey = cacheKey
+            return cachedRecords
+        }
+        val records = runCatching {
             parseJsonArray(raw).mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
                 val title = (obj["title"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
@@ -37,6 +51,9 @@ private class CampusRecordCache(private val prefsName: String) {
                 CampusRecord(title, details, fields)
             }
         }.getOrElse { emptyList() }
+        cachedRecords = records
+        cachedKey = cacheKey
+        return records
     }
 
     fun save(records: List<CampusRecord>) {

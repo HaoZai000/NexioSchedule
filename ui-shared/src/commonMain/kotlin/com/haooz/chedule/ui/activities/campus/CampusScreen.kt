@@ -23,6 +23,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalUriHandler
 import com.haooz.chedule.data.campus.CampusExtension
 import com.haooz.chedule.data.campus.ExtensionAction
@@ -66,6 +67,7 @@ import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.campus.CampusUpdateStore
 import com.haooz.chedule.data.model.CampusTerm
 import com.haooz.chedule.data.platform.DisplayLang
+import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.util.localDateTimeAt
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CampusStr
@@ -117,6 +119,10 @@ import com.haooz.nexioui.icon.extended.Refresh
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.softglass.backdrop.GlassBackdrop
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 import kotlin.math.ceil
 import kotlin.math.floor
 import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
@@ -172,18 +178,16 @@ internal fun CampusScreen(
     val minute = rememberAppMinuteClock().minute.intValue
     val today = todayLocalDate()
     val cacheKey = pull.selectedService
-    val cachedGrades = remember(cacheKey) { CampusGradeStore.load() }
-    val cachedCredits = remember(cacheKey) { CampusCreditsStore.load() }
-    val cachedUpdatedAt = remember(cacheKey) {
-        val update = CampusUpdateStore.load()
-        if (CampusUpdateStore.isBoundTo(CampusPackStore.activeSource(), update.targetScheduleId)) update.lastUpdatedAt else 0L
+    // 首帧先用后台预热/上一次的快照，详情开合时也在 IO 线程刷新，不再同步读盘卡住下拉。
+    val initialSnapshot = remember { cachedCampusHomeSnapshot() ?: CampusHomeSnapshot() }
+    val snapshot by produceState(initialValue = initialSnapshot, key1 = cacheKey) {
+        value = refreshCampusHomeSnapshot()
     }
-    val schoolSummary = remember(cacheKey) { loadSchoolSummary() }
-    val extension = remember(cacheKey) {
-        val repo = CampusPackRepository.shared
-        if (!schoolSummary.configured) null
-        else repo.selectedPackId()?.let { repo.installedPack(it) }?.let { repo.extension(it) }
-    }
+    val cachedGrades = snapshot.grades
+    val cachedCredits = snapshot.creditRequirements
+    val cachedUpdatedAt = snapshot.lastUpdatedAt
+    val schoolSummary = snapshot.school
+    val extension = snapshot.extension
     val exams = remember(items, today, minute) { examSchedule(items, today, minute) }
     // 图层由页面持有，避免列表项离开可视区域时释放返回动画的源卡。
     val sources = CampusService.entries.associateWith { service ->
@@ -317,6 +321,64 @@ internal fun LazyListScope.campusEmptyState(service: CampusService) {
     }
 }
 
+internal data class CampusHomeSnapshot(
+    val grades: List<CampusRecord> = emptyList(),
+    val creditRequirements: List<CampusRecord> = emptyList(),
+    val lastUpdatedAt: Long = 0L,
+    val school: SchoolSummary = SchoolSummary(),
+    val extension: CampusExtension? = null,
+)
+
+private val campusHomeSnapshotLock = Mutex()
+
+@Volatile
+private var campusHomeSnapshot: CampusHomeSnapshot? = null
+
+@Volatile
+private var campusHomeSnapshotSource: String? = null
+
+private fun cachedCampusHomeSnapshot(): CampusHomeSnapshot? =
+    campusHomeSnapshot.takeIf { campusHomeSnapshotSource == CampusPackStore.activeSource() }
+
+private fun buildCampusHomeSnapshot(): CampusHomeSnapshot {
+    val repo = CampusPackRepository.shared
+    val update = CampusUpdateStore.load()
+    val lastUpdatedAt =
+        if (CampusUpdateStore.isBoundTo(CampusPackStore.activeSource(), update.targetScheduleId)) {
+            update.lastUpdatedAt
+        } else 0L
+    val school = loadSchoolSummary()
+    val extension = if (!school.configured) null else {
+        repo.selectedPackId()?.let { repo.installedPack(it) }?.let { repo.extension(it) }
+    }
+    return CampusHomeSnapshot(
+        grades = CampusGradeStore.load(),
+        creditRequirements = CampusCreditsStore.load(),
+        lastUpdatedAt = lastUpdatedAt,
+        school = school,
+        extension = extension,
+    )
+}
+
+private suspend fun refreshCampusHomeSnapshot(): CampusHomeSnapshot =
+    campusHomeSnapshotLock.withLock {
+        val (source, snapshot) = withContext(ioDispatcher) {
+            val source = CampusPackStore.activeSource()
+            source to buildCampusHomeSnapshot()
+        }
+        campusHomeSnapshotSource = source
+        campusHomeSnapshot = snapshot
+        snapshot
+    }
+
+/** 首页内容在后台预热，用户首次下拉时可以直接命中内存快照。 */
+@Composable
+internal fun CampusHomePreloader() {
+    LaunchedEffect(Unit) {
+        if (cachedCampusHomeSnapshot() == null) refreshCampusHomeSnapshot()
+    }
+}
+
 internal data class SchoolSummary(
     val packName: String = "",
     val account: String = "",
@@ -344,7 +406,7 @@ internal fun loadSchoolSummary(): SchoolSummary {
     return SchoolSummary(
         packName = pack.name.resolve(DisplayLang.tag).ifBlank { pack.id },
         account = account,
-        configured = CampusPackStore.isConfigured(pack),
+        configured = CampusPackStore.isConfigured(pack, stored),
     )
 }
 
