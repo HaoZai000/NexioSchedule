@@ -663,7 +663,11 @@ internal class CampusLoginForm(pack: CampusPack, initial: Map<String, String>) {
         stored = values
         draft.clear()
         for (field in pack.fields) {
-            draft[field.key] = if (field.kind == CampusFieldKind.SECRET) "" else values[field.key] ?: field.defaultValue
+            draft[field.key] = when {
+                field.kind == CampusFieldKind.SECRET -> ""
+                field.key == "baseUrl" && pack.webLogin != null -> field.defaultValue
+                else -> values[field.key] ?: field.defaultValue
+            }
         }
     }
 
@@ -747,8 +751,9 @@ private fun PackRunnerPanel(
         testState = PackTestState.Running
         scope.launch {
             testState = try {
-                withContext(ioDispatcher) { runtime.testLogin(pack, effective) }
-                if (debug) repository.saveDebug(pack, creds)
+                val verified = withContext(ioDispatcher) { runtime.testLogin(pack, effective) }
+                val saved = if (extension == null) verified else creds
+                if (debug) repository.saveDebug(pack, saved)
                 else if (extension != null) {
                     check(source == CampusPackStore.activeSource() &&
                         repository.extension(extension.standard)?.version == extension.version) { CampusStr.sourceChanged() }
@@ -756,10 +761,10 @@ private fun PackRunnerPanel(
                 } else {
                     check(!repository.isDebugPack(pack.id) && repository.installedPack(pack.id)?.version == pack.version &&
                         CampusPackStore.get(pack.id) == form.stored) { CampusStr.sourceChanged() }
-                    CampusPackStore.save(pack.id, creds)
+                    CampusPackStore.save(pack.id, saved)
                     repository.selectPack(pack.id)
                 }
-                form.reset(pack, creds)
+                form.reset(pack, saved)
                 PackTestState.Ok
             } catch (e: CancellationException) {
                 throw e
@@ -799,7 +804,8 @@ private fun PackRunnerPanel(
     }
 
     val defaultGroup = title ?: CampusStr.packAccount()
-    val groups = pack.fields.groupBy { field ->
+    val portal = pack.webLogin.takeIf { extension == null }
+    val groups = pack.fields.filterNot { portal != null && it.key == "baseUrl" }.groupBy { field ->
         field.group?.resolve(lang)?.trim()?.takeIf { it.isNotEmpty() } ?: defaultGroup
     }
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -812,6 +818,7 @@ private fun PackRunnerPanel(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     fields.forEach { field ->
+                        val webLogin = portal.takeIf { field.key == "cookie" }
                         val secret = field.kind == CampusFieldKind.SECRET
                         val cookieField = isCookieField(field)
                         SettingInputRow(
@@ -832,10 +839,10 @@ private fun PackRunnerPanel(
                             action = if (cookieField) {
                                 {
                                     FlatTextButton(
-                                        text = CampusStr.packCookieFetch(),
+                                        text = if (webLogin == null) CampusStr.packCookieFetch() else CampusStr.portalSignIn(),
                                         enabled = !busy,
                                         onClick = {
-                                            val url = entryUrl()
+                                            val url = webLogin?.target ?: entryUrl()
                                             if (url.isBlank()) {
                                                 showToast(CampusStr.packCookieNoUrl())
                                             } else {
@@ -844,8 +851,9 @@ private fun PackRunnerPanel(
                                                         owner = captureOwner,
                                                         fieldKey = field.key,
                                                         fieldLabel = field.label.resolve(lang).ifBlank { CampusStr.packCookieCaptureTitle() },
-                                                        entryUrl = url,
+                                                        entryUrl = webLogin?.entry ?: url,
                                                         cookieUrl = url,
+                                                        webLogin = webLogin,
                                                     )
                                                 )
                                             }

@@ -617,6 +617,7 @@ internal suspend fun fetchRecordsForCapability(capabilityId: String): List<Campu
 
 /** 拉取考试并写入本地日程（按功能包前缀整份替换，保留手动添加的考试）。返回写入场次数。 */
 internal suspend fun syncExamsFromPacks(viewModel: CourseViewModel): Int {
+    val source = CampusPackStore.activeSource()
     val packs = configuredRecordsPacks("exams")
     if (packs.isEmpty()) throw IllegalStateException(CampusStr.packMissingForService())
     val runtime = CampusPackRuntime()
@@ -627,7 +628,9 @@ internal suspend fun syncExamsFromPacks(viewModel: CourseViewModel): Int {
         }
         val items = CampusExamSync.toAgendaItems(pack.id, records)
         if (items.isEmpty()) return 0
-        check(CampusPackRepository.shared.selectedPackId() == pack.id && CampusPackStore.get(pack.id) == credentials) { CampusStr.sourceChanged() }
+        check(CampusPackStore.activeSource() == source && CampusPackRepository.shared.selectedPackId() == pack.id) {
+            CampusStr.sourceChanged()
+        }
         viewModel.replaceCampusExams(pack.id, items)
         total += items.size
     }

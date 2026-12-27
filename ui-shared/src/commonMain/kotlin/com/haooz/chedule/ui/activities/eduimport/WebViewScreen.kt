@@ -148,6 +148,7 @@ fun WebViewScreen(
     adapterSource: Int = AdapterData.SOURCE_SHUIGUANG,
     /** 是否注入页面网络记录器（只有 AI 教务导入需要） */
     netRecorderEnabled: Boolean = false,
+    singleWindowSignIn: Boolean = false,
     webContentBackdrop: LayerBackdrop,
     contentTopPadding: Dp = 0.dp,
     scheduleNames: List<String> = emptyList(),
@@ -325,6 +326,7 @@ fun WebViewScreen(
             scheduleNames = scheduleNames,
             currentScheduleName = currentScheduleName,
             netRecorderEnabled = netRecorderEnabled,
+            singleWindowSignIn = singleWindowSignIn,
         ),
         webHostEvents,
     )

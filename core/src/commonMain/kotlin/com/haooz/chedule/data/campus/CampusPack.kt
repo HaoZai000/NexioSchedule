@@ -259,6 +259,21 @@ data class CampusPackSummary(
 
 data class CampusPackCatalogue(val protocolVersion: Int, val packs: List<CampusPackSummary>, val incomplete: Boolean = false)
 
+/** 用户在 entry 完成统一认证。只有 target 目录参与教务查询。 */
+data class CampusWebLogin(val entry: String, val target: String, val guide: CampusLocalizedText) {
+    init {
+        val directory = Regex("""https://[a-z0-9-]+\.([a-z0-9-]+\.edu\.cn)/(?:[a-zA-Z0-9_-]+/)*""")
+        val school = requireNotNull(directory.matchEntire(target)).groupValues[1]
+        require(directory.matchEntire(entry)?.groupValues?.get(1) == school && guide.resolve().isNotBlank())
+    }
+
+    fun accepts(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#')
+        return path.startsWith(target) && path.none { it == '\\' || it == '%' } &&
+            path.split('/').none { it == "." || it == ".." }
+    }
+}
+
 data class CampusPack(
     val id: String,
     val name: CampusLocalizedText,
@@ -267,6 +282,7 @@ data class CampusPack(
     val maintainer: String,
     val fields: List<CampusPackField>,
     val login: CampusLoginSpec? = null,
+    val webLogin: CampusWebLogin? = null,
     val prepare: List<CampusPrepareStep> = emptyList(),
     val defs: Map<String, CampusExpr>,
     val capabilities: List<CampusCapabilitySpec>,
@@ -339,6 +355,13 @@ object CampusPackParser {
         val captchaModels = parseCaptchaModels(root.optJsonObject("captcha_models"))
         val login = parseLogin(root.optJsonObject("login"))
         val prepare = parsePrepare(root.optJsonArray("prepare"))
+        val webLogin = root["webLogin"]?.let { value ->
+            require(value is JsonObject && value.keys == setOf("entry", "guide"))
+            require(login == null && prepare.firstOrNull()?.check != null)
+            require(fields.any { it.key == "cookie" && it.kind == CampusFieldKind.SECRET && it.required })
+            val target = fields.single { it.key == "baseUrl" && it.kind == CampusFieldKind.URL && it.required }
+            CampusWebLogin(value.optString("entry"), target.defaultValue, requireNotNull(value.text("guide")))
+        }
         val category = root.optString("category").trim().lowercase().ifBlank { CampusPackCategory.SCHOOL }
         require(CampusPackCategory.isValid(category)) { "功能包分类不合法" }
         val capabilities = root.optJsonArray("capabilities")?.map { element ->
@@ -354,6 +377,7 @@ object CampusPackParser {
             maintainer = root.optString("maintainer").trim(),
             fields = fields,
             login = login,
+            webLogin = webLogin,
             prepare = prepare,
             defs = defs,
             captchaModels = captchaModels,

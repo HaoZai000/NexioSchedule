@@ -549,7 +549,7 @@ internal class CampusEvaluator(
 
 internal object CampusBuiltins {
     private val names = setOf(
-        "len", "str", "int", "charAt", "charCodeAt", "substring", "padStart", "takeLast", "chunk",
+        "len", "isList", "str", "int", "charAt", "charCodeAt", "substring", "padStart", "takeLast", "chunk",
         "join", "map", "range", "md5", "base36", "pick", "largestRows", "sections", "weekRanges",
         "academicTerm", "daysBetween", "addDays", "clockTime", "htmlOptionValues",
         "trim", "replace", "today", "has", "max", "min", "filter", "stripTags", "regexFirst", "regexAll", "contains", "split", "flatMap",
@@ -573,6 +573,7 @@ internal object CampusBuiltins {
         return CampusCallable { args ->
             when (name) {
                 "len" -> len(args.getOrNull(0))
+                "isList" -> args.getOrNull(0) is List<*>
                 "str" -> toText(args.getOrNull(0))
                 "int" -> toLong(args.getOrNull(0))
                 "charAt" -> charAt(args.getOrNull(0), args.getOrNull(1))

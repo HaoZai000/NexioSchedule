@@ -48,9 +48,11 @@ class CampusSyncCoordinatorTest {
             var requests = 0
             var ok = false
             var edit = false
+            var onRequest = {}
             val http = object : HttpService {
                 override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult {
                     requests++
+                    onRequest()
                     if (edit) repository.saveCourses(listOf(manual.copy(name = "Edited")))
                     return HttpResult(200, """{"ok":$ok,"items":["Incoming"]}""".encodeToByteArray(), finalUrl = url)
                 }
@@ -61,8 +63,8 @@ class CampusSyncCoordinatorTest {
             }
             var prompts = 0
             suspend fun sync(yes: Boolean) = CampusSyncCoordinator.sync(
-                pack, emptyMap(), target, "changed",
-                confirm = { count -> assertEquals(1, count); prompts++; yes },
+                pack, CampusPackStore.get(pack.id), target, "changed",
+                confirm = { count -> assertEquals(repository.syncSnapshot(target).size, count); prompts++; yes },
                 runtime = CampusPackRuntime(http), saveTimes = {},
             )
             assertNull(sync(false))
@@ -79,6 +81,14 @@ class CampusSyncCoordinatorTest {
             sync(false)
             assertEquals(3, prompts)
             assertEquals(setOf("Manual", "Incoming"), rows.load(target).map { it.name }.toSet())
+            val before = mapOf("cookie" to "dummy=before")
+            CampusPackStore.save(pack.id, before)
+            onRequest = { CampusPackStore.renew(pack.id, before, "dummy=after") }
+            assertNotNull(sync(true))
+            assertEquals("dummy=after", CampusPackStore.get(pack.id)["cookie"])
+            onRequest = { CampusPackStore.save(pack.id, mapOf("cookie" to "dummy=other")) }
+            assertFailsWith<IllegalStateException> { sync(true) }
+            onRequest = {}
             edit = true
             assertFailsWith<IllegalStateException> { sync(true) }
             assertEquals("Edited", rows.load(target).single().name)

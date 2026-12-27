@@ -27,10 +27,11 @@ object CampusSyncCoordinator {
             val packs = CampusPackRepository.shared
             return !packs.isDebugPack(pack.id) && packs.selectedPackId() == pack.id &&
                 packs.installedPack(pack.id)?.version == pack.version &&
-                source == CampusPackStore.sourceKey(pack.id) && CampusPackStore.get(pack.id) == credentials &&
+                source == CampusPackStore.sourceKey(pack.id) &&
                 CampusUpdateStore.load().targetScheduleId == target && target in repo.getScheduleNames()
         }
-        check(validSource()) { changedMessage }
+        // 请求可能续期会话。开始时核对凭据，提交时核对稳定的账号来源。
+        check(validSource() && CampusPackStore.get(pack.id) == credentials) { changedMessage }
         val old = repo.syncSnapshot(target)
         val first = !CampusUpdateStore.hasSynced(target)
         if (needsOverwriteConfirmation(first, old.size) && !confirm(old.size)) return@withLock null

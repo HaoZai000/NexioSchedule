@@ -294,6 +294,7 @@ internal object CampusStr {
         "未取得 Cookie，請確認已登入教務系統",
         "Cookie を取得できません。ログイン済みか確認してください",
     )
+    val portalSignIn = L("网页登录", "Web sign-in", "網頁登入", "網頁登入", "Webログイン")
     val packCookieNoWeb = L(
         "当前设备不支持内嵌网页，无法自动获取 Cookie",
         "This device cannot open the embedded webpage to get Cookie",

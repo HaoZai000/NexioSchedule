@@ -103,7 +103,6 @@ class CampusPackRuntime(
         val key: String?,
         val session: CachedSession?,
         val jar: CookieJar,
-        val fresh: Boolean,
     )
 
     private fun sessionExpiredMessage(): String = displayText(
@@ -111,6 +110,9 @@ class CampusPackRuntime(
         "登入工作階段已失效，請重新登入", "登入工作階段已失效，請重新登入",
         "セッションの有効期限が切れました。再度ログインしてください",
     )
+
+    private fun CampusPack.loginValues(credentials: Map<String, String>) =
+        sharedLoginKeys?.let { keys -> credentials.filterKeys { it in keys } } ?: credentials
 
     /** 按 功能包 id + 凭据指纹（哈希，不保存明文密码）生成会话缓存键。 */
     private fun sessionKey(pack: CampusPack, credentials: Map<String, String>): String {
@@ -123,24 +125,28 @@ class CampusPackRuntime(
      * 并发的同一账号调用只有第一个真正走登录链，其余等待后复用其结果。
      */
     private suspend fun acquireSession(pack: CampusPack, credentials: Map<String, String>): SessionHandle {
-        val login = pack.login ?: return SessionHandle(null, null, CookieJar(), fresh = true)
-        val loginValues = pack.sharedLoginKeys?.let { keys -> credentials.filterKeys { it in keys } } ?: credentials
+        pack.webLogin?.let { portal ->
+            require(credentials["baseUrl"] == portal.target)
+            return SessionHandle(null, null, CookieJar.forWebLogin(portal.target, credentials.getValue("cookie")))
+        }
+        val login = pack.login ?: return SessionHandle(null, null, CookieJar())
+        val loginValues = pack.loginValues(credentials)
         val key = sessionKey(pack, loginValues)
         val ttlMillis = login.sessionTtlMinutes * 60_000L
         sessionCache.getValid(key, nowMillis())?.let { cached ->
-            return SessionHandle(key, cached, CookieJar(cached.cookies), fresh = false)
+            return SessionHandle(key, cached, CookieJar(cached.cookies))
         }
         val lock = sessionCache.keyLock(key)
         return lock.withLock {
             sessionCache.getValid(key, nowMillis())?.let { cached ->
-                return@withLock SessionHandle(key, cached, CookieJar(cached.cookies), fresh = false)
+                return@withLock SessionHandle(key, cached, CookieJar(cached.cookies))
             }
             val env = envFor(loginValues)
             val jar = CookieJar()
             val outputs = HashMap<String, Any?>()
             runLogin(pack, env, jar, outputs)
             val stored = sessionCache.put(key, jar.snapshot(), outputs, ttlMillis, nowMillis(), lock)
-            SessionHandle(key, stored, CookieJar(stored.cookies), fresh = true)
+            SessionHandle(key, stored, CookieJar(stored.cookies))
         }
     }
 
@@ -152,17 +158,31 @@ class CampusPackRuntime(
     private suspend fun <T> withSession(
         pack: CampusPack,
         credentials: Map<String, String>,
+        validating: Boolean = false,
         block: suspend (MutableMap<String, Any?>, CookieJar, Map<String, Any?>) -> T,
     ): T {
         var retried = false
         while (true) {
+            val portal = pack.webLogin
             val env = envFor(credentials)
+            if (portal != null) env.remove("cookie")
             val handle = acquireSession(pack, credentials)
             handle.session?.let { env.putAll(it.outputs) }
             try {
                 val beforePrepare = env.toMap()
-                runPrepare(pack, env, handle.jar)
-                return block(env, handle.jar, beforePrepare)
+                if (portal != null && validating) {
+                    runPrepareSteps(pack.prepare.take(1), pack, env, handle.jar)
+                } else {
+                    runPrepare(pack, env, handle.jar)
+                }
+                val result = block(env, handle.jar, beforePrepare)
+                if (portal != null && !validating && sessionCache === CampusSessionCache.shared) {
+                    val next = handle.jar.header(portal.target)
+                    if (next.isNotBlank() && next != credentials["cookie"]) {
+                        CampusPackStore.renew(pack.id, pack.loginValues(credentials), next)
+                    }
+                }
+                return result
             } catch (e: SessionExpiredException) {
                 if (!retried && handle.key != null) {
                     retried = true
@@ -335,8 +355,9 @@ class CampusPackRuntime(
         for ((name, expr) in spec.vars) env[name] = expr.evalIn(pack, env)
         val rawUrl = toText(spec.url.evalIn(pack, env)).trim()
         check(rawUrl.isNotEmpty()) { "功能包请求地址为空" }
-        val cookieHeader = jar.header(rawUrl)
-        env["cookies"] = cookieHeader
+        val portal = pack.webLogin
+        if (portal == null) env["cookies"] = jar.header(rawUrl)
+        else require(portal.accepts(rawUrl)) { sessionExpiredMessage() }
         // 包内显式声明的头（不含 Cookie）；Cookie 每跳按 Cookie 罐现算
         val specHeaders = spec.headers.associate { (key, expr) -> key to toText(expr.evalIn(pack, env)) }
         val bodyPairs = spec.body.map { (key, expr) -> key to toText(expr.evalIn(pack, env)) }
@@ -357,7 +378,7 @@ class CampusPackRuntime(
             else -> encodeForm(bodyPairs, requestCharset)
         }
         val result = followRedirectsManually(
-            specHeaders, method, url, bodyText, spec.contentType, jar, spec.manualRedirect,
+            specHeaders, method, url, bodyText, spec.contentType, jar, spec.manualRedirect, portal,
         )
         if (!result.isSuccessful && !spec.acceptHttpError) {
             if (result.code == 401 && detectSession && pack.login != null) {
@@ -420,6 +441,7 @@ class CampusPackRuntime(
         contentType: String?,
         jar: CookieJar,
         forceGet: Boolean,
+        portal: CampusWebLogin?,
     ): HttpResult {
         var currentMethod = method
         var currentUrl = url
@@ -429,8 +451,10 @@ class CampusPackRuntime(
         var allowExplicit = true
         while (true) {
             val hopHeaders = if (allowExplicit) specHeaders.toMutableMap() else mutableMapOf()
+            val explicitCookie = hopHeaders.keys.any { it.equals("Cookie", ignoreCase = true) }
+            require(portal == null || !explicitCookie)
             val hopCookie = jar.header(currentUrl)
-            if (hopCookie.isNotEmpty() && hopHeaders.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+            if (hopCookie.isNotEmpty() && !explicitCookie) {
                 hopHeaders["Cookie"] = hopCookie
             }
             val hop = http.requestEx(
@@ -442,6 +466,9 @@ class CampusPackRuntime(
                 followRedirects = false,
                 maxBytes = MAX_RESPONSE_BYTES,
             )
+            if (portal != null && (hop.code in 300..399 || hop.code == 401 || hop.code == 403)) {
+                throw SessionExpiredException(sessionExpiredMessage())
+            }
             jar.absorb(hop.finalUrl.ifBlank { currentUrl }, hop.setCookies)
             val location = hop.location.trim()
             if (hop.code in setOf(301, 302, 303, 307, 308) && location.isNotEmpty()) {
@@ -505,10 +532,14 @@ class CampusPackRuntime(
      * 测试登录/会话是否可用：执行 login 与 prepare 步骤；若包内没有显式的成功判定
      * （例如仅靠 Cookie 的网页教务），再用第一个能力的请求探测一次。
      */
-    suspend fun testLogin(pack: CampusPack, credentials: Map<String, String>) {
-        withSession(pack, credentials) { env, jar, _ ->
-            val hasValidation = pack.login != null || pack.prepare.any { it.check != null }
-            if (hasValidation) return@withSession
+    suspend fun testLogin(pack: CampusPack, credentials: Map<String, String>): Map<String, String> =
+        withSession(pack, credentials, validating = true) { env, jar, _ ->
+            pack.webLogin?.let { portal ->
+                val cookie = jar.header(portal.target)
+                check(cookie.isNotBlank()) { sessionExpiredMessage() }
+                return@withSession credentials + ("cookie" to cookie)
+            }
+            if (pack.login != null || pack.prepare.any { it.check != null }) return@withSession credentials
             when (val capability = pack.capabilities.firstOrNull()) {
                 is CampusTimetableSpec -> {
                     val probeWeek = if (capability.probe) null else 1L
@@ -528,8 +559,8 @@ class CampusPackRuntime(
                 }
                 else -> Unit
             }
+            credentials
         }
-    }
 
     /** 校验能力的响应是否为正常页面；业务拦截页按包内 message/error 抛出。 */
     private fun requireResponseCheck(spec: CampusCapabilitySpec, bodyEnv: Map<String, Any?>, pack: CampusPack) {

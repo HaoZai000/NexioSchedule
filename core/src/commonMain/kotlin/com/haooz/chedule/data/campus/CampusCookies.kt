@@ -21,7 +21,7 @@ internal data class CampusCookie(
     val origin: String, val path: String, val name: String, val value: String, val expires: Long,
 )
 
-internal class CookieJar(initial: List<CampusCookie> = emptyList()) {
+internal class CookieJar(initial: List<CampusCookie> = emptyList(), private val scope: String? = null) {
     private val mutex = Mutex()
     private val entries = initial.toMutableList()
 
@@ -51,8 +51,12 @@ internal class CookieJar(initial: List<CampusCookie> = emptyList()) {
                 val domain = attrs["domain"]?.lowercase()?.trimStart('.')
                 val host = origin.authority.substringBefore(':')
                 if (domain != null && host != domain && !host.endsWith(".$domain")) continue
-                val path = attrs["path"]?.takeIf { it.startsWith('/') }
+                val issuedPath = attrs["path"]?.takeIf { it.startsWith('/') }
                     ?: origin.path.substringBeforeLast('/').ifEmpty { "/" }
+                // 门户导入只保留教务目录。服务端在父路径续期时应替换同名旧值。
+                val path = if (scope != null && (scope == issuedPath.trimEnd('/') || scope.startsWith(issuedPath.trimEnd('/') + "/"))) {
+                    scope
+                } else issuedPath
                 entries.removeAll { it.origin == origin.key && it.path == path && it.name == name }
                 val age = attrs["max-age"]?.toLongOrNull()
                 if (value.isBlank() || value == "deleted" || (age != null && age <= 0)) continue
@@ -64,7 +68,19 @@ internal class CookieJar(initial: List<CampusCookie> = emptyList()) {
         }
     }
 
-    private companion object {
-        val splitCookies = Regex(",(?=\\s*[A-Za-z0-9_\\-]+=)")
+    companion object {
+        fun forWebLogin(url: String, header: String): CookieJar {
+            val target = CampusOrigin.parse(url)
+            val scope = target.path.trimEnd('/').ifEmpty { "/" }
+            val cookies = header.split(';').filter { it.isNotBlank() }.map { part ->
+                val name = part.substringBefore('=', "").trim()
+                require(name.isNotEmpty() && '\r' !in part && '\n' !in part)
+                CampusCookie(target.key, scope, name, part.substringAfter('=').trim(), Long.MAX_VALUE)
+            }
+            require(cookies.isNotEmpty())
+            return CookieJar(cookies, scope)
+        }
+
+        private val splitCookies = Regex(",(?=\\s*[A-Za-z0-9_\\-]+=)")
     }
 }

@@ -446,15 +446,25 @@ object CampusPackStore {
     }
 
     fun save(packId: String, values: Map<String, String>) = synchronizedOn(lock) {
-        val previous = get(packId)
+        write(packId, values, newProfile = get(packId) != values)
+    }
+
+    /** 登录态轮换不切换课表来源。换号、退出或其它请求已更新时丢弃迟到的结果。 */
+    internal fun renew(packId: String, previous: Map<String, String>, next: String) = synchronizedOn(lock) {
+        if (AppStorage.isReady && get(packId) == previous && next != previous["cookie"]) {
+            write(packId, previous + ("cookie" to next), newProfile = false)
+        }
+    }
+
+    private fun write(packId: String, values: Map<String, String>, newProfile: Boolean) {
         val sealed = cipher?.let { protect(it, packId, values) }
         val oldKeys = legacy(packId).keys
-        if (previous != values) {
+        if (newProfile) {
             clearCachedRecords(packId)
             if (CampusPackParser.isValidId(packId)) clearExtensions(packId)
         }
         prefs.edit {
-            if (previous != values) putString("profile:$packId", kotlin.uuid.Uuid.random().toString())
+            if (newProfile) putString("profile:$packId", kotlin.uuid.Uuid.random().toString())
             oldKeys.forEach { remove("$VALUE_PREFIX$packId:$it") }
             if (sealed != null) {
                 putString(SEALED + packId, sealed)
@@ -501,6 +511,7 @@ object CampusPackStore {
     /** 是否已保存了该包的全部必填字段（自动拉取成绩/考试前用来跳过未配置的包）。 */
     fun isConfigured(pack: CampusPack): Boolean {
         val values = get(pack.id)
+        if (pack.webLogin != null && pack.webLogin.target != values["baseUrl"]) return false
         return pack.fields.filter { it.required }.all {
             val value = values[it.key].orEmpty()
             if (it.kind == CampusFieldKind.SECRET) value.isNotEmpty() else value.isNotBlank()

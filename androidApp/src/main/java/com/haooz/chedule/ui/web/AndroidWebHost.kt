@@ -238,14 +238,17 @@ fun rememberAndroidWebHost(
         mirrorFrameRunning.set(true)
     }
     val compatDelegate = remember(webView) { WebCompatDelegate(webView) }
+    val importBridge = !config.singleWindowSignIn
     LaunchedEffect(Unit) {
-        webView.addJavascriptInterface(androidBridge, "AndroidBridge")
-        webView.addJavascriptInterface(WebPostBridge(), "WebPostService")
+        if (importBridge) {
+            webView.addJavascriptInterface(androidBridge, "AndroidBridge")
+            webView.addJavascriptInterface(WebPostBridge(), "WebPostService")
+        }
     }
     // AI 教务导入：document-start 挂网络记录器。注册必须早于首次 loadUrl，
     // 否则页面首屏那几个课表接口已经在钩子安装前发完。
     DisposableEffect(webView, config.netRecorderEnabled) {
-        if (!config.netRecorderEnabled) return@DisposableEffect onDispose {}
+        if (!importBridge || !config.netRecorderEnabled) return@DisposableEffect onDispose {}
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             NexioLog.w("EduNet", "当前 WebView 不支持 document-start，无法记录页面首屏请求")
             return@DisposableEffect onDispose {}
@@ -278,9 +281,10 @@ fun rememberAndroidWebHost(
             }
         }
     }
-    LaunchedEffect(config.isDesktopMode) {
+    val signInEntry = config.importUrl?.takeIf { config.singleWindowSignIn }
+    LaunchedEffect(config.isDesktopMode, signInEntry) {
         forwardSwitched.set(false)
-        compatDelegate.enhanceSettings()
+        compatDelegate.enhanceSettings(singleWindow = signInEntry != null)
         // 视口覆盖必须赶在页面自身脚本之前注册，晚了站点就把像素尺寸写死了（登录弹窗会留在屏外）
         compatDelegate.applyDesktopViewportOverride(config.isDesktopMode)
         webView.settings.userAgentString = if (config.isDesktopMode)
@@ -290,11 +294,27 @@ fun rememberAndroidWebHost(
         webView.webViewClient = compatDelegate.wrapWebViewClient(
             @SuppressLint("MissingOnRenderProcessGone")
             object : WebViewClient() {
+                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                    // 门户异步提交的表单可能在用户手势结束后打开新窗口。
+                    // 只对对应的学校门户页面启用，跨出允许范围时立即关闭。
+                    if (signInEntry != null) {
+                        view.settings.javaScriptCanOpenWindowsAutomatically = url?.startsWith(signInEntry) == true
+                    }
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    // CAS 经多次 302 返回门户时，起始 URL 可能仍是认证地址。以实际落地页再核对一次。
+                    if (signInEntry != null && view.url == url) {
+                        view.settings.javaScriptCanOpenWindowsAutomatically = url?.startsWith(signInEntry) == true
+                    }
+                }
+
                 @Deprecated("Deprecated in Java")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
                     if (url.isNullOrBlank()) return false
                     val scheme = url.toUri().scheme?.lowercase() ?: return false
-                    if (scheme == "http" || scheme == "https") return false
+                    if (scheme == "http") return !importBridge
+                    if (scheme == "https") return false
                     // 自定义 scheme（intent://、market://、tel:// 等）交给外部处理
                     try {
                         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -307,7 +327,8 @@ fun rememberAndroidWebHost(
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
                     val scheme = request.url.scheme?.lowercase() ?: return false
-                    if (scheme == "http" || scheme == "https") return false
+                    if (scheme == "http") return !importBridge
+                    if (scheme == "https") return false
                     // 同上：自定义 scheme 外跳
                     try {
                         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, request.url)
@@ -319,6 +340,11 @@ fun rememberAndroidWebHost(
 
                 @SuppressLint("WebViewClientOnReceivedSslError")
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                    // 校园登录页不运行教务导入脚本，证书异常时不能继续提交登录信息。
+                    if (!importBridge) {
+                        handler.cancel()
+                        return
+                    }
                     // 子资源证书错误 Chromium 不回调此法（只回调主框架），靠 onReceivedHttpError 与 onConsoleMessage 兜。
                     NexioLog.w("EduImport", AndroidMiscStr.logSslProceedN(error.url, error.primaryError))
                     handler.proceed()
@@ -338,7 +364,7 @@ fun rememberAndroidWebHost(
                                 showToast(AndroidMiscStr.loadFailedN(error.description), longDuration = true)
                             }
                         }
-                    } else {
+                    } else if (importBridge) {
                         // 子资源失败留痕：否则页面异常（无样式/图白/按钮无反应）而日志全无。
                         NexioLog.w(
                             "EduImport",
@@ -352,6 +378,7 @@ fun rememberAndroidWebHost(
                     request: WebResourceRequest,
                     errorResponse: WebResourceResponse
                 ) {
+                    if (!importBridge) return
                     // 4xx/5xx 只走这里（onReceivedError 只报网络层失败）：
                     // 静态资源被 WAF 拦、防盗链、路径改版 404，都在这里现形。
                     val frame = if (request.isForMainFrame) "main" else "sub"
@@ -370,7 +397,8 @@ fun rememberAndroidWebHost(
                     }
                 }
             },
-            config.isDesktopMode
+            config.isDesktopMode,
+            importBridge = importBridge,
         )
 
         webView.webChromeClient = compatDelegate.wrapWebChromeClient(
@@ -381,6 +409,7 @@ fun rememberAndroidWebHost(
                     isUserGesture: Boolean,
                     resultMsg: android.os.Message,
                 ): Boolean {
+                    if (!importBridge) return false
                     val hostView = view ?: return false
                     val popup = WebView(hostView.context).apply {
                         settings.javaScriptEnabled = true
@@ -435,6 +464,7 @@ fun rememberAndroidWebHost(
                     if (title != null) currentEvents.onTitle(title)
                 }
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    if (!importBridge) return true
                     consoleMessage?.let {
                         NexioLog.d("EduImport", "JS [${it.messageLevel()}]: ${it.message()} (${it.sourceId()}:${it.lineNumber()})")
                         // 站点脚本库没加载全（典型是 X-Requested-With 被当成非浏览器而降级）：
@@ -505,6 +535,8 @@ fun rememberAndroidWebHost(
             override fun goBack() {
                 webView.goBack()
             }
+
+            override fun currentPageUrl(): String? = webView.url
 
             override fun currentHostOrNull(): String? =
                 webView.url?.toUri()?.host?.lowercase()?.removePrefix("www.")

@@ -122,7 +122,7 @@ private val DESKTOP_VIEWPORT_JS = """
 fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
     val currentConfig by rememberUpdatedState(config)
     val currentEvents by rememberUpdatedState(events)
-    val controller = remember { IosWebHostController() }
+    val controller = remember { IosWebHostController(config.singleWindowSignIn) }
 
     // 回调随重组刷新：WebView 的 delegate 是长生命周期对象，持旧闭包会写到过期 state 上
     controller.onTitle = { currentEvents.onTitle(it) }
@@ -175,6 +175,8 @@ fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
 
             override fun goBack() = controller.goBack()
 
+            override fun currentPageUrl(): String? = controller.webView.URL?.absoluteString
+
             override fun currentHostOrNull(): String? =
                 controller.currentHost()?.lowercase()?.removePrefix("www.")
 
@@ -195,7 +197,7 @@ fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
  * WKWebView 宿主本体。handler / navDelegate / timer 均由本对象强引用：addScriptMessageHandler 与
  * navigationDelegate 为 weak，不持有时回调不会到达。
  */
-private class IosWebHostController {
+private class IosWebHostController(private val signIn: Boolean) {
 
     var onTitle: (String) -> Unit = {}
     var onProgress: (Float) -> Unit = {}
@@ -217,7 +219,7 @@ private class IosWebHostController {
     }
     private val navDelegate = NavDelegate(
         onFinish = { title ->
-            NexioLog.d(TAG, "didFinish: $title")
+            if (!signIn) NexioLog.d(TAG, "didFinish: $title")
             title?.takeIf { it.isNotBlank() }?.let(onTitle)
             onProgress(1f)
         },
@@ -235,6 +237,7 @@ private class IosWebHostController {
         frame = platform.CoreGraphics.CGRectMake(0.0, 0.0, 0.0, 0.0),
         configuration = WKWebViewConfiguration().apply {
             userContentController = WKUserContentController().apply {
+                if (signIn) return@apply
                 addScriptMessageHandler(handler, HANDLER_NAME)
                 // 桥与 Promise 基础设施都走 document-start：脚本可能在页面早期就调用，
                 // 只靠 didFinish 注入会漏（Android 侧同理，见 WebCompatDelegate）。
@@ -316,6 +319,7 @@ private class IosWebHostController {
 
     /** 全量重装 document-start 脚本；顺序固定：桥 → Promise → 视口 → 网络记录器。 */
     private fun installScripts(desktop: Boolean) {
+        if (signIn) return
         webView.configuration.userContentController.removeAllUserScripts()
         webView.configuration.userContentController.apply {
             addUserScript(userScript(IOS_BRIDGE_JS))
@@ -356,11 +360,15 @@ private class IosWebHostController {
      */
     fun currentCookies(url: String?, onResult: (String?) -> Unit) {
         val targetUrl = url?.takeIf { it.isNotBlank() } ?: webView.URL?.absoluteString
-        val targetHost = targetUrl?.let { NSURL.URLWithString(it)?.host }?.lowercase()
+        val target = targetUrl?.let { NSURL.URLWithString(it) }
+        val targetHost = target?.host?.lowercase() ?: return onResult(null)
+        val targetPath = target.path.orEmpty().ifEmpty { "/" }
         WKWebsiteDataStore.defaultDataStore().httpCookieStore.getAllCookies { cookies ->
             val matched = cookies.orEmpty().filterIsInstance<NSHTTPCookie>().filter { cookie ->
                 val domain = cookie.domain.orEmpty().removePrefix(".").lowercase()
-                targetHost.isNullOrBlank() || targetHost == domain || targetHost.endsWith("." + domain)
+                val path = cookie.path.orEmpty().trimEnd('/')
+                (targetHost == domain || targetHost.endsWith(".$domain")) &&
+                    (!signIn || targetPath == path || targetPath.startsWith("$path/"))
             }
             val header = matched.joinToString("; ") { "${it.name.orEmpty()}=${it.value.orEmpty()}" }
             val result = header.takeIf { it.isNotBlank() }

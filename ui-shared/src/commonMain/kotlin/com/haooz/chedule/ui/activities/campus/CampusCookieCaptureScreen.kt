@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.i18n.CampusStr
+import com.haooz.chedule.data.campus.CampusWebLogin
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.activities.eduimport.WebViewScreen
 import com.haooz.chedule.ui.components.PageBlurBaseHeight
@@ -49,6 +50,7 @@ internal data class CampusCookieCaptureRequest(
     val fieldLabel: String,
     val entryUrl: String,
     val cookieUrl: String,
+    val webLogin: CampusWebLogin? = null,
 )
 
 /** 路由没有参数通道：请求与捕获结果经这个会话对象带入带出。 */
@@ -163,6 +165,7 @@ internal fun CampusCookieCaptureScreen(
             adapterId = "",
             importUrl = request.entryUrl,
             assetJsPath = null,
+            singleWindowSignIn = request.webLogin != null,
             webContentBackdrop = webContentBackdrop,
             contentTopPadding = statusBarHeight + topBarHeightDp + 12.dp,
             onBack = onClose,
@@ -171,7 +174,7 @@ internal fun CampusCookieCaptureScreen(
             onHostReady = { host = it },
             webHostFactory = webHostFactory,
             dockTitle = request.fieldLabel,
-            dockSubtitle = status ?: CampusStr.packCookieHint(),
+            dockSubtitle = status ?: request.webLogin?.guide?.resolve() ?: CampusStr.packCookieHint(),
             primaryActionText = CampusStr.packCookieImport(),
             primaryActionEnabled = !importing,
             onPrimaryAction = {
@@ -189,6 +192,16 @@ internal fun CampusCookieCaptureScreen(
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                             onCaptured(cookie)
                         }
+                    }
+                    request.webLogin?.let { portal ->
+                        // 用户须先抵达教务目录。门户、统一认证和其它页面都不能参与导入。
+                        if (portal.accepts(currentHost.currentPageUrl().orEmpty())) {
+                            currentHost.currentCookies(portal.target, ::completeImport)
+                        } else {
+                            importing = false
+                            status = portal.guide.resolve()
+                        }
+                        return@WebViewScreen
                     }
                     // 登录后 Cookie 可能限定在当前页面路径（例如教务 JSESSIONID 的 /jsxsd），
                     // 初始入口 URL 的 Cookie 查询会漏掉子路径 Cookie。当前页与入口同源时合并两者；

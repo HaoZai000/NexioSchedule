@@ -44,6 +44,7 @@ class WebHostConfig(
      * 只给 AI 教务导入开：它需要看页面自己打了哪些接口；
      */
     val netRecorderEnabled: Boolean = false,
+    val singleWindowSignIn: Boolean = false,
 )
 
 /**
@@ -105,6 +106,8 @@ interface WebHost {
      * 那种情况下 `reload()` 仍是手机版，必须带新 UA 重新访问入口。
      */
     fun currentHostOrNull(): String?
+
+    fun currentPageUrl(): String? = null
 
     /** 在页面里执行 JS（导入脚本靠它注入） */
     fun evaluateJavascript(js: String)
