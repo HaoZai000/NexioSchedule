@@ -318,6 +318,10 @@ object HolidayManager {
     fun loadEndCourseExclusion(): HolidayEndCourseExclusion =
         synchronizedOn(lock) { loadEndCourseExclusion(store()) }
 
+    /** 按课表读取排除范围；传给 DayScheduleResolver 的逐日解析不能随当前界面切表而变。 */
+    fun loadEndCourseExclusion(scheduleId: String): HolidayEndCourseExclusion =
+        synchronizedOn(lock) { loadEndCourseExclusion(partitionStore(scheduleId)) }
+
     internal fun loadEndCourseExclusion(store: KeyValueStore): HolidayEndCourseExclusion {
         val enabled = runCatching { store.getBoolean(KEY_EXCLUSION_ENABLED, false) }
             .getOrDefault(false)
@@ -351,6 +355,9 @@ object HolidayManager {
 
     fun loadBeforeCourseExclusion(): HolidayBeforeCourseExclusion =
         synchronizedOn(lock) { loadBeforeCourseExclusion(store()) }
+
+    fun loadBeforeCourseExclusion(scheduleId: String): HolidayBeforeCourseExclusion =
+        synchronizedOn(lock) { loadBeforeCourseExclusion(partitionStore(scheduleId)) }
 
     internal fun loadBeforeCourseExclusion(store: KeyValueStore): HolidayBeforeCourseExclusion {
         val enabled = runCatching { store.getBoolean(KEY_BEFORE_EXCLUSION_ENABLED, false) }

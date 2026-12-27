@@ -127,7 +127,9 @@ fun BackupAndMigrationScreen(
     /** 口令分享导出（上传 + 出图 + 系统分享，Android 专有，宿主注入）。 */
     onShareSchedule: (scheduleName: String, onSharingChanged: (Boolean) -> Unit) -> Unit = { _, _ -> },
     /** 导出到手环（Android 专有；未连接/不支持时返回 null） */
-    onExportToWearable: suspend (scheduleName: String) -> String? = { null },
+    onExportToWearable: suspend (scheduleName: String) -> Unit = {},
+    /** 把失败弹窗里的日志复制到系统剪切板；各端注入，未注入时灰框不可点 */
+    onCopyToClipboard: ((String) -> Unit)? = null,
     /** 导出到手表（蓝牙）：扫描 + 分片推送，宿主注入；未注入的平台走占位实现 */
     watchSyncController: WatchSyncController = NoopWatchSyncController,
     /** 同步到系统日历（Android 专有；未实现的平台保持默认值 → 点按只提示不支持） */
@@ -169,6 +171,9 @@ fun BackupAndMigrationScreen(
 
     var showShareExportConfirmDialog by remember { mutableStateOf(false) }
     var isSharingExport by remember { mutableStateOf(false) }
+    // 导出到手环：进度弹窗不在这里渲染 —— 它挂在 App 根部（WearableScheduleSync.exportProgress），
+    // 这样切到别的界面、甚至离开本页，确认框也弹得出来。这里只留一个防连点的闸。
+    var wearableExporting by remember { mutableStateOf(false) }
     // 导出到手表：面板常驻挂载（靠 show 驱动），发送途中切走也不会中断传输
     var showWatchSyncSheet by remember { mutableStateOf(false) }
 
@@ -549,12 +554,16 @@ fun BackupAndMigrationScreen(
                                         title = BackupStr.exportToWearable(),
                                         summary = BackupStr.exportToWearableSummary(),
                                         onClick = {
+                                            // 正在导出时忽略重复点击：弹窗还在，再发一包只会排队
+                                            if (wearableExporting) return@ArrowPreference
+                                            wearableExporting = true
                                             scope.launch {
-                                                val path = onExportToWearable(selectedExportSchedule)
-                                                if (path != null) {
-                                                    showToast(BackupStr.wearableExportSuccessN(path), longDuration = true)
-                                                } else {
-                                                    showToast(BackupStr.wearableExportFailed())
+                                                try {
+                                                    // 首帧「准备中」由 exportToWearable 自己写进全局状态，
+                                                    // 这里不再抢着置位，免得两个来源打架。
+                                                    onExportToWearable(selectedExportSchedule)
+                                                } finally {
+                                                    wearableExporting = false
                                                 }
                                             }
                                         }
@@ -612,6 +621,8 @@ fun BackupAndMigrationScreen(
         }
     )
 
+    // 导出到手环的进度/确认弹窗不在这里 —— 它挂在 App 根部（MainActivity），
+    // 这样用户离开本页、在任意界面都能看到「手环已重连，是否继续发送」。
     // 导出到手表：蓝牙扫描 + 分片推送。常驻挂载，关闭只切 show，避免传输被组合销毁打断
     WatchSyncSheet(
         show = showWatchSyncSheet,

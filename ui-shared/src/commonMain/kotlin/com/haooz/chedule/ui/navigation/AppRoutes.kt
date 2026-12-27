@@ -1725,7 +1725,8 @@ fun BackupAndMigrationRoute(
     -> Result<ThirdPartySharePayload> =
         { source, _ -> Result.failure(IllegalStateException(ChromeStr.platformUnsupported(source.displayName))) },
     onShareSchedule: (scheduleName: String, onSharingChanged: (Boolean) -> Unit) -> Unit = { _, _ -> },
-    onExportToWearable: suspend (scheduleName: String) -> String? = { null },
+    onExportToWearable: suspend (scheduleName: String) -> Unit = {},
+    onCopyToClipboard: ((String) -> Unit)? = null,
     watchSyncController: WatchSyncController = NoopWatchSyncController,
     onSyncToCalendar: suspend (scheduleName: String) -> CalendarSyncResult = { CalendarSyncResult.Unsupported },
     showShareCodeExport: Boolean = true,
@@ -1780,6 +1781,7 @@ fun BackupAndMigrationRoute(
                 onImportThirdParty = onImportThirdParty,
                 onShareSchedule = onShareSchedule,
                 onExportToWearable = onExportToWearable,
+                onCopyToClipboard = onCopyToClipboard,
                 watchSyncController = watchSyncController,
                 onSyncToCalendar = onSyncToCalendar,
                 showShareCodeExport = showShareCodeExport,

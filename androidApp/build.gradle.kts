@@ -7,6 +7,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val hostWindows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+
 // ── 签名：Gradle property → 环境变量 → keystore.properties ───────────────────
 
 val keystoreProperties = providers.fileContents(
@@ -212,12 +214,20 @@ tasks.register<DefaultTask>("downloadEduIndex") {
 
 // ── Rust JNI 本机库 ──────────────────────────────────────────────────────────
 
-val rustCargoDir = rootProject.layout.projectDirectory.dir("native/nexio-native")
+val defaultRustCargoDir = rootProject.layout.projectDirectory.dir("native/nexio-native")
+// 本地已校验的 NDK 编译目录可用于离线打包；默认仍从源码构建。
+val rustCargoDir: File = providers.gradleProperty("nexio.rustCargoDir")
+    .map(::file)
+    .getOrElse(defaultRustCargoDir.asFile)
 
 val rustCargoBinary: String? = sequenceOf(
+    System.getenv("NEXIO_CARGO_HOME")?.let { File(it, "bin/cargo") },
     System.getenv("CARGO_HOME")?.let { File(it, "bin/cargo") },
     File(System.getProperty("user.home"), ".cargo/bin/cargo"),
-).filterNotNull().firstOrNull { it.canExecute() }?.absolutePath
+).filterNotNull().map {
+    // Windows 的 Rust 工具链可执行文件带 .exe；File.canExecute() 不会自动补扩展名。
+    if (hostWindows) File(it.parentFile, "${it.name}.exe") else it
+}.firstOrNull { it.canExecute() }?.absolutePath
 
 val rustNdkDir: File? = sequenceOf(
     System.getenv("ANDROID_NDK_HOME"),
@@ -230,26 +240,36 @@ val rustNdkDir: File? = sequenceOf(
     ).listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
 
 val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
+val rustPrebuiltDir: File = providers.gradleProperty("nexio.rustPrebuiltDir")
+    .map(::file)
+    .getOrElse(rustJniLibsDir.get().asFile)
+
+val hasRustSource = File(rustCargoDir, "Cargo.toml").isFile
 
 val buildRustJniLibs = tasks.register<Exec>("buildRustJniLibs") {
     group = "rust"
     description = "用 cargo-ndk 编译 libnexio_native.so（arm64-v8a）"
-    workingDir = rustCargoDir.asFile
-    inputs.dir(rustCargoDir.dir("src"))
-    inputs.file(rustCargoDir.file("Cargo.toml"))
+    // configuration cache 无法序列化 onlyIf 闭包隐式捕获的构建脚本对象，改用纯值属性。
+    // 预编译目录没有 Cargo.toml，此时该任务会被跳过而不是失败。
+    enabled = hasRustSource
+    workingDir = rustCargoDir
+    inputs.dir(File(rustCargoDir, "src"))
+    inputs.file(File(rustCargoDir, "Cargo.toml"))
     outputs.dir(rustJniLibsDir)
+    inputs.file(File(rustCargoDir, "Cargo.lock"))
     environment("ANDROID_NDK_HOME", rustNdkDir?.absolutePath ?: "")
+    environment("RUSTFLAGS", "-C link-arg=-Wl,--undefined=android_get_device_api_level")
     commandLine(
         rustCargoBinary ?: "cargo",
         "ndk", "-t", "arm64-v8a", "--platform", "26",
-        "-o", rustJniLibsDir.get().asFile.absolutePath,
+        "-o", rustPrebuiltDir.absolutePath,
         "build", "--release",
     )
 }
 
 // Rust 本地库是运行时必需项：缺工具链时在 preBuild 直接失败。
 // 只在配置阶段禁用任务，保证 `gradlew tasks` / IDE 同步不受影响。
-if (rustCargoBinary == null || rustNdkDir == null) {
+if (File(rustCargoDir, "Cargo.toml").isFile && (rustCargoBinary == null || rustNdkDir == null)) {
     buildRustJniLibs.configure { enabled = false }
     tasks.configureEach {
         if (name == "preBuild") {
@@ -264,8 +284,8 @@ if (rustCargoBinary == null || rustNdkDir == null) {
 }
 
 android {
-    // 本机库从构建目录并入，不往源码树写 .so。
-    sourceSets["main"].jniLibs.directories.add(rustJniLibsDir.get().asFile.absolutePath)
+    // 本机库从构建目录并入，不往源码树写 .so；预编译目录仅供本地离线验证。
+    sourceSets["main"].jniLibs.directories.add(rustPrebuiltDir.absolutePath)
 }
 
 tasks.configureEach {
