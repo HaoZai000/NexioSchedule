@@ -117,14 +117,6 @@ class NexioApplication : Application() {
             readAsset = { name -> assets.open(name).use { it.readBytes() } },
         )
 
-        if (BuildConfig.DEBUG && BuildConfig.APPLICATION_ID.endsWith(".campuspreview")) {
-            com.haooz.chedule.data.campus.CampusPackRepository.shared.previewAsset = { path ->
-                assets.open("campus-preview/$path").use { it.readBytes() }
-            }
-            runCatching { CampusPreviewSupport.install() }
-                .onFailure { NexioLog.e("CampusPreview", "预览假数据初始化失败: ${it::class.simpleName}: ${it.message}") }
-        }
-
         // 尽早初始化，主界面首帧需要读取壁纸与卡片参数。
         ScheduleAppearance.init(this)
     }

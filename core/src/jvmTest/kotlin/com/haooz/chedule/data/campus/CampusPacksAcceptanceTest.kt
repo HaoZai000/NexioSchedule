@@ -239,22 +239,6 @@ class CampusPacksAcceptanceTest {
     }
 
     @Test
-    fun localPreviewReadsOnlySchoolFiles() = runTest {
-        AppFiles.init(InMemoryAppFile.root())
-        AppStorage.init { InMemoryKeyValueStore() }
-        val repo = CampusPackRepository(http = FakeHttp { error("unexpected network") })
-        val paths = mutableListOf<String>()
-        repo.previewAsset = { path ->
-            paths += path
-            checkNotNull(packsDir).resolve(path).readBytes()
-        }
-        val entry = repo.refreshCatalogue().packs.single { it.id == "qiangzhi" }
-        val standard = repo.downloadPack(entry)
-        assertNotNull(repo.extension(standard))
-        assertEquals(listOf("index.json", "packs/qiangzhi/standard.json", "packs/qiangzhi/extension.json"), paths)
-    }
-
-    @Test
     fun sharedClassroomsUseStandardAuthenticationAndExplicitDate() = runTest {
         val standard = pack("qiangzhi")
         val extension = CampusExtension.parse(standard, checkNotNull(packsDir).resolve("packs/qiangzhi/extension.json").readText()).profiles.getValue("academic")
@@ -497,8 +481,12 @@ class CampusPacksAcceptanceTest {
         AppFiles.init(InMemoryAppFile.root())
         AppStorage.init { InMemoryKeyValueStore() }
         val root = checkNotNull(packsDir)
-        val repo = CampusPackRepository(http = FakeHttp { error("unexpected network") })
-        repo.previewAsset = { path -> root.resolve(path).readBytes() }
+        val http = FakeHttp { req ->
+            val path = req.url.removePrefix("https://example.invalid/")
+            val file = root.resolve(path)
+            if (file.isFile) file.readText() else "404"
+        }
+        val repo = CampusPackRepository(remotes = listOf("https://example.invalid"), http = http)
         val index = repo.refreshCatalogue()
         val summary = index.packs.single { it.id == "qiangzhi" }
         repo.downloadPack(summary)

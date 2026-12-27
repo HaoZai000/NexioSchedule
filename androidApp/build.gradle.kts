@@ -24,7 +24,6 @@ val signingStoreFile = keyMaterial("RELEASE_STORE_FILE")
     ?.let { rootProject.file(it) }
     ?.takeIf { it.isFile }
 val hasSigningKey = signingStoreFile != null
-val campusPreview = providers.gradleProperty("campusPreviewDir").orNull
 
 android {
     namespace = "com.haooz.chedule"
@@ -71,10 +70,6 @@ android {
         }
         // debug 与 release 同签名，才能覆盖安装并保留 data。
         debug {
-            if (campusPreview != null) {
-                applicationIdSuffix = ".campuspreview"
-                versionNameSuffix = "-campus-preview"
-            }
             if (hasSigningKey) signingConfig = signingConfigs.getByName("haooz")
         }
     }
@@ -293,20 +288,4 @@ tasks.configureEach {
         "mergeReleaseAssets" -> dependsOn("downloadEduIndex")
         "preBuild" -> dependsOn(buildRustJniLibs)
     }
-}
-
-
-// 显式指定本地快照才启用。独立应用 id 防止调试时改写正式账号和课表。
-if (campusPreview != null) {
-    val previewAssets = layout.buildDirectory.dir("generated/campusPreview")
-    val snapshotDir = rootProject.file(campusPreview)
-    val stageCampusPreview = tasks.register<Sync>("stageCampusPreview") {
-        from(snapshotDir) {
-            include("index.json", "packs/*/standard.json", "packs/*/extension.json")
-            into("campus-preview")
-        }
-        into(previewAssets)
-    }
-    android.sourceSets["debug"].assets.directories.add(previewAssets.get().asFile.absolutePath)
-    tasks.configureEach { if (name == "mergeDebugAssets") dependsOn(stageCampusPreview) }
 }

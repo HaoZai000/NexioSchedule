@@ -70,8 +70,6 @@ class CampusPackRepository(
         val shared: CampusPackRepository by lazy { CampusPackRepository() }
     }
 
-    /** 独立预览版可注入本地分发快照。仅替换包下载源，教务请求仍由正常运行时处理。 */
-    var previewAsset: ((String) -> ByteArray)? = null
     private var lastGoodBase: String? = null
 
     /** 通过「调试功能包」从本地 JSON 临时加载的包；不落盘、不进已安装集合，进程退出即失效。 */
@@ -105,7 +103,6 @@ class CampusPackRepository(
     }
 
     private fun orderedRemotes(): List<String> {
-        if (previewAsset != null) return listOf("preview")
         val preferred = remotes ?: if (ScriptRepository.isGithubSource()) {
             listOf(GITHUB_BASE, GITEE_BASE)
         } else {
@@ -117,7 +114,7 @@ class CampusPackRepository(
 
     /** 内置目录引导：仅当本地目录不存在时，拷贝 Release 打包进 assets 的目录供首启用 */
     private fun ensureBundledCatalogue(repair: Boolean = false) {
-        if (!AppFiles.hasAssetReader || previewAsset != null) return
+        if (!AppFiles.hasAssetReader) return
         val file = catalogueFile()
         if (file.exists() && !repair) return
         try {
@@ -368,10 +365,7 @@ class CampusPackRepository(
     }
 
     private suspend fun download(url: String): ByteArray? = try {
-        val response = if (url.startsWith("preview/")) {
-            val data = checkNotNull(previewAsset)(url.removePrefix("preview/"))
-            com.haooz.chedule.data.platform.HttpResult(200, data, finalUrl = url)
-        } else http.get(url, maxBytes = MAX_DOWNLOAD_BYTES)
+        val response = http.get(url, maxBytes = MAX_DOWNLOAD_BYTES)
         if (response.isSuccessful && !response.truncated && response.bytes.isNotEmpty() && response.bytes.size <= MAX_DOWNLOAD_BYTES) response.bytes else null
     } catch (e: CancellationException) {
         throw e
