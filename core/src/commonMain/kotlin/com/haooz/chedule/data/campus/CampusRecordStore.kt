@@ -127,6 +127,9 @@ object CampusSyncTime {
 object CampusExamSync {
     private const val PREFIX = "cp_exam_"
 
+    /** 功能包写入考试日程时默认提前 30 分钟提醒。 */
+    const val DEFAULT_REMINDER_MINUTES = 30
+
     fun prefixFor(packId: String): String = "$PREFIX${packId}_"
 
     fun owns(id: String, packId: String): Boolean =
@@ -143,6 +146,7 @@ object CampusExamSync {
             val parsed = parseExamTime(timeText) ?: return@mapNotNull null
             val location = record.value("location", listOf("地点", "考试地点", "Location"))
             val seat = record.value("seat", listOf("座位号", "座位", "Seat"))
+            val summary = record.value("summary", listOf("摘要", "Summary"))
             val examName = record.value("examName", listOf("考试", "考试类型", "考试科目", "Exam"))
             val note = listOfNotNull(
                 examName.takeIf { it.isNotBlank() && !record.title.contains(it) },
@@ -158,8 +162,9 @@ object CampusExamSync {
                 endTime = parsed.end,
                 location = location,
                 note = note,
+                reminderMinutes = DEFAULT_REMINDER_MINUTES,
                 lastModified = now,
-                exam = ExamInfo(seat = seat),
+                exam = ExamInfo(seat = seat, summary = summary),
             )
         }.distinctBy { it.id }
     }

@@ -23,11 +23,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.campus.CampusSyncTime
 import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.data.util.nowLocalDateTime
+import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.TodayStr
@@ -54,6 +60,7 @@ internal fun ExamScheduleScreen(
     viewModel: CourseViewModel,
     exams: List<ExamSlot>,
     today: LocalDate,
+    minute: Int,
     onBack: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<AgendaItem?>(null) }
@@ -138,7 +145,7 @@ internal fun ExamScheduleScreen(
             if (exams.isEmpty()) {
                 campusEmptyState(CampusService.Exams)
             } else {
-                examSections(sections, today, onEdit = ::edit)
+                examSections(sections, today, minute, onEdit = ::edit)
             }
         }
     }
@@ -147,6 +154,7 @@ internal fun ExamScheduleScreen(
 internal fun LazyListScope.examSections(
     sections: List<CampusSection<ExamSlot>>,
     today: LocalDate,
+    minute: Int = nowLocalDateTime().let { it.hour * 60 + it.minute },
     onEdit: (AgendaItem) -> Unit,
 ) {
     sections.forEachIndexed { termIndex, section ->
@@ -165,14 +173,27 @@ internal fun LazyListScope.examSections(
                     }
                     if (title != null) SmallTitle(text = title)
                 }
-                ExamRow(slot, today) { onEdit(slot.item) }
+                ExamRow(slot, today, minute) { onEdit(slot.item) }
             }
         }
     }
 }
 
+internal fun examCountdownLabel(slot: ExamSlot, today: LocalDate, minute: Int): String? {
+    if (slot.status != ExamStatus.Upcoming) return null
+    val start = parseHmMinutes(slot.item.startTime) ?: return null
+    val dayDelta = slot.date.toEpochDays() - today.toEpochDays()
+    val remaining = dayDelta * 1440L + start - minute
+    if (remaining <= 0L) return null
+    return when {
+        remaining > 1440L -> CampusStr.examCountdownDays((remaining / 1440L).toInt())
+        remaining >= 60L -> CampusStr.examCountdownHours((remaining / 60L).toInt())
+        else -> CampusStr.examCountdownMinutes(remaining.toInt())
+    }
+}
+
 @Composable
-private fun ExamRow(slot: ExamSlot, today: LocalDate, onClick: () -> Unit) {
+private fun ExamRow(slot: ExamSlot, today: LocalDate, minute: Int, onClick: () -> Unit) {
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
     val item = slot.item
@@ -202,15 +223,66 @@ private fun ExamRow(slot: ExamSlot, today: LocalDate, onClick: () -> Unit) {
                 val seat = item.exam?.seat.orEmpty()
                 val place = listOfNotNull(item.location.takeIf { it.isNotBlank() },
                     seat.takeIf { it.isNotBlank() }?.let { CampusStr.examCardSeat(it) })
-                if (place.isNotEmpty()) {
-                    Text(place.joinToString("  |  "), style = styles.body2, color = secondary)
+                val summary = item.exam?.summary.orEmpty().takeIf { it.isNotBlank() } ?: place.joinToString("  |  ")
+                if (summary.isNotBlank()) {
+                    Text(summary, style = styles.body2, color = secondary,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (item.note.isNotBlank()) {
-                    Text(item.note, style = styles.body2, color = secondary,
+                    Text(item.note, style = styles.body2, color = colors.primary,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Icon(NexioIcons.ChevronForward, CampusStr.editExam(), Modifier.size(18.dp), tint = secondary)
+            val statusText = when (slot.status) {
+                ExamStatus.Ongoing -> CampusStr.examInProgress()
+                ExamStatus.Ended -> TodayStr.ended()
+                ExamStatus.Upcoming -> examCountdownLabel(slot, today, minute).orEmpty()
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (statusText.isNotBlank()) {
+                    val countdown = Regex("""^(\d+)(.*)$""").find(statusText)
+                    val statusColor = if (slot.status == ExamStatus.Ended) {
+                        colors.onSurfaceVariantActions
+                    } else {
+                        colors.primary
+                    }
+                    val styled = buildAnnotatedString {
+                        if (countdown != null) {
+                            withStyle(SpanStyle(color = colors.primary, fontSize = 20.sp, fontWeight = FontWeight.Medium)) {
+                                append(countdown.groupValues[1])
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    color = colors.onSurfaceVariantActions,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            ) {
+                                append(countdown.groupValues[2])
+                            }
+                        } else {
+                            append(statusText)
+                        }
+                    }
+                    Text(
+                        text = styled,
+                        style = styles.title3,
+                        fontWeight = FontWeight.Medium,
+                        color = statusColor,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+                Icon(
+                    NexioIcons.ChevronForward,
+                    CampusStr.editExam(),
+                    Modifier.size(18.dp),
+                    tint = secondary,
+                )
+            }
         }
     }
 }

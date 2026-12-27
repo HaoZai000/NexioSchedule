@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,23 +46,22 @@ import com.haooz.chedule.data.campus.CampusPackRepository
 import com.haooz.chedule.data.campus.CampusPackRuntime
 import com.haooz.chedule.data.campus.CampusPackStore
 import com.haooz.chedule.data.campus.CampusPackSummary
-import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.campus.CampusRecordsSpec
-import com.haooz.chedule.data.campus.CampusSessionCache
+import com.haooz.chedule.data.campus.ExtensionAuthProfile
 import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
-import com.haooz.chedule.ui.navigation.AppRoute
-import com.haooz.chedule.ui.web.clearWebLoginState
-import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.SettingInputRow
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.chedule.ui.navigation.AppRoute
+import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.web.clearWebLoginState
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.card.Card
@@ -84,9 +83,9 @@ import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 校园登录方式页：版式与「教务导入」一致（折叠顶栏 + 右上角更新 + 搜索 + 分类标签 + 文本列表）。
@@ -323,9 +322,7 @@ internal fun CampusLoginScreen(
                 pack = selectedPack,
                 onRecords = { viewingCapability = selectedPack.id to it },
                 onUninstall = {
-                    val debug = repository.isDebugPack(selectedPack.id)
                     repository.uninstall(selectedPack.id)
-                    if (!debug) scope.launch { CampusSessionCache.shared.clearPack(selectedPack.id) }
                     installedIds = repository.installedIds()
                     selectedId = null
                     viewingCapability = null
@@ -539,6 +536,16 @@ private fun CampusPackDetail(
     val form = rememberCampusLoginForm(pack, debug) {
         if (debug) repository.debugValues else CampusPackStore.get(pack.id)
     }
+    val extension = remember(pack, debug) { if (debug) null else repository.extension(pack) }
+    val extraExpected = remember(pack, debug) {
+        !debug && repository.cachedCatalogue()?.packs?.any { it.id == pack.id && it.extensionDeclared } == true
+    }
+    // 只有声明了额外填写项的拓展才需要展示配置；没有字段的拓展直接从首页入口使用。
+    val extensionProfiles = remember(extension) {
+        extension?.profiles.orEmpty().values.filter { it.needsSetup }
+    }
+    // 表单留在详情页组合中，列表滚动离屏时不丢草稿；切换账号时整组重建。
+    val extraForms = rememberExtensionForms(extensionProfiles, form.stored)
     Box(modifier = Modifier.fillMaxSize()) {
     CampusList(behavior) {
         item(key = "info") {
@@ -602,6 +609,21 @@ private fun CampusPackDetail(
                 }
             }
         }
+        if (extensionProfiles.isNotEmpty()) {
+            item(key = "extension-divider") {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp),
+                    color = colors.onSurface.copy(alpha = 0.12f),
+                )
+            }
+            for (profile in extensionProfiles) {
+                item(key = profile.storageId) {
+                    ExtensionProfilePanel(profile, extraForms[profile.id])
+                }
+            }
+        } else if (extension == null && extraExpected) {
+            item(key = "extension-error") { Text(CampusStr.extraFailure(), color = colors.error) }
+        }
         pack.recordsCapabilities().filter { it.id !in setOf("grades", "exams", "credits") }.forEach { spec ->
             item(key = "records:" + spec.id) {
                 Card(
@@ -659,10 +681,42 @@ internal fun rememberCampusLoginForm(
 }
 
 @Composable
+internal fun rememberExtensionForms(
+    profiles: Collection<ExtensionAuthProfile>, standardValues: Map<String, String>,
+): Map<String, CampusLoginForm> {
+    // 使用与展示顺序无关的标识，重排服务不应丢失正在编辑的值。
+    val editable = profiles.filter { it.needsSetup }
+    if (editable.isEmpty()) return emptyMap()
+    val identity = editable.associate { it.storageId to (it.version to it.pack.fields) }
+    val source = CampusPackStore.sourceKey(editable.first().standard.id)
+    return remember(identity, source, standardValues) {
+        editable.associate { it.id to CampusLoginForm(it.pack, it.saved().orEmpty()) }
+    }
+}
+
+@Composable
+internal fun ExtensionProfilePanel(profile: ExtensionAuthProfile, form: CampusLoginForm?) {
+    val router = LocalAppRouter.current
+    val lang = DisplayLang.tag
+    val names = profile.pack.recordsCapabilities().joinToString(" · ") { it.title.resolve(lang) }
+    val title = CampusStr.extraOptionalAccount(
+        profile.label?.resolve(lang)?.trim()?.takeIf { it.isNotEmpty() } ?: names,
+    )
+    if (form != null) key(form) {
+        PackRunnerPanel(profile.pack, form, false, profile, title) { request ->
+            CampusCookieCaptureSession.request = request
+            router.navigate(AppRoute.CampusCookieCapture)
+        }
+    }
+}
+
+@Composable
 private fun PackRunnerPanel(
     pack: CampusPack,
     form: CampusLoginForm,
     debug: Boolean,
+    extension: ExtensionAuthProfile? = null,
+    title: String? = null,
     onRequestCookieCapture: (CampusCookieCaptureRequest) -> Unit,
 ) {
     // 字段完全由功能包声明驱动，应用侧不裁剪任何学校/字段
@@ -679,17 +733,27 @@ private fun PackRunnerPanel(
     fun runTest() {
         if (testState == PackTestState.Running) return
         val creds = try {
+            if (extension != null) {
+                check(repository.selectedPackId() == extension.standard.id &&
+                    CampusPackStore.isConfigured(extension.standard)) { CampusStr.updateNoSourceHint() }
+            }
             form.resolve(pack)
         } catch (e: Exception) {
             testState = PackTestState.Failed(safeCampusReason(e))
             return
         }
+        val source = CampusPackStore.activeSource()
+        val effective = extension?.credentials(creds) ?: creds
         testState = PackTestState.Running
         scope.launch {
             testState = try {
-                withContext(ioDispatcher) { runtime.testLogin(pack, creds) }
+                withContext(ioDispatcher) { runtime.testLogin(pack, effective) }
                 if (debug) repository.saveDebug(pack, creds)
-                else {
+                else if (extension != null) {
+                    check(source == CampusPackStore.activeSource() &&
+                        repository.extension(extension.standard)?.version == extension.version) { CampusStr.sourceChanged() }
+                    extension.save(creds)
+                } else {
                     check(!repository.isDebugPack(pack.id) && repository.installedPack(pack.id)?.version == pack.version &&
                         CampusPackStore.get(pack.id) == form.stored) { CampusStr.sourceChanged() }
                     CampusPackStore.save(pack.id, creds)
@@ -700,15 +764,18 @@ private fun PackRunnerPanel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                PackTestState.Failed(safeCampusReason(e, creds.values))
+                PackTestState.Failed(safeCampusReason(e, effective.values))
             }
         }
     }
 
     val busy = testState == PackTestState.Running
-    val captureResult = CampusCookieCaptureSession.result
+    val captureOwner = extension?.let {
+        "${it.storageId}:${it.version}:${CampusPackStore.sourceKey(it.standard.id)}"
+    } ?: pack.id
+    val captureResult = CampusCookieCaptureSession.result?.takeIf { it.first == captureOwner }
     LaunchedEffect(captureResult) {
-        captureResult?.let { [fieldKey, value] ->
+        captureResult?.second?.let { [fieldKey, value] ->
             CampusCookieCaptureSession.clearResult()
             if (fieldKey in draft) {
                 draft[fieldKey] = value
@@ -731,7 +798,7 @@ private fun PackRunnerPanel(
         return field.key.contains("cookie", ignoreCase = true) || label.contains("cookie", ignoreCase = true)
     }
 
-    val defaultGroup = CampusStr.packAccount()
+    val defaultGroup = title ?: CampusStr.packAccount()
     val groups = pack.fields.groupBy { field ->
         field.group?.resolve(lang)?.trim()?.takeIf { it.isNotEmpty() } ?: defaultGroup
     }
@@ -774,6 +841,7 @@ private fun PackRunnerPanel(
                                             } else {
                                                 onRequestCookieCapture(
                                                     CampusCookieCaptureRequest(
+                                                        owner = captureOwner,
                                                         fieldKey = field.key,
                                                         fieldLabel = field.label.resolve(lang).ifBlank { CampusStr.packCookieCaptureTitle() },
                                                         entryUrl = url,
@@ -818,11 +886,16 @@ private fun PackRunnerPanel(
                     text = when (status) {
                         PackTestState.Idle -> when {
                             debug -> CampusStr.packTestIdle()
+                            extension != null -> if (extension.saved() != null) CampusStr.extraReady() else CampusStr.extraOptional()
                             repository.selectedPackId() == pack.id && form.stored.isNotEmpty() -> CampusStr.packActive()
                             else -> CampusStr.packActivateHint()
                         }
                         PackTestState.Running -> CampusStr.packTesting()
-                        PackTestState.Ok -> if (debug) CampusStr.packTestOk() else CampusStr.packActive()
+                        PackTestState.Ok -> when {
+                            debug -> CampusStr.packTestOk()
+                            extension != null -> CampusStr.extraReady()
+                            else -> CampusStr.packActive()
+                        }
                         is PackTestState.Failed -> CampusStr.packTestFailed(status.message)
                     },
                     fontSize = 17.sp,
@@ -836,7 +909,7 @@ private fun PackRunnerPanel(
                         .padding(end = 12.dp),
                 )
                 FlatTextButton(
-                    text = if (debug) CampusStr.packTest() else CampusStr.packActivate(),
+                    text = if (extension != null) CampusStr.extraVerify() else if (debug) CampusStr.packTest() else CampusStr.packActivate(),
                     enabled = !busy,
                     onClick = { runTest() },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -853,14 +926,17 @@ private fun PackRunnerPanel(
             horizontalArrangement = Arrangement.End,
         ) {
             FlatTextButton(
-                text = CampusStr.packResetData(),
+                text = if (extension != null) CampusStr.extraReset() else CampusStr.packResetData(),
                 enabled = !busy,
                 onClick = {
-                    if (debug) repository.saveDebug(pack, emptyMap()) else CampusPackStore.clear(pack.id)
+                    if (debug) {
+                        repository.saveDebug(pack, emptyMap())
+                        repository.debugSessions.clearPack(pack.id)
+                    } else if (extension != null) extension.reset()
+                    else CampusPackStore.clear(pack.id)
                     form.reset(pack, emptyMap())
                     testState = PackTestState.Idle
-                    scope.launch { (if (debug) repository.debugSessions else CampusSessionCache.shared).clearPack(pack.id) }
-                    if (!debug) clearWebLoginState()
+                    if (!debug && extension == null) clearWebLoginState()
                     showToast(CampusStr.packResetDone())
                 },
                 colors = ButtonDefaults.textButtonColors(
@@ -876,104 +952,6 @@ private fun PackRunnerPanel(
                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
             )
-        }
-    }
-}
-
-/** 通用记录查看页：任何 records 能力（成绩、考试、学分或包自定义能力）都走同一套渲染。 */
-@Composable
-private fun PackRecordsView(
-    behavior: SharedScrollBehavior,
-    pack: CampusPack,
-    spec: CampusRecordsSpec,
-    credentials: Map<String, String>,
-) {
-    val colors = NexioTheme.colorScheme
-    val styles = NexioTheme.textStyles
-    val lang = DisplayLang.tag
-    val repository = CampusPackRepository.shared
-    val debug = repository.isDebugPack(pack.id)
-    val runtime = remember(pack, debug) {
-        if (debug) CampusPackRuntime(sessionCache = repository.debugSessions) else CampusPackRuntime()
-    }
-    var records by remember(pack.id, spec.id) { mutableStateOf<List<CampusRecord>>(emptyList()) }
-    var loading by remember(pack.id, spec.id) { mutableStateOf(true) }
-    var error by remember(pack.id, spec.id) { mutableStateOf<String?>(null) }
-    var reload by remember(pack.id, spec.id) { mutableIntStateOf(0) }
-
-    LaunchedEffect(pack.id, spec.id, reload) {
-        loading = true
-        error = null
-        try {
-            records = withContext(ioDispatcher) { runtime.loadRecords(pack, spec, credentials) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = briefCampusError(CampusStr.refreshFailed, e)
-        } finally {
-            loading = false
-        }
-    }
-
-    CampusList(behavior) {
-        item(key = "records-header") {
-            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp), showIndication = false) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (loading) CampusStr.packWorking() else CampusStr.packResultCount(records.size),
-                        style = styles.body2,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FlatTextButton(
-                        text = CampusStr.recordsRefresh(),
-                        enabled = !loading,
-                        onClick = { reload++ },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        cornerRadius = 100.dp,
-                        minWidth = 72.dp,
-                        minHeight = 36.dp,
-                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                    )
-                }
-            }
-        }
-        error?.let { message ->
-            item(key = "records-error") {
-                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp), showIndication = false) {
-                    Text(message, style = styles.body2, color = colors.error)
-                }
-            }
-        }
-        if (!loading && error == null && records.isEmpty()) {
-            item(key = "records-empty") {
-                LazyPageEmptyState(CampusIcons.grades, CampusStr.packNoData(), spec.title.resolve(lang))
-            }
-        }
-        itemsIndexed(records, key = { index, _ -> "record:$index" }) { _, record ->
-            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp), showIndication = false) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = record.title,
-                        style = styles.title4,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
-                    )
-                    if (record.details.isNotEmpty()) {
-                        Text(
-                            text = record.details.joinToString(" · "),
-                            style = styles.body2,
-                            color = colors.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-            }
         }
     }
 }

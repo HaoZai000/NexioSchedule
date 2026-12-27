@@ -33,6 +33,20 @@ class CampusCasesTest {
     }
 
     @Test
+    fun sharedExpressions() {
+        val root = System.getenv("CAMPUS_PACKS_DIR")
+        assumeTrue(root != null)
+        val file = File(checkNotNull(root), "examples/expressions.json")
+        val examples = jsonToPlainValue(parseJsonObject(file.readText())) as Map<*, *>
+        for (case in examples["cases"] as List<*>) {
+            require(case is Map<*, *>)
+            val expr = case["expr"] as String
+            val env = (case["input"] as? Map<*, *>).orEmpty().entries.associate { it.key as String to it.value }
+            matches(case["expect"], CampusExpr.parse(expr).eval(env), expr)
+        }
+    }
+
+    @Test
     fun repositoryCases() {
         val rootPath = System.getenv("CAMPUS_PACKS_DIR")
         assumeTrue(rootPath != null)
@@ -44,11 +58,20 @@ class CampusCasesTest {
             val targets = test["packs"] as? List<*> ?: listOf(case.parentFile.name)
             for (id in targets) {
                 require(id is String && CampusPackParser.isValidId(id))
-                val pack = CampusPackParser.parsePack(root.resolve("packs/$id.json").readText())
-                val spec = checkNotNull(pack.capability(test["capability"] as String))
+                val base = CampusPackParser.parsePack(root.resolve("packs/$id/standard.json").readText())
+                val capability = test["capability"] as String
+                val extension = if (test["package"] == "extension")
+                    CampusExtension.parse(base, root.resolve("packs/$id/extension.json").readText()) else null
+                val pack = if (extension == null) base else checkNotNull(extension.profileFor(capability)).pack
+                val spec = checkNotNull(pack.capability(capability))
                 val env = mutableMapOf<String, Any?>()
                 for (part in listOf("input", "context")) {
                     (test[part] as? Map<*, *>)?.forEach { (k, v) -> env[k as String] = v }
+                }
+                if (extension != null) {
+                    val query = (env["query"] as? Map<*, *>).orEmpty()
+                    require(spec is CampusRecordsSpec)
+                    env["query"] = spec.queryValues(query.entries.associate { it.key as String to it.value as String })
                 }
                 val label = "$id/" + case.name
                 fun eval(expr: CampusExpr, scope: Map<String, Any?> = env) = expr.eval(scope, pack.defs, pack.captchaModels)
@@ -57,6 +80,7 @@ class CampusCasesTest {
                     continue
                 }
                 require(test["stage"] == "rows")
+                if (extension != null) spec.check?.let { assertEquals(true, eval(it), label) }
                 val items = when (spec) {
                     is CampusTimetableSpec -> {
                         val rows = spec.rows?.let { expr ->

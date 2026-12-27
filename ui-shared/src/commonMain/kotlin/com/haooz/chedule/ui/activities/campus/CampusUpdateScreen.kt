@@ -221,33 +221,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                         }
                     }
                 }
-                if (!running) {
-                    item(key = "start") {
-                        Card(
-                            onClick = {
-                                if (state.targetScheduleId !in scheduleNames) {
-                                    runError = CampusStr.sourceChanged()
-                                    return@Card
-                                }
-                                runError = null
-                                sessionId += 1
-                                running = true
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            insideMargin = PaddingValues(16.dp),
-                            showIndication = true,
-                        ) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = CampusStr.updateNow(),
-                                    style = NexioTheme.textStyles.title4,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = NexioTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-                } else {
+                if (running) {
                     item(key = "runner") {
                         Text(CampusStr.updateRunning(), modifier = Modifier.padding(16.dp))
                     }
@@ -275,6 +249,26 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                             ),
                             collapseOnSelection = true,
                             liquidGlassBackdrop = backdrop,
+                        )
+                    }
+                }
+                if (!running) {
+                    item(key = "start") {
+                        FlatTextButton(
+                            text = CampusStr.updateNow(),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            cornerRadius = 20.dp,
+                            minHeight = 48.dp,
+                            onClick = {
+                                if (state.targetScheduleId !in scheduleNames) {
+                                    runError = CampusStr.sourceChanged()
+                                    return@FlatTextButton
+                                }
+                                runError = null
+                                sessionId += 1
+                                running = true
+                            },
                         )
                     }
                 }

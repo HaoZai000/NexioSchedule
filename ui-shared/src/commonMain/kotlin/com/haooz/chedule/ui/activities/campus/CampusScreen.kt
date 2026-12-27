@@ -19,7 +19,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalUriHandler
+import com.haooz.chedule.data.campus.CampusExtension
+import com.haooz.chedule.data.campus.ExtensionAction
+import com.haooz.chedule.data.platform.showToast
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -144,6 +151,8 @@ internal enum class CampusService(
         CampusStr.credits, CampusIcons.credits, CampusStr.creditsHint,
         accent = Color(0xFF9E87FF)
     ),
+    Rooms(CampusStr.rooms, CampusIcons.rooms, CampusStr.extraSearch, accent = Color(0xFF259994)),
+    Utilities(CampusStr.utilities, CampusIcons.power, CampusStr.utilities, accent = Color(0xFF4988DB)),
     ;
 
     companion object {
@@ -170,6 +179,11 @@ internal fun CampusScreen(
         if (CampusUpdateStore.isBoundTo(CampusPackStore.activeSource(), update.targetScheduleId)) update.lastUpdatedAt else 0L
     }
     val schoolSummary = remember(cacheKey) { loadSchoolSummary() }
+    val extension = remember(cacheKey) {
+        val repo = CampusPackRepository.shared
+        if (!schoolSummary.configured) null
+        else repo.selectedPackId()?.let { repo.installedPack(it) }?.let { repo.extension(it) }
+    }
     val exams = remember(items, today, minute) { examSchedule(items, today, minute) }
     // 图层由页面持有，避免列表项离开可视区域时释放返回动画的源卡。
     val sources = CampusService.entries.associateWith { service ->
@@ -250,6 +264,7 @@ internal fun CampusScreen(
                                     creditRequirements = cachedCredits,
                                     lastUpdatedAt = cachedUpdatedAt,
                                     school = schoolSummary,
+                                    extension = extension,
                                     entryModifier = { service ->
                                         sources.getValue(service).entryModifier()
                                     },
@@ -269,12 +284,15 @@ internal fun CampusScreen(
                         viewModel,
                         exams,
                         today,
+                        minute,
                         onBack = back
                     )
 
                     CampusService.Grades -> CampusGradesScreen(onBack = back)
                     CampusService.Credits -> CampusCreditsScreen(onBack = back)
                     CampusService.Update -> CampusUpdateScreen(viewModel, onBack = back)
+                    CampusService.Rooms, CampusService.Utilities ->
+                        ExtensionScreen(service, extension, back)
                 }
             }
         }
@@ -338,9 +356,16 @@ internal fun CampusEntries(
     creditRequirements: List<CampusRecord> = emptyList(),
     lastUpdatedAt: Long = 0L,
     school: SchoolSummary = SchoolSummary(),
+    extension: CampusExtension? = null,
     entryModifier: @Composable (CampusService) -> Modifier,
     onOpen: (CampusService) -> Unit,
 ) {
+    val extra = extension?.actions.orEmpty().groupBy { it.service() }
+    val ready = remember(extension) {
+        extension?.profiles.orEmpty().filterValues { it.saved() != null }.keys
+    }
+    val entries = CampusService.gridEntries + listOf(CampusService.Rooms, CampusService.Utilities).filter { it in extra }
+    val handler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SchoolEntry(
             school,
@@ -350,19 +375,27 @@ internal fun CampusEntries(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             repeat(2) { column ->
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (index in column until CampusService.gridEntries.size step 2) {
-                        val service = CampusService.gridEntries[index]
+                    for (index in column until entries.size step 2) {
+                        val service = entries[index]
+                        val enabled = extra[service].orEmpty().any { it.auth == null || it.auth in ready }
                         ServiceEntry(
                             service,
                             entryModifier(service),
-                            onClick = { onOpen(service) }) {
+                            onClick = {
+                                val action = extra[service]?.singleOrNull()
+                                when {
+                                    action?.url != null -> openOfficial(handler, checkNotNull(action.url))
+                                    service in extra && !enabled -> onOpen(CampusService.Login)
+                                    else -> onOpen(service)
+                                }
+                            }) {
                             when (service) {
                                 CampusService.Exams -> ExamPreview(exams, today)
                                 CampusService.Grades -> GradePreview(grades, today)
                                 CampusService.Credits -> CreditPreview(creditRequirements, grades)
                                 CampusService.Update -> UpdatePreview(lastUpdatedAt)
                                 else -> Text(
-                                    CampusStr.preview(), style = NexioTheme.textStyles.footnote1,
+                                    extensionPreview(extra[service].orEmpty(), enabled), style = NexioTheme.textStyles.footnote1,
                                     color = NexioTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
@@ -707,6 +740,8 @@ private fun Modifier.closeAtEnd(onClose: () -> Unit): Modifier {
 
 /** 入口和空态共用同一组轮廓，着色由各自的 Icon 提供。 */
 internal object CampusIcons {
+    val rooms = outline("Classroom", "M3 21 H21 M5 21 V4 H19 V21 M10 21 V14 H14 V21 M9 8 H10 M14 8 H15")
+    val power = outline("Electricity", "M13 2 L4 14 H11 L10 22 L20 9 H13 Z")
     val exams = outline(
         "ExamTicket",
         "M5 4.5 H19 Q22 4.5 22 7.5 V9.5 C18.8 9.9 18.8 14.1 22 14.5 V16.5 " +
@@ -749,10 +784,7 @@ internal object CampusIcons {
     ).build()
 }
 
-internal fun CampusTerm.label(): String = when (season) {
-    CampusTerm.Season.SpringSummer -> CampusStr.academicTerm(year - 1, year, 2)
-    CampusTerm.Season.AutumnWinter -> CampusStr.academicTerm(year, year + 1, 1)
-}
+internal fun CampusTerm.label(): String = CampusStr.academicTerm(startYear, startYear + 1, number)
 
 internal data class CampusSection<T>(
     val term: CampusTerm,
@@ -863,5 +895,120 @@ internal fun CampusRefreshAction(
                 .graphicsLayer { rotationZ = rotation.value },
             tint = tint,
         )
+    }
+}
+
+
+internal fun ExtensionAction.service(): CampusService = when (id) {
+    "classrooms" -> CampusService.Rooms
+    "water", "electricity", "utilities" -> CampusService.Utilities
+    else -> error("Unknown extension service")
+}
+
+private fun extensionPreview(actions: List<ExtensionAction>, enabled: Boolean): String {
+    val item = actions.singleOrNull()
+    return when {
+        item?.app != null -> checkNotNull(item.app).name.resolve()
+        item?.url != null -> item.url.orEmpty().substringAfter("://").substringBefore('/').substringBefore('?')
+        !enabled -> CampusStr.extraSetup()
+        else -> actions.joinToString(" · ") { it.title.resolve() }
+    }
+}
+
+internal fun openOfficial(handler: androidx.compose.ui.platform.UriHandler, url: String) {
+    try {
+        handler.openUri(url)
+    } catch (_: Exception) {
+        showToast(CampusStr.unavailable())
+    }
+}
+
+/** 只能唤起目标应用的普通桌面入口，不接受组件、Intent URI、参数或凭据。 */
+val LocalSchoolAppLauncher = staticCompositionLocalOf<((String) -> Boolean)?> { null }
+
+@Composable
+private fun ExtensionScreen(service: CampusService, extension: CampusExtension?, back: () -> Unit) {
+    val actions = extension?.actions.orEmpty().filter { it.service() == service }
+    if (service == CampusService.Utilities && extension != null &&
+        actions.isNotEmpty() && actions.all { it.auth != null }
+    ) {
+        UtilitiesScreen(extension, actions, onBack = back)
+        return
+    }
+    var selected by remember(extension, service) { mutableStateOf(actions.singleOrNull()) }
+    val handler = LocalUriHandler.current
+    val action = selected
+    val app = action?.app
+    val launchSchoolApp = LocalSchoolAppLauncher.current
+    val profile = action?.let { extension?.profileFor(it.id) }
+    val form = if (profile?.needsSetup == true) key(profile) {
+        rememberCampusLoginForm(profile.pack, false) { profile.saved().orEmpty() }
+    } else null
+    val values = remember(profile, form?.stored) { profile?.saved() }
+    DocumentPageScaffold(
+        title = action?.title?.resolve() ?: service.title(),
+        onBack = { if (actions.size > 1 && action != null) selected = null else back() },
+    ) { behavior, backdrop ->
+        val pack = profile?.pack
+        val spec = pack?.recordsCapabilities()?.find { it.id == action.id }
+        when {
+            app != null -> CampusList(behavior) {
+                item {
+                    val name = app.name.resolve()
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(app.guide.resolve(), style = NexioTheme.textStyles.body2)
+                        if (launchSchoolApp != null) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp),
+                                onClick = {
+                                    if (!launchSchoolApp(app.packageName)) showToast(CampusStr.appMissing(name))
+                                },
+                            ) {
+                                Text(CampusStr.openSchoolApp(name), style = NexioTheme.textStyles.title4)
+                                Text(app.packageName, style = NexioTheme.textStyles.footnote1)
+                            }
+                        } else Text(CampusStr.useSchoolApp(name))
+                        app.webAlternative?.let { page ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp),
+                                onClick = { openOfficial(handler, page) },
+                            ) { Text(checkNotNull(app.webTitle).resolve(), style = NexioTheme.textStyles.title4) }
+                        }
+                    }
+                }
+            }
+            profile != null && values == null -> CampusList(behavior) {
+                item(key = profile.storageId) { ExtensionProfilePanel(profile, form) }
+            }
+            extension == null || actions.isEmpty() -> CampusList(behavior) {
+                item { Text(CampusStr.extraSetup()) }
+            }
+            spec != null && values != null -> key(profile, action.id) {
+                val creds = remember(profile, values) { profile.credentials(values) }
+                PackRecordsView(behavior, pack, spec, creds, backdrop)
+            }
+            else -> CampusList(behavior) {
+                actions.forEach { item ->
+                    item(key = item.id) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                val url = item.url
+                                if (url == null) selected = item else openOfficial(handler, url)
+                            },
+                            insideMargin = PaddingValues(18.dp),
+                        ) {
+                            Text(item.title.resolve(), style = NexioTheme.textStyles.title4)
+                            val target = extension.profileFor(item.id)
+                            if (target != null && remember(target) { target.saved() == null }) {
+                                Text(CampusStr.extraSetup(), style = NexioTheme.textStyles.footnote1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

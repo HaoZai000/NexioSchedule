@@ -1379,4 +1379,41 @@ class CampusPackTest {
         assertEquals("2.345", record.fields["credits"])
         assertEquals(listOf("成绩 60.95", "补考成绩 60.95", "学分 2.345"), record.details)
     }
+
+    @Test
+    fun queryOptionsSourceFollowsDependencies() = runTest {
+        val base = CampusPackParser.parsePack(packJson)
+        val json = """
+            {"protocol_version":2,"id":"demo","version":"2.0.0",
+             "authProfiles":{"academic":{"mode":"standard"}},
+             "capabilities":[{"id":"classrooms","kind":"records","auth":"academic","title":"空教室查询",
+              "action":"查询空教室",
+              "parameters":[
+                {"key":"campus","label":"校区","default":"1","widget":"dropdown","options":[{"value":"1","label":"北碚校区"}]},
+                {"key":"building","label":"教学楼","default":"","widget":"dropdown","options":[{"value":"","label":"全部"},{"value":"08","label":"08教"}]},
+                {"key":"floor","label":"楼层","default":"","widget":"dialog","options":[{"value":"","label":"全部楼层"}],
+                 "optionsSource":{"method":"GET","url":"trim(baseUrl) + '/room/floorList'",
+                  "headers":{"Cookie":"trim(userId)"},
+                  "body":{"campusCode":"trim(query['campus'])","buildingCode":"trim(query['building'])"},
+                  "dependsOn":["campus","building"],
+                  "check":"str(body['code']) == '40001' && body['content'] != null",
+                  "rows":"body['content']","value":"str(row['value'])","label":"str(row['label'])"}}],
+              "request":{"url":"trim(baseUrl) + '/rooms'"},"rows":"[]","rowTitle":"row",
+              "columns":[{"expr":"row"}]}]}
+        """.trimIndent()
+        val extension = CampusExtension.parse(base, json)
+        val profile = extension.profiles.getValue("academic")
+        val spec = profile.pack.recordsCapabilities().single()
+        val floor = spec.parameters.first { it.key == "floor" }
+        val http = FakeHttp { _, url, _ ->
+            check("campusCode=1" in url && "buildingCode=08" in url) { url }
+            """{"code":"40001","content":[{"value":"3","label":"3楼"},{"value":"6","label":"6楼"}]}"""
+        }
+        val options = CampusPackRuntime(http, CampusSessionCache()).loadQueryOptions(
+            profile.pack, spec, floor,
+            mapOf("baseUrl" to "https://example.test", "userId" to "sid=1"),
+            mapOf("campus" to "1", "building" to "08"),
+        )
+        assertEquals(listOf("3" to "3楼", "6" to "6楼"), options.map { it.value to it.label.resolve("zh-CN") })
+    }
 }

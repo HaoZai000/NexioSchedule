@@ -45,6 +45,7 @@ jobs:
             campus-packs/index.json
             campus-packs/packs
             campus-packs/cases
+            campus-packs/examples
           sparse-checkout-cone-mode: false
 
       - name: Require an explicit pack snapshot

@@ -1,5 +1,9 @@
 package com.haooz.chedule.data.campus
 
+import com.haooz.chedule.data.model.CampusTerm
+import com.haooz.chedule.data.util.plusDays
+import kotlinx.datetime.LocalDate
+
 /**
  * 功能包表达式：一套只做纯计算的小型表达式求值器，供云端下发的包清单描述
  * 请求参数如何构造、响应字段如何提取。应用只实现通用函数，不包含任何教务系统专属逻辑。
@@ -547,6 +551,7 @@ internal object CampusBuiltins {
     private val names = setOf(
         "len", "str", "int", "charAt", "charCodeAt", "substring", "padStart", "takeLast", "chunk",
         "join", "map", "range", "md5", "base36", "pick", "largestRows", "sections", "weekRanges",
+        "academicTerm", "daysBetween", "addDays", "clockTime", "htmlOptionValues",
         "trim", "replace", "today", "has", "max", "min", "filter", "stripTags", "regexFirst", "regexAll", "contains", "split", "flatMap",
         "indexOf", "htmlGrid", "htmlGrids", "regexReplace", "urlEncode", "captcha", "toMap",
         "reverse", "base64Encode", "base64Decode", "base64DecodeBytes", "hexEncode", "hexDecode", "hexDecodeBytes",
@@ -587,6 +592,11 @@ internal object CampusBuiltins {
                 "weekRanges" -> weekRanges(toText(args.getOrNull(0)))
                 "trim" -> toText(args.getOrNull(0)).trim()
                 "replace" -> toText(args.getOrNull(0)).replace(toText(args.getOrNull(1)), toText(args.getOrNull(2)))
+                "academicTerm" -> academicTerm(args)
+                "daysBetween" -> date(args.getOrNull(1)).toEpochDays() - date(args.getOrNull(0)).toEpochDays()
+                "addDays" -> date(args.getOrNull(0)).plusDays(toLong(args.getOrNull(1))).toString()
+                "clockTime" -> normalizeClock(toText(args.getOrNull(0))).orEmpty()
+                "htmlOptionValues" -> htmlOptionValues(toText(args.getOrNull(0)), toText(args.getOrNull(1)))
                 "today" -> com.haooz.chedule.data.util.todayLocalDate().toString()
                 "has" -> has(args.getOrNull(0), args.getOrNull(1))
                 "max" -> maxOf(toLong(args.getOrNull(0)), toLong(args.getOrNull(1)))
@@ -990,6 +1000,44 @@ internal object CampusBuiltins {
         if (list.size > MAX_LIST_SIZE) throw CampusEvalException("数组过大")
         val target = toText(item)
         return list.any { toText(it) == target }
+    }
+
+    private fun date(raw: Any?): LocalDate =
+        LocalDate.Formats.ISO.parseOrNull(toText(raw)) ?: throw CampusEvalException("需要 YYYY-MM-DD 日期")
+
+    private fun academicTerm(args: List<Any?>): Map<String, Any> {
+        val offset = args.getOrNull(1)?.let(::toLong) ?: 0L
+        val spring = args.getOrNull(2)?.let(::toLong) ?: 2L
+        val autumn = args.getOrNull(3)?.let(::toLong) ?: 8L
+        if (offset !in -100..100 || spring < 1 || spring >= autumn || autumn > 12) {
+            throw CampusEvalException("学期偏移或分界月份无效")
+        }
+        val term = CampusTerm.of(date(args.firstOrNull()), offset.toInt(), spring.toInt(), autumn.toInt())
+        val year = term.startYear
+        val schoolYear = "$year-${year + 1}"
+        return mapOf(
+            "year" to year.toLong(),
+            "number" to term.number.toLong(),
+            "schoolYear" to schoolYear,
+            "id" to "$schoolYear-${term.number}",
+        )
+    }
+
+    private val selectTag = Regex("""(?i)<select\s+([^>]*)>([\s\S]*?)</select\s*>""")
+    private val selectId = Regex("""(?i)(?:^|\s)id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
+    private val optionValue = Regex("""(?i)<option(?:\s+[^>]*?)?\svalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
+
+    private fun htmlOptionValues(html: String, id: String): List<String> {
+        val select = selectTag.findAll(html).firstOrNull {
+            selectId.find(it.groupValues[1])?.groupValues?.drop(1)?.joinToString("") == id
+        } ?: return emptyList()
+        return buildList {
+            for (match in optionValue.findAll(select.groupValues[2])) {
+                val value = match.groupValues.drop(1).joinToString("").trim()
+                if (value.isNotEmpty()) add(value)
+                if (size > MAX_LIST_SIZE) throw CampusEvalException("选项过多")
+            }
+        }
     }
 
     /**

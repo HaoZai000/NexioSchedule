@@ -4,6 +4,10 @@ import androidx.compose.runtime.AbstractApplier
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.Recomposer
 import com.haooz.chedule.data.campus.CampusPackParser
+import com.haooz.chedule.data.campus.CampusExtension
+import com.haooz.chedule.data.campus.CampusPackStore
+import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.storage.InMemoryKeyValueStore
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,6 +23,50 @@ class CampusLoginFormTest {
           "request":{"url":"'https://example.test/'"},"rows":"body","term":"'term'","maxSections":"12",
           "row":{"name":"row","code":"''","sections":"[1,2]","day":"1","weeks":"[1]"}}]}
     """.trimIndent()
+
+    @Test
+    fun extensionDraftsFollowGroupIdentityAndAccount() {
+        AppStorage.init { InMemoryKeyValueStore() }
+        val base = CampusPackParser.parsePack(json)
+        val profile = """{"mode":"independent","fields":[{"key":"key","kind":"secret","label":"Key"}],
+            "prepare":[{"request":{"url":"'https://example.invalid/'"},"check":"true"}]}"""
+        fun service(id: String) = """{"id":"$id","kind":"records","auth":"$id","title":"$id",
+            "request":{"url":"'https://example.invalid/'"},"rows":"body","rowTitle":"row","columns":[{"expr":"row"}]}"""
+        val extension = CampusExtension.parse(base, """{"id":"sample","version":"2.0.0","protocol_version":2,
+            "authProfiles":{"water":$profile,"electricity":$profile},
+            "capabilities":[${service("water")},${service("electricity")}]}""")
+        val recomposer = Recomposer(EmptyCoroutineContext)
+        val composition = Composition(object : AbstractApplier<Unit>(Unit) {
+            override fun insertTopDown(index: Int, instance: Unit) = Unit
+            override fun insertBottomUp(index: Int, instance: Unit) = Unit
+            override fun remove(index: Int, count: Int) = Unit
+            override fun move(from: Int, to: Int, count: Int) = Unit
+            override fun onClear() = Unit
+        }, recomposer)
+        try {
+            fun render(reverse: Boolean): Map<String, CampusLoginForm> {
+                val profiles = extension.profiles.values.toList()
+                lateinit var forms: Map<String, CampusLoginForm>
+                composition.setContent {
+                    forms = rememberExtensionForms(if (reverse) profiles.reversed() else profiles, CampusPackStore.get(base.id))
+                }
+                return forms
+            }
+            val initial = render(false)
+            initial.getValue("water").draft["key"] = "first"
+            initial.getValue("electricity").draft["key"] = "second"
+            val reordered = render(true)
+            assertEquals("first", reordered.getValue("water").draft["key"])
+            assertEquals("second", reordered.getValue("electricity").draft["key"])
+            CampusPackStore.save(base.id, mapOf("xh" to "changed"))
+            val changed = render(false)
+            assertEquals("", changed.getValue("water").draft["key"])
+            assertEquals("", changed.getValue("electricity").draft["key"])
+        } finally {
+            composition.dispose()
+            recomposer.cancel()
+        }
+    }
 
     @Test
     fun refreshKeepsInputAndUsesTheSameDraftForValidation() {

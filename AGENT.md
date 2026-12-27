@@ -170,9 +170,18 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 最前面那张是两门课，形变动画也会从用户没见过的卡上飞出去）。视图只查表，不许再写 `compareBy(...)`。
 按时间顺序排的（今日页列表、并排列几何）是另一回事，可以自己排。
 
-### 4.10 验证码模型原语
+### 4.10 校园功能
 
-验证码模型由功能包 `captcha_models` 声明、客户端通用执行：`CampusCaptcha.kt` 解析 `linear_char` / `cnn_char`，`CnnCaptchaRecognizer.kt` 执行通用层（`conv` / `maxpool` / `avgpool` / `global_pool` / `dropout` / `flatten` / `dense`，激活 `linear` / `relu` / `leaky_relu` / `sigmoid` / `tanh`，`split_slots`），`CaptchaPreprocess.kt` 执行通用预处理（`invert` / `auto_contrast` / `threshold`）；权重支持 `weights_dtype`: `float32` / `float16`；`captcha()` 接受图片字节或 Base64/data URI。新增识别能力只扩展通用算子或预处理参数，不写学校专属分支；平台图像解码收在 `Platform.kt` 的 `decodePlatformImage`。
+- `core/.../data/campus` 实现共享协议。包解析看 `CampusPack`、`CampusExtension`、`CampusQueryParam`，求值看 `CampusExpr`，请求和会话看 `CampusPackRuntime`，行映射和合并看 `CampusTimetable`。
+- `ui-shared/.../activities/campus` 管登录、查询和展示。用语义键和控件类型驱动界面，文案放 `CampusStr`。校名、域名、接口、字段和学期编码只进学校 JSON。
+- 标准包可独立同步。独立认证组不读取标准账号或其他组的数据。配置、调试会话、来源和同步目标保持隔离。验证码只扩展通用算子和预处理，解码走 `Platform.kt`。
+- 改协议时同步包仓库的文档、校验和合成样例。改表达式还要同步 `campus_expr.py` 和 `examples/expressions.json`。先发布应用支持，再分发依赖新功能的包。
+- 两仓同级时运行下方命令。缺少 `CAMPUS_PACKS_DIR` 会跳过包验收。仅使用合成响应，禁止提交凭据。
+
+```bash
+export CAMPUS_PACKS_DIR="$(cd ../edu-ai-dock/campus-packs && pwd)"
+./gradlew :core:jvmTest --tests '*campus.*' :ui-shared:jvmTest --tests '*campus.*'
+```
 
 ### 4.11 浮层与弹层：可见性、返回手势、采样源
 

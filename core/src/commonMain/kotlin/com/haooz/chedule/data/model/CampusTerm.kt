@@ -10,11 +10,18 @@ data class CampusTerm(val year: Int, val season: Season) : Comparable<CampusTerm
     override fun compareTo(other: CampusTerm): Int =
         compareValuesBy(this, other, CampusTerm::year, CampusTerm::season)
 
+    val startYear get() = if (season == Season.AutumnWinter) year else year - 1
+    val number get() = if (season == Season.AutumnWinter) 1 else 2
+
     companion object {
-        fun of(date: LocalDate): CampusTerm = when (date.month.number) {
-            1 -> CampusTerm(date.year - 1, Season.AutumnWinter)
-            in 2..7 -> CampusTerm(date.year, Season.SpringSummer)
-            else -> CampusTerm(date.year, Season.AutumnWinter)
+        fun of(date: LocalDate, offset: Int = 0, spring: Int = 2, autumn: Int = 8): CampusTerm {
+            require(spring in 1 until autumn && autumn <= 12)
+            val month = date.month.number
+            val start = if (month >= autumn) date.year else date.year - 1
+            val index = offset + if (month in spring until autumn) 1 else 0
+            val year = start + index.floorDiv(2)
+            return if (index % 2 == 0) CampusTerm(year, Season.AutumnWinter)
+            else CampusTerm(year + 1, Season.SpringSummer)
         }
     }
 }

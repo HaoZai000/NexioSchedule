@@ -1,14 +1,23 @@
 package com.haooz.chedule.data.campus
 
+import com.haooz.chedule.data.util.parseJsonObject
 import com.haooz.chedule.data.platform.HttpResult
 import com.haooz.chedule.data.platform.HttpService
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import com.haooz.chedule.data.InMemoryAppFile
+import com.haooz.chedule.data.platform.AppFiles
+import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.storage.InMemoryKeyValueStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 
 /** 逐个加载真实云端通用包，用代表性教务响应做端到端验收（需设置环境变量 CAMPUS_PACKS_DIR）。 */
@@ -24,7 +33,7 @@ class CampusPacksAcceptanceTest {
 
     private fun pack(id: String): CampusPack {
         val dir = packsDir ?: error("CAMPUS_PACKS_DIR not set")
-        return CampusPackParser.parsePack(File(dir, "packs/$id.json").readText())
+        return CampusPackParser.parsePack(File(dir, "packs/$id/standard.json").readText())
     }
 
     private fun credentials(pack: CampusPack, draft: Map<String, String>): Map<String, String> =
@@ -61,14 +70,350 @@ class CampusPacksAcceptanceTest {
     }
 
     @Test
+    fun localPreviewReadsOnlySchoolFiles() = runTest {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        val repo = CampusPackRepository(http = FakeHttp { error("unexpected network") })
+        val paths = mutableListOf<String>()
+        repo.previewAsset = { path ->
+            paths += path
+            checkNotNull(packsDir).resolve(path).readBytes()
+        }
+        val entry = repo.refreshCatalogue().packs.single { it.id == "qiangzhi" }
+        val standard = repo.downloadPack(entry)
+        assertNotNull(repo.extension(standard))
+        assertEquals(listOf("index.json", "packs/qiangzhi/standard.json", "packs/qiangzhi/extension.json"), paths)
+    }
+
+    @Test
+    fun sharedClassroomsUseStandardAuthenticationAndExplicitDate() = runTest {
+        val standard = pack("qiangzhi")
+        val extension = CampusExtension.parse(standard, checkNotNull(packsDir).resolve("packs/qiangzhi/extension.json").readText()).profiles.getValue("academic")
+        assertTrue(extension.shared && !extension.needsSetup)
+        val http = FakeHttp { req ->
+            when {
+                "method=authUser" in req.url -> """{"flag":"1","token":"TK"}"""
+                "method=getCurrentTime" in req.url -> """{"xnxqh":"2025-2026-1","zc":"2"}"""
+                "method=getKxJscx" in req.url -> {
+                    assertEquals("TK", req.headers["token"])
+                    assertTrue("time=2026-02-01" in req.url)
+                    """[{"jsmc":"A101","yxzws":"45"}]"""
+                }
+                else -> "404"
+            }
+        }
+        val creds = credentials(standard, mapOf("baseUrl" to "https://example.invalid/app.do",
+            "xh" to "demo", "pwd" to "example", "weeks" to "2"))
+        val rows = CampusPackRuntime(http).loadRecords(extension.pack, extension.pack.recordsCapabilities().single(),
+            creds, mapOf("date" to "2026-02-01"))
+        assertEquals("A101", rows.single().title)
+        assertEquals("45", rows.single().fields["capacity"])
+    }
+
+    @Test
+    fun schoolAppLinksHaveNoCredentialsOrSubmission() {
+        val base = pack("zfsoft")
+        val json = """{"id":"zfsoft","protocol_version":2,"version":"1.0.0","capabilities":[
+            {"kind":"app","id":"classrooms","title":"教室","appName":"示例校园",
+            "packageName":"org.example.campus","guide":"选择教室"}]}"""
+        val ext = CampusExtension.parse(base, json)
+        assertTrue(ext.profiles.isEmpty())
+        assertEquals(listOf("classrooms"), ext.actions.map { it.id })
+        assertTrue(ext.actions.all { it.app?.packageName == "org.example.campus" })
+        assertTrue(ext.actions.all { it.app?.webAlternative == null })
+        val withWeb = json.replaceFirst(
+            "\"guide\":",
+            """"webAlternative":"https://example.invalid/help","webTitle":"帮助","guide":""",
+        )
+        assertEquals("https://example.invalid/help", CampusExtension.parse(base, withWeb).actions.first().app?.webAlternative)
+        assertFailsWith<IllegalArgumentException> {
+            CampusExtension.parse(base, json.replace("org.example.campus", "intent://example"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CampusExtension.parse(base, withWeb.replace("/help", "/help?auth=example"))
+        }
+    }
+
+    @Test
+    fun independentRoomAndUtilityServices() = runTest {
+        val standard = pack("fafu")
+        val json = checkNotNull(packsDir).resolve("examples/fafu/extension.json").readText()
+        val service = CampusExtension.parse(standard, json)
+        val ext = service.profiles.getValue("living")
+        assertTrue(!ext.shared && ext.needsSetup)
+        val creds = ext.credentials(mapOf("room" to "101", "access" to "test"))
+        assertEquals(setOf("room", "access"), creds.keys)
+        val http = FakeHttp { req ->
+            assertTrue(req.url.startsWith("https://living.example.invalid/"))
+            when {
+                req.url.endsWith("/profile") -> """{"ok":true,"account":"A"}"""
+                "/water?" in req.url -> """{"ok":true,"items":[{"room":"101","balance":"5.20"}]}"""
+                else -> "404"
+            }
+        }
+        val runtime = CampusPackRuntime(http)
+        runtime.testLogin(ext.pack, creds)
+        assertEquals(1, http.requests.size)
+        val water = ext.pack.recordsCapabilities().single { it.id == "water" }
+        assertEquals("5.20", runtime.loadRecords(ext.pack, water, creds).single().fields["balance"])
+        assertEquals("Bearer test", http.requests.last().headers["Authorization"])
+        assertEquals("https://living.example.invalid/electricity", service.actions.single { it.id == "electricity" }.url)
+        val web = """{"protocol_version":2,"id":"fafu","version":"1.0.0","capabilities":[
+            {"kind":"web","id":"classrooms","title":"空教室查询","url":"https://example.invalid/rooms"}]}"""
+        assertEquals("https://example.invalid/rooms", CampusExtension.parse(standard, web).actions.single().url)
+        assertFailsWith<IllegalArgumentException> { CampusExtension.parse(standard, web.replace("https:", "http:")) }
+        assertFailsWith<IllegalArgumentException> { CampusExtension.parse(standard, web.replace("classrooms", "unsupported")) }
+        assertFailsWith<IllegalArgumentException> { CampusExtension.parse(standard, web.replace("web", "submit")) }
+    }
+
+    @Test
+    fun mixedProfilesUseOnlyTheSelectedIdentity() = runTest {
+        AppStorage.init { InMemoryKeyValueStore() }
+        val base = pack("swu").copy(id = "example_u", prepare = emptyList())
+        val json = checkNotNull(packsDir).resolve("examples/example_u/extension.json").readText()
+        val ext = CampusExtension.parse(base, json)
+        val school = assertNotNull(ext.profileFor("classrooms"))
+        val living = assertNotNull(ext.profileFor("electricity"))
+        CampusPackStore.save(base.id, mapOf("cookie" to "school"))
+        assertEquals(emptyMap(), school.saved())
+        assertNull(living.saved())
+        assertEquals(setOf("cookie"), school.credentials(emptyMap()).keys)
+        assertFailsWith<IllegalArgumentException> { living.credentials(mapOf("cookie" to "other")) }
+        val http = FakeHttp { req ->
+            when {
+                "/rooms?" in req.url -> {
+                    assertNull(req.headers["Authorization"])
+                    assertTrue("date=2026-02-01" in req.url)
+                    """{"ok":true,"rooms":[{"name":"A101","capacity":45}]}"""
+                }
+                req.url.endsWith("/profile") -> {
+                    assertNull(req.headers["Cookie"])
+                    assertEquals("Bearer test", req.headers["Authorization"])
+                    """{"ok":true}"""
+                }
+                "/electricity?" in req.url -> {
+                    assertTrue("room=101" in req.url)
+                    assertEquals("Bearer test", req.headers["Authorization"])
+                    """{"ok":true,"items":[{"balance":"8.20"}]}"""
+                }
+                else -> error("Unexpected request")
+            }
+        }
+        val runtime = CampusPackRuntime(http)
+        val rooms = runtime.loadRecords(school.pack, school.pack.recordsCapabilities().single(),
+            school.credentials(emptyMap()), mapOf("date" to "2026-02-01"))
+        assertEquals("A101", rooms.single().title)
+        assertEquals(1, http.requests.size)
+        val values = mapOf("access" to "test")
+        runtime.testLogin(living.pack, living.credentials(values))
+        living.save(values)
+        val saved = assertNotNull(living.saved())
+        val bills = runtime.loadRecords(living.pack, living.pack.recordsCapabilities().single(),
+            living.credentials(saved), mapOf("room" to "101"))
+        assertEquals("8.20", bills.single().fields["balance"])
+        assertNull(CampusExtension.parse(base, json.replace("2.0.0", "2.0.1")).profileFor("electricity")?.saved())
+        CampusPackStore.save(base.id, mapOf("cookie" to "different"))
+        assertNull(living.saved())
+        assertTrue(CampusPackStore.get(living.storageId).isEmpty())
+        for (broken in listOf(
+            json.replace("\"auth\": \"academic\"", "\"auth\": \"missing\""),
+            json.replace("\"auth\": \"academic\",", ""),
+            json.replace("\"mode\": \"standard\"", "\"mode\": \"standard\", \"prepare\": []"),
+            json.replace("\"authProfiles\": {", "\"authProfiles\": {\"unused\":{\"mode\":\"independent\"},"),
+            json.replace("\"authProfiles\": {", "\"auth\":\"standard\",\"authProfiles\": {"),
+        )) assertFailsWith<IllegalArgumentException> { CampusExtension.parse(base, broken) }
+    }
+
+    @Test
+    fun independentSessionsStaySeparateEvenWithIdenticalFieldsAndHost() = runTest {
+        AppStorage.init { InMemoryKeyValueStore() }
+        CampusSessionCache.shared.clear()
+        fun profile(name: String) = """{"mode":"independent","fields":[{"key":"access","label":"Access","kind":"secret"}],
+            "login":{"steps":[{"request":{"url":"'https://example.invalid/login/$name'"},
+            "outputs":[["account","body['account']"]]}],"success":"body['ok'] == true"}}"""
+        fun record(id: String, name: String) = """{"kind":"records","id":"$id","auth":"$name","title":"$id",
+            "request":{"url":"'https://example.invalid/$id'","headers":{"X-Account":"account"}},
+            "rows":"body","rowTitle":"account","columns":[{"expr":"row"}]}"""
+        val json = """{"protocol_version":2,"id":"swu","version":"2.0.0",
+            "authProfiles":{"school":${profile("school")},"living":${profile("living")}},
+            "capabilities":[${record("classrooms", "school")},${record("water", "living")},${record("electricity", "living")}]}"""
+        val base = pack("swu")
+        val ext = CampusExtension.parse(base, json)
+        val academic = assertNotNull(ext.profileFor("classrooms"))
+        val living = assertNotNull(ext.profileFor("electricity"))
+        assertTrue(living === ext.profileFor("water"))
+        val values = mapOf("access" to "same")
+        academic.save(values)
+        living.save(values)
+        var expireLiving = false
+        val count = mutableMapOf<String, Int>()
+        val http = FakeHttp { error("Unexpected request") }
+        http.exHandler = { req ->
+            val path = req.url.substringAfterLast('/')
+            if ("/login/" in req.url) {
+                assertNull(req.headers["Cookie"])
+                count[path] = count.getOrElse(path) { 0 } + 1
+                HttpResult(200, """{"ok":true,"account":"$path"}""".encodeToByteArray(),
+                    setCookies = listOf("sid=$path; Path=/"), finalUrl = req.url)
+            } else {
+                val group = if (path == "classrooms") "school" else "living"
+                assertEquals(group, req.headers["X-Account"])
+                assertEquals("sid=$group", req.headers["Cookie"])
+                if (group == "living" && expireLiving) {
+                    expireLiving = false
+                    HttpResult(401, byteArrayOf(), finalUrl = req.url)
+                } else HttpResult(200, "[1]".encodeToByteArray(), finalUrl = req.url)
+            }
+        }
+        suspend fun query(id: String): String {
+            val group = assertNotNull(ext.profileFor(id))
+            val spec = group.pack.recordsCapabilities().single { it.id == id }
+            return CampusPackRuntime(http).loadRecords(group.pack, spec,
+                group.credentials(assertNotNull(group.saved()))).single().title
+        }
+        assertEquals(listOf("school", "living", "living"),
+            listOf("classrooms", "electricity", "water").map { async { query(it) } }.awaitAll())
+        assertEquals(mapOf("school" to 1, "living" to 1), count)
+        expireLiving = true
+        assertEquals("living", query("water"))
+        assertEquals("school", query("classrooms"))
+        assertEquals(mapOf("school" to 1, "living" to 2), count)
+        living.reset()
+        assertNull(living.saved())
+        assertEquals(values, academic.saved())
+        living.save(values)
+        assertEquals("living", query("electricity"))
+        assertEquals("school", query("classrooms"))
+        assertEquals(mapOf("school" to 1, "living" to 3), count)
+        CampusPackStore.clear(base.id)
+        assertNull(living.saved())
+        assertNull(academic.saved())
+    }
+
+    @Test
+    fun extraFieldsDoNotCreateASecondSchoolSession() = runTest {
+        AppStorage.init { InMemoryKeyValueStore() }
+        val base = CampusPackParser.parseSpec("""{
+            "id":"sample","protocol_version":2,"version":"1.0.0",
+            "fields":[{"key":"name","label":"Name"}],
+            "login":{"steps":[{"request":{"url":"'https://example.invalid/login'"}}],"success":"body['ok']"},
+            "capabilities":[{"kind":"records","id":"grades","request":{"url":"'https://example.invalid/grades'"},
+            "rows":"body","rowTitle":"row","columns":[{"expr":"row"}]}]}""")
+        val group = CampusExtension.parse(base, """{
+            "id":"sample","protocol_version":2,"version":"2.0.0",
+            "authProfiles":{"school":{"mode":"standard","fields":[{"key":"room","label":"Room"}]}},
+            "capabilities":[{"kind":"records","id":"water","auth":"school","title":"Water",
+            "request":{"url":"'https://example.invalid/water'","body":[["room","room"]]},
+            "rows":"body","rowTitle":"row","columns":[{"expr":"row"}]}]}""").profiles.getValue("school")
+        val school = mapOf("name" to "demo")
+        val extra = mapOf("room" to "A101")
+        CampusPackStore.save(base.id, school)
+        val http = FakeHttp { if (it.url.endsWith("/login")) """{"ok":true}""" else """["ok"]""" }
+        val runtime = CampusPackRuntime(http)
+        runtime.testLogin(base, school)
+        runtime.testLogin(group.pack, group.credentials(extra))
+        group.save(extra)
+        assertEquals(extra, group.saved())
+        runtime.loadRecords(group.pack, group.pack.recordsCapabilities().single(), group.credentials(extra))
+        assertTrue(http.requests.last().url.endsWith("/water?room=A101"))
+        group.reset()
+        assertEquals(school, CampusPackStore.get(base.id))
+        runtime.testLogin(base, school)
+        assertEquals(1, http.requests.count { it.url.endsWith("/login") })
+        CampusPackStore.clear(base.id)
+    }
+
+    @Test
+    fun changingSchoolsOrRemovingAnExtensionClearsOnlyItsProfiles() = runTest {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        val root = checkNotNull(packsDir)
+        val repo = CampusPackRepository(http = FakeHttp { error("unexpected network") })
+        repo.previewAsset = { path -> root.resolve(path).readBytes() }
+        val index = repo.refreshCatalogue()
+        val summary = index.packs.single { it.id == "qiangzhi" }
+        repo.downloadPack(summary)
+        repo.downloadPack(index.packs.single { it.id == "swu" })
+        repo.selectPack(summary.id)
+        val other = "swu.extension.living"
+        val keys = listOf("qiangzhi.extension", "qiangzhi.extension.living", "qiangzhi.extension.water")
+        val synthetic = mapOf("fixture" to "demo")
+        CampusPackStore.save(summary.id, synthetic)
+        CampusPackStore.save(other, synthetic)
+        fun seed() = keys.forEach { CampusPackStore.save(it, synthetic) }
+        fun checkCleared() {
+            keys.forEach { assertTrue(CampusPackStore.get(it).isEmpty()) }
+            assertEquals(synthetic, CampusPackStore.get(summary.id))
+        }
+        seed()
+        repo.selectPack("swu")
+        checkCleared()
+        assertEquals(synthetic, CampusPackStore.get(other))
+        repo.selectPack(summary.id)
+        seed()
+        repo.downloadPack(summary.copy(extension = null, extensionDeclared = false))
+        checkCleared()
+        seed()
+        repo.uninstall(summary.id)
+        keys.forEach { assertTrue(CampusPackStore.get(it).isEmpty()) }
+    }
+
+    @Test
+    fun extensionUpdatesWithoutRedownloadingStandardAndSurvivesInvalidUpdate() = runTest {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        val dir = checkNotNull(packsDir)
+        val index = dir.resolve("index.json").readText()
+        val summary = CampusPackParser.parseCatalogue(index).packs.first { it.id == "qiangzhi" }
+        val extra = checkNotNull(summary.extension)
+        val json = dir.resolve(extra.path).readText()
+        var response = "{}"
+        val http = FakeHttp { req ->
+            when {
+                req.url.endsWith("index.json") -> index
+                req.url.endsWith(summary.path) -> dir.resolve(summary.path).readText()
+                req.url.endsWith(extra.path) -> response
+                else -> "404"
+            }
+        }
+        val repo = CampusPackRepository(remotes = listOf("https://example.invalid"), http = http)
+        val standard = repo.downloadPack(summary)
+        assertNotNull(repo.installedPack(standard.id))
+        assertNull(repo.extension(standard))
+        response = json
+        repo.updateInstalledPack(standard)
+        assertEquals(extra.version, repo.extension(standard)?.version)
+        assertEquals(1, http.requests.count { it.url.endsWith(summary.path) })
+        response = "{}"
+        repo.downloadPack(summary.copy(extension = extra.copy(version = "9.0.0")))
+        assertEquals(extra.version, repo.extension(standard)?.version)
+        repo.downloadPack(summary.copy(extension = null, extensionDeclared = false))
+        assertNull(repo.extension(standard))
+        assertNotNull(repo.installedPack(standard.id))
+        response = json
+        repo.downloadPack(summary)
+        assertEquals(extra.version, repo.extension(standard)?.version)
+        repo.uninstall(standard.id)
+        assertNull(repo.extension(standard))
+    }
+
+    @Test
     fun allPacksParseAndDeclareNewOptionalSemantics() {
         val dir = packsDir ?: error("CAMPUS_PACKS_DIR not set")
-        val files = File(dir, "packs").listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }
+        val files = File(dir, "packs").listFiles { f -> f.resolve("standard.json").isFile }!!.sortedBy { it.name }
         assertTrue(files.isNotEmpty())
         val catalogue = CampusPackParser.parseCatalogue(dir.resolve("index.json").readText())
         assertEquals(files.map { it.nameWithoutExtension }, catalogue.packs.map { it.id }.sorted())
         for (summary in catalogue.packs) {
             val current = pack(summary.id)
+            assertEquals("packs/${summary.id}/standard.json", summary.path)
+            val file = dir.resolve("packs/${summary.id}/extension.json")
+            assertEquals(file.isFile, summary.extension != null)
+            if (file.isFile) {
+                val ext = CampusExtension.parse(current, file.readText())
+                assertEquals(ext.version, summary.extension?.version)
+                assertEquals(ext.actions.map { it.id }, summary.extension?.services)
+            }
             assertEquals(summary.id, current.id)
             assertEquals(summary.version, current.version)
             assertEquals(summary.category, current.category)
@@ -80,15 +425,15 @@ class CampusPacksAcceptanceTest {
         assertNotNull(cqwuTimetable.row.startTime)
         assertNotNull(cqwuTimetable.row.endTime)
         val cqwuRow = mapOf("row" to mapOf("beginTime" to "12:10", "endTime" to "12:55"))
-        assertEquals("12:10", cqwuTimetable.row.startTime!!.eval(cqwuRow, cqwu.defs))
-        assertEquals("12:55", cqwuTimetable.row.endTime!!.eval(cqwuRow, cqwu.defs))
+        assertEquals("12:10", cqwuTimetable.row.startTime.eval(cqwuRow, cqwu.defs))
+        assertEquals("12:55", cqwuTimetable.row.endTime.eval(cqwuRow, cqwu.defs))
         assertTrue(cqwu.recordsCapabilities().first { it.id == "credits" }.columns.any { it.key == "done" })
 
         val hfut = pack("hfut")
         val hfutTimetable = hfut.timetableCapability()!!
         assertNotNull(hfutTimetable.row.startTime)
         val hfutRow = mapOf("row" to mapOf("startTime" to "0815", "endTime" to "0900"))
-        assertEquals("08:15", hfutTimetable.row.startTime!!.eval(hfutRow, hfut.defs))
+        assertEquals("08:15", hfutTimetable.row.startTime.eval(hfutRow, hfut.defs))
         assertEquals("09:00", hfutTimetable.row.endTime!!.eval(hfutRow, hfut.defs))
         assertNotNull(hfutTimetable.fallback)
 
@@ -481,9 +826,9 @@ class CampusPacksAcceptanceTest {
         val env = mapOf<String, Any?>("body" to body)
         assertTrue(spec.check!!.eval(env, pack.defs) == true)
         val parsed = (spec.rows.eval(env, pack.defs) as List<*>).filterIsInstance<Map<*, *>>()
-        assertEquals(listOf("任意选修课", "专业核心课", "公共课", "艺术、体育类", "“四史”教育类", "数字素养类"), parsed.map { it["title"] })
-        assertEquals(listOf("10", "15.50", "43", "2", "1", "2"), parsed.map { it["required"] })
-        assertEquals(listOf("毕业学分要求", "毕业学分要求", "毕业学分要求", "公选课学分要求", "公选课学分要求", "公选课学分要求"), parsed.map { it["group"] })
+        assertEquals(listOf("任意选修课", "专业核心课", "公共课", "任意选修课", "艺术、体育类", "“四史”教育类", "数字素养类"), parsed.map { it["title"] })
+        assertEquals(listOf("10", "15.50", "43", "10", "2", "1", "2"), parsed.map { it["required"] })
+        assertEquals(listOf("毕业学分要求", "毕业学分要求", "毕业学分要求", "公选课学分要求", "公选课分类要求", "公选课分类要求", "公选课分类要求"), parsed.map { it["group"] })
     }
 
     @Test
@@ -568,10 +913,10 @@ class CampusPacksAcceptanceTest {
         for (id in listOf("grades", "exams", "credits")) {
             val spec = pack.recordsCapabilities().first { it.id == id }
             assertNotNull(spec.check, "fafu_jsxy $id missing check")
-            assertTrue(spec.check!!.eval(mapOf("body" to alert), pack.defs) == false, "fafu_jsxy $id should reject alert page")
+            assertTrue(spec.check.eval(mapOf("body" to alert), pack.defs) == false, "fafu_jsxy $id should reject alert page")
             val message = (spec.message?.eval(mapOf("body" to alert), pack.defs) as? String).orEmpty()
             assertTrue(message.contains("教学质量评价"), "fafu_jsxy $id message=$message")
-            assertTrue(spec.check!!.eval(mapOf("body" to "<table><tr><td>课程</td></tr></table>"), pack.defs) == true)
+            assertTrue(spec.check.eval(mapOf("body" to "<table><tr><td>课程</td></tr></table>"), pack.defs) == true)
         }
         val login = pack.login ?: error("fafu_jsxy login missing")
         val env = mapOf<String, Any?>(
@@ -606,6 +951,17 @@ class CampusPacksAcceptanceTest {
                 }
                 r.url.contains("/stuScore/pageList") -> grades
                 r.url.contains("/exam/pageList") -> exams
+                "/room/buildingList" in r.url -> {
+                    assertTrue("campusCode=3" in r.url)
+                    """{"code":"40001","content":[{"value":"08","label":"08教"}]}"""
+                }
+                "/room/emptyRoomPageList" in r.url -> {
+                    assertEquals("POST", r.method)
+                    val expected = """{"date":"2026-09-02","campusCode":"3","buildingCodes":["08"],
+                        "floorNo":"3","periodNos":[1,2],"pageNum":1,"pageSize":200}"""
+                    assertEquals(parseJsonObject(expected), parseJsonObject(checkNotNull(r.body)))
+                    """{"code":"40001","content":{"total":1,"list":[{"roomName":"08-0301","floorNo":"3楼"}]}}"""
+                }
                 else -> "404"
             }
         }
@@ -640,6 +996,17 @@ class CampusPacksAcceptanceTest {
         assertEquals("2026-12-20 09:00-11:00", examRecords.single().value("time"))
         assertEquals("一教 101", examRecords.single().value("location"))
         assertEquals("期末考试", examRecords.single().value("examName"))
+
+        val text = checkNotNull(packsDir).resolve("packs/swu/extension.json").readText()
+        val service = CampusExtension.parse(pack, text).profiles.getValue("academic").pack
+        val rooms = service.recordsCapabilities().single()
+        val building = rooms.parameters.single { it.key == "building" }
+        val query = mapOf("date" to "2026-09-02", "campus" to "3", "building" to "08", "floor" to "3楼", "period" to "1-2")
+        assertEquals(result.timeSlots, runtime.loadQueryTimeSlots(service, creds))
+        val option = runtime.loadQueryOptions(service, rooms, building, creds, query).single()
+        assertEquals("08", option.value)
+        assertEquals("08教", option.label.resolve())
+        assertEquals("08-0301", runtime.loadRecords(service, rooms, creds, query).single().title)
     }
 
     private data class LyuTestUrls(

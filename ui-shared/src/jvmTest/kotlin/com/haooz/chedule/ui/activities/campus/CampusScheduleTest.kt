@@ -94,16 +94,16 @@ class CampusScheduleTest {
                 sections.map { it.heading })
             assertEquals(listOf("程序设计", "高等数学", "线性代数"), sections.first().records.map { it.item.title })
             assertEquals(listOf("大学英语", "微观经济学"), sections[2].records.map { it.item.title })
-            for (dark in listOf(false, true)) {
+            for (dark in listOf(false, true)) for (width in listOf(380, 480)) {
                 val state = LazyListState()
                 var primary = 0
-                val scene = ImageComposeScene(380, 1040, density = Density(1f)) {
+                val scene = ImageComposeScene(width, 1280, density = Density(1f)) {
                     NexioTheme(isDark = dark) {
                         primary = NexioTheme.colorScheme.primary.toArgb()
                         LazyColumn(Modifier.fillMaxSize().background(NexioTheme.colorScheme.surface),
                             state = state, contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            examSections(sections, today) {}
+                            examSections(sections, today, 600) {}
                         }
                     }
                 }
@@ -117,7 +117,7 @@ class CampusScheduleTest {
                             // 首场进行中的考试没有小标题，描边只在卡片内侧。
                             assertEquals(surface, pixels.getColor(15, 60))
                             assertEquals(primary, pixels.getColor(16, 60))
-                            assertEquals(primary, pixels.getColor(190, 16))
+                            assertEquals(primary, pixels.getColor(image.width / 2, 16))
                             assertNotEquals(primary, pixels.getColor(16, upcoming.offset + 80))
                             val starts = sections.drop(1).map { "exam:${it.records.first().item.id}" }
                             for (item in state.layoutInfo.visibleItemsInfo) {
@@ -132,8 +132,12 @@ class CampusScheduleTest {
                                 assertNotEquals(surface, pixels.getColor(24, y))
                                 assertNotEquals(surface, pixels.getColor(image.width - 25, y))
                                 assertEquals(surface, pixels.getColor(image.width - 24, y))
-                                // 0.8dp 线的抗锯齿会覆盖相邻像素；用同样带标题的待考项校验上下留白。
-                                assertEquals(upcoming.size + 12 + 1 + 12, item.size)
+                                // 窄屏跨年日期会换行，只比较标题到卡片顶边的距离。
+                                fun cardTop(offset: Int, from: Int): Int = (from..100).first { dy ->
+                                    pixels.getColor(image.width / 2, offset + dy) != surface
+                                }
+                                val baseline = cardTop(upcoming.offset + state.layoutInfo.beforeContentPadding, 0)
+                                assertEquals(baseline + 12 + 1 + 12, cardTop(top, 25))
                             }
                         }
                     }

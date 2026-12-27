@@ -63,12 +63,15 @@ class CampusPackRepository(
 
         fun catalogueFile(): AppFile = AppFiles.root.resolve("campus/$CATALOGUE_NAME")
 
-        fun packFile(id: String): AppFile = AppFiles.root.resolve("campus/${CampusPackParser.expectedPath(id)}")
+        fun packFile(id: String): AppFile = AppFiles.root.resolve("campus/packs/$id.json")
+        private fun extensionFile(id: String) = AppFiles.root.resolve("campus/extensions/$id.json")
 
         /** 进程内共享实例，保住「最近一次成功的远端」避免每次下载先等一次超时。 */
         val shared: CampusPackRepository by lazy { CampusPackRepository() }
     }
 
+    /** 独立预览版可注入本地分发快照。仅替换包下载源，教务请求仍由正常运行时处理。 */
+    var previewAsset: ((String) -> ByteArray)? = null
     private var lastGoodBase: String? = null
 
     /** 通过「调试功能包」从本地 JSON 临时加载的包；不落盘、不进已安装集合，进程退出即失效。 */
@@ -102,6 +105,7 @@ class CampusPackRepository(
     }
 
     private fun orderedRemotes(): List<String> {
+        if (previewAsset != null) return listOf("preview")
         val preferred = remotes ?: if (ScriptRepository.isGithubSource()) {
             listOf(GITHUB_BASE, GITEE_BASE)
         } else {
@@ -113,7 +117,7 @@ class CampusPackRepository(
 
     /** 内置目录引导：仅当本地目录不存在时，拷贝 Release 打包进 assets 的目录供首启用 */
     private fun ensureBundledCatalogue(repair: Boolean = false) {
-        if (!AppFiles.hasAssetReader) return
+        if (!AppFiles.hasAssetReader || previewAsset != null) return
         val file = catalogueFile()
         if (file.exists() && !repair) return
         try {
@@ -174,7 +178,7 @@ class CampusPackRepository(
      */
     suspend fun downloadPack(summary: CampusPackSummary): CampusPack = withContext(ioDispatcher) {
         require(CampusPackParser.isValidId(summary.id)) { "功能包 id 不合法" }
-        require(summary.path == CampusPackParser.expectedPath(summary.id)) { "功能包路径不合法" }
+        require(CampusPackParser.validPath(summary.id, summary.path)) { "功能包路径不合法" }
         for (base in orderedRemotes()) {
             val bytes = download("$base/${summary.path}") ?: continue
             val pack = try {
@@ -197,7 +201,15 @@ class CampusPackRepository(
                 AppStorage.store(PREFS_NAME).edit { putStringSet(KEY_INSTALLED, installed) }
             }
             lastGoodBase = base
+            if (summary.extension != null || !summary.extensionDeclared) refreshExtension(pack, summary.extension)
             return@withContext pack
+        }
+        // 旧安装包内置的目录可能仍指向扁平路径。刷新后只允许转到同一学校的新路径。
+        if (summary.path != CampusPackParser.expectedPath(summary.id)) {
+            val migrated = refreshCatalogue().packs.firstOrNull {
+                it.id == summary.id && it.path == CampusPackParser.expectedPath(summary.id)
+            }
+            if (migrated != null) return@withContext downloadPack(migrated)
         }
         error("功能包下载失败")
     }
@@ -210,12 +222,68 @@ class CampusPackRepository(
         val summary = catalogue.packs.firstOrNull { it.id == current.id }
         val latest = if (summary != null && newer(summary.version, current.version)) {
             downloadPack(summary)
-        } else current
+        } else {
+            if (summary?.version == current.version && (summary.extension != null || !summary.extensionDeclared)) {
+                refreshExtension(current, summary.extension)
+            }
+            current
+        }
         AppStorage.store(PREFS_NAME).edit {
             putLong("$KEY_PACK_CHECKED_AT:" + pack.id, Clock.System.now().toEpochMilliseconds())
             remove(KEY_LEGACY_PACK_CHECKED_AT)
         }
         latest
+    }
+
+    fun extension(pack: CampusPack): CampusExtension? {
+        if (isDebugPack(pack.id) || pack.id !in persistedIds()) return null
+        val file = extensionFile(pack.id)
+        if (!file.exists()) return null
+        return runCatching {
+            val ext = CampusExtension.parse(pack, file.readText())
+            val marker = AppStorage.store(PREFS_NAME).getString("ext:" + pack.id, "")
+            ext.takeIf { marker == pack.version + ":" + it.version }
+        }.getOrNull()
+    }
+
+    private suspend fun refreshExtension(pack: CampusPack, summary: ExtensionSummary?) {
+        val id = pack.id
+        val prefs = AppStorage.store(PREFS_NAME)
+        try {
+            if (summary == null) {
+                if (!extensionFile(id).exists() && prefs.getString("ext:$id", "").isBlank()) return
+                synchronizedOn(installLock) {
+                    if (persistedPack(id)?.version == pack.version) {
+                        prefs.edit { remove("ext:$id") }
+                        extensionFile(id).delete()
+                        CampusPackStore.clearExtensions(id)
+                    }
+                }
+                return
+            }
+            require(summary.path == "packs/$id/extension.json")
+            val previous = extension(pack)
+            if (previous != null && !newer(summary.version, previous.version)) return
+            for (base in orderedRemotes()) {
+                val bytes = download("$base/${summary.path}") ?: continue
+                val ext = runCatching { CampusExtension.parse(pack, bytes.decodeToString()) }.getOrNull() ?: continue
+                if (ext.version != summary.version || ext.actions.map { it.id } != summary.services) continue
+                synchronizedOn(installLock) {
+                    if (persistedPack(id)?.version != pack.version) return@synchronizedOn
+                    val current = extension(pack)
+                    if (current != null && !newer(ext.version, current.version)) return@synchronizedOn
+                    extensionFile(id).replaceBytes(bytes)
+                    if (current?.version != ext.version) CampusPackStore.clearExtensions(id)
+                    prefs.edit { putString("ext:$id", pack.version + ":" + ext.version) }
+                }
+                return
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 可选拓展更新失败不能阻止标准包安装。
+            NexioLog.e(TAG, "校园拓展更新失败")
+        }
     }
 
     /** 距上次检查功能包更新超过 7 天或从未检查过时需要自动检查。 */
@@ -241,6 +309,7 @@ class CampusPackRepository(
 
     fun selectPack(id: String) {
         if (!CampusPackParser.isValidId(id) || id !in persistedIds() || isDebugPack(id)) return
+        selectedPackId()?.takeIf { it != id }?.let(CampusPackStore::clearExtensions)
         AppStorage.store(PREFS_NAME).edit { putString(KEY_SELECTED, id) }
     }
 
@@ -283,7 +352,8 @@ class CampusPackRepository(
     }
 
     private fun uninstallInstalled(id: String) {
-        if (CampusPackParser.isValidId(id)) packFile(id).delete()
+        require(CampusPackParser.isValidId(id))
+        packFile(id).delete()
         val remaining = persistedIds() - id
         val prefs = AppStorage.store(PREFS_NAME)
         val selected = prefs.getString(KEY_SELECTED, "")
@@ -291,13 +361,18 @@ class CampusPackRepository(
             putStringSet(KEY_INSTALLED, remaining)
             if (selected == id) remove(KEY_SELECTED)
             remove("$KEY_PACK_CHECKED_AT:$id")
+            remove("ext:$id")
         }
+        extensionFile(id).delete()
         CampusPackStore.clear(id)
     }
 
     private suspend fun download(url: String): ByteArray? = try {
-        val response = http.get(url, maxBytes = MAX_DOWNLOAD_BYTES)
-        if (response.isSuccessful && !response.truncated && response.bytes.isNotEmpty()) response.bytes else null
+        val response = if (url.startsWith("preview/")) {
+            val data = checkNotNull(previewAsset)(url.removePrefix("preview/"))
+            com.haooz.chedule.data.platform.HttpResult(200, data, finalUrl = url)
+        } else http.get(url, maxBytes = MAX_DOWNLOAD_BYTES)
+        if (response.isSuccessful && !response.truncated && response.bytes.isNotEmpty() && response.bytes.size <= MAX_DOWNLOAD_BYTES) response.bytes else null
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -374,7 +449,10 @@ object CampusPackStore {
         val previous = get(packId)
         val sealed = cipher?.let { protect(it, packId, values) }
         val oldKeys = legacy(packId).keys
-        if (previous != values) clearCachedRecords(packId)
+        if (previous != values) {
+            clearCachedRecords(packId)
+            if (CampusPackParser.isValidId(packId)) clearExtensions(packId)
+        }
         prefs.edit {
             if (previous != values) putString("profile:$packId", kotlin.uuid.Uuid.random().toString())
             oldKeys.forEach { remove("$VALUE_PREFIX$packId:$it") }
@@ -394,7 +472,22 @@ object CampusPackStore {
         CampusSyncTime.clearSource(source)
     }
 
+    /** 从存储键找出所有组，拓展文件损坏、组被删除或改名时也能清理。 */
+    internal fun clearExtensions(owner: String) = synchronizedOn(lock) {
+        require(CampusPackParser.isValidId(owner))
+        val root = "$owner.extension"
+        val keys = prefs.all().keys.filter { key ->
+            key.startsWith("$VALUE_PREFIX$root:") || key.startsWith("$VALUE_PREFIX$root.") ||
+                key == SEALED + root || key.startsWith("$SEALED$root.") ||
+                key == "profile:$root" || key.startsWith("profile:$root.")
+        }
+        if (keys.isNotEmpty()) prefs.edit { keys.forEach { remove(it) } }
+        CampusSessionCache.shared.clearExtensions(owner)
+    }
+
     fun clear(packId: String) = synchronizedOn(lock) {
+        if (CampusPackParser.isValidId(packId)) clearExtensions(packId)
+        CampusSessionCache.shared.clearPack(packId)
         clearCachedRecords(packId)
         val prefix = "$VALUE_PREFIX$packId:"
         val keys = prefs.all().keys.filter { it.startsWith(prefix) }

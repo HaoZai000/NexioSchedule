@@ -92,7 +92,7 @@ data class AgendaItem(
     }
 }
 
-data class ExamInfo(val seat: String = "")
+data class ExamInfo(val seat: String = "", val summary: String = "")
 
 /** 标题截断，规则同 [truncateNote]（不切半个代理对）。 */
 fun String.truncateAgendaTitle(): String {

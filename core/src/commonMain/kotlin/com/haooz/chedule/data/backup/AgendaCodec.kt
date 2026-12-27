@@ -44,7 +44,11 @@ internal fun encodeAgendaItems(items: List<AgendaItem>): String {
             // 后加字段：缺键 / null = 不提醒
             put("reminder", item.reminderMinutes?.let { JsonPrimitive(it) } ?: JsonNull)
             item.exam?.let { exam ->
-                put("exam", JsonObject(mapOf("seat" to JsonPrimitive(exam.seat))))
+                put("exam", JsonObject(buildMap {
+                    put("seat", JsonPrimitive(exam.seat))
+                    // 后加字段：缺键 = 空串（继续用地点/座位拼第一行）
+                    if (exam.summary.isNotBlank()) put("summary", JsonPrimitive(exam.summary))
+                }))
             }
             // 后加字段：缺键 / null = 不重复；普通日程与老格式逐字一致
             item.repeat?.takeIf { item.exam == null }?.let { repeat ->
@@ -128,6 +132,7 @@ private fun JsonObject.toAgendaItem(): AgendaItem? {
         null, JsonNull -> null
         is JsonObject -> ExamInfo(
             seat = (raw["seat"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
+            summary = (raw["summary"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
         )
         else -> return null
     }

@@ -44,6 +44,7 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 
 /** 打开内嵌网页让用户登录教务系统，点击「导入」后自动回填 Cookie。 */
 internal data class CampusCookieCaptureRequest(
+    val owner: String,
     val fieldKey: String,
     val fieldLabel: String,
     val entryUrl: String,
@@ -53,7 +54,7 @@ internal data class CampusCookieCaptureRequest(
 /** 路由没有参数通道：请求与捕获结果经这个会话对象带入带出。 */
 internal object CampusCookieCaptureSession {
     var request: CampusCookieCaptureRequest? by mutableStateOf(null)
-    var result: Pair<String, String>? by mutableStateOf(null)
+    var result: Pair<String, Pair<String, String>>? by mutableStateOf(null)
 
     fun clearRequest() {
         request = null

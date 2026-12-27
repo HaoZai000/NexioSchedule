@@ -238,6 +238,22 @@ class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(
                     LocalAppRouter provides router,
+                    com.haooz.chedule.ui.activities.campus.LocalSchoolAppLauncher provides { target ->
+                        try {
+                            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                packageManager.getLaunchIntentSenderForPackage(target).sendIntent(
+                                    this@MainActivity, 0, null, null, null,
+                                )
+                            } else {
+                                val launch = packageManager.getLaunchIntentForPackage(target)
+                                    ?: throw android.content.ActivityNotFoundException()
+                                startActivity(launch)
+                            }
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                    },
                     // 平板设置右栏用自己的局部 router
                     LocalTabletSettingsPaneRouteContent provides { paneRouter, route ->
                         AppRouteContent(paneRouter, route)

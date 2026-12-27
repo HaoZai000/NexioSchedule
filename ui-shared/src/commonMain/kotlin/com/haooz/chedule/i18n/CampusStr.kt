@@ -1,6 +1,49 @@
 package com.haooz.chedule.i18n
 
 internal object CampusStr {
+    val openSchoolApp = L("打开%s", "Open %s", "開啟%s", "開啟%s", "%sを開く")
+    val appMissing = L("无法打开%s，请检查是否已安装", "Cannot open %s. Check installation.", "無法開啟%s，請確認是否已安裝", "未能開啟%s，請確認是否已安裝", "%sがインストールされているか確認してください")
+    val useSchoolApp = L("请在手机上打开%s", "Open %s on your phone", "請在手機上開啟%s", "請在手機上開啟%s", "スマホで%sを開いてください")
+    val officialApp = L("校方应用", "School app", "校方應用程式", "校方應用程式", "学校のアプリ")
+    val extraOptionalAccount = L("%s（可选）", "%s (optional)", "%s（可選）", "%s（可選）", "%s（任意）")
+    val roomFloor = L("%s楼", "Floor %s", "%s樓", "%s樓", "%s階")
+    val roomCapacity = L("容量 %s", "Capacity %s", "容量 %s", "容量 %s", "定員 %s")
+    val filterRetry = L("筛选项加载失败，点此重试", "Retry loading filters", "篩選項載入失敗，點此重試", "篩選項載入失敗，點此重試", "絞り込み条件を再読み込み")
+    val rooms = L("空教室查询", "Free rooms", "空教室查詢", "空課室查詢", "空き教室")
+    val utilities = L("水电管理", "Utilities", "水電管理", "水電管理", "水道・電気")
+    val utilityWater = L("水费", "Water", "水費", "水費", "水道料金")
+    val utilityElectricity = L("电费", "Electricity", "電費", "電費", "電気料金")
+    val utilityCombined = L("水电费", "Water & electricity", "水電費", "水電費", "水道・電気料金")
+    val utilityNoBalance = L("暂无余额", "No balance", "暫無餘額", "暫無餘額", "残高なし")
+    val utilityUpdatedAt = L("更新于 %s", "Updated %s", "更新於 %s", "更新於 %s", "更新 %s")
+    val utilityYuan = L("元", "CNY", "元", "元", "元")
+    val officialPage = L("学校官方页面", "School website", "學校官方頁面", "學校官方網頁", "学校のサイト")
+    val extraVerify = L("验证账号", "Verify account", "驗證帳號", "驗證帳戶", "アカウントを確認")
+    val extraReady = L("账号已验证", "Verified", "帳號已驗證", "帳戶已驗證", "確認済み")
+    val extraSetup = L("请先配置拓展", "Set up services first", "請先設定拓展", "請先設定拓展", "追加設定が必要です")
+    val extraOptional = L("可选配置", "Optional", "選填", "選填", "任意")
+    val extraSearch = L("查询", "Search", "查詢", "查詢", "検索")
+    val filterPeriods = L("节次", "Periods", "節次", "節次", "時限")
+    val filterExactTime = L("具体时间", "Exact time", "具體時間", "具體時間", "具体的な時刻")
+    val filterConfirm = L("确定筛选", "Apply", "確定篩選", "確定篩選", "絞り込む")
+    val filterTimeInvalid = L(
+        "结束时间须晚于开始时间",
+        "End time must be later than start time",
+        "結束時間須晚於開始時間",
+        "結束時間須晚於開始時間",
+        "終了時刻は開始時刻より後にしてください",
+    )
+    val filterTimeOutside = L(
+        "所选时间不在作息时间内",
+        "Selected time is outside class hours",
+        "所選時間不在作息時間內",
+        "所選時間不在作息時間內",
+        "選択した時刻は授業時間外です",
+    )
+    val paramAll = L("不限", "Any", "不限", "不限", "指定なし")
+    val paramRange = L("%d - %d", "%d - %d", "%d - %d", "%d - %d", "%d - %d")
+    val extraReset = L("重置此账号", "Reset this account", "重設此帳號", "重設此帳戶", "このアカウントをリセット")
+    val extraFailure = L("拓展加载失败，请检查更新", "Update to retry", "拓展載入失敗，請檢查更新", "拓展載入失敗，請檢查更新", "更新して再試行してください")
     val title = L("校园生活", "Campus Life", "校園生活", "校園生活", "キャンパスライフ")
     val pull = L("下拉进入校园生活", "Pull down to open Campus Life", "下拉進入校園生活", "下拉進入校園生活", "下に引いてキャンパスライフを開く")
     val release = L("松开进入校园生活", "Release to open Campus Life", "放開進入校園生活", "放手進入校園生活", "指を離してキャンパスライフを開く")
@@ -23,6 +66,10 @@ internal object CampusStr {
 
     val now = L("正在", "Now", "正在", "正在", "現在")
     val ongoing = L("正在考试", "In progress", "正在考試", "正在考試", "試験中")
+    val examInProgress = L("进行中", "Ongoing", "進行中", "進行中", "進行中")
+    val examCountdownDays = L("%d天", "%dd", "%d天", "%d天", "%d日")
+    val examCountdownHours = L("%d小时", "%dh", "%d小時", "%d小時", "%d時間")
+    val examCountdownMinutes = L("%d分钟", "%d min", "%d分鐘", "%d分鐘", "%d分")
     val upcoming = L("待考", "Upcoming", "待考", "待考", "これからの試験")
     val empty = L("还没有考试安排", "No exams yet", "還沒有考試安排", "暫無考試安排", "試験の予定はありません")
     val addFirst = L("添加第一场考试", "Add your first exam", "新增第一場考試", "新增首場考試", "最初の試験を追加")

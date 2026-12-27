@@ -466,7 +466,7 @@ fun CampusCookieCaptureRoute(
         request = request,
         webHostFactoryOverride = webHostFactory,
         onCaptured = { cookie ->
-            CampusCookieCaptureSession.result = request.fieldKey to cookie
+            CampusCookieCaptureSession.result = request.owner to (request.fieldKey to cookie)
             router.popBack()
         },
         onClose = { router.popBack() },

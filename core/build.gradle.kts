@@ -127,7 +127,7 @@ kotlin {
 tasks.withType<Test>().configureEach {
     if (name == "jvmTest") {
         providers.environmentVariable("CAMPUS_PACKS_DIR").orNull?.let { root ->
-            inputs.files(fileTree(root) { include("index.json", "packs/*.json", "cases/**/*.json") })
+            inputs.files(fileTree(root) { include("index.json", "packs/**/*.json", "cases/**/*.json", "examples/**/*.json") })
             environment("CAMPUS_PACKS_DIR", root)
         }
     }

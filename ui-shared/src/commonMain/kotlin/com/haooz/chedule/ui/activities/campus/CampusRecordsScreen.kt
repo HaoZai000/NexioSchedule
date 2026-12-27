@@ -1,11 +1,15 @@
 package com.haooz.chedule.ui.activities.campus
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -17,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -59,6 +64,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
 
 /** 成绩页：展示本地缓存的成绩，进入时自动刷新并在右上角提供手动刷新。 */
 @Composable
@@ -184,22 +190,51 @@ private fun CreditRequirementSummary(progress: List<CampusCredits.RequirementPro
     val primary = CampusCredits.primary(progress)
     val earned = primary.sumOf { it.earned }
     val required = primary.sumOf { it.required }
+    val fraction = if (required > 1e-9) (earned / required).coerceIn(0.0, 1.0).toFloat() else 0f
     Card(
         onClick = {},
         showIndication = false,
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(16.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                CampusStr.creditRequirementSummary(
-                    CampusCredits.formatCredit(earned),
-                    CampusCredits.formatCredit(required),
-                ),
-                style = styles.title4,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    CampusStr.creditRequirementSummary(
+                        CampusCredits.formatCredit(earned),
+                        CampusCredits.formatCredit(required),
+                    ),
+                    modifier = Modifier.weight(1f),
+                    style = styles.title4,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+                Text(
+                    "${(fraction * 100).roundToInt()}%",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.primary.copy(alpha = 0.14f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(colors.primary),
+                )
+            }
             Text(
                 CampusStr.packResultCount(progress.size),
                 style = styles.footnote1,
@@ -374,9 +409,15 @@ private fun RecordRow(
 ) {
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
-    val meta = record.details.filterNot { detail ->
-        metaExcludedPrefixes.any { detail.startsWith(it) }
-    }.map { CampusCredits.formatDetail(it) }.joinToString(" · ")
+    val summaryField = record.value("summary", listOf("摘要", "Summary"))
+    val note = record.value("note", listOf("备注", "Note"))
+    val meta = summaryField.ifBlank {
+        record.details.filterNot { detail ->
+            metaExcludedPrefixes.any { detail.startsWith(it) } ||
+                detail.startsWith("备注 ") || detail.startsWith("Note ") ||
+                (note.isNotBlank() && (detail == note || detail.endsWith(" $note")))
+        }.map { CampusCredits.formatDetail(it) }.joinToString(" · ")
+    }
     Card(
         onClick = {},
         showIndication = false,
@@ -402,6 +443,15 @@ private fun RecordRow(
                         meta,
                         style = styles.body2,
                         color = colors.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (note.isNotBlank()) {
+                    Text(
+                        note,
+                        style = styles.body2,
+                        color = colors.primary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
