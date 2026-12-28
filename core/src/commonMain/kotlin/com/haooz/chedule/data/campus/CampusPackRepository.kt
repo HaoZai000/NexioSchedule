@@ -499,6 +499,7 @@ object CampusPackStore {
         val source = sourceKey(packId)
         CampusGradeStore.clear(source)
         CampusCreditsStore.clear(source)
+        CampusCourseSelectionStore.clear(source)
         CampusSyncTime.clearSource(source)
     }
 

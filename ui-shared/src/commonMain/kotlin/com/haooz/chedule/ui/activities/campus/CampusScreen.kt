@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.toSize
 import com.haooz.chedule.data.campus.CampusCredits
 import com.haooz.chedule.data.backup.NoopScheduleFileController
 import com.haooz.chedule.data.backup.ScheduleFileController
+import com.haooz.chedule.data.campus.CampusCourseSelectionStore
 import com.haooz.chedule.data.campus.CampusCreditsStore
 import com.haooz.chedule.data.campus.CampusFieldKind
 import com.haooz.chedule.data.campus.CampusGradeStore
@@ -157,13 +158,17 @@ internal enum class CampusService(
         CampusStr.credits, CampusIcons.credits, CampusStr.creditsHint,
         accent = Color(0xFF9E87FF)
     ),
+    CourseSelection(
+        CampusStr.courseSelection, CampusIcons.courseSelection, CampusStr.courseSelectionHint,
+        accent = Color(0xFFF26D9B)
+    ),
     Rooms(CampusStr.rooms, CampusIcons.rooms, CampusStr.extraSearch, accent = Color(0xFF259994)),
     Utilities(CampusStr.utilities, CampusIcons.power, CampusStr.utilities, accent = Color(0xFF4988DB)),
     ;
 
     companion object {
         /** 两列网格里的服务卡片。 */
-        val gridEntries = listOf(Exams, Grades, Update, Credits)
+        val gridEntries = listOf(Exams, Grades, Update, Credits, CourseSelection)
     }
 }
 
@@ -185,6 +190,7 @@ internal fun CampusScreen(
     }
     val cachedGrades = snapshot.grades
     val cachedCredits = snapshot.creditRequirements
+    val cachedCourseSelection = snapshot.courseSelection
     val cachedUpdatedAt = snapshot.lastUpdatedAt
     val schoolSummary = snapshot.school
     val extension = snapshot.extension
@@ -266,6 +272,7 @@ internal fun CampusScreen(
                                     today = today,
                                     grades = cachedGrades,
                                     creditRequirements = cachedCredits,
+                                    courseSelection = cachedCourseSelection,
                                     lastUpdatedAt = cachedUpdatedAt,
                                     school = schoolSummary,
                                     extension = extension,
@@ -294,6 +301,7 @@ internal fun CampusScreen(
 
                     CampusService.Grades -> CampusGradesScreen(onBack = back)
                     CampusService.Credits -> CampusCreditsScreen(onBack = back)
+                    CampusService.CourseSelection -> CampusCourseSelectionScreen(onBack = back)
                     CampusService.Update -> CampusUpdateScreen(viewModel, onBack = back)
                     CampusService.Rooms, CampusService.Utilities ->
                         ExtensionScreen(service, extension, back)
@@ -324,6 +332,7 @@ internal fun LazyListScope.campusEmptyState(service: CampusService) {
 internal data class CampusHomeSnapshot(
     val grades: List<CampusRecord> = emptyList(),
     val creditRequirements: List<CampusRecord> = emptyList(),
+    val courseSelection: List<CampusRecord> = emptyList(),
     val lastUpdatedAt: Long = 0L,
     val school: SchoolSummary = SchoolSummary(),
     val extension: CampusExtension? = null,
@@ -354,6 +363,7 @@ private fun buildCampusHomeSnapshot(): CampusHomeSnapshot {
     return CampusHomeSnapshot(
         grades = CampusGradeStore.load(),
         creditRequirements = CampusCreditsStore.load(),
+        courseSelection = CampusCourseSelectionStore.load(),
         lastUpdatedAt = lastUpdatedAt,
         school = school,
         extension = extension,
@@ -416,6 +426,7 @@ internal fun CampusEntries(
     today: LocalDate,
     grades: List<CampusRecord> = emptyList(),
     creditRequirements: List<CampusRecord> = emptyList(),
+    courseSelection: List<CampusRecord> = emptyList(),
     lastUpdatedAt: Long = 0L,
     school: SchoolSummary = SchoolSummary(),
     extension: CampusExtension? = null,
@@ -455,6 +466,7 @@ internal fun CampusEntries(
                                 CampusService.Exams -> ExamPreview(exams, today)
                                 CampusService.Grades -> GradePreview(grades, today)
                                 CampusService.Credits -> CreditPreview(creditRequirements, grades)
+                                CampusService.CourseSelection -> CourseSelectionPreview(courseSelection)
                                 CampusService.Update -> UpdatePreview(lastUpdatedAt)
                                 else -> Text(
                                     extensionPreview(extra[service].orEmpty(), enabled), style = NexioTheme.textStyles.footnote1,
@@ -522,6 +534,33 @@ private fun SchoolEntry(
             )
         }
     }
+}
+
+@Composable
+private fun CourseSelectionPreview(records: List<CampusRecord>) {
+    val styles = NexioTheme.textStyles
+    if (records.isEmpty()) {
+        Text(
+            CampusStr.courseSelectionHint(),
+            style = styles.footnote1,
+            color = NexioTheme.colorScheme.onSurfaceVariantSummary
+        )
+        return
+    }
+    Text(
+        CampusStr.courseSelectionCount(records.size),
+        style = styles.body2,
+        color = NexioTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+        records.take(2).joinToString(" · ") { it.title },
+        style = styles.footnote1,
+        color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -829,6 +868,12 @@ internal object CampusIcons {
         "M2.5 9 Q1.5 8.5 2.5 8 L11 3.9 Q12 3.4 13 3.9 L21.5 8 Q22.5 8.5 21.5 9 " +
                 "L13 13.1 Q12 13.6 11 13.1 Z M5.5 10.6 V15.8 C5.5 19.8 18.5 19.8 18.5 15.8 V10.6 " +
                 "M21.5 8.6 V16.2 M21.5 18.8 V19.8",
+    )
+
+    val courseSelection = outline(
+        "CourseSelection",
+        "M4 4.5 H16 Q19 4.5 19 7.5 V18 Q19 20.5 16 20.5 H6 Q4 20.5 4 18.5 Z " +
+                "M7 8.5 H15 M7 12 H12 M7 15.5 H10 M17.5 13.5 H21.5 M19.5 11.5 V15.5",
     )
 
     private fun outline(name: String, path: String): ImageVector = ImageVector.Builder(

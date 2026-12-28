@@ -98,11 +98,23 @@ object CampusCreditsStore {
     fun clear(source: String = CampusPackStore.activeSource()) = cache.clear(source)
 }
 
+/** 选课信息（courseSelection 能力）的本地缓存。 */
+object CampusCourseSelectionStore {
+    private val cache = CampusRecordCache("campus_course_selection")
+
+    fun load(): List<CampusRecord> = cache.load()
+
+    fun save(records: List<CampusRecord>) = cache.save(records)
+
+    fun clear(source: String = CampusPackStore.activeSource()) = cache.clear(source)
+}
+
 /** 校园功能包各能力的最近同步时间；用于「24 小时内不重复自动刷新」判断。 */
 object CampusSyncTime {
     const val GRADES = "grades_all_terms"
     const val EXAMS = "exams"
     const val CREDITS = "credits"
+    const val COURSE_SELECTION = "course_selection"
     const val MAX_AGE_MS = 24L * 60 * 60 * 1000
 
     private const val PREFS_NAME = "campus_sync"
@@ -112,7 +124,9 @@ object CampusSyncTime {
     private fun scoped(key: String) = CampusPackStore.activeSource() + ":" + key
 
     fun clearSource(source: String) {
-        prefs.edit { listOf(GRADES, EXAMS, CREDITS).forEach { remove("$source:$it") } }
+        prefs.edit {
+            listOf(GRADES, EXAMS, CREDITS, COURSE_SELECTION).forEach { remove("$source:$it") }
+        }
     }
 
     fun lastSyncedAt(key: String): Long = prefs.getLong(scoped(key), 0L)
