@@ -64,10 +64,15 @@ final class NativeDocumentNavigationController: UINavigationController,
         synchronizeStack()
     }
 
+    // 两层浮窗都盖住原生导航栈。栈内的课表库仍需响应导航按钮。
+    private var blockingOverlayActive: Bool {
+        host.floatingOverlayActive || host.detailOverlayActive
+    }
+
     private func updateChromeState() {
-        let floatingActive = host.floatingOverlayActive
-        view.isUserInteractionEnabled = !floatingActive
-        view.accessibilityElementsHidden = floatingActive
+        let blocked = blockingOverlayActive
+        view.isUserInteractionEnabled = !blocked
+        view.accessibilityElementsHidden = blocked
         retainedRoot.viewIfLoaded?.accessibilityElementsHidden = topViewController !== retainedRoot
         // 平板（rail）布局下栈底这一层的顶栏全在 Compose 里画
         let needsNativeBar = host.nativePageActive || host.showsNativeHeader ||
@@ -77,11 +82,10 @@ final class NativeDocumentNavigationController: UINavigationController,
             setNavigationBarHidden(hideNativeBar, animated: false)
         }
         // A route-local editor changes native items only, never the bar's geometry or alpha; its Compose card morph stays below this control layer.
-        navigationBar.isUserInteractionEnabled = !floatingActive && !transitionInFlight
+        let interactionAllowed = !blocked && !transitionInFlight
+        navigationBar.isUserInteractionEnabled = interactionAllowed
         for controller in viewControllers {
-            (controller as? NativeDocumentPageController)?.applyChromeState(
-                interactionAllowed: !floatingActive && !transitionInFlight
-            )
+            (controller as? NativeDocumentPageController)?.applyChromeState(interactionAllowed: interactionAllowed)
         }
         if let page = topViewController as? NativeDocumentPageController {
             navigationBar.accessibilityLabel = page.pageTitle
@@ -206,7 +210,7 @@ final class NativeDocumentNavigationController: UINavigationController,
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === edgeBack, viewControllers.count > 1,
-              !transitionInFlight, !host.floatingOverlayActive, !host.nativeContentOverlayActive,
+              !transitionInFlight, !blockingOverlayActive, !host.nativeContentOverlayActive,
               presentedViewController == nil else { return false }
         let velocity = edgeBack.velocity(in: view)
         let direction: CGFloat = edgeBack.edges == .right ? -1 : 1
@@ -219,7 +223,7 @@ final class NativeDocumentNavigationController: UINavigationController,
         let progress = min(1, max(0, gesture.translation(in: view).x * direction / width))
         switch gesture.state {
         case .began:
-            guard !transitionInFlight, viewControllers.count > 1, !host.floatingOverlayActive,
+            guard !transitionInFlight, viewControllers.count > 1, !blockingOverlayActive,
                   !host.nativeContentOverlayActive else { return }
             let driver = UIPercentDrivenInteractiveTransition()
             driver.completionCurve = .easeOut
