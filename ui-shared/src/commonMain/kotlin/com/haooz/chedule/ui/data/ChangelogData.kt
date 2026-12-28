@@ -11,6 +11,21 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
+        version = "v2.0.8-1228",
+        date = "2026-12-28",
+        changes = listOf(
+            L("校园新增查询扩展服务与水电管理，支持重置学校登录数据", "Campus adds query extension services and utility management, and supports resetting school sign-in data", "校園新增查詢擴充服務與水電管理，支援重設學校登入資料", "校園新增查詢擴展服務與水電管理，支持重置學校登入數據", "キャンパスにクエリ拡張サービスと水道・電気管理を追加し、学校のログインデータをリセットできるようになりました"),
+            L("校园返回区支持按住上滑跟手退回课表，优化下拉阈值与触摸穿透", "The campus back area now supports press-and-slide up to return to the timetable, with tuned pull thresholds and touch-through prevention", "校園返回區支援按住上滑跟手退回課表，最佳化下拉閾值與觸控穿透", "校園返回區支持按住上滑跟手退回課表，優化下拉閾值與觸摸穿透", "キャンパスの戻るエリアを押したまま上にスライドすると、指に追従して時間割へ戻れるようになり、プルしきい値とタッチの透過も改善しました"),
+            L("校园课表同步在覆盖前先确认；课表支持真实起止时间", "Campus timetable sync now asks before overwriting; timetables support real start and end times", "校園課表同步在覆蓋前先確認；課表支援真實起止時間", "校園課表同步在覆蓋前先確認；課表支持真實起止時間", "キャンパスの時間割同期は上書き前に確認するようになり、時間割は実際の開始・終了時刻に対応しました"),
+            L("校园成绩统一保留最多两位小数并自动四舍五入", "Campus grades are rounded to at most two decimal places", "校園成績統一保留最多兩位小數並自動四捨五入", "校園成績統一保留最多兩位小數並自動四捨五入", "キャンパスの成績は小数点以下最大2桁に四捨五入して統一表示します"),
+            L("修复非当前课表导出手环导出失败", "Fix exporting a non-current timetable to the band failing", "修復非目前課表導出手環匯出失敗", "修復非當前課表導出手環導出失敗", "現在以外の時間割をバンドへ書き出せない問題を修正"),
+            L("修复自定义时间课程卡片可能被拉到列底", "Fix custom-time course cards sometimes stretching to the bottom of the column", "修復自訂時間課程卡片可能被拉到欄底", "修復自定義時間課程卡片可能被拉到列底", "カスタム時刻の授業カードが列の一番下まで引き伸ばされることがある問題を修正"),
+            L("修复关闭课程浮层输入备注时，卡片回落偏移", "Fix course cards shifting back when closing the course overlay while entering notes", "修復關閉課程浮層輸入備註時，卡片回落偏移", "修復關閉課程浮層輸入備註時，卡片回落偏移", "授業オーバーレイでメモを入力中に閉じると、カードの戻り位置がずれる問題を修正"),
+            L("修复 Shizuku 静默安装实际成功却提示安装失败", "Fix Shizuku silent install reporting failure even when it succeeded", "修復 Shizuku 靜默安裝實際成功卻提示安裝失敗", "修復 Shizuku 靜默安裝實際成功卻提示安裝失敗", "Shizuku のサイレントインストールが実際には成功しているのに失敗と表示される問題を修正"),
+            L("优化校园首页预加载与缓存，优化全局连贯动画性能", "Improve campus home preloading and caching, and improve app-wide morph animation performance", "最佳化校園首頁預載入與快取，最佳化全域連貫動畫效能", "優化校園首頁預加載與緩存，優化全局連貫動畫性能", "キャンパスホームのプリロードとキャッシュ、およびアプリ全体の連続アニメーション性能を改善しました"),
+        )
+    ),
+    ChangelogEntry(
         version = "v2.0.7-1225",
         date = "2026-12-25",
         changes = listOf(

@@ -10,11 +10,13 @@ import android.os.IBinder
 import android.os.SystemClock
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.i18n.AndroidMiscStr
+import com.haooz.chedule.ui.utils.ApiCompat
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
+import rikka.shizuku.ShizukuRemoteProcess
 import rikka.shizuku.SystemServiceHelper
 import rikka.sui.Sui
 
@@ -249,6 +251,21 @@ object ShizukuManager {
     }
 
     /**
+     * 等 Shizuku 子进程退出。
+     *
+     * 不能直接用 `Process.waitFor(timeout, unit)`：它靠 `exitValue()` 轮询，而
+     * [ShizukuRemoteProcess.exitValue] 在进程存活时抛出的 IllegalThreadStateException
+     * 跨 binder 会变成 IllegalArgumentException，不会被 `waitFor` 捕获，导致刚启动就误判失败。
+     * Shizuku 专门提供了在服务端轮询的 [ShizukuRemoteProcess.waitForTimeout]。
+     */
+    private fun waitForExit(process: java.lang.Process, timeoutSeconds: Long): Boolean =
+        if (process is ShizukuRemoteProcess) {
+            process.waitForTimeout(timeoutSeconds, TimeUnit.SECONDS)
+        } else {
+            process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+        }
+
+    /**
      * 通过 Shizuku 以 shell 身份执行命令行（如 pm install）。
      * @param timeoutSeconds 等待上限；后台闹钟链路要传短值，别让它拖过接收器的时限。
      * @return 退出码与输出；退出码 -1 表示 Shizuku 不可用或执行异常。
@@ -273,7 +290,7 @@ object ShizukuManager {
             val process = newProcess.invoke(null, arguments, null, null) as java.lang.Process
             // 先带超时等待：若进程卡死，readText() 也会永久阻塞，所以不能在等待前读流。
             // 这些命令输出量小，不会填满管道缓冲区导致 waitFor 死锁。
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+            if (!waitForExit(process, timeoutSeconds)) {
                 process.destroy()
                 NexioLog.e(TAG, "execAsShell timeout after ${timeoutSeconds}s: ${arguments.joinToString(" ")}")
                 Pair(-1, AndroidMiscStr.execError())
@@ -292,15 +309,17 @@ object ShizukuManager {
     /**
      * 通过 Shizuku 静默安装 APK（等效 ADB 的 pm install）。
      * 采用 stdin 流式传入安装包，避免 shell 无法读取 App 私有目录的问题。
+     *
+     * 结果以包管理器里的实际版本兜底：自更新时系统会在安装提交后立刻杀本进程，
+     * pm 的退出码 / 输出可能拿不到，不能据此判定失败而回退系统安装器（那会因已是最新版本报安装失败）。
      */
-    fun silentInstallApk(apkPath: String): Pair<Boolean, String> {
+    fun silentInstallApk(context: Context, apkPath: String): Pair<Boolean, String> {
         if (!isShizukuRunning() || !checkSelfPermission()) {
             return Pair(false, AndroidMiscStr.shizukuUnavailable())
         }
+        val file = File(apkPath)
+        if (!file.exists()) return Pair(false, AndroidMiscStr.apkNotFoundN(apkPath))
         return try {
-            val file = File(apkPath)
-            if (!file.exists()) return Pair(false, AndroidMiscStr.apkNotFoundN(apkPath))
-
             // 13.x API 中 Shizuku.newProcess 为 private static，通过反射以 shell 身份启动 pm install
             val clazz = Class.forName("rikka.shizuku.Shizuku")
             val newProcess = clazz.getDeclaredMethod(
@@ -323,7 +342,7 @@ object ShizukuManager {
             }
             // 先带超时等待再读流：进程卡死时 readText() 同样会永久阻塞。
             // pm install 输出量小，不会填满管道缓冲区导致 waitFor 死锁。
-            if (!process.waitFor(PROCESS_WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            if (!waitForExit(process, PROCESS_WAIT_TIMEOUT_SECONDS)) {
                 process.destroy()
                 NexioLog.e(TAG, "silentInstallApk timeout after ${PROCESS_WAIT_TIMEOUT_SECONDS}s")
                 return Pair(false, AndroidMiscStr.execError())
@@ -332,15 +351,33 @@ object ShizukuManager {
             process.inputStream.bufferedReader().use { output.append(it.readText()) }
             process.errorStream.bufferedReader().use { output.append(it.readText()) }
             val exit = process.exitValue()
-            val ok = exit == 0 && output.contains("Success", ignoreCase = true)
+            val ok = (exit == 0 && output.contains("Success", ignoreCase = true)) ||
+                isApkVersionInstalled(context, file)
             return Pair(
                 ok,
                 if (ok) AndroidMiscStr.silentInstallSuccess() else "exit=$exit, ${output.take(300)}"
             )
         } catch (e: Exception) {
             NexioLog.e(TAG, "silentInstallApk failed", e)
-            Pair(false, e.message ?: AndroidMiscStr.execError())
+            if (isApkVersionInstalled(context, file)) {
+                NexioLog.w(TAG, "silentInstallApk reported error but package is already updated: ${e.message}")
+                Pair(true, AndroidMiscStr.silentInstallSuccess())
+            } else {
+                Pair(false, e.message ?: AndroidMiscStr.execError())
+            }
         }
+    }
+
+    /** 已安装版本号是否已达到 [apkFile] 的版本（判定静默安装是否真的落地）。 */
+    private fun isApkVersionInstalled(context: Context, apkFile: File): Boolean = try {
+        val pm = context.packageManager
+        val installed = pm.getPackageInfo(context.packageName, 0)
+        val archive = pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        archive != null &&
+            archive.packageName == context.packageName &&
+            ApiCompat.longVersionCode(installed) >= ApiCompat.longVersionCode(archive)
+    } catch (_: Exception) {
+        false
     }
 
     fun addBinderDeadListener(listener: Shizuku.OnBinderDeadListener) {

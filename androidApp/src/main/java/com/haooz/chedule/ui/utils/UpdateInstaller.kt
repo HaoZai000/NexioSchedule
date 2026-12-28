@@ -137,7 +137,7 @@ internal object UpdateInstaller {
             onInstallingChanged(true)
             installScope.launch {
                 val (ok, message) = withContext(Dispatchers.IO) {
-                    ShizukuManager.silentInstallApk(file.absolutePath)
+                    ShizukuManager.silentInstallApk(context, file.absolutePath)
                 }
                 if (ok) {
                     onInstallingChanged(false)
