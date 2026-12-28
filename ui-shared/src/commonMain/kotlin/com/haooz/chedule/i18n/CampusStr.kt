@@ -53,12 +53,14 @@ internal object CampusStr {
     val grades = L("成绩查询", "Grades", "成績查詢", "成績查詢", "成績照会")
     val update = L("课表更新", "Timetable updates", "課表更新", "課表更新", "時間割の更新")
     val credits = L("学分查询", "Credits", "學分查詢", "學分查詢", "単位照会")
+    val courseSelection = L("选课", "Course selection", "選課", "選課", "授業選択")
     val unavailable = L("暂未开放", "Coming soon", "尚未開放", "尚未開放", "準備中")
     val preview = L("功能预览", "Preview", "功能預覽", "功能預覽", "プレビュー")
     val examsHint = L("同步显示在「今日」和「课程表」", "Exams also appear in Today and Timetable.", "同步顯示在「今日」和「課程表」", "同步顯示在「今日」和「課程表」", "試験は「今日」と「時間割」にも表示されます")
     val gradesHint = L("按学期查看各科成绩", "View grades by term.", "按學期查看各科成績", "按學期查看各科成績", "学期ごとに成績を確認")
     val updateHint = L("同步教务系统的最新课表", "Sync your timetable with your school.", "同步教務系統的最新課表", "同步教務系統的最新課表", "学校の最新の時間割を同期")
     val creditsHint = L("查看已修和剩余学分", "Check earned and remaining credits.", "查看已修及剩餘學分", "查看已修及剩餘學分", "修得単位と残りを確認")
+    val courseSelectionHint = L("查看选课信息", "View course selection.", "查看選課資訊", "查看選課資訊", "授業選択を確認")
 
     val academicTerm = L("%d-%d 第%d学期", "%d-%d Semester %d", "%d-%d 第%d學期", "%d-%d 第%d學期", "%d-%d 第%d学期")
 
@@ -207,6 +209,9 @@ internal object CampusStr {
     val examsUpdated = L("考试安排已更新", "Exam schedule updated", "考試安排已更新", "考試安排已更新", "試験日程を更新しました")
     val gradesUpdated = L("成绩已更新", "Grades updated", "成績已更新", "成績已更新", "成績を更新しました")
     val creditsUpdated = L("学分已更新", "Credits updated", "學分已更新", "學分已更新", "単位を更新しました")
+    val courseSelectionUpdated = L("选课信息已更新", "Course selection updated", "選課資訊已更新", "選課資訊已更新", "授業選択を更新しました")
+    val courseSelectionCount = L("共 %d 门课程", "%d courses", "共 %d 門課程", "共 %d 門課程", "全 %d 科目")
+    val refreshCourseSelection = L("刷新选课信息", "Refresh course selection", "重新整理選課資訊", "重新整理選課資訊", "授業選択を更新")
     val creditRequirementSummary = L(
         "已修 %s / 要求 %s 学分", "Earned %s / required %s",
         "已修 %s / 要求 %s 學分", "已修 %s / 要求 %s 學分", "修得 %s / 必要 %s 単位",
