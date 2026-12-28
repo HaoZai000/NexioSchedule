@@ -91,6 +91,16 @@ class CampusPackTest {
     }
 
     @Test
+    fun cookieIgnoresDefaultPort() = runTest {
+        val jar = CookieJar()
+        jar.absorb("https://vpn.haust.edu.cn:443/passport/v1/auth/cas", listOf("sid=abc; Secure; Path=/"))
+        assertEquals("sid=abc", jar.header("https://vpn.haust.edu.cn:443/controller/v1/public/verify"))
+        assertEquals("sid=abc", jar.header("https://vpn.haust.edu.cn/controller/v1/public/verify"))
+        assertEquals("", jar.header("https://vpn.haust.edu.cn:8443/controller/v1/public/verify"))
+        assertEquals("", jar.header("http://vpn.haust.edu.cn/controller/v1/public/verify"))
+    }
+
+    @Test
     fun credentialsMigrateOnlyAfterVerifiedReadback() {
         AppStorage.init { InMemoryKeyValueStore() }
         val store = AppStorage.store("campus_packs")

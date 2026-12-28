@@ -12,7 +12,17 @@ internal data class CampusOrigin(val scheme: String, val authority: String, val 
         private val pattern = Regex("""(?i)^(https?)://([^/?#@\\\s]+)(/[^?#]*)?(?:[?#].*)?$""")
         fun parse(url: String): CampusOrigin {
             val parts = pattern.matchEntire(url)?.groupValues ?: error("无效的 HTTP 地址")
-            return CampusOrigin(parts[1].lowercase(), parts[2].lowercase(), parts[3].ifEmpty { "/" })
+            val scheme = parts[1].lowercase()
+            // OkHttp 会把响应 URL 中的默认端口规范化省略；Cookie 归属需与之对齐，
+            // 否则 WebVPN 网关 302 到 https://host:443/... 时查不到已存的会话 Cookie。
+            val authority = parts[2].lowercase().let {
+                when {
+                    scheme == "https" && it.endsWith(":443") -> it.removeSuffix(":443")
+                    scheme == "http" && it.endsWith(":80") -> it.removeSuffix(":80")
+                    else -> it
+                }
+            }
+            return CampusOrigin(scheme, authority, parts[3].ifEmpty { "/" })
         }
     }
 }
