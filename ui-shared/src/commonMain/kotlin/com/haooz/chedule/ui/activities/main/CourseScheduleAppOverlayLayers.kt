@@ -1662,10 +1662,7 @@ private fun SettingsMorphOverlay(
     // 形变完全落定、内容全显时通知宿主暂停绘制底层主界面；退出形变自动恢复。
     // 只在协程里观察落定状态，组合期不订阅，避免落定那一帧重建浮层组合。
     val coversMain = remember(morph) {
-        derivedStateOf {
-            morph.state.value.progress >= 1f &&
-                morph.state.value.contentAlpha >= 1f
-        }
+        derivedStateOf { morph.state.value.coversScreenOpaque }
     }
     val currentOnCoveredChange by rememberUpdatedState(onCoveredChange)
     LaunchedEffect(Unit) {
