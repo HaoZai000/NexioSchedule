@@ -38,6 +38,8 @@ import com.haooz.softglass.glass.CustomizeFill
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.chedule.ui.theme.actionTextColor
+import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
@@ -82,22 +84,22 @@ fun BackToNowFloatingButton(
     val isLightTheme = !isAppDarkTheme()
     val accentColor = NexioTheme.colorScheme.primary
     val accentUnshade = if (isLightTheme) 0.65f else 0.55f
-    val containerAlpha = if (isLightTheme) 0.72f else 0.62f
-    val glassEffectsOn = com.haooz.chedule.ui.utils.AppMaterialSettings.glassEffectsEnabled()
+    val solidFill = AppMaterialSettings.needsSolidActionFill()
+    val glassEffectsOn = !solidFill && AppMaterialSettings.glassEffectsEnabled()
     val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
     val interactiveHighlight = remember(animationScope) {
         InteractiveHighlight(
             animationScope = animationScope,
             isDark = { GlassEnvironment.isDark },
-            useGlassLight = { com.haooz.chedule.ui.utils.AppMaterialSettings.glassEffectsEnabled() },
+            useGlassLight = { !solidFill && AppMaterialSettings.glassEffectsEnabled() },
         )
     }
     val interactionSource = remember { MutableInteractionSource() }
     val buttonShape: Shape = ContinuousCapsule()
     val buttonShapeBlock: () -> Shape = remember { { buttonShape } }
-    val glassBlur = com.haooz.chedule.ui.utils.AppMaterialSettings.glassBlurDp()
+    val glassBlur = AppMaterialSettings.glassBlurDp()
     // 蓝色按钮：主题色直接作玻璃填充色（不再随登场进度从白渐蓝），styles 稳定不随动画重建。
-    val buttonGlassStyle = com.haooz.chedule.ui.utils.AppMaterialSettings.chromeGlassStyle(
+    val buttonGlassStyle = AppMaterialSettings.chromeGlassStyle(
         base = ScheduleSoftGlassStyle,
         isDark = !isLightTheme,
         fill = CustomizeFill(accentColor),
@@ -126,11 +128,7 @@ fun BackToNowFloatingButton(
     val buttonOnDrawSurface: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit =
         remember(interactiveHighlight, accentColor) {
             {
-                drawRect(
-                    accentColor.copy(
-                        alpha = com.haooz.chedule.ui.utils.AppMaterialSettings.solidSurfaceAlpha(containerAlpha)
-                    )
-                )
+                drawRect(accentColor.copy(alpha = 1f))
                 drawRect(Color.Black.copy(alpha = 0.03f * interactiveHighlight.pressProgress))
             }
         }
@@ -215,7 +213,7 @@ fun BackToNowFloatingButton(
             Text(
                 text = label,
                 style = NexioTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
+                color = if (solidFill) actionTextColor(accentColor) else Color.White,
                 modifier = Modifier
                     .graphicsLayer {
                         val progress = budProgress().coerceIn(0f, 1f)

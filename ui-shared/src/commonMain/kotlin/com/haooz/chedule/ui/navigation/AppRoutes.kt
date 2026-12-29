@@ -174,6 +174,7 @@ import com.haooz.chedule.ui.screens.CourseEditScreen
 import com.haooz.chedule.ui.screens.McpServiceScreen
 import com.haooz.chedule.ui.screens.ScheduleSettingsScreen
 import com.haooz.chedule.ui.screens.TimeConfigEditScreen
+import com.haooz.chedule.ui.theme.actionTextColor
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -208,6 +209,7 @@ import com.haooz.chedule.viewmodel.scheduleViewModel
 import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.chedule.viewmodel.shiftViewModel
 import com.haooz.chedule.weather.WeatherStore
+import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Delete
@@ -295,21 +297,36 @@ private fun BoxScope.BottomActionButton(
     onClick: () -> Unit,
 ) {
     val horizontalPadding = if (isTabletWidth()) 20.dp else 16.dp
-    TextButton(
-        text = text,
-        enabled = enabled,
-        backdrop = backdrop,
-        onClick = onClick,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .padding(
-                start = horizontalPadding + 16.dp,
-                end = horizontalPadding + 16.dp,
-            )
-            .navigationBarsPadding()
-            .padding(bottom = 20.dp),
-    )
+    val modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .fillMaxWidth()
+        .padding(horizontal = horizontalPadding + 16.dp)
+        .navigationBarsPadding()
+        .padding(bottom = 20.dp)
+    if (AppMaterialSettings.needsSolidActionFill()) {
+        val colors = NexioTheme.colorScheme
+        val disabledFill = colors.disabledPrimaryButton.copy(alpha = 1f)
+        val haptic = LocalHapticFeedback.current
+        FlatTextButton(
+            text = text,
+            enabled = enabled,
+            modifier = modifier,
+            minHeight = 48.dp,
+            cornerRadius = 24.dp,
+            colors = ButtonDefaults.textButtonColorsPrimary(
+                alpha = 1f,
+                textColor = actionTextColor(colors.primary),
+                disabledColor = disabledFill,
+                disabledTextColor = actionTextColor(disabledFill).copy(alpha = 0.75f),
+            ),
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                onClick()
+            },
+        )
+    } else {
+        TextButton(text = text, enabled = enabled, backdrop = backdrop, onClick = onClick, modifier = modifier)
+    }
 }
 
 /**

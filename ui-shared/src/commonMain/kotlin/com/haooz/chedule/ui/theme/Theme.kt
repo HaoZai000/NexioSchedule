@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -282,3 +283,7 @@ private fun ColorScheme.toNexioColorScheme(isDark: Boolean): NexioColorScheme {
         sliderKeyPointForeground = surfaceContainerHigh,
     )
 }
+
+/** 实色按钮在黑白文字中取对比度较高的一种，兼顾浅色动态主题和下载进度的过渡色。 */
+internal fun actionTextColor(fill: Color): Color =
+    if (fill.luminance() > 0.179f) Color.Black else Color.White

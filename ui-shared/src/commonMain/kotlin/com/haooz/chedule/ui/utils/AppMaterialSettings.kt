@@ -176,6 +176,9 @@ object AppMaterialSettings {
     /** 玻璃材质总开关（无材质档 false）：玻璃件的 vibrancy / 硬编码模糊与折射一并关闭。 */
     fun glassEffectsEnabled(): Boolean = level != NONE
 
+    /** Android 12 / 12L 有模糊但没有 AGSL，主操作按钮必须自己绘制底色。 */
+    fun needsSolidActionFill(): Boolean = isFrostedCapable() && !isSoftGlassShaderAvailable()
+
     /** 玻璃件采样模糊半径（dp），档位口径由 :softglass 提供。 */
     fun glassBlurDp(): Float = materialLevel().tuning().blurDp
 
