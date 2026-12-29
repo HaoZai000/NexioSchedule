@@ -50,8 +50,6 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -498,10 +496,8 @@ fun AboutRoute(
     router: AppRouter,
     appVersion: String = ChromeStr.unknownVersion(),
     appName: String = ChromeStr.appName(),
-    appIcon: ImageBitmap? = null,
     onExitApp: () -> Unit = {},
     diagnosticRecorder: DiagnosticRecorder = NoopDiagnosticRecorder,
-    appIconShape: Shape = RectangleShape,
 ) {
     // 平板设置右栏由左栏导航切换，不需要返回按钮；手机独立路由才需要。
     // 右栏栈 provide 了 paneChrome（hostHandlesHorizontalInsets=true），全局路由用默认值。
@@ -515,8 +511,6 @@ fun AboutRoute(
         onNavigate = { router.navigate(it) },
         appVersion = appVersion,
         appName = appName,
-        appIcon = appIcon,
-        appIconShape = appIconShape,
         onExitApp = onExitApp,
         diagnosticRecorder = diagnosticRecorder,
     )

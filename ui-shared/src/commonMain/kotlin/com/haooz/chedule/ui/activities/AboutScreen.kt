@@ -44,9 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -81,6 +78,7 @@ import com.haooz.chedule.ui.utils.LocalPageVisible
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.uishared.resources.Res
+import com.haooz.chedule.uishared.resources.about_app_icon
 import com.haooz.chedule.uishared.resources.ic_gitee
 import com.haooz.chedule.uishared.resources.ic_github
 import com.haooz.nexioui.arrowpreference.ArrowPreference
@@ -136,13 +134,10 @@ fun AboutScreen(
     appVersion: String = AboutStr.unknownVersion(),
     /** 应用名 */
     appName: String = AboutStr.appName(),
-    /** 应用图标（已裁边的 ImageBitmap）；null 不显示（回退为首字母文本） */
-    appIcon: ImageBitmap? = null,
     /** 撤回隐私同意后退出应用（Android = activity.finishAffinity）；桌面/iOS 空实现 */
     onExitApp: () -> Unit = {},
     /** 诊断录制控制器（Android = CrashLogHelper 包装）；桌面/iOS 用 NoopDiagnosticRecorder */
     diagnosticRecorder: DiagnosticRecorder = NoopDiagnosticRecorder,
-    appIconShape: Shape = RectangleShape,
 ) {
     // Embedded panes keep their own chrome even when an ancestor has a native page.
     val nativeChrome = LocalNativeDocumentChrome.current.takeUnless { embedded }
@@ -326,8 +321,6 @@ fun AboutScreen(
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // 应用图标由宿主注入（Android 宿主负责 drawable→Bitmap→裁边→ImageBitmap）；
-                    // null 时回退为首字母文本
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -340,20 +333,11 @@ fun AboutScreen(
                                 scaleY = 1 - (iconProgress * 0.05f)
                             }
                     ) {
-                        if (appIcon != null) {
-                            Image(
-                                bitmap = appIcon,
-                                contentDescription = null,
-                                modifier = Modifier.size(88.dp).clip(appIconShape),
-                            )
-                        } else {
-                            Text(
-                                text = appName.take(1),
-                                color = NexioTheme.colorScheme.onPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 42.sp,
-                            )
-                        }
+                        Image(
+                            painter = painterResource(Res.drawable.about_app_icon),
+                            contentDescription = null,
+                            modifier = Modifier.size(88.dp),
+                        )
                     }
                     Text(
                         modifier = Modifier

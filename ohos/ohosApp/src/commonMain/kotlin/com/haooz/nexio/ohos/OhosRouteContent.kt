@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -55,9 +54,6 @@ import com.haooz.chedule.ui.navigation.WeatherRoute
 import com.haooz.chedule.ui.navigation.WebDavSettingsRoute
 import com.haooz.chedule.ui.navigation.WidgetIntroRoute
 import com.haooz.chedule.ui.utils.ShareCodeImport
-import com.haooz.chedule.uishared.resources.Res
-import com.haooz.chedule.uishared.resources.about_app_icon
-import org.jetbrains.compose.resources.imageResource
 import com.haooz.nexioui.theme.NexioTheme
 
 /** 鸿蒙没有这四类系统设置：精确闹钟授权、电池优化白名单、免打扰访问、自启动管理。 */
@@ -91,8 +87,6 @@ fun OhosRouteContent(router: AppRouter, route: AppRoute) {
             appVersion = ohosAppVersion().ifBlank { ChromeStr.unknownVersion() },
             appName = ohosAppName().ifBlank { ChromeStr.appName() },
             // 与桌面图标同一张图（共享 composeResources）；原图是方形，展示时裁圆角
-            appIcon = imageResource(Res.drawable.about_app_icon),
-            appIconShape = RoundedCornerShape(24.dp),
             onExitApp = { ohosExitApp() },
         )
         AppRoute.Weather -> WeatherRoute(router)

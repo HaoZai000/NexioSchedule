@@ -76,7 +76,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -1631,29 +1630,13 @@ private fun AnimatedHeroVersion(heroNumber: String, color: Color, animateIn: Boo
     }
 }
 
-/** 左上角应用图标，裁成与卡片一致的连续圆角并加细描边。 */
 @Composable
 private fun HeroMonogram() {
-    val shape = remember { ContinuousRoundedRectangle(11.dp) }
-    val isDark = isAppDarkTheme()
-    val outline = if (isDark) {
-        Color.White.copy(alpha = 0.16f)
-    } else {
-        NexioTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    }
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .clip(shape)
-            .border(width = 0.8.dp, color = outline, shape = shape),
-    ) {
-        Image(
-            painter = painterResource(Res.drawable.about_app_icon),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
+    Image(
+        painter = painterResource(Res.drawable.about_app_icon),
+        contentDescription = null,
+        modifier = Modifier.size(38.dp),
+    )
 }
 
 /**

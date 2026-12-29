@@ -8,7 +8,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.IosBackupFileController
 import com.haooz.chedule.data.IosCourseLiveActivity
 import com.haooz.chedule.data.IosCourseNotifier
@@ -85,14 +84,9 @@ import com.haooz.chedule.ui.utils.IosSystemBars
 import com.haooz.chedule.ui.utils.IosToast
 import com.haooz.chedule.ui.utils.rememberIosShareAction
 import com.haooz.chedule.ui.web.rememberIosWebHost
-import com.haooz.chedule.uishared.resources.Res
-import com.haooz.chedule.uishared.resources.about_app_icon
 import com.haooz.chedule.viewmodel.settingsViewModel
 import com.haooz.softglass.glass.SoftGlassBackdropAccelerator
 import com.haooz.softglass.melt.GlassMeltGroup
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import com.haooz.softglass.shape.G2Continuity
-import org.jetbrains.compose.resources.imageResource
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.dataWithContentsOfFile
@@ -330,8 +324,6 @@ internal fun NexioIosRouteContent(router: AppRouter, route: AppRoute) {
             AppRoute.About -> AboutRoute(
                 router = router,
                 appVersion = AppInfo.version,
-                appIcon = imageResource(Res.drawable.about_app_icon),
-                appIconShape = ContinuousRoundedRectangle(20.dp, continuity = G2Continuity()),
                 // 「撤回同意」确认后退出应用：iOS 无 finishAffinity 等价物，与拒绝路径一致用 exit(0)；
                 // 不传则默认空实现，撤回只清状态不退出，语义丢失。
                 onExitApp = { platform.posix.exit(0) },
