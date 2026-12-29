@@ -151,7 +151,7 @@ final class NativeDocumentNavigationController: UINavigationController,
             updateChromeState()
         } else if actual.count < wanted.count {
             let id = wanted[actual.count]
-            let page = NativeDocumentPageController(routeId: id, host: host)
+            let page = NativeDocumentPageController(routeId: id, host: host, edgeBack: edgeBack)
             beginTransition(operation: .push, depth: actual.count)
             pushViewController(page, animated: animated)
             updateChromeState()
@@ -398,10 +398,10 @@ private final class NativeDocumentPageController: UIViewController {
         return ((argb >> 24) & 0xff) == 0 ? .label : UIColor(argb: argb)
     }
 
-    init(routeId: String, host: IosAppHost) {
+    init(routeId: String, host: IosAppHost, edgeBack: UIScreenEdgePanGestureRecognizer) {
         self.routeId = routeId
         self.host = host
-        contentController = host.makeNativePageController(routeId: routeId)
+        contentController = host.makeNativePageController(routeId: routeId, edgeBack: edgeBack)
         super.init(nibName: nil, bundle: nil)
         // Compose owns titles (expanded/collapsed); native chrome owns actions only. Back-menu titles are filled by the navigation controller (see updateBackMenuTitles) since the route title isn't published by Compose yet.
         navigationItem.title = nil
