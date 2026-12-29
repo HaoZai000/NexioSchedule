@@ -154,6 +154,48 @@ class CampusPackTest {
     }
 
     @Test
+    fun cookieOriginIgnoresPortAndNormalizesDefaultPorts() = runTest {
+        assertEquals(
+            CampusOrigin.parse("https://a.example.test/app/home"),
+            CampusOrigin.parse("https://a.example.test:443/app/home"),
+        )
+        assertEquals(CampusOrigin.parse("http://a.example.test/app"), CampusOrigin.parse("http://a.example.test:80/app"))
+        assertTrue(CampusOrigin.parse("https://a.example.test/app").key != CampusOrigin.parse("https://a.example.test:8443/app").key)
+
+        val jar = CookieJar()
+        jar.absorb("https://a.example.test:443/app/login", listOf("sid=one; Secure; Path=/app"))
+        assertEquals("sid=one", jar.header("https://a.example.test/app/home"))
+        assertEquals("sid=one", jar.header("https://a.example.test:443/app/home"))
+        assertEquals("sid=one", jar.header("https://a.example.test:8443/app/home"))
+        assertEquals("", jar.header("http://a.example.test:443/app/home"))
+
+        // 旧版快照里带端口的 origin 仍能匹配。
+        val legacy = CookieJar(listOf(CampusCookie("https://a.example.test:443", "/app", "sid", "old", Long.MAX_VALUE)))
+        assertEquals("sid=old", legacy.header("https://a.example.test/app/home"))
+
+        val portal = CookieJar.forWebLogin("https://zhjw.example.edu.cn/jwglxt/", "JSESSIONID=two")
+        assertEquals("JSESSIONID=two", portal.header("https://zhjw.example.edu.cn:443/jwglxt/x"))
+        assertEquals("", portal.header("https://other.example.edu.cn/jwglxt/x"))
+
+        val httpJar = CookieJar()
+        httpJar.absorb("http://b.example.test:80/login", listOf("x=1; Path=/"))
+        assertEquals("x=1", httpJar.header("http://b.example.test/s"))
+    }
+
+    @Test
+    fun webLoginAcceptsDefaultPortUrls() {
+        val portal = CampusWebLogin(
+            entry = "https://auth.fafu.edu.cn/",
+            target = "https://jw.fafu.edu.cn/jwglxt/",
+            guide = CampusLocalizedText(mapOf("zh-CN" to "登录后进入教务")),
+        )
+        assertTrue(portal.accepts("https://jw.fafu.edu.cn:443/jwglxt/x?y=1"))
+        assertTrue(portal.accepts("https://jw.fafu.edu.cn/jwglxt/x"))
+        assertFalse(portal.accepts("https://jw.fafu.edu.cn:8443/jwglxt/x"))
+        assertFalse(portal.accepts("http://jw.fafu.edu.cn:443/jwglxt/x"))
+    }
+
+    @Test
     fun credentialsMigrateOnlyAfterVerifiedReadback() {
         AppStorage.init { InMemoryKeyValueStore() }
         val store = AppStorage.store("campus_packs")

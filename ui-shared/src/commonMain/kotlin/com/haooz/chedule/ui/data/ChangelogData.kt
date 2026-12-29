@@ -11,6 +11,18 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
+        version = "v2.1.0-1229",
+        date = "2026-12-29",
+        changes = listOf(
+            L("换上全新玻璃质感 N 图标，分享卡片同步焕新", "A new glass-style N icon and matching share cards", "換上全新玻璃質感 N 圖示，分享卡片同步更新", "換上全新玻璃質感 N 圖標，分享卡片同步更新", "ガラス調の新しい N アイコンに合わせて、共有カードも一新しました"),
+            L("更新多家 AI 服务商的可选模型列表", "Updated the available models for several AI providers", "更新多家 AI 服務商的可選模型清單", "更新多家 AI 服務商的可選模型列表", "複数の AI サービスで選択できるモデルを更新しました"),
+            L("校园功能支持临时试用通过验证的本地调试包，调试数据与日常数据分开保存", "Campus now lets you try verified local debug packages with test data stored separately", "校園功能支援暫時試用通過驗證的本機偵錯套件，測試資料與日常資料分開儲存", "校園功能支援臨時試用通過驗證的本機調試包，測試資料與日常資料分開儲存", "キャンパス機能で検証済みのローカルデバッグパッケージを一時的に試せるようになり、テストデータは通常のデータと別に保存されます"),
+            L("修复编辑备注后收起键盘时，课程卡片回落位置偏移的问题", "Fixed course cards returning to the wrong position after dismissing the notes keyboard", "修正編輯備註後收起鍵盤時，課程卡片回到錯誤位置的問題", "修正編輯備註後收起鍵盤時，課程卡片位置偏移的問題", "メモの編集後にキーボードを閉じると授業カードの位置がずれる問題を修正しました"),
+            L("修复从设置子页返回时旧页面闪现的问题", "Fixed a previous screen briefly flashing when leaving a settings page", "修正從設定子頁返回時舊頁面閃現的問題", "修正從設定子頁返回時舊頁面閃現的問題", "設定のサブページから戻る際に以前の画面が一瞬表示される問題を修正しました"),
+            L("修复 Android 12 上模糊效果超出边界的问题，提高底部按钮和更新进度文字的对比度", "Fixed blur extending past its bounds on Android 12 and improved text contrast for bottom buttons and update progress", "修正 Android 12 上模糊效果超出邊界的問題，提高底部按鈕和更新進度文字的對比度", "修正 Android 12 上模糊效果超出邊界的問題，提高底部按鈕和更新進度文字的對比度", "Android 12 でぼかしが枠からはみ出す問題を修正し、画面下部のボタンと更新の進捗表示の文字を読みやすくしました"),
+        )
+    ),
+    ChangelogEntry(
         version = "v2.0.8-1228",
         date = "2026-12-28",
         changes = listOf(

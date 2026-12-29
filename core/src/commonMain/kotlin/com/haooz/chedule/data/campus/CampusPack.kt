@@ -268,7 +268,8 @@ data class CampusWebLogin(val entry: String, val target: String, val guide: Camp
     }
 
     fun accepts(url: String): Boolean {
-        val path = url.substringBefore('?').substringBefore('#')
+        val origin = runCatching { CampusOrigin.parse(url) }.getOrNull() ?: return false
+        val path = "${origin.scheme}://${origin.authority}${origin.path}"
         return path.startsWith(target) && path.none { it == '\\' || it == '%' } &&
             path.split('/').none { it == "." || it == ".." }
     }
