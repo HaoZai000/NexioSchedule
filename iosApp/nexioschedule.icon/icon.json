@@ -13,6 +13,20 @@
           "name" : "nexio-foreground"
         },
         {
+          "fill" : "none",
+          "glass" : true,
+          "hidden" : false,
+          "image-name" : "nexio-stems.svg",
+          "name" : "nexio-stems"
+        },
+        {
+          "fill" : "none",
+          "glass" : true,
+          "hidden" : false,
+          "image-name" : "nexio-bookmark.svg",
+          "name" : "nexio-bookmark"
+        },
+        {
           "fill-specializations" : [
             {
               "value" : "none"

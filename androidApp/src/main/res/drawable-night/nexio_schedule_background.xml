@@ -8,11 +8,11 @@
             <gradient android:type="linear"
                 android:startX="54" android:startY="18"
                 android:endX="54" android:endY="90">
-                <item android:offset="0" android:color="#2B2B2B" />
-                <item android:offset="0.25" android:color="#262626" />
-                <item android:offset="0.5" android:color="#1E1E1E" />
-                <item android:offset="0.75" android:color="#161616" />
-                <item android:offset="1" android:color="#111111" />
+                <item android:offset="0" android:color="#263E60" />
+                <item android:offset="0.29" android:color="#223956" />
+                <item android:offset="0.49" android:color="#1A304C" />
+                <item android:offset="0.73" android:color="#132841" />
+                <item android:offset="1" android:color="#0E2037" />
             </gradient>
         </aapt:attr>
     </path>
