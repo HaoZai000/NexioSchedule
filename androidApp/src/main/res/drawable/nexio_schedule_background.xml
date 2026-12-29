@@ -8,13 +8,13 @@
             <gradient android:type="linear"
                 android:startX="30.875" android:startY="18"
                 android:endX="77.125" android:endY="90">
-                <item android:offset="0" android:color="#FEC25D" />
-                <item android:offset="0.17" android:color="#FD9664" />
-                <item android:offset="0.33" android:color="#F76C7C" />
-                <item android:offset="0.48" android:color="#DC5FA3" />
-                <item android:offset="0.66" android:color="#A662DB" />
-                <item android:offset="0.82" android:color="#6267ED" />
-                <item android:offset="1" android:color="#287AF8" />
+                <item android:offset="0" android:color="#FFCA76" />
+                <item android:offset="0.17" android:color="#FDA879" />
+                <item android:offset="0.33" android:color="#F6828D" />
+                <item android:offset="0.48" android:color="#E375A7" />
+                <item android:offset="0.66" android:color="#B373DB" />
+                <item android:offset="0.82" android:color="#7879EF" />
+                <item android:offset="1" android:color="#4286F6" />
             </gradient>
         </aapt:attr>
     </path>
