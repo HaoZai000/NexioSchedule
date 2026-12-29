@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		6A6A6A6A0000000000000008 /* NexioBadge.png in Resources */ = {isa = PBXBuildFile; fileRef = 6A6A6A6A0000000000000018 /* NexioBadge.png */; };
 		4B4B4B4B0000000000000001 /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A4A4A4A0000000000000001 /* iOSApp.swift */; };
 		4B4B4B4B0000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A4A4A4A0000000000000002 /* ContentView.swift */; };
 		4B4B4B4B0000000000000004 /* NexioShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4A4A4A4A0000000000000004 /* NexioShared.framework */; };
@@ -60,6 +61,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		6A6A6A6A0000000000000018 /* NexioBadge.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = NexioBadge.png; sourceTree = "<group>"; };
 		13B07F8D1A680F5B00A75B9A /* NexioSchedule.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NexioSchedule.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4A4A4A4A0000000000000001 /* iOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSApp.swift; sourceTree = "<group>"; };
 		4A4A4A4A0000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -138,6 +140,7 @@
 			isa = PBXGroup;
 			children = (
 				6A6A6A6A0000000000000011 /* NexioCourseWidget.swift */,
+				6A6A6A6A0000000000000018 /* NexioBadge.png */,
 				7C7C7C7C0000000000000012 /* DesktopCourseWidgets.swift */,
 				7C7C7C7C0000000000000014 /* LockScreenCourseWidget.swift */,
 				6A6A6A6A0000000000000016 /* NexioCourseActivityAttributes.swift */,
@@ -248,6 +251,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6A6A6A6A0000000000000008 /* NexioBadge.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

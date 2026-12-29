@@ -13,53 +13,15 @@ struct NexioCourseWidgetBundle: WidgetBundle {
     }
 }
 
-// MARK: - Nexio App Icon (Vector gradient card)
+// MARK: - Nexio App Icon
 
 struct NexioAppIconView: View {
     var size: CGFloat = 34
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                .fill(Color.white)
-
-            ZStack {
-                RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 1.0, green: 0.45, blue: 0.13),
-                                Color(red: 0.91, green: 0.44, blue: 0.74),
-                                Color(red: 0.37, green: 0.43, blue: 0.93)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: size * 0.08
-                    )
-
-                VStack(alignment: .leading, spacing: size * 0.06) {
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.45, blue: 0.13),
-                                    Color(red: 0.91, green: 0.44, blue: 0.74)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(width: size * 0.40, height: size * 0.07)
-
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(Color(red: 0.37, green: 0.43, blue: 0.93))
-                        .frame(width: size * 0.26, height: size * 0.07)
-                }
-            }
-            .frame(width: size * 0.68, height: size * 0.56)
-        }
-        .frame(width: size, height: size)
+        Image("NexioBadge")
+            .resizable()
+            .frame(width: size, height: size)
     }
 }
 
