@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/picture/app-icon.jpg" width="96" alt="Nexio课程表" />
+<img src="docs/picture/app-icon.webp" width="96" alt="Nexio课程表" />
 
 # Nexio 课程表
 
