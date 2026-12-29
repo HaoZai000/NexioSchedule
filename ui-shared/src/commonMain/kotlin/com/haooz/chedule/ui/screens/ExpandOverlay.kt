@@ -394,6 +394,7 @@ internal fun CourseExpandOverlay(
     reopenSignal: Int = 0,
     /** 仅层序最高的浮层注册返回处理，避免退出中的旧实例抢走系统返回。 */
     backEnabled: Boolean = true,
+    useNativeDetailBackdrop: Boolean = false,
 ) {
     val courses = request.courses
     if (courses.isEmpty()) return
@@ -477,6 +478,8 @@ internal fun CourseExpandOverlay(
     // 列表段卡片是否应当呈现：并排流程里由交接接管点亮，直开流程常亮；不读时间进度
     val listStageVisible = !hasOverlapPage || handoff.active
 
+    // 原生背景不缩放，玻璃采样也须使用原倍率。卡片自身和背景模糊仍跟随展开进度。
+    val backgroundTransformProgress = { if (useNativeDetailBackdrop) 0f else backdropProgress }
     val morph = rememberDrivenMorphTransition(
         cardLeft = enterRect.left,
         cardTop = enterRect.top,
@@ -486,6 +489,8 @@ internal fun CourseExpandOverlay(
         screenCornerRadius = screenCorners,
         startCornerRadiusDp = sourceRadius.value,
         progress = { backdropProgress },
+        backgroundScaleProgress = backgroundTransformProgress,
+        backgroundDimProgress = backgroundTransformProgress,
         closing = { closing },
         onReopen = {
             reopenRequested = true

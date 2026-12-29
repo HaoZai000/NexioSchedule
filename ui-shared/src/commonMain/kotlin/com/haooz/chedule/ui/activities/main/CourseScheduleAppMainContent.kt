@@ -184,6 +184,7 @@ private const val BACK_TO_NOW_BUD_BACK_STIFFNESS = 18f * 18f
 @Composable
 internal fun CourseScheduleAppMainContent(
     state: CourseScheduleAppState,
+    useNativeDetailBackdrop: Boolean,
     displayAppearance: AppearanceConfig,
     chromeBackdrop: GlassBackdrop,
     /** 采样层重录指纹：结构量变化时强制重录一帧 */
@@ -315,9 +316,8 @@ internal fun CourseScheduleAppMainContent(
         /** 展开：比请求晚一帧 关闭：**必须同帧生效** */
         val hiddenSourceKeys = if (sourceHideKeys.isEmpty()) emptySet() else lateHideKeys.intersect(sourceHideKeys)
 
-        // 下层实时模糊半径（dp）：长按菜单优先，其次设置页/展开 morph；与宿主口径一致
+        // 长按菜单在宿主模糊层下方，只对主内容单独模糊。
         fun currentBackdropBlurDp(): Float =
-            // 课程展开 morph 的整屏模糊由外层 LiveMirroredMorphBackdrop 负责，这里只管长按菜单
             if (shortcutMenuBlurRadius.value > 0.01f) shortcutMenuBlurRadius.value else 0f
 
         /**
@@ -466,12 +466,12 @@ internal fun CourseScheduleAppMainContent(
                         sheetOffsetY.value != 0f
             }
         }
-        // 设置页 morph 的实时背景层：背景缩放 + 四周镜像 + 整屏模糊，进度只在绘制期读
+        // 设置页和课程展开共用页面级模糊。绘制时读原始半径，宿主接管后只跳过 Compose 这一遍。
+        fun pageBlurDp(): Float = maxOf(managePageBlurRadius.value, settingsPageBlurRadius.value)
+
         LiveMirroredMorphBackdrop(
             shrink = { minOf(settingsBackgroundScale.value, expandBackgroundScale.value) },
-            blurRadiusPx = {
-                maxOf(settingsPageBlurRadius.value, managePageBlurRadius.value) * density.density
-            },
+            blurRadiusPx = { if (useNativeDetailBackdrop) 0f else pageBlurDp() * density.density },
             backgroundColor = NexioTheme.colorScheme.surface,
             dimAlpha = { maxOf(settingsBackgroundDimAlpha.value, expandBackgroundDimAlpha.value) },
             dimColor = if (appSettingDark) Color(0xFF2C2C2C) else Color.Black,
@@ -545,9 +545,7 @@ internal fun CourseScheduleAppMainContent(
                 .then(
                     Modifier.drawWithContent {
                         // 逐帧把模糊半径推给宿主（iOS 原生 chrome 与弹窗层不在本层内）
-                        hostNavigation?.updateDetailBackgroundBlur(
-                            maxOf(managePageBlurRadius.value, settingsPageBlurRadius.value)
-                        )
+                        hostNavigation?.updateDetailBackgroundBlur(pageBlurDp())
                         if (showSwitchSchedule &&
                             !switchPreparingLayer &&
                             mainSnapshotRequester.lastRecordedToken == mainSnapshotToken

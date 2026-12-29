@@ -75,6 +75,7 @@ import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.LocalHostNavigation
+import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeBottomBarHost
 import com.haooz.chedule.ui.utils.LocalNativeTopBarHost
 import com.haooz.chedule.ui.utils.ShiftModeRequest
@@ -234,10 +235,12 @@ fun CourseScheduleApp(
         this.showUpdateSettings = showUpdateSettings
     }
 
+    // ── 2. 组合期上下文 ──
+    state.hostNavigation = LocalHostNavigation.current
+    val useNativeDetailBackdrop = state.hostNavigation?.ownsDetailBackdropBlur == true &&
+            LocalHostOverlays.current != null
     with(state) {
-        // ── 2. 组合期上下文 ──
         router = LocalAppRouter.current
-        hostNavigation = LocalHostNavigation.current
         settingsScrollBehavior = rememberSharedScrollBehavior()
         todayScrollBehavior = rememberSharedScrollBehavior()
         scheduleScrollBehavior = rememberSharedScrollBehavior()
@@ -691,8 +694,9 @@ fun CourseScheduleApp(
                 host.selectedTab = selectedTab
                 host.tabCount = if (isShiftMode) 2 else 3
                 host.shiftMode = isShiftMode
-                // UIKit 的栏在 Compose 之上，不能跟着主页图层下移。
-                host.showsNativeTabBar = nativeBottomBar && !showOnboarding && !campusActive && expandedCardRequest == null
+                // 宿主能一起模糊底栏时保留其占位，避免展开期间底部留白归零、课表跳动。
+                host.showsNativeTabBar = nativeBottomBar && !showOnboarding && !campusActive &&
+                        (useNativeDetailBackdrop || expandedCardRequest == null)
                 host.isTabletLayout = isTablet
                 host.isDark = statusDark
                 // Swift 侧读这些值自行施加同一套开洞变换
@@ -938,6 +942,7 @@ fun CourseScheduleApp(
                         GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
                             CourseScheduleAppMainContent(
                                 state = state,
+                                useNativeDetailBackdrop = useNativeDetailBackdrop,
                                 displayAppearance = displayAppearance,
                                 chromeBackdrop = mainContentBackdrop,
                                 liquidGlassRecordKey = liquidGlassRecordKey,
@@ -951,6 +956,7 @@ fun CourseScheduleApp(
                         GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
                             CourseScheduleAppOverlayLayers(
                                 state = state,
+                                useNativeDetailBackdrop = useNativeDetailBackdrop,
                                 displayAppearance = displayAppearance,
                                 isEntryAnimating = showSwitchSchedule && switchAnimForward && switchAnimRunning,
                                 scheduleGlassStyle = scheduleGlassStyle,
