@@ -92,7 +92,7 @@ internal fun ExamScheduleScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (CampusSyncTime.isStale(CampusSyncTime.EXAMS) && configuredRecordsPacks("exams").isNotEmpty()) {
+        if (CampusSyncTime.isStale(CampusSyncTime.EXAMS) && hasConfiguredRecordsCapability("exams")) {
             refresh()
         }
     }

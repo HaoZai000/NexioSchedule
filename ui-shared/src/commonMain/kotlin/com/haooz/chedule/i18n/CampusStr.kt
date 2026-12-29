@@ -126,12 +126,13 @@ internal object CampusStr {
     val packMaintainer = L("贡献者：%s", "Contributor: %s", "貢獻者：%s", "貢獻者：%s", "提供者：%s")
     val packDebug = L("调试功能包", "Debug pack", "除錯功能包", "除錯功能包", "デバッグ用パック")
     val packDebugHint = L(
-        "选择本地 JSON 功能包临时加载，重启应用后失效",
-        "Load a local JSON pack for temporary debugging. It is discarded on restart.",
-        "選擇本地 JSON 功能包暫時載入，重啟應用後失效",
-        "選擇本地 JSON 功能包暫時載入，重啟應用後失效",
-        "ローカルの JSON パックを一時的に読み込みます（再起動で消えます）",
+        "验证后可手动同步课表、查询成绩和考试。退出调试或重启应用后恢复原学校。",
+        "Verify to sync manually and check grades and exams. Stop debugging or restart to restore your school.",
+        "驗證後可手動同步課表、查詢成績和考試。結束除錯或重新啟動後恢復原學校。",
+        "驗證後可手動同步課表、查詢成績和考試。結束除錯或重新啟動後恢復原學校。",
+        "認証後に時間割の手動同期、成績・試験の確認ができます。デバッグ終了時または再起動時に元の学校に戻ります。",
     )
+    val packDebugExit = L("退出调试", "Stop debugging", "結束除錯", "結束除錯", "デバッグを終了")
     val packDebugFailed = L("功能包解析失败：%s", "Invalid pack: %s", "功能包解析失敗：%s", "功能包解析失敗：%s", "パックの解析に失敗しました：%s")
     val packDebugActive = L("调试中", "Debug", "除錯中", "除錯中", "デバッグ中")
     val packLoadFailed = L("加载失败：%s", "Failed to load: %s", "載入失敗：%s", "載入失敗：%s", "読み込みに失敗しました：%s")

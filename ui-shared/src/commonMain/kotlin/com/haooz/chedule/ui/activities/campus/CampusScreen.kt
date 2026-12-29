@@ -385,13 +385,12 @@ internal data class SchoolSummary(
     val configured: Boolean = false,
 )
 
-/** 学校登录卡的外显：优先当前选中的功能包，其次已配置、已安装的第一个。 */
+/** 学校登录卡的外显：当前已启用的临时或正式学校。 */
 internal fun loadSchoolSummary(): SchoolSummary {
     val repository = CampusPackRepository.shared
-    val id = repository.selectedPackId() ?: return SchoolSummary()
-    if (repository.isDebugPack(id)) return SchoolSummary()
-    val pack = repository.installedPack(id) ?: return SchoolSummary()
-    val stored = CampusPackStore.get(pack.id)
+    val selected = repository.selectedAccount() ?: return SchoolSummary()
+    val pack = selected.pack
+    val stored = selected.credentials
     val field = pack.fields.firstOrNull {
         it.required && it.kind == CampusFieldKind.TEXT && stored[it.key].orEmpty().isNotBlank()
     }
@@ -405,7 +404,7 @@ internal fun loadSchoolSummary(): SchoolSummary {
     }.orEmpty()
     return SchoolSummary(
         packName = pack.name.resolve(DisplayLang.tag).ifBlank { pack.id },
-        account = account,
+        account = if (selected.temporary) CampusStr.packDebugActive() else account,
         configured = CampusPackStore.isConfigured(pack, stored),
     )
 }

@@ -149,7 +149,7 @@ internal class CampusTimetable(
         return a.customEndTime == b.customStartTime
     }
 
-    fun courses(now: Long): List<Course> {
+    fun courses(now: Long, importId: String = pack.id): List<Course> {
         val items = if (spec.mergeAdjacent) mergeAdjacent(occurrences) else occurrences
         // 同一键同时用于跨周合并和生成持久 ID，保持既有字段顺序。
         val grouped = items.groupBy { item ->
@@ -160,7 +160,7 @@ internal class CampusTimetable(
         return grouped.map { (key, group) ->
             val slot = group.first()
             val weeks = group.map { it.week }.distinct().sorted()
-            val id = CampusCourseMerger.prefixFor(pack.id) + md5Hex(key).take(16)
+            val id = CampusCourseMerger.prefixFor(importId) + md5Hex(key).take(16)
             val customTime = slot.customStartTime != null && slot.customEndTime != null
             Course(
                 id = id,

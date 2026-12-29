@@ -2,6 +2,7 @@ package com.haooz.chedule.data.campus
 
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.storage.KeyValueStore
 import kotlin.time.Clock
 
 /** 校园课表自动更新设置与上次更新结果。 */
@@ -38,8 +39,12 @@ object CampusUpdateStore {
     /** 自动更新间隔选项（小时）；0 表示仅手动更新。 */
     val intervalOptions = listOf(0, 6, 12, 24, 72, 168)
 
+    private fun settings() = CampusPackRepository.shared.activeDebug?.local?.updates ?: AppStorage.store(PREFS_NAME)
+
+    fun savedIntervalHours() = AppStorage.store(PREFS_NAME).getInt(KEY_INTERVAL, 0)
+
     fun load(): CampusUpdateState {
-        val prefs = AppStorage.store(PREFS_NAME)
+        val prefs = settings()
         return CampusUpdateState(
             intervalHours = prefs.getInt(KEY_INTERVAL, 0),
             targetScheduleId = prefs.getString(KEY_TARGET_SCHEDULE, ""),
@@ -52,33 +57,34 @@ object CampusUpdateStore {
     }
 
     fun setIntervalHours(hours: Int) {
+        if (CampusPackRepository.shared.activeDebug != null) return
         val safe = hours.coerceAtLeast(0)
-        AppStorage.store(PREFS_NAME).edit { putInt(KEY_INTERVAL, safe) }
+        settings().edit { putInt(KEY_INTERVAL, safe) }
     }
 
     fun setTargetSchedule(scheduleId: String) {
-        AppStorage.store(PREFS_NAME).edit { putString(KEY_TARGET_SCHEDULE, scheduleId) }
+        settings().edit { putString(KEY_TARGET_SCHEDULE, scheduleId) }
     }
 
     /** 该课表是否已经同步过：首次同步覆盖整张课表，之后只更新同步课程并保留手工内容。 */
     fun hasSynced(scheduleId: String): Boolean {
         if (scheduleId.isBlank()) return false
-        return syncedSchedules().contains(scheduleId)
+        return syncedSchedules(settings()).contains(scheduleId)
     }
 
     fun isBoundTo(source: String, target: String): Boolean {
-        val prefs = AppStorage.store(PREFS_NAME)
-        return target.isNotBlank() && source.isNotBlank() && hasSynced(target) &&
+        val prefs = settings()
+        return target.isNotBlank() && source.isNotBlank() && target in syncedSchedules(prefs) &&
             prefs.getString(KEY_BOUND_SOURCE, "") == source && prefs.getString(KEY_BOUND_TARGET, "") == target
     }
 
-    fun markUpdated(
+    internal fun markUpdated(
+        account: CampusAccount,
         diff: CampusCourseDiff,
         scheduleId: String? = null,
         now: Long = Clock.System.now().toEpochMilliseconds(),
-        source: String? = null,
     ) {
-        val prefs = AppStorage.store(PREFS_NAME)
+        val prefs = account.local?.updates ?: AppStorage.store(PREFS_NAME)
         prefs.edit {
             putLong(KEY_LAST_AT, now)
             putInt(KEY_ADDED, diff.added)
@@ -86,17 +92,15 @@ object CampusUpdateStore {
             putInt(KEY_CHANGED, diff.changed)
             putInt(KEY_TOTAL, diff.total)
             if (!scheduleId.isNullOrBlank()) {
-                if (source != null) {
-                    putString(KEY_BOUND_SOURCE, source)
-                    putString(KEY_BOUND_TARGET, scheduleId)
-                }
-                putString(KEY_SYNCED_SCHEDULES, (syncedSchedules() + scheduleId).joinToString("\n"))
+                putString(KEY_BOUND_SOURCE, account.source)
+                putString(KEY_BOUND_TARGET, scheduleId)
+                putString(KEY_SYNCED_SCHEDULES, (syncedSchedules(prefs) + scheduleId).joinToString("\n"))
             }
         }
     }
 
-    private fun syncedSchedules(): Set<String> {
-        val raw = AppStorage.store(PREFS_NAME).getString(KEY_SYNCED_SCHEDULES, "")
+    private fun syncedSchedules(prefs: KeyValueStore): Set<String> {
+        val raw = prefs.getString(KEY_SYNCED_SCHEDULES, "")
         return raw.split('\n').filter { it.isNotBlank() }.toSet()
     }
 

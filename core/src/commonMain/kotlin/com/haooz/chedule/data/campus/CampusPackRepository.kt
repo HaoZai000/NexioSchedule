@@ -11,6 +11,7 @@ import com.haooz.chedule.data.school.ScriptRepository
 import com.haooz.chedule.data.storage.AppStorage
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlin.concurrent.Volatile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
 import com.haooz.chedule.data.platform.synchronizedOn
@@ -73,9 +74,12 @@ class CampusPackRepository(
     private var lastGoodBase: String? = null
 
     /** 通过「调试功能包」从本地 JSON 临时加载的包；不落盘、不进已安装集合，进程退出即失效。 */
+    @Volatile
     private var debugPack: CampusPack? = null
-    var debugValues: Map<String, String> = emptyMap()
+    @Volatile
+    var activeDebug: CampusAccount? = null
         private set
+    val debugValues get() = activeDebug?.credentials.orEmpty()
     var debugSessions = CampusSessionCache()
         private set
     private val parsedPackCache = mutableMapOf<String, Pair<String, CampusPack>>()
@@ -83,12 +87,19 @@ class CampusPackRepository(
 
     fun saveDebug(pack: CampusPack, values: Map<String, String>) {
         check(debugPack === pack)
-        debugValues = values.toMap()
+        require(CampusPackStore.isConfigured(pack, values))
+        activeDebug = CampusAccount(pack, values.toMap(), LocalCampusData(debugSessions))
+    }
+
+    fun resetDebug(pack: CampusPack) {
+        check(debugPack === pack)
+        activeDebug = null
+        debugSessions.clearPack(pack.id)
     }
 
     fun closeDebug() {
+        activeDebug = null
         debugPack = null
-        debugValues = emptyMap()
         debugSessions = CampusSessionCache()
     }
 
@@ -312,8 +323,17 @@ class CampusPackRepository(
         return last <= 0L || now - last > AUTO_UPDATE_INTERVAL_MS
     }
 
-    /** 上次选中的适配器 id；未安装或未选择返回 null。 */
-    fun selectedPackId(): String? {
+    /** 临时包仅验证成功后接管前台，退出时自动恢复之前保存的学校。 */
+    fun selectedPackId(): String? = activeDebug?.pack?.id ?: persistedSelection()
+
+    fun selectedAccount(): CampusAccount? {
+        activeDebug?.let { return it }
+        val id = persistedSelection() ?: return null
+        val pack = persistedPack(id) ?: return null
+        return CampusAccount(pack, CampusPackStore.get(id))
+    }
+
+    private fun persistedSelection(): String? {
         val id = AppStorage.store(PREFS_NAME).getString(KEY_SELECTED, "").trim()
         if (!CampusPackParser.isValidId(id) || id !in persistedIds()) return null
         return id
@@ -321,7 +341,8 @@ class CampusPackRepository(
 
     fun selectPack(id: String) {
         if (!CampusPackParser.isValidId(id) || id !in persistedIds() || isDebugPack(id)) return
-        selectedPackId()?.takeIf { it != id }?.let(CampusPackStore::clearExtensions)
+        closeDebug()
+        persistedSelection()?.takeIf { it != id }?.let(CampusPackStore::clearExtensions)
         AppStorage.store(PREFS_NAME).edit { putString(KEY_SELECTED, id) }
     }
 
@@ -420,7 +441,8 @@ object CampusPackStore {
     private val prefs get() = AppStorage.store(PREFS_NAME)
 
     fun activeSource(): String =
-        CampusPackRepository.shared.selectedPackId()?.let { sourceKey(it) } ?: "unbound"
+        CampusPackRepository.shared.activeDebug?.source
+            ?: CampusPackRepository.shared.selectedPackId()?.let { sourceKey(it) } ?: "unbound"
 
     fun sourceKey(packId: String): String = packId + ":" + prefs.getString("profile:$packId", "initial")
 

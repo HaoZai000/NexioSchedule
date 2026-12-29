@@ -589,6 +589,7 @@ class CampusPackRuntime(
         credentials: Map<String, String>,
         existingCourses: List<Course> = emptyList(),
         targetScheduleId: String? = null,
+        importId: String = pack.id,
     ): Pair<List<Course>, CampusTimetableSyncResult> {
         val spec = pack.timetableCapability()
             ?: throw IllegalStateException(
@@ -672,9 +673,9 @@ class CampusPackRuntime(
 
             // 课程 id 是全库主键。同一包写入第二张表时不能搬走第一张表的课程。
             val existingIds = existingCourses.mapTo(mutableSetOf()) { it.id }
-            val incoming = timetable.courses(nowMillis()).map { course ->
+            val incoming = timetable.courses(nowMillis(), importId).map { course ->
                 if (targetScheduleId == null || course.id in existingIds) course
-                else course.copy(id = CampusCourseMerger.prefixFor(pack.id) +
+                else course.copy(id = CampusCourseMerger.prefixFor(importId) +
                     md5Hex("$targetScheduleId|" + course.id).take(16))
             }
             if (incoming.isEmpty()) {
@@ -682,7 +683,7 @@ class CampusPackRuntime(
                     displayText("没有解析到课程，请检查账号配置", "No courses found, check your account settings", "沒有解析到課程，請檢查帳號設定", "沒有解析到課程，請檢查帳號設定", "授業が見つかりません。アカウント設定を確認してください")
                 )
             }
-            val merged = CampusCourseMerger.merge(pack.id, existingCourses, incoming)
+            val merged = CampusCourseMerger.merge(importId, existingCourses, incoming)
             merged to CampusTimetableSyncResult(
                 courseCount = incoming.size,
                 totalWeeks = totalWeeks,

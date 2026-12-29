@@ -70,6 +70,72 @@ class CampusPacksAcceptanceTest {
     }
 
     @Test
+    fun xmnyReadsStudentAndCampusFromPageAndOnlyFallsBackForValidEmptyLists() = runTest {
+        val pack = pack("xmny")
+        val values = credentials(pack, mapOf("cookie" to "dummy=fixture"))
+        val root = "https://fjnu.jw.chaoxing.com/admin"
+        val term = com.haooz.chedule.data.model.CampusTerm.of(com.haooz.chedule.data.util.todayLocalDate())
+        val current = "${term.startYear}-${term.startYear + 1}-${term.number}"
+        val attempts = mutableListOf<String>()
+        var empty = true
+        val http = FakeHttp { req ->
+            assertTrue(req.url.startsWith("$root/"))
+            assertEquals("dummy=fixture", req.headers["Cookie"])
+            when {
+                req.url == "$root/xsd/pkgl/xskb/queryKbForXsd" ->
+                    """<input id="xhid" value="A+B/="><input id="xqdm" value="C&8">"""
+                req.url.endsWith("/getCurrentXnxq") -> """{"ret":0,"data":"$current"}"""
+                "/api/getZclistByXnxq?" in req.url -> {
+                    assertTrue("xqid=C%268" in req.url)
+                    """{"data":{"zclist":[{"minrq":"2026-09-07"},{}],"jcsjszList":[{"jc":"1","kssj":"8:00","jssj":"08:45"}]}}"""
+                }
+                "/getKspc?" in req.url -> """{"rows":[{"id":"B1"}]}"""
+                "/xsd/pkgl/xskb/sdpkkbList?" in req.url -> {
+                    assertTrue("&xhid=A%2BB%2F%3D&xqdm=C%268&" in req.url)
+                    attempts += req.url.substringAfter("xnxq=").substringBefore('&')
+                    if (empty) {
+                        empty = false
+                        """{"ret":0,"data":[]}"""
+                    } else """{"data":[{"kcmc":"数学","xingqi":"2","djc":"1","zcstr":"1-2周"},
+                        {"kcmc":"数学","xingqi":"2","djc":"2","zcstr":"1-2周"}]}"""
+                }
+                "/xsdQueryXscjList?" in req.url ->
+                    """{"ret":0,"total":1,"data":[{"kcmc":"数学","zhcj":"88","xf":"3"}]}"""
+                "/ajaxXsksList?" in req.url -> {
+                    assertTrue("pcid=B1" in req.body.orEmpty())
+                    """{"ret":0,"total":1,"data":[{"kcmc":"数学","kssj":"2027-01-06 09:00-11:00","jsmc":"A101"}]}"""
+                }
+                else -> error("Unexpected request")
+            }
+        }
+        val runtime = CampusPackRuntime(http)
+        runtime.testLogin(pack, values)
+        val (courses, result) = runtime.syncTimetable(pack, values)
+        assertEquals(listOf(current, result.term), attempts)
+        assertTrue(result.term != current)
+        assertEquals(2, courses.single().endSection)
+        assertEquals(listOf(1, 2), courses.single().selectedWeeks)
+        assertEquals("2026-09-07", result.startDate)
+        assertEquals(1, result.timeSlots.size)
+        val grades = runtime.loadRecords(pack, pack.capability("grades") as CampusRecordsSpec, values)
+        assertEquals(3.0, CampusCredits.summarize(grades).earned)
+        val exams = runtime.loadRecords(pack, pack.capability("exams") as CampusRecordsSpec, values)
+        assertEquals("A101", CampusExamSync.toAgendaItems(pack.id, exams).single().location)
+        for (code in listOf(400, 200)) {
+            var count = 0
+            http.exHandler = { r ->
+                if ("sdpkkbList" !in r.url) null else {
+                    count++
+                    HttpResult(code, """{"ret":1,"data":[]}""".encodeToByteArray(), finalUrl = r.url)
+                }
+            }
+            val error = assertFailsWith<IllegalStateException> { runtime.syncTimetable(pack, values) }
+            if (code == 400) assertTrue("400" in error.message.orEmpty())
+            assertEquals(1, count)
+        }
+    }
+
+    @Test
     fun nucUsesSchoolSessionForTimetableGradesAndExams() = runTest {
         val pack = pack("nuc")
         val creds = credentials(pack, mapOf("cookie" to "dummy=fixture"))

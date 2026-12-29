@@ -63,7 +63,7 @@ class CampusSyncCoordinatorTest {
             }
             var prompts = 0
             suspend fun sync(yes: Boolean) = CampusSyncCoordinator.sync(
-                pack, CampusPackStore.get(pack.id), target, "changed",
+                checkNotNull(CampusPackRepository.shared.selectedAccount()), target, "changed",
                 confirm = { count -> assertEquals(repository.syncSnapshot(target).size, count); prompts++; yes },
                 runtime = CampusPackRuntime(http), saveTimes = {},
             )
@@ -92,7 +92,42 @@ class CampusSyncCoordinatorTest {
             edit = true
             assertFailsWith<IllegalStateException> { sync(true) }
             assertEquals("Edited", rows.load(target).single().name)
+
+            // 同 id 临时包必须由用户手动触发；已排队的正式请求和过期会话都不能写入。
+            edit = false
+            val packs = CampusPackRepository.shared
+            val saved = checkNotNull(packs.selectedAccount())
+            val savedState = CampusUpdateStore.load()
+            val localPack = packs.loadDebugPack(json)
+            packs.saveDebug(localPack, emptyMap())
+            val local = checkNotNull(packs.selectedAccount())
+            CampusUpdateStore.setTargetSchedule(target)
+            suspend fun run(account: CampusAccount, manual: Boolean, consent: Boolean = true) =
+                CampusSyncCoordinator.sync(
+                    account, target, "changed", confirm = { consent }, manual = manual,
+                    runtime = CampusPackRuntime(http, packs.debugSessions), saveTimes = {},
+                )
+            val count = requests
+            assertFailsWith<IllegalStateException> { run(local, false) }
+            assertFailsWith<IllegalStateException> { run(saved, false) }
+            assertNull(run(local, true, consent = false))
+            assertEquals(count, requests)
+            assertNotNull(run(local, true))
+            val imported = rows.load(target).single()
+            assertTrue(CampusCourseMerger.owns(imported.id, local.importId))
+            assertFalse(CampusCourseMerger.owns(imported.id, saved.importId))
+            repository.saveCourses(listOf(imported, manual))
+            assertNotNull(run(local, true, consent = false))
+            assertEquals(2, rows.load(target).size)
+            assertTrue(CampusUpdateStore.isBoundTo(local.source, target))
+            val snapshot = rows.load(target)
+            onRequest = { packs.closeDebug() }
+            assertFailsWith<IllegalStateException> { run(local, true) }
+            assertEquals(snapshot, rows.load(target))
+            assertEquals(savedState, CampusUpdateStore.load())
+            assertEquals(saved.source, CampusPackStore.activeSource())
         } finally {
+            CampusPackRepository.shared.closeDebug()
             CourseStorage.install { null }
             repository.invalidateAllCaches()
             driver.close()

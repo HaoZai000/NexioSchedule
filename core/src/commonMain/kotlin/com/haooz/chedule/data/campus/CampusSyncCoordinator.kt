@@ -13,30 +13,37 @@ object CampusSyncCoordinator {
     fun needsOverwriteConfirmation(first: Boolean, count: Int) = first && count > 0
 
     suspend fun sync(
-        pack: CampusPack,
-        credentials: Map<String, String>,
+        account: CampusAccount,
         target: String,
         changedMessage: String,
         confirm: suspend (Int) -> Boolean,
-        runtime: CampusPackRuntime = CampusPackRuntime(),
+        manual: Boolean = false,
+        runtime: CampusPackRuntime = account.runtime(),
         saveTimes: (List<CampusTimeSlot>) -> Unit,
     ): CampusTimetableSyncResult? = gate.withLock {
         val repo = CourseRepository.getInstance()
-        val source = CampusPackStore.sourceKey(pack.id)
+        val pack = account.pack
+        val source = account.source
+        val packs = CampusPackRepository.shared
         fun validSource(): Boolean {
-            val packs = CampusPackRepository.shared
-            return !packs.isDebugPack(pack.id) && packs.selectedPackId() == pack.id &&
-                packs.installedPack(pack.id)?.version == pack.version &&
-                source == CampusPackStore.sourceKey(pack.id) &&
-                CampusUpdateStore.load().targetScheduleId == target && target in repo.getScheduleNames()
+            val validAccount = if (account.temporary) {
+                manual && packs.activeDebug === account
+            } else {
+                packs.activeDebug == null && !packs.isDebugPack(pack.id) &&
+                    packs.selectedPackId() == pack.id && packs.installedPack(pack.id)?.version == pack.version &&
+                    source == CampusPackStore.sourceKey(pack.id)
+            }
+            return validAccount && CampusUpdateStore.load().targetScheduleId == target && target in repo.getScheduleNames()
         }
         // 请求可能续期会话。开始时核对凭据，提交时核对稳定的账号来源。
-        check(validSource() && CampusPackStore.get(pack.id) == credentials) { changedMessage }
+        check(validSource() && (account.temporary || CampusPackStore.get(pack.id) == account.credentials)) { changedMessage }
         val old = repo.syncSnapshot(target)
-        val first = !CampusUpdateStore.hasSynced(target)
+        val first = !CampusUpdateStore.hasSynced(target) &&
+            !(account.temporary && old.any { CampusCourseMerger.owns(it.id, account.importId) })
         if (needsOverwriteConfirmation(first, old.size) && !confirm(old.size)) return@withLock null
+        check(validSource()) { changedMessage }
         val (next, result) = runtime.syncTimetable(
-            pack, credentials, if (first) emptyList() else old, target,
+            pack, account.credentials, if (first) emptyList() else old, target, account.importId,
         )
         val start = CourseRepository.normalizeClassStartDate(result.startDate)
         check(result.startDate.isNullOrBlank() || start != null) { changedMessage }
@@ -44,7 +51,7 @@ object CampusSyncCoordinator {
         check(validSource()) { changedMessage }
         repo.commitSync(target, old, next, result.totalWeeks, start, changedMessage) {
             if (result.timeSlots.isNotEmpty()) saveTimes(result.timeSlots)
-            CampusUpdateStore.markUpdated(CampusUpdateStore.diff(old, next), target, source = source)
+            CampusUpdateStore.markUpdated(account, CampusUpdateStore.diff(old, next), target)
         }
         result
     }

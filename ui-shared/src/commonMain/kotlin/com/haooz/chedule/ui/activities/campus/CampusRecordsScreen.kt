@@ -32,15 +32,13 @@ import com.haooz.chedule.data.campus.CampusCredits
 import com.haooz.chedule.data.campus.CampusCreditsStore
 import com.haooz.chedule.data.campus.CampusExamSync
 import com.haooz.chedule.data.campus.CampusGradeStore
-import com.haooz.chedule.data.campus.CampusPack
 import com.haooz.chedule.data.campus.CampusPackRepository
-import com.haooz.chedule.data.campus.CampusPackRuntime
+import com.haooz.chedule.data.campus.CampusAccount
 import com.haooz.chedule.data.campus.CampusPackStore
 import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.campus.CampusRecordsSpec
 import com.haooz.chedule.data.campus.CampusSyncTime
 import com.haooz.chedule.data.campus.CampusTimeSlot
-import com.haooz.chedule.data.campus.CampusTimetableSpec
 import com.haooz.chedule.data.campus.CampusTimetableSyncResult
 import com.haooz.chedule.data.campus.CampusUpdateStore
 import com.haooz.chedule.data.model.CampusTerm
@@ -566,91 +564,32 @@ private val academicTermRegex =
 private val singleTermRegex =
     Regex("""(\d{4})\D+?(?:第)?\s*([12一二])\s*(?:学期)?""")
 
-internal data class ConfiguredRecordsPack(
-    val pack: CampusPack,
-    val spec: CampusRecordsSpec,
-    val credentials: Map<String, String>,
-)
+/** 从同一份账号快照解析所有标准能力，避免同名调试包读到正式凭据。 */
+private fun selectedConfiguredAccount(): CampusAccount? =
+    CampusPackRepository.shared.selectedAccount()?.takeIf { CampusPackStore.isConfigured(it.pack, it.credentials) }
 
-internal data class ConfiguredTimetablePack(
-    val pack: CampusPack,
-    val spec: CampusTimetableSpec,
-    val credentials: Map<String, String>,
-)
-
-/** 所有能力共享明确选择的学校，不能将另一所学校的学分要求与本校成绩组合。 */
-private fun selectedConfiguredPack(): CampusPack? {
-    val repo = CampusPackRepository.shared
-    val id = repo.selectedPackId() ?: return null
-    if (repo.isDebugPack(id)) return null
-    return repo.installedPack(id)?.takeIf { CampusPackStore.isConfigured(it) }
-}
-
-/** 找出已安装、已填完必填配置且声明了指定记录能力（grades/exams/credits/自定义）的功能包。 */
-internal fun configuredRecordsPacks(capabilityId: String): List<ConfiguredRecordsPack> {
-    val all = listOfNotNull(selectedConfiguredPack())
-        .mapNotNull { pack ->
-            val spec = pack.recordsCapabilities().firstOrNull { it.id == capabilityId }
-                ?: return@mapNotNull null
-            ConfiguredRecordsPack(pack, spec, CampusPackStore.get(pack.id))
-        }
-        .sortedBy { it.pack.id }
-    return all
-}
-
-/** 当前已配置的功能包中是否有能力提供指定记录类型。 */
 internal fun hasConfiguredRecordsCapability(capabilityId: String): Boolean =
-    configuredRecordsPacks(capabilityId).isNotEmpty()
+    selectedConfiguredAccount()?.pack?.capability(capabilityId) is CampusRecordsSpec
 
-/** 自动拉取某类记录；未配置对应功能包时抛出可直接展示的提示。 */
-internal suspend fun fetchRecordsForCapability(capabilityId: String): List<CampusRecord> {
-    val source = CampusPackStore.activeSource()
-    val packs = configuredRecordsPacks(capabilityId)
-    if (packs.isEmpty()) throw IllegalStateException(CampusStr.packMissingForService())
-    val runtime = CampusPackRuntime()
-    val records = withContext(ioDispatcher) {
-        packs.flatMap { runtime.loadRecords(it.pack, it.spec, it.credentials) }
-    }
+private suspend fun CampusAccount.fetchRecords(id: String): List<CampusRecord> {
+    val spec = pack.capability(id) as? CampusRecordsSpec ?: error(CampusStr.packMissingForService())
+    val records = withContext(ioDispatcher) { runtime().loadRecords(pack, spec, credentials) }
     check(source == CampusPackStore.activeSource()) { CampusStr.sourceChanged() }
     return records
 }
 
-/** 拉取考试并写入本地日程（按功能包前缀整份替换，保留手动添加的考试）。返回写入场次数。 */
+internal suspend fun fetchRecordsForCapability(capabilityId: String): List<CampusRecord> =
+    selectedConfiguredAccount()?.fetchRecords(capabilityId) ?: error(CampusStr.packMissingForService())
+
 internal suspend fun syncExamsFromPacks(viewModel: CourseViewModel): Int {
-    val source = CampusPackStore.activeSource()
-    val packs = configuredRecordsPacks("exams")
-    if (packs.isEmpty()) throw IllegalStateException(CampusStr.packMissingForService())
-    val runtime = CampusPackRuntime()
-    var total = 0
-    for ((pack, spec, credentials) in packs) {
-        val records = withContext(ioDispatcher) {
-            runtime.loadRecords(pack, spec, credentials)
-        }
-        val items = CampusExamSync.toAgendaItems(pack.id, records)
-        if (items.isEmpty()) return 0
-        check(CampusPackStore.activeSource() == source && CampusPackRepository.shared.selectedPackId() == pack.id) {
-            CampusStr.sourceChanged()
-        }
-        viewModel.replaceCampusExams(pack.id, items)
-        total += items.size
-    }
-    return total
+    val account = selectedConfiguredAccount() ?: error(CampusStr.packMissingForService())
+    val items = CampusExamSync.toAgendaItems(account.importId, account.fetchRecords("exams"))
+    if (items.isNotEmpty()) viewModel.replaceCampusExams(account.importId, items)
+    return items.size
 }
 
-/** 已安装、已配置且声明了 timetable 能力的功能包。 */
-internal fun configuredTimetablePacks(): List<ConfiguredTimetablePack> {
-    val all = listOfNotNull(selectedConfiguredPack())
-        .mapNotNull { pack ->
-            val spec = pack.timetableCapability() ?: return@mapNotNull null
-            ConfiguredTimetablePack(pack, spec, CampusPackStore.get(pack.id))
-        }
-        .sortedBy { it.pack.id }
-    return all
-}
-
-/** 解析课表更新来源：已配置的 timetable 功能包。 */
-internal suspend fun resolveUpdateSource(): ConfiguredTimetablePack? =
-    configuredTimetablePacks().firstOrNull()
+internal fun resolveUpdateSource(): CampusAccount? =
+    selectedConfiguredAccount()?.takeIf { it.pack.timetableCapability() != null }
 
 /**
  * 用声明式功能包的 timetable 能力同步课表并写入选中课表。
@@ -659,7 +598,8 @@ internal suspend fun resolveUpdateSource(): ConfiguredTimetablePack? =
 internal suspend fun syncTimetableFromPack(
     courseViewModel: CourseViewModel,
     scheduleViewModel: ScheduleViewModel,
-    source: ConfiguredTimetablePack,
+    source: CampusAccount,
+    manual: Boolean,
     targetScheduleId: String,
     settingsViewModel: SettingsViewModel? = null,
     confirm: suspend (Int) -> Boolean,
@@ -668,7 +608,7 @@ internal suspend fun syncTimetableFromPack(
     val changed = CampusStr.sourceChanged()
     val result = withContext(ioDispatcher) {
         com.haooz.chedule.data.campus.CampusSyncCoordinator.sync(
-            source.pack, source.credentials, targetScheduleId, changed, confirm,
+            source, targetScheduleId, changed, confirm, manual = manual,
         ) { applyCampusTimeSlots(repository, targetScheduleId, it) }
     } ?: return null
     if (targetScheduleId == repository.getCurrentScheduleId()) {

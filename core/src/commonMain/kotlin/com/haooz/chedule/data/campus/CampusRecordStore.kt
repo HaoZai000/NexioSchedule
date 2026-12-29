@@ -1,6 +1,7 @@
 package com.haooz.chedule.data.campus
 
 import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.util.jsonObjectOf
 import com.haooz.chedule.data.util.parseJsonArray
 import com.haooz.chedule.data.util.toJsonElement
@@ -15,8 +16,13 @@ import kotlinx.datetime.LocalDate
 import kotlin.concurrent.Volatile
 
 /** 记录列表（成绩、学分要求等）的本地缓存；刷新成功后整份覆盖，离线也能查看上次结果。 */
-private class CampusRecordCache(private val prefsName: String) {
-    private val prefs get() = AppStorage.store(prefsName)
+private class CampusRecordCache(
+    private val prefsName: String,
+    private val localStore: (LocalCampusData) -> KeyValueStore,
+) {
+    private fun prefs(source: String): KeyValueStore? =
+        if (source.startsWith("local:")) CampusPackRepository.shared.activeDebug?.takeIf { it.source == source }?.local?.let(localStore)
+        else AppStorage.store(prefsName)
 
     @Volatile
     private var cachedKey: String? = null
@@ -26,7 +32,7 @@ private class CampusRecordCache(private val prefsName: String) {
 
     fun load(): List<CampusRecord> {
         val key = CampusPackStore.activeSource()
-        val raw = prefs.getString("$KEY_RECORDS:$key", "")
+        val raw = prefs(key)?.getString("$KEY_RECORDS:$key", "").orEmpty()
         val cacheKey = key + "\u0000" + raw
         if (cacheKey == cachedKey) return cachedRecords
         if (raw.isBlank()) {
@@ -57,6 +63,7 @@ private class CampusRecordCache(private val prefsName: String) {
     }
 
     fun save(records: List<CampusRecord>) {
+        val source = CampusPackStore.activeSource()
         val payload = records.map { record ->
             jsonObjectOf(
                 "title" to record.title,
@@ -64,11 +71,11 @@ private class CampusRecordCache(private val prefsName: String) {
                 "fields" to record.fields,
             )
         }
-        prefs.edit { putString("$KEY_RECORDS:" + CampusPackStore.activeSource(), toJsonElement(payload).toString()) }
+        prefs(source)?.edit { putString("$KEY_RECORDS:$source", toJsonElement(payload).toString()) }
     }
 
     fun clear(source: String) {
-        prefs.edit { remove("$KEY_RECORDS:$source") }
+        prefs(source)?.edit { remove("$KEY_RECORDS:$source") }
     }
 
     private companion object {
@@ -78,7 +85,7 @@ private class CampusRecordCache(private val prefsName: String) {
 
 /** 成绩查询结果（grades 能力）的本地缓存。 */
 object CampusGradeStore {
-    private val cache = CampusRecordCache("campus_grades")
+    private val cache = CampusRecordCache("campus_grades") { it.grades }
 
     fun load(): List<CampusRecord> = cache.load()
 
@@ -89,7 +96,7 @@ object CampusGradeStore {
 
 /** 学分要求（credits 能力）的本地缓存。 */
 object CampusCreditsStore {
-    private val cache = CampusRecordCache("campus_credits")
+    private val cache = CampusRecordCache("campus_credits") { it.credits }
 
     fun load(): List<CampusRecord> = cache.load()
 
@@ -107,12 +114,13 @@ object CampusSyncTime {
 
     private const val PREFS_NAME = "campus_sync"
 
-    private val prefs get() = AppStorage.store(PREFS_NAME)
+    private val prefs get() = CampusPackRepository.shared.activeDebug?.local?.syncTimes ?: AppStorage.store(PREFS_NAME)
 
     private fun scoped(key: String) = CampusPackStore.activeSource() + ":" + key
 
     fun clearSource(source: String) {
-        prefs.edit { listOf(GRADES, EXAMS, CREDITS).forEach { remove("$source:$it") } }
+        val store = if (source == CampusPackStore.activeSource()) prefs else AppStorage.store(PREFS_NAME)
+        store.edit { listOf(GRADES, EXAMS, CREDITS).forEach { remove("$source:$it") } }
     }
 
     fun lastSyncedAt(key: String): Long = prefs.getLong(scoped(key), 0L)

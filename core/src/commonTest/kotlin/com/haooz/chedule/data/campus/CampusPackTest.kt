@@ -18,6 +18,69 @@ import kotlinx.coroutines.test.runTest
 
 class CampusPackTest {
     @Test
+    fun verifiedLocalPackIsTemporaryAndIsolatesEvenTheSameSchoolId() {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        val repo = CampusPackRepository.shared
+        CampusPackRepository.packFile("demo").writeBytes(packJson.encodeToByteArray())
+        AppStorage.store("campus_packs").edit { putStringSet("installed", setOf("demo")) }
+        repo.selectPack("demo")
+        val saved = mapOf("baseUrl" to "https://example.test", "userId" to "saved", "key" to "fixture")
+        CampusPackStore.save("demo", saved)
+        val before = CampusPackStore.activeSource()
+        val previous = listOf(CampusRecord("saved", emptyList()))
+        CampusGradeStore.save(previous)
+        CampusCreditsStore.save(previous)
+        CampusSyncTime.markSynced(CampusSyncTime.GRADES, 10)
+        CampusUpdateStore.setIntervalHours(12)
+        CampusUpdateStore.setTargetSchedule("old")
+        val oldState = CampusUpdateStore.load()
+        val stores = listOf("campus_packs", "campus_update", "campus_grades", "campus_credits", "campus_sync")
+        fun snapshot() = stores.associateWith { AppStorage.store(it).all() }
+        val original = snapshot()
+        try {
+            val pack = repo.loadDebugPack(packJson)
+            assertTrue(repo.debugValues.isEmpty())
+            assertEquals(saved, repo.selectedAccount()?.credentials)
+            val local = saved + ("userId" to "temporary")
+            repo.saveDebug(pack, local)
+            val account = assertNotNull(repo.selectedAccount())
+            assertTrue(account.temporary && account.pack === pack && account.local?.sessions !== CampusSessionCache.shared)
+            assertEquals(local, account.credentials)
+            assertTrue(account.source != before && account.source == CampusPackStore.activeSource())
+            assertEquals(saved, CampusPackStore.get("demo"))
+            assertTrue(CampusGradeStore.load().isEmpty() && CampusCreditsStore.load().isEmpty())
+            assertEquals(0L, CampusSyncTime.lastSyncedAt(CampusSyncTime.GRADES))
+            val records = listOf(CampusRecord("temporary", emptyList()))
+            CampusGradeStore.save(records)
+            CampusCreditsStore.save(records)
+            CampusSyncTime.markSynced(CampusSyncTime.GRADES, 30)
+            CampusUpdateStore.setIntervalHours(6)
+            CampusUpdateStore.setTargetSchedule("manual")
+            assertEquals(0, CampusUpdateStore.load().intervalHours)
+            assertEquals(records, CampusGradeStore.load())
+            assertEquals(records, CampusCreditsStore.load())
+            assertEquals(original, snapshot())
+            repo.resetDebug(pack)
+            assertEquals(saved, repo.selectedAccount()?.credentials)
+            repo.closeDebug()
+            val other = repo.loadDebugPack(packJson.replace("\"id\":\"demo\"", "\"id\":\"other\""))
+            repo.saveDebug(other, local)
+            assertEquals("other", repo.selectedPackId())
+            assertEquals("demo", CampusPackRepository().selectedPackId())
+            assertTrue(CampusGradeStore.load().isEmpty())
+        } finally {
+            repo.closeDebug()
+        }
+        assertEquals(before, CampusPackStore.activeSource())
+        assertEquals(previous, CampusGradeStore.load())
+        assertEquals(previous, CampusCreditsStore.load())
+        assertEquals(10L, CampusSyncTime.lastSyncedAt(CampusSyncTime.GRADES))
+        assertEquals(oldState, CampusUpdateStore.load())
+        assertEquals(original, snapshot())
+    }
+
+    @Test
     fun campusSyncOwnershipAndConsent() {
         assertTrue(CampusSyncCoordinator.needsOverwriteConfirmation(true, 1))
         assertEquals(false, CampusSyncCoordinator.needsOverwriteConfirmation(true, 0))

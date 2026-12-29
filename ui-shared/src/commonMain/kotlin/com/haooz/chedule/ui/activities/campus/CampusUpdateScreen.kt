@@ -53,7 +53,7 @@ import androidx.compose.ui.draw.alpha
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CompletableDeferred
-import com.haooz.chedule.data.campus.CampusPackStore
+import com.haooz.chedule.data.campus.CampusAccount
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.overlaydialog.OverlayDialog
@@ -61,16 +61,17 @@ import com.haooz.nexioui.overlaydialog.OverlayDialog
 internal object CampusUpdateRuntime {
     var screenVisible by mutableStateOf(false)
     /** 自动更新频率（小时）；0 = 仅手动，不常驻后台更新器。与 CampusUpdateStore 保持同步。 */
-    var intervalHours by mutableStateOf(CampusUpdateStore.load().intervalHours)
+    var intervalHours by mutableStateOf(CampusUpdateStore.savedIntervalHours())
 }
 
 /** 校园「更新」页：展示上次更新时间/变化，可设置自动更新频率，并自动同步功能包课表。 */
 @Composable
 internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) {
-    var source by remember { mutableStateOf<ConfiguredTimetablePack?>(null) }
+    var source by remember { mutableStateOf<CampusAccount?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf(CampusUpdateStore.load()) }
     var running by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var summary by remember { mutableStateOf("") }
     var autoStarted by remember { mutableStateOf(false) }
@@ -89,7 +90,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
         val resolved = resolveUpdateSource()
         source = resolved
         state = CampusUpdateStore.load()
-        CampusUpdateRuntime.intervalHours = state.intervalHours
+        CampusUpdateRuntime.intervalHours = CampusUpdateStore.savedIntervalHours()
         loaded = true
     }
 
@@ -108,11 +109,11 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
             CampusUpdateStore.setTargetSchedule(validTarget)
             state = CampusUpdateStore.load()
         }
-        if (!autoStarted && source != null) {
+        if (!autoStarted && source?.temporary == false) {
             autoStarted = true
             val latest = CampusUpdateStore.load()
             if (CampusUpdateStore.needsUpdate(latest) &&
-                CampusUpdateStore.isBoundTo(CampusPackStore.sourceKey(checkNotNull(source).pack.id), validTarget)
+                CampusUpdateStore.isBoundTo(checkNotNull(source).source, validTarget)
             ) {
                 sessionId += 1
                 running = true
@@ -151,6 +152,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
             key(sessionId) {
                 PackAutoUpdateRunner(
                     source = current,
+                    manual = manual,
                     targetScheduleId = target,
                     courseViewModel = viewModel,
                     hidden = true,
@@ -226,7 +228,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                         Text(CampusStr.updateRunning(), modifier = Modifier.padding(16.dp))
                     }
                 }
-                item(key = "interval") {
+                if (!current.temporary) item(key = "interval") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         insideMargin = PaddingValues(0.dp),
@@ -267,6 +269,7 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
                                 }
                                 runError = null
                                 sessionId += 1
+                                manual = true
                                 running = true
                             },
                         )
@@ -278,11 +281,11 @@ internal fun CampusUpdateScreen(viewModel: CourseViewModel, onBack: () -> Unit) 
 }
 
 @Composable
-private fun UpdateOverviewCard(source: ConfiguredTimetablePack, state: CampusUpdateState) {
+private fun UpdateOverviewCard(source: CampusAccount, state: CampusUpdateState) {
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
     val hasHistory = state.lastUpdatedAt > 0L &&
-        CampusUpdateStore.isBoundTo(CampusPackStore.sourceKey(source.pack.id), state.targetScheduleId)
+        CampusUpdateStore.isBoundTo(source.source, state.targetScheduleId)
     val lastText = if (hasHistory) campusTimestamp(state.lastUpdatedAt) else CampusStr.updateNever()
     val changesText = when {
         !hasHistory -> CampusStr.updateNever()
@@ -307,7 +310,8 @@ private fun UpdateOverviewCard(source: ConfiguredTimetablePack, state: CampusUpd
                 color = colors.onSurface,
             )
             Text(
-                text = source.pack.name.resolve(DisplayLang.tag).ifBlank { source.pack.id },
+                text = source.pack.name.resolve(DisplayLang.tag).ifBlank { source.pack.id } +
+                    if (source.temporary) " · " + CampusStr.packDebugActive() else "",
                 style = styles.footnote1,
                 color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -352,10 +356,11 @@ private fun UpdateInfoRow(label: String, value: String) {
 /** 用声明式功能包的 timetable 能力更新课表；不需要 WebView，桌面等平台也能自动更新。 */
 @Composable
 internal fun PackAutoUpdateRunner(
-    source: ConfiguredTimetablePack,
+    source: CampusAccount,
     targetScheduleId: String,
     courseViewModel: CourseViewModel,
     onDone: () -> Unit,
+    manual: Boolean = false,
     hidden: Boolean = false,
     showResult: Boolean = !hidden,
     confirm: suspend (Int) -> Boolean = { false },
@@ -372,6 +377,7 @@ internal fun PackAutoUpdateRunner(
                 courseViewModel = courseViewModel,
                 scheduleViewModel = scheduleViewModel,
                 source = source,
+                manual = manual,
                 targetScheduleId = targetScheduleId,
                 settingsViewModel = settingsViewModel,
                 confirm = { count -> withContext(kotlinx.coroutines.Dispatchers.Main) { confirm(count) } },
@@ -403,7 +409,7 @@ internal fun PackAutoUpdateRunner(
 }
 
 private data class HiddenUpdateRun(
-    val source: ConfiguredTimetablePack,
+    val source: CampusAccount,
     val targetScheduleId: String,
     val id: Int,
 )
@@ -432,7 +438,7 @@ internal fun CampusAutoUpdateHost(courseViewModel: CourseViewModel, resumeCount:
         val source = withContext(ioDispatcher) { runCatching { resolveUpdateSource() }.getOrNull() }
             ?: return@LaunchedEffect
         val target = state.targetScheduleId.takeIf { it in scheduleNames } ?: return@LaunchedEffect
-        if (!CampusUpdateStore.isBoundTo(CampusPackStore.sourceKey(source.pack.id), target)) return@LaunchedEffect
+        if (source.temporary || !CampusUpdateStore.isBoundTo(source.source, target)) return@LaunchedEffect
         request = HiddenUpdateRun(source, target, nextRunId++)
     }
 

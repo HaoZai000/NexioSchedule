@@ -218,17 +218,21 @@ internal fun CampusLoginScreen(
             when {
                 viewing != null -> viewingCapability = null
                 selectedPack != null && repository.isDebugPack(selectedPack.id) -> {
-                    repository.closeDebug()
-                    selectedId = repository.selectedPackId()
-                    installedIds = repository.installedIds()
-                    packRevision++
+                    if (repository.activeDebug?.pack === selectedPack) {
+                        onBack()
+                    } else {
+                        repository.closeDebug()
+                        selectedId = null
+                        installedIds = repository.installedIds()
+                        packRevision++
+                    }
                 }
                 selectedPack != null -> selectedId = null
                 else -> onBack()
             }
         },
         recordKey = listOf(selectedId, installedIds, catalogue, refreshing, downloadingId, searchQuery, searchExpanded, selectedTab, lang, viewing?.id),
-        endAction = if (viewing != null) null else { { backdropAlpha, shadowAlpha, backdrop ->
+        endAction = if (viewing != null || selectedPack?.let { repository.isDebugPack(it.id) } == true) null else { { backdropAlpha, shadowAlpha, backdrop ->
             RefreshAction(
                 loading = refreshing,
                 backdrop = backdrop,
@@ -592,7 +596,7 @@ private fun CampusPackDetail(
                 }
                 if (CampusPackRepository.shared.isDebugPack(pack.id)) {
                     Text(
-                        text = CampusStr.packDebugActive(),
+                        text = CampusStr.packDebugHint(),
                         fontSize = 12.sp,
                         color = colors.primary,
                         modifier = Modifier.padding(top = 4.dp),
@@ -635,7 +639,7 @@ private fun CampusPackDetail(
         }
         item(key = "uninstall") {
             FlatTextButton(
-                text = CampusStr.packUninstall(),
+                text = if (debug) CampusStr.packDebugExit() else CampusStr.packUninstall(),
                 textColor = colors.error,
                 colors = ButtonDefaults.textButtonColors(
                     color = if (dark) Color.White else Color.Black,
@@ -777,7 +781,7 @@ private fun PackRunnerPanel(
     val busy = testState == PackTestState.Running
     val captureOwner = extension?.let {
         "${it.storageId}:${it.version}:${CampusPackStore.sourceKey(it.standard.id)}"
-    } ?: pack.id
+    } ?: if (debug) "local.${pack.id}" else pack.id
     val captureResult = CampusCookieCaptureSession.result?.takeIf { it.first == captureOwner }
     LaunchedEffect(captureResult) {
         captureResult?.second?.let { [fieldKey, value] ->
@@ -893,14 +897,14 @@ private fun PackRunnerPanel(
                 Text(
                     text = when (status) {
                         PackTestState.Idle -> when {
-                            debug -> CampusStr.packTestIdle()
+                            debug -> if (repository.activeDebug?.pack === pack) CampusStr.packDebugActive() else CampusStr.packTestIdle()
                             extension != null -> if (extension.saved() != null) CampusStr.extraReady() else CampusStr.extraOptional()
                             repository.selectedPackId() == pack.id && form.stored.isNotEmpty() -> CampusStr.packActive()
                             else -> CampusStr.packActivateHint()
                         }
                         PackTestState.Running -> CampusStr.packTesting()
                         PackTestState.Ok -> when {
-                            debug -> CampusStr.packTestOk()
+                            debug -> CampusStr.packDebugActive()
                             extension != null -> CampusStr.extraReady()
                             else -> CampusStr.packActive()
                         }
@@ -917,7 +921,7 @@ private fun PackRunnerPanel(
                         .padding(end = 12.dp),
                 )
                 FlatTextButton(
-                    text = if (extension != null) CampusStr.extraVerify() else if (debug) CampusStr.packTest() else CampusStr.packActivate(),
+                    text = if (extension != null) CampusStr.extraVerify() else CampusStr.packActivate(),
                     enabled = !busy,
                     onClick = { runTest() },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -938,8 +942,7 @@ private fun PackRunnerPanel(
                 enabled = !busy,
                 onClick = {
                     if (debug) {
-                        repository.saveDebug(pack, emptyMap())
-                        repository.debugSessions.clearPack(pack.id)
+                        repository.resetDebug(pack)
                     } else if (extension != null) extension.reset()
                     else CampusPackStore.clear(pack.id)
                     form.reset(pack, emptyMap())
