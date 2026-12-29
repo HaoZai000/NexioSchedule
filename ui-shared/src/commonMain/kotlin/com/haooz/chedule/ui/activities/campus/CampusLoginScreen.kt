@@ -906,7 +906,7 @@ private fun PackRunnerPanel(
                         PackTestState.Ok -> when {
                             debug -> CampusStr.packDebugActive()
                             extension != null -> CampusStr.extraReady()
-                            else -> CampusStr.packActive()
+                            else -> CampusStr.packTestOk()
                         }
                         is PackTestState.Failed -> CampusStr.packTestFailed(status.message)
                     },
