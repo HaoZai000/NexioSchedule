@@ -914,15 +914,17 @@ private fun CourseListStage(
         }.mapTo(mutableSetOf()) { it.id }
     }
 
+    // 编辑时缩小滚动视口，让输入框能滚到键盘上方。退出时将冻结的留白移到滚动内容
+    // 内部，保持卡片位置和滚动范围不变，同时让滚动裁剪和淡出蒙层覆盖整个回落路径。
+    val exitInset = if (motion.closing) imeBottom else 0.dp
     Box(
         modifier = modifier
             .fillMaxSize()
-            // 键盘弹出时抬高可视区；退出期间用 beginClose 冻结的 IME 留白
-            .padding(bottom = imeBottom)
+            .padding(bottom = imeBottom - exitInset)
             .inactiveStageShield(active = interactive, onBlankTap = onBlankTap),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val viewportHeight = maxHeight
+            val viewportHeight = (maxHeight - exitInset).coerceAtLeast(0.dp)
             // 与并排段共用左侧淡出，仅形变期挂载
             val fadeInset = stageFadeInset(overlapContentStartPad())
             val fadeMask = if (stageMorphing) {
@@ -940,7 +942,8 @@ private fun CourseListStage(
                     .fillMaxSize()
                     .then(fadeMask)
                     .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                    .verticalScroll(scrollState),
+                    .verticalScroll(scrollState)
+                    .padding(bottom = exitInset),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Column(
