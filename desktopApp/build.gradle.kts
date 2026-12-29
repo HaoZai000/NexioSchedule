@@ -93,6 +93,9 @@ compose.desktop {
             packageName = "Nexio Schedule"
             packageVersion = "1.0.0"
             description = "Nexio 课程表桌面版"
+            macOS { iconFile.set(project.file("icons/Nexio.icns")) }
+            windows { iconFile.set(project.file("icons/Nexio.ico")) }
+            linux { iconFile.set(project.file("icons/Nexio.png")) }
         }
     }
 }

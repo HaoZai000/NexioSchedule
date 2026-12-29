@@ -34,6 +34,9 @@ import com.haooz.chedule.data.storage.CourseStorage
 import com.haooz.chedule.data.storage.DesktopSqlStorage
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.i18n.DesktopStr
+import com.haooz.chedule.uishared.resources.Res
+import com.haooz.chedule.uishared.resources.about_app_icon
+import org.jetbrains.compose.resources.painterResource
 import com.haooz.chedule.ui.activities.AppreciateAuthorScreen
 import com.haooz.chedule.ui.activities.ChangelogScreen
 import com.haooz.chedule.ui.activities.CommunicationScreen
@@ -105,6 +108,7 @@ fun main() {
         Window(
             onCloseRequest = ::exitApplication,
             title = com.haooz.chedule.i18n.DesktopStr.appTitle(),
+            icon = painterResource(Res.drawable.about_app_icon),
             state = rememberWindowState(width = 1200.dp, height = 800.dp),
         ) {
             CourseScheduleTheme {

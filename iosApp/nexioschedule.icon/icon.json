@@ -1,16 +1,29 @@
 {
-  "color-space-for-untagged-svg-colors" : "display-p3",
   "fill" : {
-    "automatic-gradient" : "extended-gray:1.00000,1.00000"
+    "automatic-gradient" : "extended-srgb:0.00000,0.53333,1.00000,1.00000"
   },
   "groups" : [
     {
       "layers" : [
         {
-          "blend-mode" : "normal",
+          "fill" : "none",
           "glass" : true,
-          "image-name" : "Nexio.svg",
-          "name" : "Nexio"
+          "hidden" : false,
+          "image-name" : "nexio-foreground.svg",
+          "name" : "nexio-foreground"
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : "none"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "system-dark"
+            }
+          ],
+          "image-name" : "nexio-background.svg",
+          "name" : "nexio-background"
         }
       ],
       "shadow" : {
