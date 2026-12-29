@@ -266,12 +266,12 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // 子页盖住主界面时状态栏改跟应用主题，退出后恢复主界面深浅
                     var systemBarsFirstPass by remember { mutableStateOf(true) }
-                    LaunchedEffect(router.hasOverlay) {
+                    LaunchedEffect(router.hasVisibleOverlay) {
                         if (systemBarsFirstPass) {
                             systemBarsFirstPass = false
                             return@LaunchedEffect
                         }
-                        if (router.hasOverlay) applyThemeAwareSystemBars()
+                        if (router.hasVisibleOverlay) applyThemeAwareSystemBars()
                         else syncSystemBars(lastStatusDark, lastNavDark)
                     }
                     Box(modifier = Modifier.fillMaxSize()) {

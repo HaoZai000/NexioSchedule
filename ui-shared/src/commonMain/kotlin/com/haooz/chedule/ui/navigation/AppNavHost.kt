@@ -1,6 +1,7 @@
 package com.haooz.chedule.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
@@ -8,6 +9,7 @@ import com.haooz.nexioui.navstack.NavStackDirection
 import com.haooz.nexioui.navstack.NavTransitionConfig
 import com.haooz.nexioui.navstack.NavTransitionState
 import com.haooz.nexioui.navstack.NexioNavStack
+import com.haooz.nexioui.navstack.skipDrawWhen
 
 /**
  * 把业务侧的 [AppRouter] 接到 NexioUI 的通用页面栈转场（[NexioNavStack]）上。
@@ -28,6 +30,9 @@ fun AppNavHost(
     transitionState: NavTransitionState? = null,
     content: @Composable (layerKey: String, AppRoute) -> Unit,
 ) {
+    DisposableEffect(router) {
+        onDispose { router.updateOverlayRendered(false) }
+    }
     NexioNavStack(
         routes = router.routes,
         current = router.current,
@@ -38,12 +43,16 @@ fun AppNavHost(
         lastPopped = router.lastPopped,
         routeKey = { it.id },
         mainTransition = mainTransition,
-        modifier = modifier,
+        // 最后一页离屏后，栈顶进度会复位到 1。底层已归位时禁止旧页再画一帧。
+        modifier = modifier.skipDrawWhen { !router.hasOverlay && mainTransition.value <= 0f },
         transitionState = transitionState,
         // 转场中栈顶裁成屏幕圆角卡片；实测值来自各平台 actual，读不到退 20dp。
         screenCornerRadii = rememberScreenCornerRadiiPx(),
         config = NavTransitionConfig.Default,
-        onOverlayActivityChanged = onOverlayActivityChanged,
+        onOverlayActivityChanged = { rendered ->
+            router.updateOverlayRendered(rendered)
+            onOverlayActivityChanged?.invoke(rendered)
+        },
         onBack = { router.popBack() },
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         content = content,

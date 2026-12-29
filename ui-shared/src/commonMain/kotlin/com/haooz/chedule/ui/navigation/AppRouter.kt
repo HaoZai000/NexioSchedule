@@ -3,6 +3,7 @@ package com.haooz.chedule.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +40,14 @@ class AppRouter {
 
     /** 是否有子页叠加在主界面之上。false 时返回键交给 Android 宿主自己处理。 */
     val hasOverlay: Boolean get() = routes.isNotEmpty()
+
+    // 最后一页出栈后仍在退场。视觉状态跟随实际绘制的层，返回键仍按逻辑栈处理。
+    private val overlayRendered = mutableStateOf(false)
+    val hasVisibleOverlay: Boolean get() = hasOverlay || overlayRendered.value
+
+    internal fun updateOverlayRendered(rendered: Boolean) {
+        overlayRendered.value = rendered
+    }
 
     /** 当前叠加的路由；没有子页时为 null（此时主界面直接可见）。 */
     val current: AppRoute? get() = routes.lastOrNull()
