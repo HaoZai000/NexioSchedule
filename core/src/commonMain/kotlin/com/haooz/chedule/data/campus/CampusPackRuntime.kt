@@ -476,7 +476,15 @@ class CampusPackRuntime(
                 val from = CampusOrigin.parse(currentUrl)
                 currentUrl = resolveRedirect(currentUrl, location)
                 val to = CampusOrigin.parse(currentUrl)
-                check(from.scheme != "https" || to.scheme == "https") { "拒绝降级重定向" }
+                if (from.scheme == "https" && to.scheme == "http") {
+                    // 部分教务系统在 HTTPS 登录后生成同主机的 HTTP 地址。只取路径和查询参数，
+                    // 保留原 HTTPS 来源，禁止跨主机、非默认端口和可能重发请求体的跳转。
+                    check(hop.code in 301..303 && from.authority == from.host && to.authority == from.host) {
+                        "拒绝降级重定向"
+                    }
+                    val suffix = currentUrl.substringAfter("://").dropWhile { it !in "/?#" }
+                    currentUrl = from.key + suffix
+                }
                 if (from.key != to.key) allowExplicit = false
                 if (forceGet || hop.code !in setOf(307, 308)) {
                     currentMethod = "GET"
