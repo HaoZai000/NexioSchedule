@@ -1,5 +1,8 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.haooz.chedule
 
+import androidx.compose.ui.geometry.Offset
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.utils.HostOverlayEntry
 import com.haooz.chedule.ui.utils.NativeDocumentAction
@@ -12,8 +15,131 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import platform.UIKit.UIGestureRecognizerState
+import platform.UIKit.UIGestureRecognizerStateBegan
+import platform.UIKit.UIGestureRecognizerStateCancelled
+import platform.UIKit.UIGestureRecognizerStateChanged
+import platform.UIKit.UIGestureRecognizerStateEnded
+import platform.UIKit.UIGestureRecognizerStateFailed
+import platform.UIKit.UIGestureRecognizerStatePossible
 
 class NativeDocumentHostTest {
+    @Test
+    fun onlyPagedDocumentsReserveTheNativeEdgeSwipe() {
+        assertTrue(AppRoute.ImportExport.hasHorizontalPageSwitch)
+        assertTrue(AppRoute.HolidaySettings.hasHorizontalPageSwitch)
+        assertTrue(AppRoute.WidgetIntro.hasHorizontalPageSwitch)
+        assertFalse(AppRoute.Settings.hasHorizontalPageSwitch)
+        assertFalse(AppRoute.Feedback.hasHorizontalPageSwitch)
+        assertFalse(AppRoute.Weather.hasHorizontalPageSwitch)
+    }
+
+    private fun swipe(
+        startX: Float,
+        fromRight: Boolean = false,
+        initialState: UIGestureRecognizerState = UIGestureRecognizerStatePossible,
+    ) = PageEdgeBackGesture(
+        startX, width = 400f, fromRight = fromRight,
+        edgeWidth = 24f, touchSlop = 8f, initialState = initialState,
+    )
+
+    @Test
+    fun fastPagingInEitherDirectionKeepsEveryMoveWhileUIKitDecides() {
+        for (direction in listOf(-1f, 1f)) {
+            val gesture = swipe(200f)
+            assertFalse(gesture.shouldConsume(UIGestureRecognizerStatePossible, Offset(12f * direction, 0f)))
+            assertFalse(gesture.shouldConsume(UIGestureRecognizerStateFailed, Offset(32f * direction, 0f)))
+            assertFalse(gesture.shouldConsume(UIGestureRecognizerStatePossible, Offset(50f * direction, 0f)))
+        }
+    }
+
+    @Test
+    fun onlyInwardSwipesStartingAtTheBackEdgeAreReserved() {
+        val inward = Offset(12f, 1f)
+        assertTrue(swipe(2f).shouldConsume(UIGestureRecognizerStatePossible, inward))
+        assertFalse(swipe(2f).shouldConsume(UIGestureRecognizerStatePossible, -inward))
+        assertTrue(swipe(398f, fromRight = true).shouldConsume(UIGestureRecognizerStatePossible, -inward))
+        assertFalse(swipe(2f, fromRight = true).shouldConsume(UIGestureRecognizerStatePossible, -inward))
+
+        // 预留范围之外仍以 UIKit 实际识别结果为准，首个观测到的状态可能已经是 Changed。
+        val outside = swipe(25f)
+        assertFalse(outside.shouldConsume(UIGestureRecognizerStatePossible, inward))
+        assertTrue(outside.shouldConsume(UIGestureRecognizerStateChanged, Offset(-350f, 0f)))
+    }
+
+    @Test
+    fun pendingBackDoesNotReclaimScrollMultiTouchOrFailedGestures() {
+        val scroll = swipe(2f)
+        assertFalse(scroll.shouldConsume(UIGestureRecognizerStatePossible, Offset(5f, 1f)))
+        assertFalse(scroll.shouldConsume(UIGestureRecognizerStatePossible, Offset(11f, 10f)))
+        assertFalse(scroll.shouldConsume(UIGestureRecognizerStatePossible, Offset(40f, 1f)))
+
+        val multi = swipe(2f)
+        assertFalse(multi.shouldConsume(UIGestureRecognizerStatePossible, Offset(12f, 0f), singlePointer = false))
+        assertFalse(multi.shouldConsume(UIGestureRecognizerStatePossible, Offset(40f, 0f)))
+
+        val failed = swipe(2f)
+        assertTrue(failed.shouldConsume(UIGestureRecognizerStatePossible, Offset(12f, 0f)))
+        assertFalse(failed.shouldConsume(UIGestureRecognizerStateFailed, Offset(20f, 0f)))
+        assertFalse(failed.shouldConsume(UIGestureRecognizerStatePossible, Offset(32f, 0f)))
+    }
+
+    @Test
+    fun cancelledBackKeepsTheWholeDragAndReleasesTheNextSwipe() {
+        // 手动拖回后松手是 Ended，系统中断才是 Cancelled。
+        for (end in listOf(UIGestureRecognizerStateEnded, UIGestureRecognizerStateCancelled)) {
+            val back = swipe(2f)
+            assertTrue(back.shouldConsume(UIGestureRecognizerStatePossible, Offset(12f, 0f)))
+            assertTrue(back.shouldConsume(UIGestureRecognizerStateBegan, Offset(32f, 0f)))
+            assertTrue(back.shouldConsume(UIGestureRecognizerStateChanged, Offset(-350f, 0f)))
+            assertTrue(back.shouldConsume(end, Offset.Zero, singlePointer = false))
+            assertTrue(back.shouldConsume(UIGestureRecognizerStatePossible, Offset.Zero))
+            val next = swipe(200f)
+            assertFalse(next.shouldConsume(UIGestureRecognizerStatePossible, Offset(60f, 0f)))
+            assertFalse(next.shouldConsume(UIGestureRecognizerStateFailed, Offset(160f, 0f)))
+        }
+    }
+
+    @Test
+    fun downRejectedByUIKitDoesNotSwallowEdgeSwipeAfterReset() {
+        for (initial in listOf(
+            UIGestureRecognizerStateFailed,
+            UIGestureRecognizerStateEnded,
+            UIGestureRecognizerStateCancelled,
+        )) {
+            val gesture = swipe(22f, initialState = initial)
+            assertFalse(gesture.consumeDown)
+            assertFalse(gesture.shouldConsume(UIGestureRecognizerStatePossible, Offset(12f, 0f)))
+            assertFalse(gesture.shouldConsume(UIGestureRecognizerStatePossible, Offset(60f, 0f)))
+        }
+    }
+
+    @Test
+    fun downWhileEdgeBackAlreadyActiveConsumesPressAndWholeGesture() {
+        for (active in listOf(UIGestureRecognizerStateBegan, UIGestureRecognizerStateChanged)) {
+            val gesture = swipe(200f, initialState = active)
+            assertTrue(gesture.consumeDown)
+            assertTrue(gesture.shouldConsume(UIGestureRecognizerStateChanged, Offset.Zero, singlePointer = false))
+            assertTrue(gesture.shouldConsume(UIGestureRecognizerStateEnded, Offset.Zero))
+            assertTrue(gesture.shouldConsume(UIGestureRecognizerStatePossible, Offset.Zero))
+        }
+    }
+
+    @Test
+    fun reservedEdgeSwipeHoldsThroughDiagonalDriftUntilFailedOrMultiTouch() {
+        val drifted = swipe(2f)
+        assertTrue(drifted.shouldConsume(UIGestureRecognizerStatePossible, Offset(12f, 0f)))
+        assertTrue(drifted.shouldConsume(UIGestureRecognizerStatePossible, Offset(14f, 12f)))
+        assertTrue(drifted.shouldConsume(UIGestureRecognizerStatePossible, Offset(28f, 12f)))
+        assertFalse(drifted.shouldConsume(UIGestureRecognizerStateFailed, Offset(36f, 12f)))
+        assertFalse(drifted.shouldConsume(UIGestureRecognizerStatePossible, Offset(48f, 12f)))
+
+        val multi = swipe(2f)
+        assertTrue(multi.shouldConsume(UIGestureRecognizerStatePossible, Offset(12f, 0f)))
+        assertFalse(multi.shouldConsume(UIGestureRecognizerStatePossible, Offset(16f, 0f), singlePointer = false))
+        assertFalse(multi.shouldConsume(UIGestureRecognizerStatePossible, Offset(32f, 0f)))
+    }
+
     /** 二级/三级页全部由 UIKit 栈承载：Compose 的 AppRouter 栈在 iOS 上不接任何路由。 */
     @Test
     fun documentNavigationStaysInsideTheNativeStack() {

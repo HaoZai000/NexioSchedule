@@ -5,6 +5,8 @@
 
 package com.haooz.chedule
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -20,6 +22,10 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
@@ -54,8 +60,15 @@ import com.haooz.chedule.ui.utils.THEME_MODE_LIGHT
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.readThemeModePref
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
-import platform.UIKit.UIViewController
 import com.haooz.nexioui.theme.NexioTheme
+import kotlin.math.abs
+import platform.UIKit.UIGestureRecognizerState
+import platform.UIKit.UIGestureRecognizerStateBegan
+import platform.UIKit.UIGestureRecognizerStateChanged
+import platform.UIKit.UIGestureRecognizerStatePossible
+import platform.UIKit.UIRectEdgeRight
+import platform.UIKit.UIScreenEdgePanGestureRecognizer
+import platform.UIKit.UIViewController
 
 /** One retained app session shared by native document and Compose controllers. */
 class IosAppHost {
@@ -283,7 +296,7 @@ class IosAppHost {
         }
     }
 
-    fun makeNativePageController(routeId: String): UIViewController {
+    fun makeNativePageController(routeId: String, edgeBack: UIScreenEdgePanGestureRecognizer): UIViewController {
         val page = nativePage(routeId)
         // 命中复用 = 这次 push 拿回的是上一次的组合控制器。同一页还没出栈时是正常的；
         // 页面关掉后再进还走到这里，说明出栈那一步漏清了这个 page（栈里/UIKit 里对不齐）。
@@ -296,7 +309,8 @@ class IosAppHost {
                     // 需提供：页内 navigate 读 LocalAppRouter，其默认值为 error(...)。
                     LocalAppRouter provides router,
                 ) {
-                    Surface(Modifier.fillMaxSize(), color = NexioTheme.colorScheme.surface) {
+                    val modifier = Modifier.fillMaxSize().reserveEdgeBack(page.route, edgeBack)
+                    Surface(modifier, color = NexioTheme.colorScheme.surface) {
                         NexioIosRouteContent(router, page.route)
                     }
                 }
@@ -632,6 +646,81 @@ private fun NativeDocumentChrome.snapshot(): NativeDocumentChromeSnapshot {
         bar?.toggleSymbol.orEmpty(), bar?.primarySymbol.orEmpty(),
         bar?.toggleEnabled == true, bar?.primaryEnabled == true,
     )
+}
+
+internal val AppRoute.hasHorizontalPageSwitch: Boolean
+    get() = this == AppRoute.ImportExport || this == AppRoute.HolidaySettings || this == AppRoute.WidgetIntro
+
+// 翻页在 Initial 阶段起拖，起拖后再打断会按速度落页。父层要在同一阶段先处理边缘返回。
+private fun Modifier.reserveEdgeBack(route: AppRoute, edgeBack: UIScreenEdgePanGestureRecognizer): Modifier {
+    if (!route.hasHorizontalPageSwitch) return this
+    return pointerInput(edgeBack) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.type != PointerType.Touch || !edgeBack.enabled) return@awaitEachGesture
+            val gesture = PageEdgeBackGesture(
+                startX = down.position.x, width = size.width.toFloat(),
+                fromRight = (edgeBack.edges and UIRectEdgeRight) == UIRectEdgeRight,
+                edgeWidth = 24.dp.toPx(), touchSlop = viewConfiguration.touchSlop,
+                initialState = edgeBack.state,
+            )
+            if (gesture.consumeDown) down.consume()
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull() ?: break
+                val single = event.changes.size == 1 && change.id == down.id
+                if (gesture.shouldConsume(edgeBack.state, change.position - down.position, single)) {
+                    event.changes.forEach { it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
+internal class PageEdgeBackGesture(
+    startX: Float,
+    width: Float,
+    private val fromRight: Boolean,
+    edgeWidth: Float,
+    private val touchSlop: Float,
+    initialState: UIGestureRecognizerState = UIGestureRecognizerStatePossible,
+) {
+    // 起点只限制 UIKit 判定前的预留范围。转场会改变局部坐标，移动后不能再用当前位置判边。
+    // down 时若 UIKit 已判定 Failed/结束（本轮 runloop 后会 reset 回 Possible），不再把本次触摸当候选。
+    private var recognized =
+        initialState == UIGestureRecognizerStateBegan || initialState == UIGestureRecognizerStateChanged
+    private var candidate =
+        !recognized &&
+            initialState == UIGestureRecognizerStatePossible &&
+            (if (fromRight) width - startX else startX) in 0f..edgeWidth
+    private var reserving = false
+
+    val consumeDown: Boolean get() = recognized
+
+    fun shouldConsume(state: UIGestureRecognizerState, delta: Offset, singlePointer: Boolean = true): Boolean {
+        // UIKit 确认后一直保留到所有手指抬起，避免反向拖回或第二根手指重新带动翻页。
+        if (state == UIGestureRecognizerStateBegan || state == UIGestureRecognizerStateChanged) recognized = true
+        if (recognized) return true
+
+        if (state != UIGestureRecognizerStatePossible || !singlePointer) {
+            candidate = false
+            reserving = false
+            return false
+        }
+        if (reserving) return true
+        if (!candidate) return false
+
+        // 与 HorizontalPageSwitch 的起拖条件保持一致，已经交给纵滑或反向翻页的触摸不再抢回。
+        val inward = if (fromRight) -delta.x else delta.x
+        val vertical = abs(delta.y)
+        val horizontal = abs(inward) > touchSlop && abs(inward) > vertical * 1.2f
+        if (horizontal && inward > 0f) {
+            reserving = true
+            return true
+        }
+        if (horizontal || vertical > touchSlop) candidate = false
+        return false
+    }
 }
 
 internal class NativeDocumentPage(

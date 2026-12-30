@@ -244,6 +244,7 @@ private fun DragStartMinuteCapsule(
 @Composable
 internal fun BoxScope.CourseScheduleAppOverlayLayers(
     state: CourseScheduleAppState,
+    useNativeDetailBackdrop: Boolean,
     displayAppearance: AppearanceConfig,
     isEntryAnimating: Boolean,
     /** 与网格卡片同一份柔光样式（采样源不同，参数必须严格一致） */
@@ -253,38 +254,24 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
 ) {
     with(state) {
         val density = densityProvider
+        // 原生宿主分层时，拖拽卡和展开卡仍共用壁纸主题和玻璃采样源。
+        val overlayEffectiveForcedDark = if (captureThemeActive) captureThemeIsDark else forcedDark
+        val overlayEffectiveDark = overlayEffectiveForcedDark ?: appSettingDark
+        val overlayPageColors = rememberAppThemeColors(isDark = overlayEffectiveDark)
+        val hasWallpaper = wallpaperBitmap != null
+        val floatSolidBacking = courseCardSolidBacking(isDark = overlayEffectiveDark, hasWallpaper = hasWallpaper)
+        val overlayGlassStyle = rememberOverlayGlassStyle(scheduleGlassStyle)
+        val overlayGlassBackdrop = if (hasWallpaper && !AppMaterialSettings.isNoneTier()) {
+            state.overlayGlassBackdrop
+        } else {
+            null
+        }
+
         val otherOverlayBlocking = floatingCardVisible ||
                 shortcutMenuVisible || shortcutMenuCourse != null || emptyCellMenuTarget != null ||
                 showCustomizePage || isCustomizeExiting || isWindowCutoutActive || customizeCoverActive ||
                 snapshotCoverBitmap != null || showShiftLoading || shiftLoadingActive
-        HostedOverlay(
-            active = otherOverlayBlocking || expandedCardOverlays.isNotEmpty(),
-            touchBlocked = {
-                val topExiting = expandedCardOverlays.lastOrNull()?.exiting == true
-                !(expandedCardOverlays.isNotEmpty() && topExiting && !otherOverlayBlocking)
-            },
-        ) {
-            // 浮层主题跟壁纸/应用设置
-            val overlayEffectiveForcedDark =
-                if (captureThemeActive) captureThemeIsDark else forcedDark
-            val overlayEffectiveDark = overlayEffectiveForcedDark ?: appSettingDark
-            val overlayPageColors = rememberAppThemeColors(isDark = overlayEffectiveDark)
-            // 无壁纸时浮层垫课程表页底色（与网格课程卡同一份，取值见 courseCardSolidBacking）
-            val floatSolidBacking = courseCardSolidBacking(
-                isDark = overlayEffectiveDark,
-                hasWallpaper = wallpaperBitmap != null
-            )
-            // 浮层玻璃的采样层 = 壁纸 + 所有页面内容（不含顶栏/菜单）
-            val overlayGlassStyle = rememberOverlayGlassStyle(scheduleGlassStyle)
-            // 无壁纸时网格卡片是普通半透明表面
-            // 有壁纸时用最上方的采样层：页内容（顶栏随页录制）+ 底栏 + 悬浮钮
-            val overlayGlassBackdrop = if (
-                AppMaterialSettings.isNoneTier() || wallpaperBitmap == null
-            ) {
-                null
-            } else {
-                state.overlayGlassBackdrop
-            }
+        val floatingContent: @Composable BoxScope.() -> Unit = {
             // 拖浮层跟手高光的中心（px，非 state：只在 draw 里写，不触发额外失效）
             val glowCenterPx = remember { FloatArray(2) }
             val dragCardHighlight = remember {
@@ -1002,6 +989,9 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     onSystemBarsChanged(false, false)
                 }
             }
+        }
+
+        val detailContent: @Composable BoxScope.() -> Unit = {
             // 展开卡参数：手动硬编码，不跟随外观设置。要调效果直接改这四个数。
             val expandCardSurfaceAlphaLight = 0f
             val expandCardSurfaceAlphaDark = 0.42f
@@ -1020,6 +1010,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     }
                     CourseExpandOverlay(
                         request = request,
+                        useNativeDetailBackdrop = useNativeDetailBackdrop,
                         onDismiss = { removeExpandedCardOverlay(entry.id) },
                         onExitStart = { entry.exiting = true },
                         reopenSignal = entry.reopenSignal,
@@ -1039,11 +1030,13 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         recordBackdrop = if (isTop) state.expandOverlayBackdrop else null,
                         // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
                         sectionTimes = settingsViewModel.sectionTimes.collectAsState().value,
-                        // 实时背景缩放/模糊/压暗由库内 morph 聚合后同步，曲线仍由浮层时钟驱动
+                        // 原生顶栏和底栏只随背景模糊，课表也保持原尺寸和亮度。
                         onBackdrop = { scale, blur, dimAlpha ->
                             managePageBlurRadius.snapTo(blur * ExpandOverlayBlurDp)
-                            expandBackgroundScale.snapTo(scale)
-                            expandBackgroundDimAlpha.snapTo(dimAlpha)
+                            if (!useNativeDetailBackdrop) {
+                                expandBackgroundScale.snapTo(scale)
+                                expandBackgroundDimAlpha.snapTo(dimAlpha)
+                            }
                         },
                         onReopen = {
                             entry.exiting = false
@@ -1113,6 +1106,28 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 }
             }
         }
+        val detailActive = expandedCardOverlays.isNotEmpty()
+        val detailTouchBlocked = { expandedCardOverlays.lastOrNull()?.exiting != true }
+        if (useNativeDetailBackdrop) {
+            HostedOverlay(active = otherOverlayBlocking, content = floatingContent)
+            // 同层按注册顺序绘制，详情始终注册在添加和编辑弹窗之前。
+            HostedOverlay(
+                active = detailActive,
+                abovePopups = true,
+                touchBlocked = detailTouchBlocked,
+                content = detailContent,
+            )
+        } else {
+            // 就地绘制共用一层，详情退场时仍由菜单等浮层阻止触摸穿透到课表。
+            HostedOverlay(
+                active = otherOverlayBlocking || detailActive,
+                touchBlocked = { otherOverlayBlocking || detailTouchBlocked() },
+            ) {
+                floatingContent()
+                detailContent()
+            }
+        }
+
         // 卡片形变层要压在原生导航栏之下，不能放进弹窗层
         CompositionLocalProvider(
             LocalHostOverlays provides
