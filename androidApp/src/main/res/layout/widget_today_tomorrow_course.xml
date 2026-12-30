@@ -469,18 +469,15 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- 整列无课：覆盖整列、上下居中（与另一列卡片区的垂直中心对齐） -->
+                <!-- 整列无课：字号与上下位置对齐 4×2 课程提醒空态 -->
                 <TextView
                     android:id="@+id/widget_empty_today"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:paddingBottom="7dp"
-                    android:textSize="13dp"
+                    android:paddingBottom="19dp"
+                    android:textSize="14dp"
                     android:textColor="@color/widget_empty_color"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:ellipsize="end"
                     android:visibility="gone" />
             </FrameLayout>
 
@@ -857,18 +854,15 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- 整列无课：覆盖整列、上下居中（与另一列卡片区的垂直中心对齐） -->
+                <!-- 整列无课：字号与上下位置对齐 4×2 课程提醒空态 -->
                 <TextView
                     android:id="@+id/widget_empty_tomorrow"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:paddingBottom="7dp"
-                    android:textSize="13dp"
+                    android:paddingBottom="19dp"
+                    android:textSize="14dp"
                     android:textColor="@color/widget_empty_color"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:ellipsize="end"
                     android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>

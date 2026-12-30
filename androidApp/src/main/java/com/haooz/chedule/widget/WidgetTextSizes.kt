@@ -62,8 +62,8 @@ object WidgetTextSizes {
         // 今明版列表头（今天/明天）与列内空态文案
         R.id.widget_header_today to 14f,
         R.id.widget_header_tomorrow to 14f,
-        R.id.widget_empty_today to 13f,
-        R.id.widget_empty_tomorrow to 13f,
+        R.id.widget_empty_today to 14f,
+        R.id.widget_empty_tomorrow to 14f,
         // 卡位 1~5（整行版：时间列 + 课名/信息 + 倒计时）
         R.id.widget_time_start1 to 12f,
         R.id.widget_time_end1 to 12f,

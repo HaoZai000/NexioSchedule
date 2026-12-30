@@ -224,18 +224,15 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 无课：覆盖卡片区、上下居中 -->
+            <!-- 无课：与 2×2 单课程空态同一套字号；17dp 抵消容器/头行内边距差，视觉中心对齐 -->
             <TextView
-                android:id="@+id/widget_empty_today"
+                android:id="@+id/widget_empty_text"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:paddingBottom="7dp"
-                android:textSize="13dp"
+                android:paddingBottom="17dp"
+                android:textSize="14dp"
                 android:textColor="@color/widget_empty_color"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="2"
-                android:ellipsize="end"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>

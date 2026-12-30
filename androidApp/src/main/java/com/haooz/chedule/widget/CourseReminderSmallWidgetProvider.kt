@@ -96,12 +96,28 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
         val monet = if (glass) null else WidgetMonetColors.palette(context, dark)
 
         val currentWeek = repository.getLiveTeachingWeek()
-        // 与今明版左列同一套解析：调休按映射查课，节假日末日按配置保留节次
-        val resolution = CourseReminderHelper.resolveDaySchedule(forTomorrow = false)
-        val todayCourses = resolution.courses
+        val todayCourses = CourseReminderHelper.getTodayCourses()
 
         val calendar = Calendar.getInstance()
         val currentMinutes = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+
+        val isNextDayReminderEnabled = repository.getNextDayReminder()
+        val reminderMinutes = repository.getNextDayReminderHour() * 60 + repository.getNextDayReminderMinute()
+        val todayCoursesFinished = if (todayCourses.isNotEmpty()) {
+            val lastEndTime = CourseReminderHelper.getLatestCourseEndTime(todayCourses, repository)
+            if (lastEndTime != null) {
+                val parts = lastEndTime.split(":")
+                if (parts.size == 2) {
+                    val endMinutes = (parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0)
+                    currentMinutes >= endMinutes
+                } else true
+            } else true
+        } else true
+        val showTomorrow = isNextDayReminderEnabled && currentMinutes >= reminderMinutes && todayCoursesFinished
+
+        // 与今明版左列同一套解析：调休按映射查课，节假日末日按配置保留节次
+        val resolution = CourseReminderHelper.resolveDaySchedule(forTomorrow = showTomorrow)
+        val targetCourses = resolution.courses
 
         val totalWeeks = repository.getTotalWeeks()
         val weeksWithContent = ScheduleWeekContent.weeksWithContent(repository)
@@ -112,8 +128,12 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
             CommonStr.weekdayThu(), CommonStr.weekdayFri(), CommonStr.weekdaySat(),
             CommonStr.weekdaySun()
         )
-        // 头行：左=周几（用日历日，周日补周二课也写周日），右=第几周
-        val titleText = dayNames[resolution.calendarDayOfWeek - 1]
+        // 头行：左=周几（用日历日，周日补周二课也写周日）；明日提醒时与 2×2 单课程一致写「明日」
+        val titleText = if (showTomorrow) {
+            AndroidWidgetStr.tomorrow()
+        } else {
+            dayNames[resolution.calendarDayOfWeek - 1]
+        }
         val weekText = when {
             isHoliday -> AndroidWidgetStr.onBreak()
             currentWeek < 1 -> AndroidWidgetStr.notStarted()
@@ -122,15 +142,19 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
 
         val rowCount = widgetRowCount(appWidgetManager.getAppWidgetOptions(appWidgetId))
 
-        // 已结束的课不显示（与今明版左列一致）
-        val display = todayCourses.filter { course ->
-            val end = getCourseEndTime(course, repository) ?: return@filter false
-            val endParts = end.split(":")
-            if (endParts.size == 2) {
-                val endMinutes = (endParts[0].toIntOrNull() ?: 0) * 60 + (endParts[1].toIntOrNull() ?: 0)
-                endMinutes > currentMinutes
-            } else false
-        }.take(rowCount)
+        val display = if (showTomorrow) {
+            targetCourses.take(rowCount)
+        } else {
+            // 已结束的课不显示（与今明版左列一致）
+            todayCourses.filter { course ->
+                val end = getCourseEndTime(course, repository) ?: return@filter false
+                val endParts = end.split(":")
+                if (endParts.size == 2) {
+                    val endMinutes = (endParts[0].toIntOrNull() ?: 0) * 60 + (endParts[1].toIntOrNull() ?: 0)
+                    endMinutes > currentMinutes
+                } else false
+            }.take(rowCount)
+        }
 
         data class CourseSlot(
             val id: String,
@@ -146,7 +170,7 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
             val timeText = listOf(start, end).filter { it.isNotEmpty() }.joinToString("-")
             val startParts = start.split(":")
             val endParts = end.split(":")
-            val active = if (startParts.size == 2 && endParts.size == 2) {
+            val active = if (!showTomorrow && startParts.size == 2 && endParts.size == 2) {
                 CourseTimeSpan.isActiveAt(
                     (startParts[0].toIntOrNull() ?: 0) * 60 + (startParts[1].toIntOrNull() ?: 0),
                     (endParts[0].toIntOrNull() ?: 0) * 60 + (endParts[1].toIntOrNull() ?: 0),
@@ -161,6 +185,7 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
                 isHoliday -> AndroidWidgetStr.vacationNoClasses()
                 currentWeek < 1 -> AndroidWidgetStr.semesterNotStarted()
                 resolution.isHolidayDate -> AndroidWidgetStr.vacationNoClasses()
+                showTomorrow -> AndroidWidgetStr.noClassesTomorrow()
                 todayCourses.isEmpty() -> AndroidWidgetStr.noClassesToday()
                 else -> AndroidWidgetStr.allClassesFinished()
             }
@@ -215,15 +240,27 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_week, weekText)
 
             val empty = slots.isEmpty()
-            views.setViewVisibility(R.id.widget_empty_today, if (empty) View.VISIBLE else View.GONE)
-            if (empty) views.setTextViewText(R.id.widget_empty_today, emptyText)
+            views.setViewVisibility(R.id.widget_empty_text, if (empty) View.VISIBLE else View.GONE)
+            if (empty) views.setTextViewText(R.id.widget_empty_text, emptyText)
 
             cardIds.indices.forEach { index ->
+                val inRange = !empty && index < rowCount
+                views.setViewVisibility(cardIds[index], if (inRange) View.VISIBLE else View.GONE)
+                if (!inRange) return@forEach
                 val slot = slots.getOrNull(index)
-                // 只有一节课时不留空白卡：2×2 空间紧，剩下那张直接撑满
-                val visible = !empty && index < rowCount && slot != null
-                views.setViewVisibility(cardIds[index], if (visible) View.VISIBLE else View.GONE)
-                if (slot == null || !visible) return@forEach
+                if (slot == null) {
+                    // 只有一节课时第二张保留空卡片位，保证两卡布局稳定。
+                    views.setViewVisibility(colorIds[index], View.GONE)
+                    views.setViewVisibility(nameIds[index], View.GONE)
+                    views.setViewVisibility(timeIds[index], View.GONE)
+                    views.setViewVisibility(infoIds[index], View.GONE)
+                    WidgetWallpaperRender.applyCardBackground(
+                        views, cardIds[index], WidgetWallpaperStore.KEY_TODAY, dark,
+                        active = false, monet = monet, jinming = true, translucent = glass,
+                    )
+                    return@forEach
+                }
+                views.setViewVisibility(nameIds[index], View.VISIBLE)
                 views.setTextViewText(nameIds[index], slot.name)
                 views.setTextViewText(timeIds[index], slot.timeText)
                 views.setViewVisibility(timeIds[index], if (slot.timeText.isNotEmpty()) View.VISIBLE else View.GONE)
