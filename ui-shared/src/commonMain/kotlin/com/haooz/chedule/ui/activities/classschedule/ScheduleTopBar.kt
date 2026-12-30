@@ -335,7 +335,7 @@ fun ScheduleTopBar(
 }
 
 @Composable
-private fun DayOfWeekRow(
+internal fun DayOfWeekRow(
     dayRange: List<Int>,
     currentDayOfWeek: Int,
     isCurrentWeek: Boolean,
@@ -377,8 +377,6 @@ private fun DayOfWeekRow(
         removedCells.isNotEmpty() -> cells + removedCells
         else -> cells
     }
-    // 只有末尾两格可能露一半，淡入淡出图层只挂给它们
-    val revealFrom = drawnCells.size - 2
     val revealBlurPx = with(LocalDensity.current) {
         if (isRenderEffectSupported()) DAY_CELL_REVEAL_BLUR_DP.dp.toPx() else 0f
     }
@@ -409,13 +407,8 @@ private fun DayOfWeekRow(
                 Column(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .then(
-                            if (cellIndex >= revealFrom) {
-                                Modifier.dayCellReveal(dayCount, cellIndex, revealBlurPx)
-                            } else {
-                                Modifier
-                            }
-                        ),
+                        // 整周统一分层，避免菜单重录顶栏时只有末尾两列保留日期。
+                        .dayCellReveal(dayCount, cellIndex, revealBlurPx),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -432,6 +425,8 @@ private fun DayOfWeekRow(
                         CompositionLocalProvider(LocalTextMotionInstant provides true) {
                             Text(
                                 text = dateText,
+                                maxLines = 1,
+                                softWrap = false,
                                 style = NexioTheme.textStyles.footnote2,
                                 color = if (isToday) todayHighlightColor
                                 else NexioTheme.colorScheme.onSurfaceVariantActions,

@@ -44,9 +44,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,9 +103,10 @@ import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.UpdateController
 import com.haooz.chedule.data.platform.UpdateRelease
 import com.haooz.chedule.data.platform.ioDispatcher
+import com.haooz.chedule.data.platform.isNewerVersion
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.storage.AppStorage
-import com.haooz.chedule.data.storage.getStringOrNull
+import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.data.util.isoLocalDateTimeText
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.AboutStr
@@ -160,6 +163,7 @@ import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -265,7 +269,6 @@ private fun displayVersion(version: String): String {
 /** 版本卡形变源 id：从版本卡翻进日志页期间整块隐藏（含其下展开的日志卡）。 */
 internal const val UPDATE_CHANGELOG_SOURCE_ID = "update-changelog-entry"
 
-@Suppress("UnusedBoxWithConstraintsScope")
 @Composable
 fun UpdateSettingsScreen(
     scrollBehavior: SharedScrollBehavior? = null,
@@ -276,163 +279,99 @@ fun UpdateSettingsScreen(
     /** 页面级模糊进度（dp）。 */
     pageBlur: Animatable<Float, AnimationVector1D>? = null,
 ) {
+    val prefs = remember { AppStorage.store("update_settings") }
+    var channel by remember { mutableStateOf(prefs.getString("update_channel", "stable")) }
+    // 偏好页压在本页上方，换通道不会销毁本页。同步清掉旧通道的按钮、安装包路径与检查任务。
+    DisposableEffect(prefs) {
+        val token = prefs.registerListener { name ->
+            if (name == "update_channel") channel = prefs.getString(name, "stable")
+        }
+        onDispose { prefs.unregisterListener(token) }
+    }
+    key(channel) {
+        UpdateSettingsContent(prefs, channel, scrollBehavior, updateController, onOpenChangelog, pageBlur)
+    }
+}
+
+@Suppress("UnusedBoxWithConstraintsScope")
+@Composable
+private fun UpdateSettingsContent(
+    prefs: KeyValueStore,
+    updateChannel: String,
+    scrollBehavior: SharedScrollBehavior?,
+    updateController: UpdateController,
+    onOpenChangelog: (UpdateChangelogOrigin) -> Unit,
+    pageBlur: Animatable<Float, AnimationVector1D>?,
+) {
     val hapticFeedback = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val prefs = remember { AppStorage.store("update_settings") }
-    var autoCheckUpdate by remember { mutableStateOf(prefs.getBoolean("auto_check_update", true)) }
-    var updateChannel by remember {
-        mutableStateOf(
-            prefs.getString("update_channel", "stable")
-        )
-    }
-    var downloadSource by remember {
-        mutableStateOf(
-            prefs.getString("download_source", "gitee")
-        )
-    }
-    val effectiveDownloadSource = if (updateChannel == "beta") "gitee" else downloadSource
+    fun downloadSource() = if (updateChannel == "beta") "gitee" else prefs.getString("download_source", "gitee")
 
     // 版本号取自控制器，取不到时显示「未知」。
     val currentVersion = remember { updateController.currentVersion }
     var isChecking by remember { mutableStateOf(false) }
-    var hasUpdate by remember { mutableStateOf(prefs.getBoolean("has_update", false)) }
-    var latestRelease by remember {
-        // getString 需要非空默认值；读取可能不存在的键用 getStringOrNull。
-        val savedUrl = prefs.getStringOrNull("latest_url")
-        val savedApkUrl = prefs.getStringOrNull("latest_apk_url")
-        val savedTag = prefs.getStringOrNull("latest_tag")
-        val savedName = prefs.getStringOrNull("latest_name")
-        val savedBody = prefs.getStringOrNull("latest_body")
-        val savedDate = prefs.getStringOrNull("latest_date")
-        mutableStateOf(
-            if (savedUrl != null && savedTag != null) UpdateRelease(
-                savedTag,
-                savedName ?: "",
-                savedBody ?: "",
-                savedUrl,
-                savedApkUrl ?: "",
-                savedDate ?: "",
-                // 校验值统一存在 update_settings 中，按 tag 回读。
-                updateController.rememberedApkSha256(savedTag),
-                updateController.rememberedApkSize(savedTag)
-            )
-            else null
-        )
-    }
+    var latestRelease by remember { mutableStateOf(cachedUpdate(prefs, updateController, currentVersion)) }
 
     /** 已下载安装包的绝对路径；commonMain 无平台文件类型，以 String 传递。 */
     var downloadedFile by remember { mutableStateOf<String?>(null) }
     /** 安装器已拉起：挡住重复点击。 */
     var installing by remember { mutableStateOf(false) }
 
-    // 底部悬浮按钮：唯一的状态源。白 → 蓝 → 褪色 → 进度长满 → 蓝，进度本身就长在按钮填充上。
-    var actionStage by remember { mutableStateOf(UpdateActionStage.Check) }
+    // 启动弹窗写入的缓存和页内检查结果共用同一份 release，卡片与按钮不能各记一份「有更新」。
+    var downloading by remember { mutableStateOf(false) }
+    val actionStage by remember {
+        derivedStateOf { updateActionStage(latestRelease, isChecking, downloading, downloadedFile) }
+    }
     /** 蓝层浓度：0 = 白玻璃、1 = 蓝玻璃，「检查中 → 立即更新」整块渐变只动这一个值。 */
-    val actionMix = remember { Animatable(0f) }
+    val actionMix = remember { Animatable(if (latestRelease != null) 1f else 0f) }
     /** 蓝层从左露出的比例：褪色由 1 收到 0，下载再由 0 涨到 1。 */
     val actionCover = remember { Animatable(1f) }
     /** 褪色走完才换成「下载中 x%」，否则倒计时会从 100% 往回跳。 */
     var downloadFadeDone by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (autoCheckUpdate) {
-            val lastCheckDate = prefs.getString("last_check_date", "")
-            val today = todayIsoDate()
-            if (lastCheckDate != today) {
-                isChecking = true
-                // 失败不写当日日期与 has_update，保留旧缓存，留给下次进入/回到前台重试。
-                var checkFailed = false
-                val [update, release] = withContext(ioDispatcher) {
-                    try {
-                        updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
-                    } catch (e: Exception) {
-                        NexioLog.e("UpdateSettings", AboutStr.checkUpdateFailed(), e)
-                        checkFailed = true
-                        Pair(false, null)
-                    }
-                }
-                if (!checkFailed) {
-                    hasUpdate = update
-                    latestRelease = release
-                    prefs.edit {
-                        // KeyValueEditor 不可链式调用，必须逐条写入。
-                        putString("last_check_date", today)
-                        putBoolean("has_update", update)
-                    }
-                    if (update && release != null) {
-                        updateController.persistRelease(release)
-                        updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
-                    }
-                }
-                isChecking = false
+
+    suspend fun checkUpdate(manual: Boolean) {
+        if (isChecking) return
+        isChecking = true
+        try {
+            val (update, release) = withContext(ioDispatcher) {
+                updateController.checkForUpdate(downloadSource(), updateChannel)
             }
+            if (prefs.getString("update_channel", "stable") != updateChannel) return
+            val available = release?.takeIf { update && isNewerVersion(it.tagName, currentVersion) }
+            if (available != null) {
+                updateController.persistRelease(available)
+                updateController.rememberApkDigest(available.tagName, available.apkSha256, available.apkSize)
+            } else if (manual) {
+                showToast(AboutStr.upToDate())
+            }
+            prefs.edit {
+                putBoolean("has_update", available != null)
+                putString("last_check_date", todayIsoDate())
+            }
+            latestRelease = available
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 失败时保留已知版本和上次成功日期，下次进入仍能重试。
+            NexioLog.e("UpdateSettings", AboutStr.checkUpdateFailed(), e)
+            if (manual) showToast(AboutStr.checkUpdateFailedNetwork())
+        } finally {
+            isChecking = false
         }
     }
 
-    // 切换通道时清缓存，下次自动检查重新拉取。
-    var cachedChannel by remember { mutableStateOf(updateChannel) }
-    LaunchedEffect(updateChannel) {
-        if (updateChannel == cachedChannel) return@LaunchedEffect
-        cachedChannel = updateChannel
-        hasUpdate = false
-        latestRelease = null
-        prefs.edit {
-            remove("has_update")
-            remove("latest_url")
-            remove("latest_apk_url")
-            remove("latest_tag")
-            remove("latest_name")
-            remove("latest_body")
-            remove("latest_date")
-            remove("last_check_date")
+    LaunchedEffect(Unit) {
+        if (prefs.getBoolean("auto_check_update", true) &&
+            prefs.getString("last_check_date", "") != todayIsoDate()
+        ) {
+            checkUpdate(manual = false)
         }
     }
+
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
     // 悬浮按钮自己会避开导航栏，列表底衬同量加高，最后一张卡才不会被压在按钮下面。
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
-    /** 检查更新：底部按钮的主操作，成功后按钮变蓝并换成「立即更新」。 */
-    fun checkUpdateNow() {
-        if (actionStage == UpdateActionStage.Checking) return
-        hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-        isChecking = true
-        coroutineScope.launch {
-            // 失败（网络/解析）不写当日日期与 has_update，保留旧缓存，提示重试。
-            var checkFailed = false
-            val [update, release] = withContext(ioDispatcher) {
-                try {
-                    updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
-                } catch (e: Exception) {
-                    NexioLog.e("UpdateSettings", AboutStr.checkUpdateFailed(), e)
-                    checkFailed = true
-                    Pair(false, null)
-                }
-            }
-            if (checkFailed) {
-                isChecking = false
-                showToast(AboutStr.checkUpdateFailedNetwork())
-                return@launch
-            }
-            hasUpdate = update
-            latestRelease = release
-            isChecking = false
-            actionStage = if (update && release != null) {
-                UpdateActionStage.UpdateAvailable
-            } else {
-                UpdateActionStage.Check
-            }
-            prefs.edit {
-                putBoolean("has_update", update)
-                putString("last_check_date", todayIsoDate())
-            }
-            if (update && release != null) {
-                updateController.persistRelease(release)
-                updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
-            } else {
-                showToast(AboutStr.upToDate())
-            }
-        }
-    }
 
     /**
      * 「立即更新」：褪色后进度直接长在按钮填充上，下完转「立即安装」。
@@ -447,42 +386,37 @@ fun UpdateSettingsScreen(
             return
         }
         downloadFadeDone = false
-        actionStage = UpdateActionStage.Downloading
+        downloading = true
         coroutineScope.launch {
-            val cached = withContext(ioDispatcher) { updateController.hasValidApk(tag) }
-            if (cached) {
-                downloadedFile = updateController.localApkPath(tag)
-                actionCover.animateTo(1f, tween(240, easing = LinearEasing))
-                actionStage = UpdateActionStage.Install
-                return@launch
-            }
-            // 缓存里可能没有下载地址（release 先建、APK 后传），resolveApkUrl 会回源补齐。
-            val apkUrl = withContext(ioDispatcher) {
-                updateController.resolveApkUrl(tag, effectiveDownloadSource, updateChannel)
-            }
-            if (apkUrl.isNullOrBlank()) {
-                showToast(AboutStr.getDownloadUrlFailedSettings(), longDuration = true)
-                actionStage = UpdateActionStage.UpdateAvailable
-                return@launch
-            }
             try {
-                val file = updateController.downloadApk(apkUrl, tag) { progress ->
-                    // 回调节奏不匀，用短补间跟随；填充始终等于真实下载比例。
+                val cached = withContext(ioDispatcher) { updateController.hasValidApk(tag) }
+                if (cached) {
+                    downloadedFile = updateController.localApkPath(tag)
+                    return@launch
+                }
+                // Release 可能先于 APK 发布，允许下载时再解析地址。
+                val apkUrl = withContext(ioDispatcher) {
+                    updateController.resolveApkUrl(tag, downloadSource(), updateChannel)
+                }
+                if (apkUrl.isNullOrBlank()) {
+                    showToast(AboutStr.getDownloadUrlFailedSettings(), longDuration = true)
+                    return@launch
+                }
+                downloadedFile = updateController.downloadApk(apkUrl, tag) { progress ->
                     coroutineScope.launch {
                         actionCover.animateTo(progress.coerceIn(0f, 1f), tween(200, easing = LinearEasing))
                     }
                 }
-                downloadedFile = file
-                actionCover.animateTo(1f, tween(320, easing = LinearEasing))
-                actionStage = UpdateActionStage.Install
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showToast(AboutStr.downloadFailedN(e.message), longDuration = true)
-                actionStage = UpdateActionStage.UpdateAvailable
+            } finally {
+                downloading = false
             }
         }
     }
 
-    /** 「立即安装」：真实态交给系统安装器；演示态只回到起点再走一遍。 */
     fun installFromButton() {
         hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
         if (installing) return
@@ -496,10 +430,9 @@ fun UpdateSettingsScreen(
             apkPath = file,
             onInstallingChanged = {},
             onFinished = {
-                // 静默安装完成或系统安装器已拉起：按钮回到初始态，避免连点重复拉安装器。
+                // 取消系统安装后仍可复用已校验的包。
                 installing = false
                 downloadedFile = null
-                actionStage = UpdateActionStage.Check
             },
         )
     }
@@ -531,7 +464,7 @@ fun UpdateSettingsScreen(
     }
     val heroEntry = remember(currentVersion) { changelogFor(currentVersion) }
     /** 有新版本、已拿到 release 且不在检查中。 */
-    val heroHasUpdate = hasUpdate && latestRelease != null && !isChecking
+    val heroHasUpdate = latestRelease != null && !isChecking
     /** 版本卡矩形：点「更新日志」时交给路由层，从这张卡原位展开整页。 */
     val heroRectRef = remember { HeroRectRef() }
     /** 版本卡下面那张日志卡的内容；演示阶段用示例日志，真实态优先解析 release 正文。 */
@@ -702,7 +635,10 @@ fun UpdateSettingsScreen(
                     .padding(bottom = 20.dp),
                 onClick = {
                     when (actionStage) {
-                        UpdateActionStage.Check -> checkUpdateNow()
+                        UpdateActionStage.Check -> {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                            coroutineScope.launch { checkUpdate(manual = true) }
+                        }
                         UpdateActionStage.UpdateAvailable -> startDownloadFromButton()
                         UpdateActionStage.Install -> installFromButton()
                         // 检查中 / 下载中不可打断。
@@ -716,8 +652,42 @@ fun UpdateSettingsScreen(
     }
 }
 
+/** 与启动提示一致，版本已安装后即使缓存标记尚未清理也不再提供下载。 */
+internal fun cachedUpdate(
+    prefs: KeyValueStore,
+    controller: UpdateController,
+    currentVersion: String,
+): UpdateRelease? {
+    if (!prefs.getBoolean("has_update", false)) return null
+    val tag = prefs.getString("latest_tag", "")
+    if (tag.isBlank() || !isNewerVersion(tag, currentVersion)) return null
+    return UpdateRelease(
+        tagName = tag,
+        name = prefs.getString("latest_name", ""),
+        body = prefs.getString("latest_body", ""),
+        htmlUrl = prefs.getString("latest_url", ""),
+        apkUrl = prefs.getString("latest_apk_url", ""),
+        createdAt = prefs.getString("latest_date", ""),
+        apkSha256 = controller.rememberedApkSha256(tag),
+        apkSize = controller.rememberedApkSize(tag),
+    )
+}
+
 /** 底部悬浮按钮的五个阶段；只有 Check / UpdateAvailable / Install 可点。 */
-private enum class UpdateActionStage { Check, Checking, UpdateAvailable, Downloading, Install }
+internal enum class UpdateActionStage { Check, Checking, UpdateAvailable, Downloading, Install }
+
+internal fun updateActionStage(
+    release: UpdateRelease?,
+    checking: Boolean,
+    downloading: Boolean,
+    downloadedFile: String?,
+): UpdateActionStage = when {
+    checking -> UpdateActionStage.Checking
+    downloading -> UpdateActionStage.Downloading
+    downloadedFile != null -> UpdateActionStage.Install
+    release != null -> UpdateActionStage.UpdateAvailable
+    else -> UpdateActionStage.Check
+}
 
 /** 玻璃采样层的 shader 通道 key。 */
 private const val UpdateActionGlassKey = "NexioUpdateActionButton"

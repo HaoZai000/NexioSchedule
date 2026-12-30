@@ -61,14 +61,14 @@ internal fun rememberAnimatedDayCount(count: Int): AnimatedDayCountState {
  * 滑入/退场那一格的淡入淡出与模糊。
  *
  * 露出比例是 `列数 - index`，在 graphicsLayer 块里读动画值，只重绘不重组也不重新测量。
- * 只挂给末尾两格，其余格恒为全露出。
+ * 工作日恒为全露出，只让可能滑入滑出的周末列订阅列数动画。
  */
 internal fun Modifier.dayCellReveal(
     state: AnimatedDayCountState,
     index: Int,
     blurPx: Float,
 ): Modifier = graphicsLayer {
-    val reveal = (state.value.value - index).coerceIn(0f, 1f)
+    val reveal = if (index < 5) 1f else (state.value.value - index).coerceIn(0f, 1f)
     alpha = reveal
     renderEffect = if (reveal < 1f && blurPx > 0f) {
         val radius = (1f - reveal) * blurPx

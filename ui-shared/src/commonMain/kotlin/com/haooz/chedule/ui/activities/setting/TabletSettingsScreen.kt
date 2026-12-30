@@ -79,6 +79,7 @@ import com.haooz.chedule.ui.navigation.NAV_EXIT_DURATION
 import com.haooz.chedule.ui.navigation.NAV_EXIT_EASING
 import com.haooz.chedule.ui.navigation.NAV_PARALLAX
 import com.haooz.chedule.ui.navigation.NavDirection
+import com.haooz.chedule.ui.navigation.NavTransitionState
 import com.haooz.chedule.ui.navigation.PreferenceSettingsRoute
 import com.haooz.chedule.ui.navigation.PrivacyPolicyRoute
 import com.haooz.chedule.ui.navigation.ScheduleSettingsRoute
@@ -87,7 +88,6 @@ import com.haooz.chedule.ui.navigation.UpdateSettingsRoute
 import com.haooz.chedule.ui.navigation.WebDavSettingsRoute
 import com.haooz.chedule.ui.navigation.WidgetIntroRoute
 import com.haooz.chedule.ui.navigation.NAV_BG_DIM
-import com.haooz.chedule.ui.navigation.rememberNavTransitionState
 import com.haooz.chedule.ui.navigation.settleOnGlobalCurve
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -255,7 +255,8 @@ private fun TabletPaneNavHost(
     router: AppRouter,
     content: @Composable (AppRoute) -> Unit,
 ) {
-    val progress = rememberNavTransitionState(initialValue = 1f)
+    var activeProgress by remember { mutableStateOf(NavTransitionState(1f)) }
+    val progress = activeProgress
     var lastRoute by remember { mutableStateOf(router.current) }
     var outgoing by remember { mutableStateOf<AppRoute?>(null) }
 
@@ -279,7 +280,8 @@ private fun TabletPaneNavHost(
                 )
                 if (progress.animateTo(0f, tween(dur, easing = easing))) {
                     outgoing = null
-                    progress.snapTo(1f)
+                    // 旧布局闭包继续读到 0，下一次组合才把新栈顶放在屏内。
+                    activeProgress = NavTransitionState(1f)
                 }
             }
             // 左栏换的是栈底二级页，静态替换；只有二级→三级才播入场
