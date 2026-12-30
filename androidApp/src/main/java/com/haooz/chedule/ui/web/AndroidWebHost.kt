@@ -401,85 +401,84 @@ fun rememberAndroidWebHost(
             importBridge = importBridge,
         )
 
-        webView.webChromeClient = compatDelegate.wrapWebChromeClient(
-            object : WebChromeClient() {
-                override fun onCreateWindow(
-                    view: WebView?,
-                    isDialog: Boolean,
-                    isUserGesture: Boolean,
-                    resultMsg: android.os.Message,
-                ): Boolean {
-                    if (!importBridge) return false
-                    val hostView = view ?: return false
-                    val popup = WebView(hostView.context).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.userAgentString = hostView.settings.userAgentString
-                    }
-                    val routed = AtomicBoolean(false)
-                    fun release() {
-                        pendingPopupViews.remove(popup)
-                        runCatching { popup.stopLoading() }
-                        runCatching { popup.destroy() }
-                    }
-                    fun route(targetUrl: String?): Boolean {
-                        val url = targetUrl?.trim().orEmpty()
-                        if (!url.startsWith("http://", ignoreCase = true) &&
-                            !url.startsWith("https://", ignoreCase = true)
-                        ) return false
-                        if (!routed.compareAndSet(false, true)) return true
-                        hostView.post {
-                            hostView.loadUrl(url)
-                            release()
-                        }
-                        return true
-                    }
-                    popup.webViewClient = object : WebViewClient() {
-                        @Deprecated("Deprecated in Java")
-                        override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = route(url)
-
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest,
-                        ): Boolean {
-                            if (!request.isForMainFrame) return false
-                            return route(request.url.toString())
-                        }
-                    }
-                    val transport = resultMsg.obj as? WebView.WebViewTransport
-                    if (transport == null) {
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message,
+            ): Boolean {
+                if (!importBridge || !isUserGesture) return false
+                val hostView = view ?: return false
+                val popup = WebView(hostView.context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.userAgentString = hostView.settings.userAgentString
+                }
+                val routed = AtomicBoolean(false)
+                fun release() {
+                    pendingPopupViews.remove(popup)
+                    runCatching { popup.stopLoading() }
+                    runCatching { popup.destroy() }
+                }
+                fun route(targetUrl: String?): Boolean {
+                    val url = targetUrl?.trim().orEmpty()
+                    if (!url.startsWith("http://", ignoreCase = true) &&
+                        !url.startsWith("https://", ignoreCase = true)
+                    ) return false
+                    if (!routed.compareAndSet(false, true)) return true
+                    hostView.post {
+                        if (popup !in pendingPopupViews) return@post
+                        hostView.loadUrl(url)
                         release()
-                        return false
                     }
-                    pendingPopupViews += popup
-                    transport.webView = popup
-                    resultMsg.sendToTarget()
                     return true
                 }
+                popup.webViewClient = object : WebViewClient() {
+                    @Deprecated("Deprecated in Java")
+                    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = route(url)
 
-                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    currentEvents.onProgress(newProgress / 100f)
-                }
-                override fun onReceivedTitle(view: WebView?, title: String?) {
-                    if (title != null) currentEvents.onTitle(title)
-                }
-                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                    if (!importBridge) return true
-                    consoleMessage?.let {
-                        NexioLog.d("EduImport", "JS [${it.messageLevel()}]: ${it.message()} (${it.sourceId()}:${it.lineNumber()})")
-                        // 站点脚本库没加载全（典型是 X-Requested-With 被当成非浏览器而降级）：
-                        // 对该 host 开启 OkHttp 转发并重载一次自救。
-                        if (it.messageLevel() == ConsoleMessage.MessageLevel.ERROR &&
-                            JS_LIB_MISSING.containsMatchIn(it.message().orEmpty()) &&
-                            forwardSwitched.compareAndSet(false, true)
-                        ) {
-                            tryForwardAndReload()
-                        }
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest,
+                    ): Boolean {
+                        if (!request.isForMainFrame) return false
+                        return route(request.url.toString())
                     }
-                    return true
                 }
+                val transport = resultMsg.obj as? WebView.WebViewTransport
+                if (transport == null) {
+                    release()
+                    return false
+                }
+                pendingPopupViews += popup
+                transport.webView = popup
+                resultMsg.sendToTarget()
+                return true
             }
-        ) { }
+
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                currentEvents.onProgress(newProgress / 100f)
+            }
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                if (title != null) currentEvents.onTitle(title)
+            }
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (!importBridge) return true
+                consoleMessage?.let {
+                    NexioLog.d("EduImport", "JS [${it.messageLevel()}]: ${it.message()} (${it.sourceId()}:${it.lineNumber()})")
+                    // 站点脚本库没加载全（典型是 X-Requested-With 被当成非浏览器而降级）：
+                    // 对该 host 开启 OkHttp 转发并重载一次自救。
+                    if (it.messageLevel() == ConsoleMessage.MessageLevel.ERROR &&
+                        JS_LIB_MISSING.containsMatchIn(it.message().orEmpty()) &&
+                        forwardSwitched.compareAndSet(false, true)
+                    ) {
+                        tryForwardAndReload()
+                    }
+                }
+                return true
+            }
+        }
 
         // 切换 UA 后必须带新 UA 重新取页才生效（document-start 脚本只对新的文档起作用）。
         // 不能只 reload 当前地址：部分站点识别出手机端后会重定向到手机专属域名（m.xxx.com），

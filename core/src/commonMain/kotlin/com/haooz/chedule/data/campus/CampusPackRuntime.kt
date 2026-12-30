@@ -476,7 +476,15 @@ class CampusPackRuntime(
                 val from = CampusOrigin.parse(currentUrl)
                 currentUrl = resolveRedirect(currentUrl, location)
                 val to = CampusOrigin.parse(currentUrl)
-                check(from.scheme != "https" || to.scheme == "https") { "拒绝降级重定向" }
+                if (from.scheme == "https" && to.scheme == "http") {
+                    // 部分教务系统在 HTTPS 登录后生成同主机的 HTTP 地址。只取路径和查询参数，
+                    // 保留原 HTTPS 来源，禁止跨主机、非默认端口和可能重发请求体的跳转。
+                    check(hop.code in 301..303 && from.authority == from.host && to.authority == from.host) {
+                        "拒绝降级重定向"
+                    }
+                    val suffix = currentUrl.substringAfter("://").dropWhile { it !in "/?#" }
+                    currentUrl = from.key + suffix
+                }
                 if (from.key != to.key) allowExplicit = false
                 if (forceGet || hop.code !in setOf(307, 308)) {
                     currentMethod = "GET"
@@ -494,7 +502,7 @@ class CampusPackRuntime(
 
     /** 相对 Location 转绝对地址：支持绝对 URL、`//host/path`、`/path` 与相对路径。 */
     private fun resolveRedirect(baseUrl: String, location: String): String {
-        if (location.startsWith("http://") || location.startsWith("https://")) return location
+        if (location.startsWith("http://", true) || location.startsWith("https://", true)) return location
         val schemeEnd = baseUrl.indexOf("://")
         if (schemeEnd < 0) return location
         val slash = baseUrl.indexOf('/', schemeEnd + 3)
@@ -608,14 +616,27 @@ class CampusPackRuntime(
             var rows = if (spec.once) evalOnceRows(spec, pack, firstEnv) else null
             val fallback = spec.fallback
             if (fallback != null && rows != null && rows.isEmpty()) {
-                val candidates = fallback.candidates.evalIn(pack, firstEnv) as? List<*>
-                    ?: error("fallback.candidates 必须返回数组")
+                fun invalidFallback() = displayText(
+                    "功能包的课表回退候选必须是对象列表", "Timetable fallback candidates must be a list of objects",
+                    "功能包的課表回退候選必須是物件清單", "功能包的課表回退候選必須是物件清單",
+                    "時間割の代替候補にはオブジェクトのリストが必要です",
+                )
+                val candidates = fallback.candidates.evalIn(pack, firstEnv) as? List<*> ?: error(invalidFallback())
                 for (candidate in candidates.take(fallback.maxTries)) {
-                    require(candidate is Map<*, *>)
+                    require(candidate is Map<*, *>) { invalidFallback() }
                     val candidateEnv = HashMap(beforePrepare)
                     for ((name, value) in candidate) {
-                        require(name is String && name !in beforePrepare &&
-                            name !in setOf("cookies", "body", "httpStatus", "finalUrl", "row", "week", "maxSections"))
+                        require(name is String) { invalidFallback() }
+                        require(name !in beforePrepare &&
+                            name !in setOf("cookies", "body", "httpStatus", "finalUrl", "row", "week", "maxSections")) {
+                            displayText(
+                                "课表回退不能覆盖账号字段、登录输出或保留变量，请更新功能包",
+                                "Timetable fallback cannot overwrite account fields, login outputs or reserved variables. Update the pack.",
+                                "課表回退不能覆寫帳號欄位、登入輸出或保留變數，請更新功能包",
+                                "課表回退不能覆寫帳戶欄位、登入輸出或保留變數，請更新功能包",
+                                "時間割の代替候補でアカウント項目、ログイン結果、予約変数は上書きできません。パックを更新してください",
+                            )
+                        }
                         candidateEnv[name] = value
                     }
                     runPrepare(pack, candidateEnv, jar)

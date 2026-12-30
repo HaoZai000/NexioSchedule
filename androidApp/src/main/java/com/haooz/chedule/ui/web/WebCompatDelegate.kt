@@ -3,10 +3,8 @@ package com.haooz.chedule.ui.web
 
 import android.graphics.Bitmap
 import android.os.Build
-import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -350,19 +348,5 @@ class WebCompatDelegate(private val webView: WebView) {
             """.trimIndent(),
             null
         )
-    }
-
-    fun wrapWebChromeClient(original: WebChromeClient, onProgress: (Int) -> Unit): WebChromeClient {
-        return object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                onProgress(newProgress)
-                original.onProgressChanged(view, newProgress)
-            }
-
-            override fun onReceivedTitle(v: WebView?, t: String?) = original.onReceivedTitle(v, t)
-
-            // 转发：Chromium 对静态资源的诊断只走 onConsoleMessage，漏转发会看不到失败原因。
-            override fun onConsoleMessage(m: ConsoleMessage?): Boolean = original.onConsoleMessage(m)
-        }
     }
 }

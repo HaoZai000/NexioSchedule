@@ -29,6 +29,17 @@ import kotlinx.datetime.LocalDate
 import org.jetbrains.skia.Bitmap
 
 class CampusScheduleTest {
+    @Test
+    fun syncTraceKeepsSourceLocationWithoutMessagesOrCauses() {
+        val error = IllegalStateException("https://school.test/?token=secret\nCookie: secret", Exception("password=secret"))
+        error.addSuppressed(Exception("sessionid=secret"))
+        val trace = campusSyncTrace(error)
+        assertTrue(trace.contains("IllegalStateException"))
+        assertTrue(trace.contains("CampusScheduleTest.kt:"))
+        assertFalse(trace.contains("secret"))
+        assertFalse(trace.contains("school.test"))
+    }
+
     private val date = LocalDate(2026, 12, 12)
     private val exam = AgendaItem("id", "Math", date.toString(), "09:00", "11:00", exam = ExamInfo())
 

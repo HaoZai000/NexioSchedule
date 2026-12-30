@@ -1,5 +1,7 @@
 // 跨平台共享数据层（KMP）。
 
+import java.net.IDN
+import java.util.zip.ZipFile
 import org.gradle.api.tasks.testing.Test
 
 plugins {
@@ -18,6 +20,50 @@ sqldelight {
             verifyMigrations.set(true)
         }
     }
+}
+
+// 各端共享构建 JDK 自带的 Mozilla PSL（含私有后缀），无需联网下载或手工维护域名黑名单。
+abstract class GenerateCampusSuffixes : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val database: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val rules = sortedSetOf<String>()
+        ZipFile(database.get().asFile).use { zip ->
+            for (entry in zip.entries()) {
+                zip.getInputStream(entry).bufferedReader().useLines { lines ->
+                    // 每行首字节标识 ICANN 或私有规则。单段域由运行时统一拒绝。
+                    lines.map { it.drop(1) }.filter { '.' in it }.forEach { rule ->
+                        rules += IDN.toASCII(rule).lowercase()
+                    }
+                }
+            }
+        }
+        check("edu.cn" in rules && "github.io" in rules && "*.ck" in rules)
+        val file = output.file("CampusPublicSuffixes.kt").get().asFile
+        file.bufferedWriter().use { out ->
+            out.appendLine("// Mozilla Public Suffix List (https://publicsuffix.org/list/), MPL 2.0 https://mozilla.org/MPL/2.0/")
+            out.appendLine("package com.haooz.chedule.data.campus")
+            out.appendLine("internal val campusPublicSuffixes by lazy {")
+            out.appendLine("    listOf(")
+            // 控制每个字符串常量的大小，避免触发 JVM 常量池长度限制。
+            for (chunk in rules.chunked(500)) {
+                out.appendLine("        \"" + chunk.joinToString(" ") + "\",")
+            }
+            out.appendLine("    ).flatMapTo(hashSetOf()) { it.split(' ') }")
+            out.appendLine("}")
+        }
+    }
+}
+
+val generateCampusSuffixes = tasks.register<GenerateCampusSuffixes>("generateCampusSuffixes") {
+    database.set(file("${System.getProperty("java.home")}/lib/security/public_suffix_list.dat"))
+    output.set(layout.buildDirectory.dir("generated/campusSuffixes"))
 }
 
 kotlin {
@@ -72,6 +118,7 @@ kotlin {
             "src/accessKeySecret/kotlin/com/haooz/chedule/data/platform/AccessKey.kt",
         )
         commonMain {
+            kotlin.srcDir(generateCampusSuffixes)
             kotlin.srcDir(
                 providers.fileContents(secretKey).asText.map { true }.orElse(false).map { exists ->
                     if (exists) "src/accessKeySecret/kotlin" else "src/accessKeyFallback/kotlin"

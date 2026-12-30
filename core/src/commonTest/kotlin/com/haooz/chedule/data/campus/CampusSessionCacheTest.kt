@@ -102,6 +102,85 @@ class CampusSessionCacheTest {
 
     private fun json(text: String) = text.encodeToByteArray()
 
+    private fun redirectPack(): CampusPack {
+        val pack = CampusPackParser.parseSpec(packJson("login_redirect"))
+        val login = requireNotNull(pack.login)
+        val step = login.steps.single()
+        val request = step.request.copy(
+            method = "POST",
+            body = listOf("form" to CampusExpr.parse("'example'")),
+            headers = listOf("X-Login" to CampusExpr.parse("'initial'")),
+        )
+        return pack.copy(login = login.copy(steps = listOf(step.copy(request = request))), prepare = emptyList())
+    }
+
+    @Test
+    fun loginRedirectToPeerSendsOnlySharedDomainCookies() = runTest {
+        val http = SessionFakeHttp { _, url, _, _ ->
+            when (url) {
+                "https://vpn.school.edu.cn/login" -> HttpResult(
+                    302, byteArrayOf(), location = "https://jw.school.edu.cn:443/app/",
+                    setCookies = listOf("local=one; Path=/", "vpn=two; Domain=.school.edu.cn; Secure; Path=/"),
+                )
+                "https://jw.school.edu.cn:443/app/" -> HttpResult(200, json("""{"token":"T"}"""))
+                else -> error("Unexpected redirect: $url")
+            }
+        }
+        val values = creds + ("baseUrl" to "https://vpn.school.edu.cn")
+        CampusPackRuntime(http, CampusSessionCache()).testLogin(redirectPack(), values)
+        val next = http.requests.last()
+        assertEquals("GET", next.method)
+        assertEquals(null, next.body)
+        assertEquals(mapOf("Cookie" to "vpn=two"), next.headers)
+    }
+
+    @Test
+    fun loginKeepsHttpsForSameHostHttpLocation() = runTest {
+        val http = SessionFakeHttp { _, url, _, _ ->
+            when (url) {
+                "https://pack.test/login" -> HttpResult(
+                    302, byteArrayOf(), location = "http://pack.test/login?next=%2Fhome",
+                    setCookies = listOf("SESSION=example; Secure; Path=/"),
+                )
+                "https://pack.test/login?next=%2Fhome" ->
+                    HttpResult(303, byteArrayOf(), location = "HTTP://PACK.TEST:80/home")
+                "https://pack.test/home" -> HttpResult(200, json("""{"token":"T"}"""))
+                else -> error("Unexpected redirect: $url")
+            }
+        }
+        CampusPackRuntime(http, CampusSessionCache()).testLogin(redirectPack(), creds)
+        assertEquals(listOf("POST", "GET", "GET"), http.requests.map { it.method })
+        assertEquals("form=example", http.requests.first().body)
+        for (request in http.requests.drop(1)) {
+            assertEquals(null, request.body)
+            assertEquals(mapOf("Cookie" to "SESSION=example"), request.headers)
+        }
+    }
+
+    @Test
+    fun loginRejectsUnsafeHttpLocationsBeforeSendingAnotherRequest() = runTest {
+        val pack = redirectPack()
+        for ((code, location) in listOf(
+            302 to "http://pack.test.other.test/home",
+            302 to "http://pack.test:8080/home",
+            302 to "http://pack.test:443/home",
+            307 to "http://pack.test/home",
+            308 to "http://pack.test/home",
+        )) {
+            val http = SessionFakeHttp { _, _, _, _ -> HttpResult(code, byteArrayOf(), location = location) }
+            val error = assertFailsWith<IllegalStateException> {
+                CampusPackRuntime(http, CampusSessionCache()).testLogin(pack, creds)
+            }
+            assertEquals("拒绝降级重定向", error.message)
+            assertEquals(1, http.requests.size)
+        }
+        val http = SessionFakeHttp { _, _, _, _ -> HttpResult(301, byteArrayOf(), location = "http://pack.test/") }
+        assertFailsWith<IllegalStateException> {
+            CampusPackRuntime(http, CampusSessionCache()).testLogin(pack, creds + ("baseUrl" to "https://pack.test:8443"))
+        }
+        assertEquals(1, http.requests.size)
+    }
+
     @Test
     fun sessionCacheReusesLoginAcrossCapabilitiesAndRuntimeInstances() = runTest {
         val pack = CampusPackParser.parseSpec(packJson("cache_reuse"))

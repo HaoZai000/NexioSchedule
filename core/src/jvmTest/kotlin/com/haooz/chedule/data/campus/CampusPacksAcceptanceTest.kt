@@ -354,9 +354,47 @@ class CampusPacksAcceptanceTest {
     }
 
     @Test
+    fun guptPortalLoginReachesAcademicServiceWithoutOpeningAnotherWindow() = runTest {
+        val pack = pack("gupt")
+        val values = credentials(pack, mapOf("cookie" to "Adust-Token=fixture; Token-Type=demo", "xh" to "sample"))
+        val http = FakeHttp { r ->
+            assertEquals("route=a; JSESSIONID=demo", r.headers["Cookie"])
+            when {
+                r.url.endsWith("/jwglxt/home") -> "ok"
+                r.url.contains("Index.html") -> "xnm xqm"
+                r.url.contains("cxZcByXnxq") -> """[{"zs":1,"rq":"2026-09-01"}]"""
+                else -> error("Unexpected academic request")
+            }
+        }
+        http.exHandler = { r ->
+            if ("/oauth/authorize?" !in r.url) null else {
+                assertTrue(r.url.endsWith("access_token=fixture"))
+                HttpResult(302, byteArrayOf(), finalUrl = r.url, location = "/jwglxt/home",
+                    setCookies = listOf("route=a; Path=/jwglxt", "JSESSIONID=demo; Path=/jwglxt"))
+            }
+        }
+        CampusPackRuntime(http, CampusSessionCache()).testLogin(pack, values)
+        assertEquals(4, http.requests.size)
+    }
+
+    @Test
     fun independentRoomAndUtilityServices() = runTest {
         val standard = pack("fafu")
-        val json = checkNotNull(packsDir).resolve("examples/fafu/extension.json").readText()
+        // 包仓库的 example_u 只覆盖混合认证，独立水费服务在此保留最小合成样例。
+        val json = """
+            {"protocol_version":2,"id":"fafu","version":"1.0.0",
+             "authProfiles":{"living":{"mode":"independent",
+               "fields":[{"key":"room","label":"房间号"},{"key":"access","kind":"secret","label":"凭证"}],
+               "prepare":[{"request":{"url":"'https://living.example.invalid/profile'",
+                  "headers":{"Authorization":"'Bearer ' + access"}},"check":"body['ok'] == true"}]}},
+             "capabilities":[
+               {"id":"water","kind":"records","title":"水费","auth":"living",
+                "request":{"url":"'https://living.example.invalid/water?room=' + room",
+                   "headers":{"Authorization":"'Bearer ' + access"}},
+                "rows":"body['items']","rowTitle":"row['room']",
+                "columns":[{"key":"balance","label":"余额","expr":"row['balance']"}]},
+               {"id":"electricity","kind":"web","title":"电费","url":"https://living.example.invalid/electricity"}]}
+        """.trimIndent()
         val service = CampusExtension.parse(standard, json)
         val ext = service.profiles.getValue("living")
         assertTrue(!ext.shared && ext.needsSetup)
@@ -2065,6 +2103,8 @@ class CampusPacksAcceptanceTest {
         val reportEnv = "https://vpn.haust.edu.cn/controller/v1/public/reportEnv?clientType=SDPBrowserClient&platform=Mac&lang=zh-CN"
         val authCheck = "https://vpn.haust.edu.cn/passport/v1/auth/authCheck?clientType=SDPBrowserClient&platform=Mac&lang=zh-CN"
         val casEams = "https://cas.haust.edu.cn/cas/login?service=https%3A%2F%2Fjwgl-haust-edu-cn-s.haust.edu.cn%2Feams%2Fsso%2Flogin.action"
+        val proxy = "https://cas-haust-edu-cn-s.haust.edu.cn"
+        val proxyLogin = "$proxy/cas/login?service=" + casEams.substringAfter("service=")
         val ssoTicket = "$eams/sso/login.action?targetUrl=%2FhomeExt.action&ticket=ST-haust-1"
         val home = "$eams/homeExt.action"
     }
@@ -2094,7 +2134,7 @@ class CampusPacksAcceptanceTest {
 
     /**
      * HAUST 全链路 fake：CAS 登录页/公钥 → RSA 登录 302 shortcut（种 TGC）→ reportEnv/authCheck →
-     * loginExt 302 CAS（凭 TGC 免登）→ sso 带 ticket 302 homeExt（种 JSESSIONID）。
+     * loginExt → sso → 代理域独立 CAS 登录 → 带 ticket 302 homeExt（种 JSESSIONID）。
      * 课表/校历按学期 id 分支，供空课表回退用例复用。
      */
     private fun haustHttp(
@@ -2116,7 +2156,7 @@ class CampusPacksAcceptanceTest {
             val cookie = r.headers["Cookie"].orEmpty()
             when {
                 r.url == urls.casLogin && r.method == "GET" -> loginHtml
-                r.url == urls.publicKey -> pem
+                r.url == urls.publicKey || r.url == "${urls.proxy}/cas/jwt/publicKey" -> pem
                 r.url == urls.reportEnv -> {
                     val body = r.body.orEmpty()
                     assertTrue(body.contains("\"env\":{\"endpoint\":{\"device_id\":"), "reportEnv 应为嵌套 JSON（bodyJson）：$body")
@@ -2185,7 +2225,15 @@ class CampusPacksAcceptanceTest {
                     HttpResult(200, homeHtml.encodeToByteArray(), finalUrl = r.url)
                 r.url == "${urls.eams}/sso/login.action" -> {
                     assertTrue(cookie.contains("JSESSIONID=h1"), "sso 复查需带教务会话：$cookie")
-                    HttpResult(302, ByteArray(0), finalUrl = r.url, location = urls.home)
+                    HttpResult(302, ByteArray(0), finalUrl = r.url, location = urls.proxyLogin)
+                }
+                r.url == urls.proxyLogin -> {
+                    assertTrue(cookie.isEmpty(), "代理域不能继承其他主机的 Cookie")
+                    if (r.method == "GET") HttpResult(200, loginHtml.encodeToByteArray(), finalUrl = r.url)
+                    else {
+                        haustAssertCasPost(r, username, password)
+                        HttpResult(302, ByteArray(0), finalUrl = r.url, location = urls.ssoTicket)
+                    }
                 }
                 else -> null
             }
@@ -2249,7 +2297,7 @@ class CampusPacksAcceptanceTest {
         val creds = credentials(pack, mapOf("username" to username, "password" to password))
         val runtime = CampusPackRuntime(http, sessionCache = CampusSessionCache())
 
-        // 1) 7 步登录链：CAS RSA → WebVPN reportEnv/authCheck → EAMS SSO
+        // 1) CAS → WebVPN reportEnv/authCheck → EAMS SSO → 代理域 CAS
         runtime.testLogin(pack, creds)
 
         // 2) 课表：学期/校历/位图周次/sup 标签/空教室/相邻合并/坏行过滤
@@ -2295,6 +2343,7 @@ class CampusPacksAcceptanceTest {
 
         // 5) 会话复用：全程只登录一次
         assertEquals(1, http.requests.count { it.method == "POST" && it.url == urls.casLogin }, "会话缓存应避免重复登录")
+        assertEquals(1, http.requests.count { it.method == "POST" && it.url == urls.proxyLogin })
     }
 
     @Test

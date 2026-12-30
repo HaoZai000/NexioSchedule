@@ -38,6 +38,16 @@ private val sensitiveResponse = Regex(
     """(?i)https?://|<(?:!doctype|html|body|form)|(?:cookie|authorization|token|ticket|password|sessionid|密码)\s*[:=]|bearer\s+""",
 )
 
+// 异常消息、cause 和 suppressed 可能包含带令牌的 URL 或响应正文。日志只保留异常类型和代码位置。
+private val campusFrame = Regex("""\s*at [\w.$-]+\((?:SourceFile|[\w.$-]+\.(?:kt|java)):\d+\)""")
+
+internal fun campusSyncTrace(error: Throwable): String = buildString {
+    append(error::class.simpleName)
+    error.stackTraceToString().lineSequence().filter { campusFrame.matches(it) }.take(16).forEach {
+        append('\n').append(it)
+    }
+}
+
 /** 不在登录页、同步页或提示中回显带凭据的地址和响应正文。 */
 internal fun safeCampusReason(e: Throwable, values: Collection<String> = emptyList()): String {
     val line = normalizeErrorMessage(e).take(512)

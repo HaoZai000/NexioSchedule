@@ -154,6 +154,61 @@ class CampusPackTest {
     }
 
     @Test
+    fun domainCookiesSurviveSnapshotsRenewalAndDeletionAcrossHosts() = runTest {
+        val vpn = "https://vpn.school.edu.cn:443/app/login"
+        val jw = "https://jw.school.edu.cn/app/home"
+        val jar = CookieJar()
+        jar.absorb(vpn, listOf(
+            "local=one; Path=/",
+            "sid=one; Domain=.School.EDU.CN; Path=/app/; Secure",
+            "narrow=one; Domain=vpn.school.edu.cn; Path=/",
+        ))
+        val restored = CookieJar(jar.snapshot())
+        assertEquals("sid=one", restored.header(jw))
+        assertEquals("sid=one", restored.header("https://school.edu.cn/app/"))
+        assertEquals("sid=one", restored.header("https://a.jw.school.edu.cn:8443/app/x"))
+        assertEquals("sid=one; narrow=one", restored.header("https://a.vpn.school.edu.cn/app/x"))
+        for (url in listOf("http://jw.school.edu.cn/app/home", "https://otherschool.edu.cn/app/home",
+            "https://school.edu.cn.other.test/app/", "https://jw.school.edu.cn/application")) {
+            assertEquals("", restored.header(url), url)
+        }
+        restored.absorb(jw, listOf("sid=two; Domain=school.edu.cn; Path=/app/"))
+        assertEquals("sid=two; local=one; narrow=one", restored.header(vpn))
+        restored.absorb(vpn, listOf("sid=gone; Max-Age=0; Domain=school.edu.cn; Path=/app/"))
+        assertEquals("", restored.header(jw))
+        assertEquals("local=one; narrow=one", restored.header(vpn))
+    }
+
+    @Test
+    fun rejectInvalidAndPublicCookieDomains() = runTest {
+        val jar = CookieJar()
+        for (suffix in listOf("cn", "edu.cn", "com.cn", "gov.cn", "net.cn", "org.cn", "ac.cn",
+            "co.uk", "github.io", "school.ck", "bad..test", "-bad.test")) {
+            jar.absorb("https://vpn.$suffix/", listOf("sid=x; Domain=$suffix"))
+        }
+        for (host in listOf("127.0.0.1", "[::1]", "localhost")) {
+            jar.absorb("https://$host/", listOf("sid=x; Domain=$host"))
+        }
+        jar.absorb("https://vpn.school.test/", listOf(
+            "sid=x; Domain=otherschool.test", "sid=x; Domain=ool.test", "sid=x; Domain=..school.test",
+            "__Host-sid=x; Domain=school.test; Secure; Path=/",
+        ))
+        assertTrue(jar.snapshot().isEmpty())
+        jar.absorb("https://vpn.www.ck/", listOf("sid=ok; Domain=www.ck"))
+        assertEquals("sid=ok", jar.header("https://jw.www.ck/"))
+    }
+
+    @Test
+    fun portalRenewalCannotExpandImportedScope() = runTest {
+        val url = "https://jw.school.edu.cn/app/"
+        val jar = CookieJar.forWebLogin(url, "sid=old")
+        jar.absorb(url, listOf("sid=new; Domain=school.edu.cn; Path=/"))
+        assertEquals("sid=new", jar.header(url))
+        assertEquals("", jar.header("https://vpn.school.edu.cn/app/"))
+        assertEquals("", jar.header("https://jw.school.edu.cn/"))
+    }
+
+    @Test
     fun cookieOriginIgnoresPortAndNormalizesDefaultPorts() = runTest {
         assertEquals(
             CampusOrigin.parse("https://a.example.test/app/home"),
@@ -695,6 +750,33 @@ class CampusPackTest {
         assertEquals(listOf(1L, 2L, 3L, 4L), CampusExpr.parse("weekRanges('1-4（周）')").eval(emptyMap()))
         assertEquals(listOf(1L, 3L, 5L, 2L, 4L, 6L), CampusExpr.parse("weekRanges('1-5单,2-6双')").eval(emptyMap()))
         assertEquals(5L, CampusExpr.parse("has([1, 3, 5], 3) ? max(3, 5) : min(3, 5)").eval(emptyMap()))
+    }
+
+    @Test
+    fun emptyTimetableFallbackProtectsEvenBlankFieldsAndAllowsIndependentOverrides() = runTest {
+        fun spec(candidates: String) = CampusPackParser.parsePack("""
+            {"protocol_version":2,"id":"fallback","version":"1.0.0",
+             "fields":[{"key":"baseUrl","kind":"url"},{"key":"termId","required":false}],
+             "defs":{"termOverride":"'first'"},
+             "capabilities":[{"id":"timetable","kind":"timetable","title":"课表",
+               "request":{"method":"GET","url":"baseUrl + '/' + termOverride"},
+               "once":true,"probe":false,"term":"termOverride","maxSections":"12",
+               "fallback":{"candidates":"$candidates"},"rows":"body",
+               "row":{"name":"row['name']","code":"''","sections":"[1,2]","day":"1","weeks":"[1]"}}]}
+        """.trimIndent())
+        val http = FakeHttp { _, url, _ -> if (url.endsWith("/first")) "[]" else """[{"name":"Math"}]""" }
+        val runtime = CampusPackRuntime(http)
+        val base = spec("[{'termId':'second'}]")
+        val values = CampusPackStore.resolve(base, emptyMap(), mapOf("baseUrl" to "https://jw.test"))
+        assertEquals("", values["termId"])
+        for (pack in listOf(base, spec("[{'body':'second'}]"), spec("[1]"))) {
+            val error = assertFailsWith<IllegalArgumentException> { runtime.syncTimetable(pack, values) }
+            assertTrue(!error.message.isNullOrBlank() && error.message != "Failed requirement.")
+        }
+        assertEquals(3, http.requests.size)
+        val (courses, result) = runtime.syncTimetable(spec("[{'termOverride':'second'}]"), values)
+        assertEquals("second", result.term)
+        assertEquals("Math", courses.single().name)
     }
 
     @Test

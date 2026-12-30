@@ -30,6 +30,7 @@ import com.haooz.chedule.data.campus.CampusCourseDiff
 import com.haooz.chedule.data.campus.CampusUpdateState
 import com.haooz.chedule.data.campus.CampusUpdateStore
 import com.haooz.chedule.data.platform.DisplayLang
+import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.CampusStr
@@ -389,6 +390,7 @@ internal fun PackAutoUpdateRunner(
             throw e
         } catch (e: Exception) {
             completed.value = true
+            NexioLog.w("CampusSync", "${source.pack.id} ${campusSyncTrace(e)}")
             onError(safeCampusReason(e, source.credentials.values))
             onDone()
         }
