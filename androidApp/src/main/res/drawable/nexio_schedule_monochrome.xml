@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 通知图形已放大 1.2 倍。两侧各内缩 21%，与彩色前景的 69.6% 画布对齐。 -->
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
     android:drawable="@drawable/ic_notification_calendar"
     android:inset="21%" />

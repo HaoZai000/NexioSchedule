@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<g id="L01-Background">
+<defs><linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="365" y1="30" x2="673" y2="1000"><stop offset="0" stop-color="#DFEAFF" stop-opacity="1"/><stop offset="0.48" stop-color="#CCDEF9" stop-opacity="1"/><stop offset="1" stop-color="#AECFF8" stop-opacity="1"/></linearGradient></defs><path fill="url(#sky)" fill-opacity="1" d="M0 0H1024V1024H0Z"/>
+
+</g>
+</svg>

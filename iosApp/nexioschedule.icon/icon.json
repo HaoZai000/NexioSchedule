@@ -1,29 +1,109 @@
 {
-  "fill" : {
-    "automatic-gradient" : "extended-srgb:0.00000,0.53333,1.00000,1.00000"
-  },
+  "fill" : "automatic",
   "groups" : [
     {
       "layers" : [
         {
-          "fill" : "none",
-          "glass" : true,
-          "hidden" : false,
-          "image-name" : "nexio-foreground.svg",
-          "name" : "nexio-foreground"
+          "image-name" : "05-Lavender.svg",
+          "name" : "05-Lavender"
         },
         {
-          "fill-specializations" : [
-            {
-              "value" : "none"
-            },
-            {
-              "appearance" : "dark",
-              "value" : "system-dark"
-            }
-          ],
-          "image-name" : "nexio-background.svg",
-          "name" : "nexio-background"
+          "image-name" : "15-Right-Eye.svg",
+          "name" : "15-Right-Eye",
+          "position" : {
+            "scale" : 0.88,
+            "translation-in-points" : [
+              35,
+              23
+            ]
+          }
+        },
+        {
+          "image-name" : "14-Left-Eye.svg",
+          "name" : "14-Left-Eye",
+          "position" : {
+            "scale" : 0.9,
+            "translation-in-points" : [
+              10,
+              38
+            ]
+          }
+        },
+        {
+          "glass" : false,
+          "image-name" : "13-Right-Shadow.svg",
+          "name" : "13-Right-Shadow",
+          "position" : {
+            "scale" : 0.88,
+            "translation-in-points" : [
+              35,
+              23
+            ]
+          }
+        },
+        {
+          "glass" : false,
+          "image-name" : "12-Left-Shadow.svg",
+          "name" : "12-Left-Shadow",
+          "position" : {
+            "scale" : 0.9,
+            "translation-in-points" : [
+              10,
+              38
+            ]
+          }
+        },
+        {
+          "image-name" : "11-Timeline.svg",
+          "name" : "11-Timeline"
+        },
+        {
+          "glass" : false,
+          "image-name" : "10-Timeline-Glow.svg",
+          "name" : "10-Timeline-Glow"
+        },
+        {
+          "glass" : false,
+          "image-name" : "09-Rim-Glow.svg",
+          "name" : "09-Rim-Glow"
+        },
+        {
+          "image-name" : "08-Class.svg",
+          "name" : "08-Class",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "glass" : false,
+          "image-name" : "07-Class-Shadow.svg",
+          "name" : "07-Class-Shadow"
+        },
+        {
+          "image-name" : "06-Mint.svg",
+          "name" : "06-Mint"
+        },
+        {
+          "glass" : false,
+          "image-name" : "04-Upper-Shadows.svg",
+          "name" : "04-Upper-Shadows"
+        },
+        {
+          "glass" : true,
+          "image-name" : "03-Ticks.svg",
+          "name" : "03-Ticks"
+        },
+        {
+          "image-name" : "02-Grid.svg",
+          "name" : "02-Grid"
+        },
+        {
+          "image-name" : "01-Background.svg",
+          "name" : "01-Background"
         }
       ],
       "shadow" : {

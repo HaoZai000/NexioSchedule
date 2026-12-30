@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<g id="L08-Class">
+<defs><linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="460" y1="309" x2="545" y2="838"><stop offset="0" stop-color="#82A6F9" stop-opacity="1"/><stop offset="0.19" stop-color="#769BF6" stop-opacity="1"/><stop offset="0.55" stop-color="#7FAAF7" stop-opacity="1"/><stop offset="0.78" stop-color="#8CB9F8" stop-opacity="1"/><stop offset="1" stop-color="#A3D3FB" stop-opacity="1"/></linearGradient></defs><path fill="url(#blue)" fill-opacity="1" d="M244 359 L703 277 C770 265 825 304 838 367 L901 665 C914 730 877 785 807 797 L329 878 C266 888 215 850 204 791 L146 504 C132 434 173 372 244 359Z"/>
+
+</g>
+</svg>

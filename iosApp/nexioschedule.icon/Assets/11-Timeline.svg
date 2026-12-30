@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<g id="L11-Timeline">
+<defs><linearGradient id="white" gradientUnits="userSpaceOnUse" x1="216" y1="510" x2="790" y2="373"><stop offset="0" stop-color="#F2F7FF" stop-opacity="1"/><stop offset="1" stop-color="#F9FCFF" stop-opacity="1"/></linearGradient></defs><path fill="url(#white)" fill-opacity="1" d="M217 488.5 C225 488.5 232 493 235 500 L672 429 L783 370 A5.7 5.7 0 0 1 789 380 L677 440 L237 512 C235 522 227 529 217 529 A20.25 20.25 0 0 1 217 488.5Z"/>
+
+</g>
+</svg>

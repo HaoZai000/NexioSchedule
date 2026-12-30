@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<g id="L15-Right-Eye">
+<defs><linearGradient id="right" gradientUnits="userSpaceOnUse" x1="698" y1="497" x2="722" y2="726"><stop offset="0" stop-color="#233355" stop-opacity="1"/><stop offset="0.3" stop-color="#20315C" stop-opacity="1"/><stop offset="0.58" stop-color="#2D4587" stop-opacity="1"/><stop offset="0.86" stop-color="#405FBB" stop-opacity="1"/><stop offset="1" stop-color="#4C6ED3" stop-opacity="1"/></linearGradient></defs><path fill="url(#right)" fill-opacity="1" d="M719 506C721 489 734 488 748 493C784 505 809 550 811 604C815 668 779 723 729 726C678 729 636 678 626 618C619 575 636 533 655 517C663 510 672 511 679 520C693 535 716 525 719 506Z"/>
+
+</g>
+</svg>
