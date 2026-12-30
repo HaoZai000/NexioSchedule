@@ -9,7 +9,7 @@ package com.haooz.chedule.widget
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import com.haooz.chedule.reminder.WidgetRefreshReceiver
+import com.haooz.chedule.ui.activities.MainActivity
 
 object WidgetClickHelper {
 
@@ -24,23 +24,12 @@ object WidgetClickHelper {
      * 避免反复点击堆积。
      */
     fun launchAndRefreshPending(context: Context): PendingIntent {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?: return refreshOnlyPending(context)
+        // 固定指向主页，避免切换桌面图标后已绑定的小部件仍指向停用的别名。
+        val launchIntent = Intent(context, MainActivity::class.java)
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         launchIntent.putExtra(EXTRA_FROM_WIDGET, true)
         return PendingIntent.getActivity(
             context, 0, launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
-
-    /** 取不到启动 Intent（理论上不会）时的兜底：退化成只刷新 */
-    private fun refreshOnlyPending(context: Context): PendingIntent {
-        val refreshIntent = Intent(context, WidgetRefreshReceiver::class.java).apply {
-            action = WidgetRefreshReceiver.ACTION_REFRESH_WIDGET
-        }
-        return PendingIntent.getBroadcast(
-            context, 1, refreshIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }

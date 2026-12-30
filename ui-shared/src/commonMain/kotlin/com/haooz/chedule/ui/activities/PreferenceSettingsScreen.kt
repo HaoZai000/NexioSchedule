@@ -92,6 +92,7 @@ fun PreferenceSettingsScreen(
     showHideFromRecents: Boolean = true,
     /** 是否展示「莫奈取色」（仅 Android 支持动态取色） */
     showMonetColor: Boolean = true,
+    launcherIconPicker: (@Composable () -> Unit)? = null,
 ) {
 
     val eduPrefs = remember { AppStorage.store("edu_import_prefs") }
@@ -275,6 +276,9 @@ fun PreferenceSettingsScreen(
                             }
                         }
                     }
+                }
+                if (launcherIconPicker != null) {
+                    item(key = "launcher_icon") { launcherIconPicker() }
                 }
                 // 材质卡片：档位行在平台锁定时隐藏，渐进模糊样式与岛光开关按各自条件显示
                 item {

@@ -86,12 +86,33 @@
             android:launchMode="singleTop"
             android:alwaysRetainTaskState="true"
             android:theme="@style/Theme.课程表"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Only launcher aliases switch. Keep MainActivity enabled for widgets and deep links. -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:targetActivity=".ui.activities.MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/nexio_schedule"
+            android:roundIcon="@mipmap/nexio_schedule_round">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherClassic"
+            android:targetActivity=".ui.activities.MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/launcher_classic"
+            android:roundIcon="@mipmap/launcher_classic">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity-alias
             android:name=".ImportAlias"
             android:targetActivity=".ui.activities.MainActivity"

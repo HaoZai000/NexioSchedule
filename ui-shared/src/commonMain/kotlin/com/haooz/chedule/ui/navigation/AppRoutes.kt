@@ -862,6 +862,7 @@ fun PreferenceSettingsRoute(
     showPredictiveBackAnimation: Boolean = true,
     showHideFromRecents: Boolean = true,
     showMonetColor: Boolean = true,
+    launcherIconPicker: (@Composable () -> Unit)? = null,
 ) {
     DocumentPageScaffold(
         title = ChromeStr.appPreferences(),
@@ -879,6 +880,7 @@ fun PreferenceSettingsRoute(
             showPredictiveBackAnimation = showPredictiveBackAnimation,
             showHideFromRecents = showHideFromRecents,
             showMonetColor = showMonetColor,
+            launcherIconPicker = launcherIconPicker,
         )
     }
 }

@@ -11,6 +11,10 @@ object PreferenceStr {
         L("未获取定位，开启定位权限后显示天气", "Location unavailable. Enable location permission to show weather", "未獲取定位，開啟定位權限後顯示天氣", "未獲取定位，開啟定位權限後顯示天氣", "位置情報を取得できません。位置情報権限を有効にすると天気が表示されます")
 
     // 外观
+    val launcherIcon = L("桌面图标", "Launcher icon", "桌面圖示", "桌面圖示", "ホーム画面のアイコン")
+    val launcherDefault = L("默认", "Default", "預設", "預設", "デフォルト")
+    val launcherClassic = L("旧版", "Classic", "舊版", "舊版", "旧版")
+    val launcherError = L("图标切换失败，请重试", "Couldn’t change the icon. Try again.", "圖示切換失敗，請重試", "圖示切換失敗，請重試", "アイコンを変更できませんでした。もう一度お試しください。")
     val lightMode = L("浅色模式", "Light Mode", "淺色模式", "淺色模式", "ライトモード")
     val darkMode = L("深色模式", "Dark Mode", "深色模式", "深色模式", "ダークモード")
     val autoDarkMode = L("自动切换深色模式", "Auto Dark Mode", "自動切換深色模式", "自動切換深色模式", "ダークモードを自動切り替え")

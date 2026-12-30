@@ -371,6 +371,9 @@ internal fun settingsSearchIndex(
     // ── 应用个性化 ──
     val personalization = SettingsSearchGroup.Personalization
     add(entry(personalization, SettingsStr.appPreferences(), AppRoute.PreferenceSettings))
+    if (isAndroidPlatform) {
+        add(entry(personalization, PreferenceStr.launcherIcon(), AppRoute.PreferenceSettings))
+    }
     add(entry(personalization, PreferenceStr.lightMode(), AppRoute.PreferenceSettings))
     add(entry(personalization, PreferenceStr.darkMode(), AppRoute.PreferenceSettings))
     add(entry(personalization, PreferenceStr.autoDarkMode(), AppRoute.PreferenceSettings))

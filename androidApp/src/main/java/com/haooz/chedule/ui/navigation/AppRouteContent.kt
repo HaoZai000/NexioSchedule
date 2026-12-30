@@ -120,6 +120,7 @@ fun AppRouteContent(
                             context, Manifest.permission.ACCESS_COARSE_LOCATION
                         ) == PackageManager.PERMISSION_GRANTED
                 },
+                launcherIconPicker = { LauncherIconPicker() },
                 onInvalidateWeatherCache = { invalidateWeatherCache() },
                 onSetTaskExcludedFromRecents = { hidden ->
                     MainActivity.setTaskExcludedFromRecents(context, hidden)
