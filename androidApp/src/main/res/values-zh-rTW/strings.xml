@@ -1,11 +1,13 @@
 <resources>
     <string name="app_name">Nexio 時間割</string>
     <string name="import_schedule">匯入時間割</string>
+    <string name="widget_xiaomi_wide">小米行程表 4×2</string>
+    <string name="widget_xiaomi_compact">小米行程表 2×2</string>
+    <string name="widget_xiaomi_single">小米單一行程 2×2</string>
+    <string name="widget_xiaomi_today_tomorrow">小米今明課程 4×2</string>
     <string name="widget_course_reminder">課程提醒</string>
     <string name="widget_today_tomorrow">今明課程</string>
     <string name="widget_today_course">今日課程</string>
-    <string name="widget_course_reminder_pad">課程提醒（Pad）</string>
-    <string name="widget_today_course_pad">今日課程（Pad）</string>
     <string name="widget_course_reminder_small">課程提醒</string>
     <string name="widget_no_classes_today">今日無課</string>
     <string name="mcp_notification_channel">MCP 服務</string>

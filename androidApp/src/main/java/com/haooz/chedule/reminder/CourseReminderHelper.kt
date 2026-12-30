@@ -1157,7 +1157,6 @@ object CourseReminderHelper {
         startReminderService(context)
         reconcileActiveCourseDisplay(context)
         ClassDndHelper.applyCurrentState(context)
-        com.haooz.chedule.provider.TodayCoursesProvider.notifyScheduleChanged(context)
         WidgetUpdateCache.updateInstalledWidgets(context)
     }
 

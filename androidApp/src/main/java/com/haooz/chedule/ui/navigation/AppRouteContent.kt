@@ -2,10 +2,14 @@ package com.haooz.chedule.ui.navigation
 
 import com.haooz.chedule.ui.navigation.CalDavImportRoute
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -17,10 +21,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.haooz.chedule.calendar.rememberCalendarSyncAction
@@ -28,6 +34,7 @@ import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.AboutStr
 import com.haooz.chedule.R
 import com.haooz.chedule.i18n.AndroidMiscStr
+import com.haooz.chedule.i18n.AndroidWidgetStr
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.SettingsStr
@@ -35,6 +42,8 @@ import com.haooz.chedule.reminder.CourseReminderHelper
 import com.haooz.chedule.reminder.IslandNotificationHelper
 import com.haooz.chedule.ui.activities.MainActivity
 import com.haooz.chedule.ui.activities.ScheduleDataManageMode
+import com.haooz.chedule.ui.activities.XiaomiWidget
+import com.haooz.chedule.ui.activities.XiaomiWidgetsScreen
 import com.haooz.chedule.ui.activities.decodeWallpaperSampled
 import com.haooz.chedule.ui.screens.AndroidSettingsPane
 import com.haooz.chedule.ui.screens.invalidateWeatherCache
@@ -52,6 +61,8 @@ import com.haooz.chedule.ui.utils.performScheduleShare
 import com.haooz.chedule.ui.web.rememberAndroidWebHost
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.wearable.WearableScheduleSync
+import com.haooz.chedule.widget.PinResult
+import com.haooz.chedule.widget.requestXiaomiWidget
 import com.haooz.chedule.wearable.rememberWatchSyncController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -172,6 +183,7 @@ fun AppRouteContent(
 
         // ── 带额外元素的页面（顶栏按钮 / 底部悬浮按钮 / 弹窗）──
         // Android 只注入平台能力。
+        AppRoute.XiaomiWidgets -> AndroidXiaomiWidgetsRoute(router)
         AppRoute.WidgetIntro -> {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
@@ -212,6 +224,7 @@ fun AppRouteContent(
             }
             WidgetIntroRoute(
                 router = router,
+                onOpenXiaomiWidgets = { router.navigate(AppRoute.XiaomiWidgets) },
                 onRequestWidgetRefresh = {
                     com.haooz.chedule.widget.WidgetUpdateCache.clear()
                     com.haooz.chedule.widget.WidgetUpdateCache.updateInstalledWidgets(context)
@@ -435,5 +448,59 @@ private fun AndroidAiEduImportRoute(router: AppRouter) {
     AiEduImportRoute(
         router = router,
         webHostFactory = { config, events -> rememberAndroidWebHost(config, events) },
+    )
+}
+
+@Composable
+private fun AndroidXiaomiWidgetsRoute(router: AppRouter) {
+    val context = LocalContext.current
+    var waitingForPermission by rememberSaveable { mutableStateOf<XiaomiWidget?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        // 权限编辑器即使授权也可能返回 RESULT_CANCELED，只重新检查一次。
+        val style = waitingForPermission ?: return@rememberLauncherForActivityResult
+        waitingForPermission = null
+        if (requestXiaomiWidget(context, style) != PinResult.Requested) {
+            showToast(AndroidWidgetStr.addManually(), longDuration = true)
+        }
+    }
+
+    fun add(style: XiaomiWidget) {
+        when (requestXiaomiWidget(context, style)) {
+            PinResult.Requested -> Unit
+            PinResult.Unavailable -> showToast(AndroidWidgetStr.addManually(), longDuration = true)
+            PinResult.PermissionRequired -> {
+                waitingForPermission = style
+                showToast(AndroidWidgetStr.allowShortcut(), longDuration = true)
+                val editor = Intent("miui.intent.action.APP_PERM_EDITOR")
+                    .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                    .putExtra("extra_pkgname", context.packageName)
+                val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                for (intent in listOf(editor, details)) {
+                    try {
+                        permission.launch(intent)
+                        return
+                    } catch (_: ActivityNotFoundException) {
+                        continue
+                    } catch (_: SecurityException) {
+                        continue
+                    }
+                }
+                waitingForPermission = null
+                showToast(AndroidWidgetStr.addManually(), longDuration = true)
+            }
+        }
+    }
+
+    XiaomiWidgetsScreen(
+        onBack = { router.popBack() },
+        preview = { style ->
+            painterResource(when (style) {
+                XiaomiWidget.Wide -> R.drawable.widget_course_preview
+                XiaomiWidget.TodayTomorrow -> R.drawable.widget_today_tomorrow_preview
+                XiaomiWidget.Compact -> R.drawable.widget_course_reminder_small_preview
+                XiaomiWidget.Single -> R.drawable.widget_today_preview
+            })
+        },
+        onAdd = ::add,
     )
 }

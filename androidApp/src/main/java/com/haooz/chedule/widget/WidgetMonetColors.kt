@@ -99,7 +99,7 @@ object WidgetMonetColors {
         }
         ignoreFailure {
             WallpaperManager.getInstance(app).addOnColorsChangedListener(
-                WallpaperManager.OnColorsChangedListener { _, _ -> if (switchEnabled()) refresh() },
+                WallpaperManager.OnColorsChangedListener { _, _ -> if (switchEnabled() || WidgetTextSizes.isXiaomi) refresh() },
                 Handler(Looper.getMainLooper()),
             )
         }

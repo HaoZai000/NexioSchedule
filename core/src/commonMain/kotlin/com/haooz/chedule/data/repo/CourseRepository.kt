@@ -14,8 +14,6 @@ import com.haooz.chedule.data.model.PeriodTimeSource
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.platform.NexioLog
-import com.haooz.chedule.data.platform.PrivacyConsent
-import com.haooz.chedule.data.platform.currentDeviceInfo
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.synchronizedOn
 import com.haooz.chedule.data.storage.AppStorage
@@ -396,27 +394,11 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
         /** 主界面风格：`默认` 或 `沉浸`（沉浸 = 隐藏底部导航，设置入口收进右上角菜单）。 */
         internal const val KEY_MAIN_UI_STYLE = "main_ui_style"
-        internal const val KEY_WIDGET_PADDING_MODE = "widget_padding_mode"
         internal const val SCHEDULE_KEY_PREFIX = "schedule_"
 
         /** 新表默认值：第 1 周、20 周。 */
         private const val DEFAULT_CURRENT_WEEK = 1
         private const val DEFAULT_TOTAL_WEEKS = 20
-
-        /**
-         * 小组件 padding 档位的出厂默认值，仅在用户从未手动选择时生效：
-         * 小米系（HyperOS 按 4×6 绘制）默认 4×6，其余机型为标准档；用户选择后落盘不再变化。
-         */
-        // lazy：避免类首次加载即调用平台 API；首次读取 padding 档位时才探测机型。
-        private val defaultWidgetPaddingMode: Int by lazy {
-            // 合规：未同意隐私政策前不读品牌做机型适配，先退回标准档。
-            if (!PrivacyConsent.hasConsented()) return@lazy 0
-            val xiaomiBrands = setOf("xiaomi", "redmi", "poco")
-            val device = currentDeviceInfo()
-            val isXiaomi = device.brand.lowercase() in xiaomiBrands ||
-                device.manufacturer.lowercase() in xiaomiBrands
-            if (isXiaomi) 1 else 0
-        }
     }
 
     fun getCoursesForSchedule(scheduleId: String): List<Course> {
@@ -1531,16 +1513,6 @@ class CourseRepository private constructor() : PeriodTimeSource {
 
     fun setNextDayReminderMinute(minute: Int) {
         prefs.edit { putInt(KEY_NEXT_DAY_REMINDER_MINUTE, minute) }
-    }
-
-    /** 获取今日课程/课程提醒标准版小组件的 padding 档位（0=标准, 1=4×6, 2=4×7, 3=4×6无字, 4=4×7无字） */
-    fun getWidgetPaddingMode(): Int {
-        return prefs.getInt(KEY_WIDGET_PADDING_MODE, defaultWidgetPaddingMode)
-    }
-
-    /** 设置今日课程/课程提醒标准版小组件的 padding 档位（0=标准, 1=4×6, 2=4×7, 3=4×6无字, 4=4×7无字） */
-    fun setWidgetPaddingMode(mode: Int) {
-        prefs.edit { putInt(KEY_WIDGET_PADDING_MODE, mode) }
     }
 
     fun getIslandNotification(): Boolean {

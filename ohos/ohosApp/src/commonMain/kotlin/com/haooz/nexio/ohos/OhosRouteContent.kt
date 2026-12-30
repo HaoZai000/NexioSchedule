@@ -122,11 +122,10 @@ fun OhosRouteContent(router: AppRouter, route: AppRoute) {
                 onCopyToClipboard = { text -> clipboard.setText(AnnotatedString(text)) },
             )
         }
-        AppRoute.WidgetIntro -> WidgetIntroRoute(
+        AppRoute.WidgetIntro, AppRoute.XiaomiWidgets -> WidgetIntroRoute(
             router = router,
-            // 卡片外观在 ArkTS 卡片里，这份 Compose 预览改不了它 → 隐藏自定义与边距选项
+            // 卡片外观在 ArkTS 卡片里，这份 Compose 预览改不了它 → 隐藏自定义入口
             showCustomizeEntry = false,
-            showPaddingSelector = false,
             guideText = ChromeStr.widgetGuideHarmony(),
             onRequestWidgetRefresh = { ScheduleEffects.refreshWidgets() },
         )

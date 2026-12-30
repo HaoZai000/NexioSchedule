@@ -143,7 +143,7 @@ private fun DefaultTabletSettingsPaneRouteContent(router: AppRouter, route: AppR
         AppRoute.HolidaySettings -> HolidaySettingsRoute(router)
         AppRoute.CourseTimeSettings -> CourseTimeSettingsRoute(router)
         AppRoute.CourseManage -> CourseManageRoute(router)
-        AppRoute.WidgetIntro -> WidgetIntroRoute(router)
+        AppRoute.WidgetIntro, AppRoute.XiaomiWidgets -> WidgetIntroRoute(router)
         AppRoute.AiFeatures -> AiFeaturesRoute(router)
         AppRoute.McpService -> McpServiceRoute(router)
         AppRoute.WebDavSettings -> WebDavSettingsRoute(router)

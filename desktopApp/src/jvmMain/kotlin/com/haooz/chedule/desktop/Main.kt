@@ -205,11 +205,7 @@ private fun DesktopShell() {
                             onConfirm = { page = DesktopPage.Home },
                             onDelete = { },
                         )
-                        // 桌面小部件介绍页。onRequestWidgetRefresh 是 Android 专有能力（AppWidget + RemoteViews），桌面端无小组件，宿主给空实现，页面本体照常渲染。
-                        DesktopPage.WidgetIntro -> WidgetIntroScreen(
-                            scrollBehavior = scrollBehavior,
-                            onRequestWidgetRefresh = { },
-                        )
+                        DesktopPage.WidgetIntro -> WidgetIntroScreen(scrollBehavior = scrollBehavior)
                         // 课程编辑页（同为 morph 转场页）；liquidGlassBackdrop 必须非空（页内 `!!`），桌面端自建采样层。
                         DesktopPage.CourseEdit -> CourseEditScreen(
                             courses = emptyList(),

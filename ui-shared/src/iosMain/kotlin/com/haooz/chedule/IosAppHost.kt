@@ -685,7 +685,7 @@ internal fun AppRoute.nativeDocumentTitle(): String? = when (this) {
     AppRoute.UpdateSettings -> ChromeStr.updateSettingsTitle()
     AppRoute.UpdatePreferences -> ChromeStr.updatePreferencesTitle()
     AppRoute.AiImport -> ChromeStr.aiImport()
-    AppRoute.WidgetIntro -> ChromeStr.widgetsTitle()
+    AppRoute.WidgetIntro, AppRoute.XiaomiWidgets -> ChromeStr.widgetsTitle()
     AppRoute.AiFeatures -> SettingsStr.aiFeatures()
     AppRoute.McpService -> McpStr.title()
     AppRoute.CourseReminder -> ChromeStr.courseReminders()

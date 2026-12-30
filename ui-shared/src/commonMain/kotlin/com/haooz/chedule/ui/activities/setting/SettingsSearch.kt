@@ -363,7 +363,7 @@ internal fun settingsSearchIndex(
         val widget = SettingsSearchGroup.Widget
         add(entry(widget, SettingsStr.homeScreenWidget(), AppRoute.WidgetIntro))
         if (isAndroidPlatform) {
-            add(entry(widget, AboutStr.widgetLayoutTitle(), AppRoute.WidgetIntro))
+            add(entry(widget, AboutStr.xiaomiWidgets(), AppRoute.XiaomiWidgets))
         }
         add(entry(widget, SchedStr.customize(), AppRoute.WidgetIntro))
     }

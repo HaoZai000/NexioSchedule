@@ -91,7 +91,9 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
         // 与 4×2「课程提醒」同一份外观/壁纸：名字相同，自定义入口也应落在同一页
         val appearance = WidgetWallpaperStore.loadAppearance(WidgetWallpaperStore.KEY_TODAY)
         val dark = WidgetWallpaperRender.resolveDark(context, WidgetWallpaperStore.KEY_TODAY)
-        val monet = WidgetMonetColors.palette(context, dark)
+        val glass = XiaomiWidgetGlass.isActive(context, appWidgetManager, appWidgetId) &&
+            !WidgetWallpaperRender.hasWallpaper(WidgetWallpaperStore.KEY_TODAY)
+        val monet = if (glass) null else WidgetMonetColors.palette(context, dark)
 
         val currentWeek = repository.getLiveTeachingWeek()
         // 与今明版左列同一套解析：调休按映射查课，节假日末日按配置保留节次
@@ -164,9 +166,8 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
             }
         } else ""
 
-        val paddingMode = repository.getWidgetPaddingMode()
         val signature = buildString {
-            append(dark).append('|').append(paddingMode).append('|').append(rowCount)
+            append(dark).append('|').append(if (glass) "glass" else "solid").append('|').append(rowCount)
             append('|').append(titleText).append('|').append(weekText).append('|').append(emptyText)
             append('|').append(WidgetWallpaperRender.signaturePart(WidgetWallpaperStore.KEY_TODAY))
             append('|').append(WidgetMonetColors.signature(monet))
@@ -185,7 +186,6 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
 
         fun buildViews(size: WidgetWallpaperRender.WidgetSize): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_course_reminder_small)
-            val (insetTopDp, insetBottomDp) = applyWidgetMode(views, context, repository)
             // 外层圆角：HyperOS（小米系）按系统规范 24dp，其余 20dp
             val containerBackground = if (WidgetTextSizes.isXiaomi) {
                 R.drawable.widget_background_xiaomi
@@ -201,10 +201,9 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
                 imageId = R.id.widget_wallpaper,
                 containerId = R.id.widget_container,
                 normalBackgroundRes = containerBackground,
-                insetTopDp = insetTopDp,
-                insetBottomDp = insetBottomDp,
                 size = size,
                 monet = monet,
+                transparentBackground = glass,
             )
             val contentScale = if (WidgetTextSizes.isColorOs) COLOR_OS_CONTENT_SCALE else 1f
             WidgetTextSizes.applyCourseReminder(views, contentScale * appearance.textScale)
@@ -238,13 +237,13 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(colorIds[index], View.VISIBLE)
                 WidgetWallpaperRender.applyCardBackground(
                     views, cardIds[index], WidgetWallpaperStore.KEY_TODAY, dark,
-                    active = slot.active, monet = monet, jinming = true,
+                    active = slot.active, monet = monet, jinming = true, translucent = glass,
                 )
             }
 
             // 任意位置点击 = 打开应用 + 刷新全部小部件
             views.setOnClickPendingIntent(
-                R.id.widget_standard_root,
+                android.R.id.background,
                 WidgetClickHelper.launchAndRefreshPending(context)
             )
 
@@ -259,29 +258,6 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
             appWidgetId,
             WidgetWallpaperRender.responsiveViews(sizes.map { it to buildViews(it) }),
         )
-    }
-
-    private fun applyWidgetMode(
-        views: RemoteViews,
-        context: Context,
-        repository: CourseRepository
-    ): Pair<Float, Float> {
-        // 0=标准(0/0), 1=4×6(12/14), 2=4×7(8/10), 3=4×6无字(21/5), 4=4×7无字(17/2)
-        val (top, bottom) = when (repository.getWidgetPaddingMode()) {
-            1 -> 12f to 14f
-            2 -> 8f to 10f
-            3 -> 21f to 5f
-            4 -> 17f to 2f
-            else -> 0f to 0f
-        }
-        views.setViewPadding(
-            R.id.widget_standard_root,
-            0,
-            WidgetTextSizes.dpToPx(context, top).toInt(),
-            0,
-            WidgetTextSizes.dpToPx(context, bottom).toInt()
-        )
-        return top to bottom
     }
 
     /**

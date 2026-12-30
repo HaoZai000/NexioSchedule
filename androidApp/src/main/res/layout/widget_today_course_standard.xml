@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_standard_root"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:paddingTop="0dp"
@@ -93,6 +93,7 @@
                 android:layout_marginBottom="2dp">
 
                 <ImageView
+                    android:id="@+id/widget_clock_icon"
                     android:layout_width="12dp"
                     android:layout_height="12dp"
                     android:src="@drawable/ic_widget_clock"
@@ -116,6 +117,7 @@
                 android:layout_marginBottom="16dp">
 
                 <ImageView
+                    android:id="@+id/widget_location_icon"
                     android:layout_width="12dp"
                     android:layout_height="12dp"
                     android:src="@drawable/ic_widget_location"

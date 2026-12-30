@@ -170,6 +170,12 @@ object WidgetTextSizes {
         }
     }
 
+    /** 时间、地点两个小图标着色：浅色模式较深（#666666），深色模式保持 #999999。 */
+    fun secondaryColor(context: Context, dark: Boolean, monet: WidgetMonetColors.Palette? = null): Int {
+        if (monet != null) return WidgetMonetColors.textColor(monet, "widget_course_location")
+        return ContextCompat.getColor(forcedNightContext(context, dark), R.color.widget_icon_color)
+    }
+
     /** 同一份资源在强制深浅配置下取色；一次更新只建一个 Context。 */
     private fun forcedNightContext(context: Context, dark: Boolean): Context {
         val config = Configuration(context.resources.configuration)

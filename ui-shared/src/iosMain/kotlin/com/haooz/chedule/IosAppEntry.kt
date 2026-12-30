@@ -367,7 +367,7 @@ internal fun NexioIosRouteContent(router: AppRouter, route: AppRoute) {
                 router = router,
                 onHolidayDataChanged = onHolidayDataChanged,
             )
-            AppRoute.WidgetIntro -> WidgetIntroRoute(
+            AppRoute.WidgetIntro, AppRoute.XiaomiWidgets -> WidgetIntroRoute(
                 router,
                 onRequestWidgetRefresh = { IosWidgetSnapshot.refresh() },
             )

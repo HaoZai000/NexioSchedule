@@ -2,6 +2,21 @@ package com.haooz.chedule.i18n
 
 /** 桌面小组件（RemoteViews）文案 */
 object AndroidWidgetStr {
+    val added = L("小部件已添加到桌面", "Widget added to Home screen", "小工具已新增至主畫面", "小工具已添加至主屏幕", "ホーム画面に追加しました")
+    val allowShortcut = L(
+        "请允许 Nexio 创建桌面快捷方式，返回后会自动重试。",
+        "Allow Nexio to create Home screen shortcuts. Adding the widget will retry when you return.",
+        "請允許 Nexio 建立主畫面捷徑，返回後會自動重試。",
+        "請允許 Nexio 建立桌面捷徑，返回後會自動重試。",
+        "Nexio にショートカットの作成を許可してください。戻ると自動的に再試行します。",
+    )
+    val addManually = L(
+        "无法一键添加，请长按桌面空白处，在小部件列表中选择 Nexio。",
+        "To add the widget, touch and hold an empty area on your Home screen and select Nexio under Widgets.",
+        "無法直接新增，請長按主畫面空白處，在小工具列表中選擇 Nexio。",
+        "無法直接添加，請長按主屏幕空白處，在小工具列表中選擇 Nexio。",
+        "ホーム画面の空きスペースを長押しし、ウィジェット一覧から Nexio を選択してください。",
+    )
     val tomorrow = L("明天", "Tomorrow", "明天", "明天", "明日")
     val tomorrowCourses = L("明日课程", "Tomorrow's classes", "明日課程", "明日課程", "明日の授業")
     val onBreak = L("放假中", "On break", "放假中", "放假中", "休暇中")

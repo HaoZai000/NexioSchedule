@@ -118,6 +118,10 @@ sealed interface AppRoute {
         override val id: String get() = "widget_intro"
     }
 
+    data object XiaomiWidgets : AppRoute {
+        override val id: String get() = "xiaomi_widgets"
+    }
+
     /** AI 功能（「AI 功能」）。 */
     data object AiFeatures : AppRoute {
         override val id: String get() = "ai_features"
@@ -216,6 +220,7 @@ sealed interface AppRoute {
             AiEduImportHistory.id -> AiEduImportHistory
             AiEduPreview.id -> AiEduPreview
             WidgetIntro.id -> WidgetIntro
+            XiaomiWidgets.id -> XiaomiWidgets
             AiFeatures.id -> AiFeatures
             McpService.id -> McpService
             CourseReminder.id -> CourseReminder

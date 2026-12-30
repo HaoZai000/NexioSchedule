@@ -2,6 +2,7 @@
 package com.haooz.chedule.ui.activities
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -28,7 +31,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -69,11 +72,11 @@ import com.haooz.chedule.data.WidgetWallpaperCrop
 import com.haooz.chedule.data.WidgetWallpaperStore
 import com.haooz.chedule.data.appearance.ThemeMode
 import com.haooz.chedule.data.calculateWidgetCropRect
-import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.AboutStr
+import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
-import com.haooz.nexioui.dropdown.OptionDropdownMenu
+import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.PagerPageIndicator
 import com.haooz.chedule.ui.components.PageSwitchState
@@ -92,10 +95,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
+import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
-import com.haooz.nexioui.dropdown.DropdownEntry
-import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.GridView
@@ -132,19 +134,11 @@ private const val WidgetPreviewBlurStartProgress = 0.12f
 /** 模糊出血（dp）：RenderEffect 会把图层强制裁到自身边界 */
 private val WidgetPreviewBlurBleed = 8.dp
 
-/**
- * @param onRequestWidgetRefresh 小组件边距改完后通知宿主刷新已添加的小组件。
- *   Android uses AppWidgetManager; iOS uses a shared WidgetKit snapshot.
- *   Platform-specific refresh behavior is supplied by the host.
- *   与 `SchoolSelectionScreen(onAdapterSelected)` / `CourseTimeSettingsScreen(onEditRoutine)`
- *   同一套路：**平台专有能力留在宿主，页面本体保持平台中立**。
- */
 @Suppress("RememberReturnType")
 @Composable
 fun WidgetIntroScreen(
     scrollBehavior: SharedScrollBehavior? = null,
-    liquidGlassBackdrop: com.haooz.softglass.backdrop.GlassBackdrop? = null,
-    onRequestWidgetRefresh: () -> Unit = {},
+    onOpenXiaomiWidgets: (() -> Unit)? = null,
     /** 点「自定义」：把当前页小部件的屏幕矩形交给宿主，浮层从原位起步 */
     onCustomizeRequest: (WidgetCustomizeRequest) -> Unit = {},
     /** 浮层正在编辑的页 */
@@ -153,8 +147,6 @@ fun WidgetIntroScreen(
     wallpaperRevision: Int = 0,
     /** 「自定义」入口（换壁纸浮层）。鸿蒙卡片是 ArkTS 渲染，改不了这份预览，直接隐藏 */
     showCustomizeEntry: Boolean = true,
-    /** 底部「边距样式」选择器：只对安卓 RemoteViews 生效 */
-    showPaddingSelector: Boolean = true,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val pagerScope = rememberCoroutineScope()
@@ -338,19 +330,17 @@ fun WidgetIntroScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                if (!isIosPlatform && showPaddingSelector) {
-                    val repository = remember { CourseRepository() }
-                    var paddingMode by remember { mutableIntStateOf(repository.getWidgetPaddingMode()) }
-                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = tabletHorizontalPadding)) {
-                        WidgetPaddingSelector(
-                            selectedMode = paddingMode,
-                            liquidGlassBackdrop = liquidGlassBackdrop,
-                            onSelect = { mode ->
+                if (onOpenXiaomiWidgets != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = tabletHorizontalPadding),
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        ArrowPreference(
+                            title = AboutStr.xiaomiWidgets(),
+                            onClick = {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                paddingMode = mode
-                                repository.setWidgetPaddingMode(mode)
-                                onRequestWidgetRefresh()
-                            }
+                                onOpenXiaomiWidgets()
+                            },
                         )
                     }
                 }
@@ -1056,51 +1046,81 @@ private fun FeatureItem(title: String, description: String) {
     }
 }
 
+enum class XiaomiWidget(val cells: String) {
+    Wide("4×2"), TodayTomorrow("4×2"), Compact("2×2"), Single("2×2");
+
+    val wide: Boolean get() = cells == "4×2"
+
+    fun title() = when (this) {
+        Single -> AboutStr.widgetSingle()
+        TodayTomorrow -> AboutStr.widgetTodayTomorrow()
+        else -> AboutStr.widgetSchedule()
+    }
+}
+
 @Composable
-private fun WidgetPaddingSelector(
-    selectedMode: Int,
-    liquidGlassBackdrop: com.haooz.softglass.backdrop.GlassBackdrop?,
-    onSelect: (Int) -> Unit
+fun XiaomiWidgetsScreen(
+    onBack: () -> Unit,
+    preview: @Composable (XiaomiWidget) -> Painter,
+    onAdd: (XiaomiWidget) -> Unit,
 ) {
-    val entry = DropdownEntry(
-        items = listOf(
-            DropdownItem(
-                text = AboutStr.paddingStandard(),
-                selected = selectedMode == 0,
-                onClick = { onSelect(0) }
-            ),
-            DropdownItem(
-                text = "4×6",
-                selected = selectedMode == 1,
-                onClick = { onSelect(1) }
-            ),
-            DropdownItem(
-                text = "4×7",
-                selected = selectedMode == 2,
-                onClick = { onSelect(2) }
-            ),
-            DropdownItem(
-                text = AboutStr.padding4x6NoText(),
-                selected = selectedMode == 3,
-                onClick = { onSelect(3) }
-            ),
-            DropdownItem(
-                text = AboutStr.padding4x7NoText(),
-                selected = selectedMode == 4,
-                onClick = { onSelect(4) }
-            ),
-        )
-    )
-    Card(
-        modifier = Modifier
-            .fillMaxWidth(),
-        insideMargin = PaddingValues(0.dp)
+    val haptic = LocalHapticFeedback.current
+    val tablet = isTabletWidth()
+    val colors = NexioTheme.colorScheme
+    DocumentPageScaffold(title = AboutStr.xiaomiWidgets(), onBack = onBack) { behavior, _ ->
+        Scaffold(topBar = {}) { insets ->
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.fillMaxSize().scrollEdge(scroll, behavior)
+                    .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
+                    .collapsibleTopInset(behavior).nestedScroll(behavior.nestedScrollConnection)
+                    .verticalScroll(scroll).padding(horizontal = if (tablet) 20.dp else 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(insets.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
+                    pageTopExtra(tablet, hasSmallTitle = false)))
+                Column(Modifier.widthIn(max = 360.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WidgetChoice(XiaomiWidget.Wide, preview(XiaomiWidget.Wide), onAdd)
+                    WidgetChoice(XiaomiWidget.TodayTomorrow, preview(XiaomiWidget.TodayTomorrow), onAdd)
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        WidgetChoice(XiaomiWidget.Compact, preview(XiaomiWidget.Compact), onAdd, Modifier.weight(1f))
+                        WidgetChoice(XiaomiWidget.Single, preview(XiaomiWidget.Single), onAdd, Modifier.weight(1f))
+                    }
+                }
+                Text(AboutStr.widgetGlassNote(), modifier = Modifier.widthIn(max = 360.dp).padding(8.dp, 4.dp),
+                    fontSize = 13.sp, lineHeight = 19.sp, color = colors.onSurfaceVariantActions)
+                Spacer(Modifier.height(insets.calculateBottomPadding() + 32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetChoice(
+    style: XiaomiWidget,
+    painter: Painter,
+    onAdd: (XiaomiWidget) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val colors = NexioTheme.colorScheme
+    Column(
+        modifier.clip(ContinuousRoundedRectangle(20.dp))
+            .clickable(role = Role.Button, onClickLabel = ChromeStr.addToHomeScreen()) {
+                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                onAdd(style)
+            },
     ) {
-        OptionDropdownMenu(
-            title = AboutStr.widgetLayoutTitle(),
-            entry = entry,
-            collapseOnSelection = true,
-            liquidGlassBackdrop = liquidGlassBackdrop,
+        Image(
+            painter = painter,
+            contentDescription = null,
+            modifier = Modifier.fillMaxWidth().aspectRatio(if (style.wide) 2.15f else 1f)
+                .clip(ContinuousRoundedRectangle(24.dp)),
         )
+        Row(Modifier.fillMaxWidth().padding(8.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(style.title() + "  " + style.cells, modifier = Modifier.weight(1f),
+                fontSize = 14.sp, color = colors.onSurface)
+            Text(CommonStr.add(), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+        }
     }
 }

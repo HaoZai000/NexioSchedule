@@ -115,7 +115,9 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
             context,
             WidgetWallpaperStore.KEY_TODAY_TOMORROW
         )
-        val monet = WidgetMonetColors.palette(context, dark)
+        val glass = XiaomiWidgetGlass.isActive(context, appWidgetManager, appWidgetId) &&
+            !WidgetWallpaperRender.hasWallpaper(WidgetWallpaperStore.KEY_TODAY_TOMORROW)
+        val monet = if (glass) null else WidgetMonetColors.palette(context, dark)
 
         val currentWeek = repository.getLiveTeachingWeek()
         // 今天/明天两套日程：getTodayCourses 即 resolveDaySchedule(false).courses；
@@ -196,9 +198,8 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
             emptyTextFor(isTomorrow = true, isHolidayDate = tomorrowResolution.isHolidayDate)
         } else ""
 
-        val paddingMode = repository.getWidgetPaddingMode()
         val signature = buildString {
-            append(dark).append('|').append(paddingMode).append('|').append(rowCount)
+            append(dark).append('|').append(if (glass) "glass" else "solid").append('|').append(rowCount)
             append('|').append(todayHeaderText).append('|').append(tomorrowHeaderText)
             append('|').append(todayEmptyText).append('|').append(tomorrowEmptyText)
             append('|').append(
@@ -225,7 +226,6 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
 
         fun buildViews(size: WidgetWallpaperRender.WidgetSize): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_today_tomorrow_course)
-        val (insetTopDp, insetBottomDp) = applyWidgetMode(views, context, repository)
         // 外层圆角：HyperOS（小米系）按系统规范 24dp，其余 20dp
         val containerBackground = if (WidgetTextSizes.isXiaomi) {
             R.drawable.widget_background_xiaomi
@@ -241,10 +241,9 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
             imageId = R.id.widget_wallpaper,
             containerId = R.id.widget_container,
             normalBackgroundRes = containerBackground,
-            insetTopDp = insetTopDp,
-            insetBottomDp = insetBottomDp,
             size = size,
             monet = monet,
+            transparentBackground = glass,
         )
         WidgetTextSizes.applyCourseReminder(views, contentScale * appearance.textScale)
         if (WidgetWallpaperRender.hasWallpaper(WidgetWallpaperStore.KEY_TODAY_TOMORROW) || monet != null) {
@@ -286,7 +285,7 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(colorIds[index], View.GONE)
                 WidgetWallpaperRender.applyCardBackground(
                     views, cardIds[index], WidgetWallpaperStore.KEY_TODAY_TOMORROW, dark,
-                    active = false, monet = monet, jinming = true,
+                    active = false, monet = monet, jinming = true, translucent = glass,
                 )
                 return@forEach
             }
@@ -303,13 +302,13 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
             // 无倒计时文案：正在上课仅体现为卡片变蓝
             WidgetWallpaperRender.applyCardBackground(
                 views, cardIds[index], WidgetWallpaperStore.KEY_TODAY_TOMORROW, dark,
-                active = slot.remaining != null, monet = monet, jinming = true,
+                active = slot.remaining != null, monet = monet, jinming = true, translucent = glass,
             )
         }
 
         // 任意位置点击 = 打开应用 + 刷新全部小部件
         views.setOnClickPendingIntent(
-            R.id.widget_standard_root,
+            android.R.id.background,
             WidgetClickHelper.launchAndRefreshPending(context)
         )
 
@@ -329,29 +328,6 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         appWidgetIds.forEach { WidgetUpdateCache.invalidateWidget("course_tt_$it") }
-    }
-
-    private fun applyWidgetMode(
-        views: RemoteViews,
-        context: Context,
-        repository: CourseRepository
-    ): Pair<Float, Float> {
-        // 0=标准(0/0), 1=4×6(12/14), 2=4×7(8/10), 3=4×6无字(21/5), 4=4×7无字(17/2)
-        val (top, bottom) = when (repository.getWidgetPaddingMode()) {
-            1 -> 12f to 14f
-            2 -> 8f to 10f
-            3 -> 21f to 5f
-            4 -> 17f to 2f
-            else -> 0f to 0f
-        }
-        views.setViewPadding(
-            R.id.widget_standard_root,
-            0,
-            WidgetTextSizes.dpToPx(context, top).toInt(),
-            0,
-            WidgetTextSizes.dpToPx(context, bottom).toInt()
-        )
-        return top to bottom
     }
 
     /**

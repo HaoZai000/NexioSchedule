@@ -176,8 +176,15 @@ object AboutStr {
     val previewInfoEnglishTeacher = L("B205｜李老师", "B205 | Mr. Li", "B205｜李老師", "B205｜李老師", "B205｜李先生")
     val previewInfoLinearTeacher = L("C102｜王老师", "C102 | Mr. Wang", "C102｜王老師", "C102｜王老師", "C102｜王先生")
     val previewInfoPhysicsTeacher = L("D203｜赵老师", "D203 | Mr. Zhao", "D203｜趙老師", "D203｜趙老師", "D203｜趙先生")
-    val paddingStandard = L("标准", "Standard", "標準", "標準", "標準")
-    val padding4x6NoText = L("4×6 无字", "4×6 No Text", "4×6 無字", "4×6 無字", "4×6 文字なし")
-    val padding4x7NoText = L("4×7 无字", "4×7 No Text", "4×7 無字", "4×7 無字", "4×7 文字なし")
-    val widgetLayoutTitle = L("小组件适应布局", "Widget Layout", "小工具適應佈局", "小工具適應佈局", "ウィジェットのレイアウト追従")
+    val xiaomiWidgets = L("小米小部件", "Xiaomi widgets", "小米小工具", "小米小工具", "Xiaomi ウィジェット")
+    val widgetSchedule = L("日程表", "Schedule", "行程表", "日程表", "予定表")
+    val widgetSingle = L("单日程", "Next class", "單一行程", "單一日程", "次の授業")
+    val widgetTodayTomorrow = L("今明课程", "Today & Tomorrow", "今明課程", "今明課堂", "今日と明日の授業")
+    val widgetGlassNote = L(
+        "应用内添加的小米小部件已接入系统模糊：HyperOS 4 开启系统材质时会自动显示柔光玻璃，无需导入主题包；不支持的系统会自动降级为普通圆角背景。",
+        "Xiaomi widgets added from the app now support system blur: on HyperOS 4 with system materials enabled they automatically use the home screen's soft glass, and fall back to a standard rounded background on unsupported systems.",
+        "應用內新增的小米小工具已接入系統模糊：HyperOS 4 開啟系統材質時會自動顯示柔光玻璃，無需匯入主題包；不支援的系統會自動降級為普通圓角背景。",
+        "應用內添加的小米小部件已接入系統模糊：HyperOS 4 開啟系統材質時會自動顯示柔光玻璃，無需導入主題包；不支持的系統會自動降級為普通圓角背景。",
+        "アプリから追加した小米ウィジェットはシステムのぼかしに対応しました。HyperOS 4 でシステムマテリアルが有効な場合は、テーマパックを読み込まずにホーム画面のソフトガラスが自動で表示され、非対応のシステムでは通常の角丸背景にフォールバックします。",
+    )
 }

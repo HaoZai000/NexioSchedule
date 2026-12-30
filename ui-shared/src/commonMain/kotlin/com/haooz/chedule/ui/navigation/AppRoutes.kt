@@ -1429,8 +1429,7 @@ fun WidgetIntroRoute(
         { _, _, _ -> },
     /** 「自定义」入口（换壁纸浮层）开关；鸿蒙的卡片由 ArkTS 渲染，此预览不可修改 */
     showCustomizeEntry: Boolean = true,
-    /** 底部「边距样式」选择器开关：只对安卓 RemoteViews 生效 */
-    showPaddingSelector: Boolean = true,
+    onOpenXiaomiWidgets: (() -> Unit)? = null,
     /** 添加引导文案；null 时按平台走安卓 / iOS 默认文案 */
     guideText: String? = null,
 ) {
@@ -1489,18 +1488,16 @@ fun WidgetIntroRoute(
                     }
                 }
             },
-        ) { scrollBehavior, backdrop ->
+        ) { scrollBehavior, _ ->
             WidgetIntroScreen(
                 scrollBehavior = scrollBehavior,
-                liquidGlassBackdrop = backdrop,
-                onRequestWidgetRefresh = onRequestWidgetRefresh,
+                onOpenXiaomiWidgets = onOpenXiaomiWidgets,
                 onCustomizeRequest = { customizeRequest = it },
                 // 浮层绘制该小部件时页面需隐藏；「已回位、尚未移除」时恢复显示，
                 // 避免摘除浮层当帧空白
                 hiddenPage = if (customizeSettled) null else customizeRequest?.page,
                 wallpaperRevision = wallpaperRevision,
                 showCustomizeEntry = showCustomizeEntry,
-                showPaddingSelector = showPaddingSelector,
             )
         }
 

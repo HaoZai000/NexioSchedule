@@ -61,7 +61,7 @@ object WidgetWallpaperRender {
                 .map { WidgetSize(it.width.roundToInt(), it.height.roundToInt()) }
                 .filter { it.widthDp >= 80 && it.heightDp >= 80 }
                 .distinct()
-            if (sizes.isNotEmpty()) return sizes
+            if (sizes.isNotEmpty()) return sizes.take(16)
         }
         val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, fallback.widthDp)
             .takeIf { it > 0 } ?: fallback.widthDp
@@ -130,7 +130,12 @@ object WidgetWallpaperRender {
      * 无壁纸时用原来的半透明蓝（叠在组件底色上）；有壁纸时容器底色是透明的，
      * 半透明蓝会直接漏出照片、字压在图上读不出来 —— 换等价的不透明色。
      */
-    fun activeCardBackgroundRes(key: String, dark: Boolean, jinming: Boolean = false): Int {
+    fun activeCardBackgroundRes(key: String, dark: Boolean, jinming: Boolean = false, translucent: Boolean = false): Int {
+        if (translucent) {
+            // 柔光玻璃模式：正在上课的卡片沿用 10% 蓝高亮
+            return if (jinming) R.drawable.widget_card_active_background_jinming
+            else R.drawable.widget_card_active_background
+        }
         if (!hasWallpaper(key)) {
             return if (jinming) R.drawable.widget_card_active_background_jinming
             else R.drawable.widget_card_active_background
@@ -150,7 +155,12 @@ object WidgetWallpaperRender {
      * 有壁纸时必须换成写死深浅的两套 —— 资源 id 是宿主进程按宿主配置解析的，
      * 不写死的话「按照片锁定的深浅」在真机上根本不生效。
      */
-    fun cardBackgroundRes(key: String, dark: Boolean, jinming: Boolean = false): Int {
+    fun cardBackgroundRes(key: String, dark: Boolean, jinming: Boolean = false, translucent: Boolean = false): Int {
+        if (translucent) {
+            // 柔光玻璃模式：浅色 4% 黑、深色 8% 白（颜色由 values-night 资源切换）
+            return if (jinming) R.drawable.widget_card_glass_jinming
+            else R.drawable.widget_card_glass
+        }
         if (!hasWallpaper(key)) {
             return if (jinming) R.drawable.widget_card_background_jinming
             else R.drawable.widget_card_background
@@ -172,33 +182,22 @@ object WidgetWallpaperRender {
         active: Boolean,
         monet: WidgetMonetColors.Palette? = null,
         jinming: Boolean = false,
+        /** 柔光玻璃模式：无壁纸也让卡片半透明，露出系统玻璃 */
+        translucent: Boolean = false,
     ) {
         views.setInt(
             cardId,
             "setBackgroundResource",
-            if (active) activeCardBackgroundRes(key, dark, jinming)
-            else cardBackgroundRes(key, dark, jinming),
+            if (active) activeCardBackgroundRes(key, dark, jinming, translucent)
+            else cardBackgroundRes(key, dark, jinming, translucent),
         )
         monet?.let {
             WidgetMonetColors.tintBackground(
                 views,
                 cardId,
-                WidgetMonetColors.cardColor(it, active, hasWallpaper(key)),
+                WidgetMonetColors.cardColor(it, active, hasWallpaper(key) || translucent),
             )
         }
-    }
-
-    /**
-     * 组件模式带来的上下留白（dp）。
-     * 与各 provider 的 `applyWidgetMode` 同一张表：根容器被这段 padding 内缩，
-     * 垫底的 ImageView 也跟着内缩，壁纸按「内缩后」的高度烘焙才不会上下压扁。
-     */
-    fun verticalPaddingDp(mode: Int): Pair<Float, Float> = when (mode) {
-        1 -> 12f to 14f
-        2 -> 8f to 10f
-        3 -> 21f to 5f
-        4 -> 17f to 2f
-        else -> 0f to 0f
     }
 
     /**
@@ -258,13 +257,12 @@ object WidgetWallpaperRender {
         imageId: Int,
         containerId: Int,
         normalBackgroundRes: Int,
-        /** 根容器上下留白（见 [verticalPaddingDp]），壁纸按内缩后的高度烘焙 */
-        insetTopDp: Float = 0f,
-        insetBottomDp: Float = 0f,
         /** 该份 RemoteViews 对应的渲染尺寸（dp）；给了就按它烘焙，不再读 options */
         size: WidgetSize? = null,
         /** 莫奈取色；为空时保持原配色 */
         monet: WidgetMonetColors.Palette? = null,
+        /** 小米桌面柔光玻璃：无壁纸时容器保持透明，让桌面在下方绘制的系统玻璃透出来 */
+        transparentBackground: Boolean = false,
     ) {
         val appearance = WidgetWallpaperStore.loadAppearance(key)
         val bitmap = if (hasWallpaper(key)) {
@@ -276,14 +274,10 @@ object WidgetWallpaperRender {
             } else {
                 widgetPixelSize(context, appWidgetId, density, maxPixels)
             }
-            // 留白是作用在视图上的真实像素，换算到位图坐标要乘 pixelScale
-            val contentHeight = (height - (insetTopDp + insetBottomDp) * density * pixelScale)
-                .roundToInt()
-                .coerceAtLeast(1)
             renderBitmap(
                 key = key,
                 width = width,
-                height = contentHeight,
+                height = height,
                 density = density,
                 blurDp = blurDp,
                 pixelScale = pixelScale,
@@ -293,6 +287,10 @@ object WidgetWallpaperRender {
         }
         if (bitmap == null) {
             views.setViewVisibility(imageId, View.GONE)
+            if (transparentBackground) {
+                views.setInt(containerId, "setBackgroundColor", Color.TRANSPARENT)
+                return
+            }
             views.setInt(containerId, "setBackgroundResource", normalBackgroundRes)
             monet?.let { WidgetMonetColors.tintBackground(views, containerId, it.surface) }
             return

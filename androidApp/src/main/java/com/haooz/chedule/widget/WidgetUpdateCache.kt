@@ -4,6 +4,7 @@ package com.haooz.chedule.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import com.haooz.chedule.provider.TodayCoursesProvider
 import java.util.concurrent.ConcurrentHashMap
 
 object WidgetUpdateCache {
@@ -39,6 +40,9 @@ object WidgetUpdateCache {
 
     /** 按桌面实际放置情况刷新；未放置的 provider 完全不广播 */
     fun updateInstalledWidgets(context: Context) {
+        // 课程数据变化时即使没有放置 Android 小部件也要通知
+        TodayCoursesProvider.notifyScheduleChanged(context)
+        XiaomiWidgetProvider.refreshInstalled(context)
         if (hasProviderWidgets(context, CourseWidgetProviderStandard::class.java)) {
             CourseWidgetProviderStandard.updateAllWidgets(context)
         }
@@ -50,12 +54,6 @@ object WidgetUpdateCache {
         }
         if (hasProviderWidgets(context, TodayCourseWidgetProviderStandard::class.java)) {
             TodayCourseWidgetProviderStandard.updateAllWidgets(context)
-        }
-        if (hasProviderWidgets(context, CourseWidgetProviderPad::class.java)) {
-            CourseWidgetProviderPad.updateAllWidgets(context)
-        }
-        if (hasProviderWidgets(context, TodayCourseWidgetProviderPad::class.java)) {
-            TodayCourseWidgetProviderPad.updateAllWidgets(context)
         }
     }
 }

@@ -43,6 +43,11 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
+    <uses-permission android:name="com.miui.home.launcher.permission.INSTALL_WIDGET" />
+    <queries>
+        <package android:name="com.miui.home" />
+    </queries>
+
     <application
         android:name=".NexioApplication"
         android:allowBackup="true"
@@ -227,6 +232,64 @@
             </intent-filter>
         </receiver>
 
+        <meta-data android:name="miuiWidgetVersion" android:value="1" />
+
+        <receiver
+            android:name=".widget.XiaomiWideWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_xiaomi_wide">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_wide" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiAutoScale" android:value="false" />
+            <meta-data android:name="supportBackgroundBlur" android:value="true" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.XiaomiTodayTomorrowWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_xiaomi_today_tomorrow">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_today_tomorrow" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiAutoScale" android:value="false" />
+            <meta-data android:name="supportBackgroundBlur" android:value="true" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.XiaomiCompactWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_xiaomi_compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_compact" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiAutoScale" android:value="false" />
+            <meta-data android:name="supportBackgroundBlur" android:value="true" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.XiaomiSingleWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_xiaomi_single">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_single" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiAutoScale" android:value="false" />
+            <meta-data android:name="supportBackgroundBlur" android:value="true" />
+        </receiver>
+
         <receiver
             android:name=".widget.CourseWidgetProviderStandard"
             android:exported="true"
@@ -273,30 +336,6 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/appwidget_today_course_standard" />
-        </receiver>
-
-        <receiver
-            android:name=".widget.CourseWidgetProviderPad"
-            android:exported="true"
-            android:label="@string/widget_course_reminder_pad">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/appwidget_course_reminder_pad" />
-        </receiver>
-
-        <receiver
-            android:name=".widget.TodayCourseWidgetProviderPad"
-            android:exported="true"
-            android:label="@string/widget_today_course_pad">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/appwidget_today_course_pad" />
         </receiver>
     </application>
 

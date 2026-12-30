@@ -65,7 +65,7 @@ class BackupScopeTest {
             "pre_class_reminder", "pre_class_reminder_minutes",
             "next_day_reminder", "next_day_reminder_hour", "next_day_reminder_minute",
             "island_notification", "class_dnd_enabled", "class_dnd_mode",
-            "widget_padding_mode", "default_homepage", "shift_mode_enabled",
+            "default_homepage", "shift_mode_enabled",
             "shift_selected_schedules", "appearance_style", "wallpaper_uri",
         )
     }

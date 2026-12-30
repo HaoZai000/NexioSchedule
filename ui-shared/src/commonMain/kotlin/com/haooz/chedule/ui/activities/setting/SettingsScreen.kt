@@ -634,7 +634,7 @@ fun SettingsScreen(
                                 SettingsEntryRow(
                                     title = SettingsStr.homeScreenWidget(),
                                     icon = { HomeScreenWidgetIcon() },
-                                    selected = selectedRoute == AppRoute.WidgetIntro,
+                                    selected = selectedRoute == AppRoute.WidgetIntro || selectedRoute == AppRoute.XiaomiWidgets,
                                     onClick = {
                                         FeatureLog.widget("open")
                                         openRoute(AppRoute.WidgetIntro)

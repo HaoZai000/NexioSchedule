@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 柔光玻璃模式今明课程卡片底色：浅色 4% 黑 / 深色 8% 白 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/widget_card_glass_color" />
+    <corners android:radius="14dp" />
+</shape>
