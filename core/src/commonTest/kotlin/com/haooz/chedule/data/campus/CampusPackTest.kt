@@ -251,6 +251,30 @@ class CampusPackTest {
     }
 
     @Test
+    fun webLoginAllowsOnlyVerifiedHniuPair() {
+        val entry = "https://ehall.hniu.cn/"
+        val target = "https://jw.hniu.cn/jsxsd/"
+        val guide = CampusLocalizedText(mapOf("zh-CN" to "登录后进入教务"))
+        val portal = CampusWebLogin(entry, target, guide)
+        assertTrue(portal.accepts(target + "xskb/xskb_list.do"))
+        assertFalse(portal.accepts("https://ehall.hniu.cn/jsxsd/x"))
+        assertFalse(portal.accepts("https://jw.hniu.cn/other/"))
+        assertFalse(portal.accepts("https://jw.hniu.cn/jsxsd/../other/"))
+        assertFalse(portal.accepts("https://jw.hniu.cn/jsxsd/%2e%2e/other/"))
+        for ((e, t) in listOf(
+            entry to "https://jw.other.cn/jsxsd/",
+            entry to "https://jw.hniu.cn/other/",
+            "http://ehall.hniu.cn/" to target,
+            "https://other.hniu.cn/" to target,
+            "https://ehall.hniu.cn.evil.example/" to target,
+            "https://ehall.example.edu.cn/" to target,
+            entry to "https://jw.example.edu.cn/jsxsd/",
+        )) {
+            assertFailsWith<IllegalArgumentException> { CampusWebLogin(e, t, guide) }
+        }
+    }
+
+    @Test
     fun credentialsMigrateOnlyAfterVerifiedReadback() {
         AppStorage.init { InMemoryKeyValueStore() }
         val store = AppStorage.store("campus_packs")

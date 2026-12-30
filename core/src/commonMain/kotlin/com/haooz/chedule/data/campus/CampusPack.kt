@@ -263,8 +263,12 @@ data class CampusPackCatalogue(val protocolVersion: Int, val packs: List<CampusP
 data class CampusWebLogin(val entry: String, val target: String, val guide: CampusLocalizedText) {
     init {
         val directory = Regex("""https://[a-z0-9-]+\.([a-z0-9-]+\.edu\.cn)/(?:[a-zA-Z0-9_-]+/)*""")
-        val school = requireNotNull(directory.matchEntire(target)).groupValues[1]
-        require(directory.matchEntire(entry)?.groupValues?.get(1) == school && guide.resolve().isNotBlank())
+        val school = directory.matchEntire(target)?.groupValues?.get(1)
+        val sameEduSchool = school != null && directory.matchEntire(entry)?.groupValues?.get(1) == school
+        // The school's official portal and teaching directory use hniu.cn rather than edu.cn.
+        // Keep the exception to this exact HTTPS pair; request scope checks remain unchanged.
+        val officialHniu = entry == "https://ehall.hniu.cn/" && target == "https://jw.hniu.cn/jsxsd/"
+        require((sameEduSchool || officialHniu) && guide.resolve().isNotBlank())
     }
 
     fun accepts(url: String): Boolean {
