@@ -1,31 +1,36 @@
 {
-  "fill" : "automatic",
+  "fill" : {
+    "solid" : "display-p3:1.00000,1.00000,1.00000,1.00000"
+  },
   "groups" : [
     {
       "layers" : [
         {
+          "hidden" : true,
           "image-name" : "05-Lavender.svg",
           "name" : "05-Lavender"
         },
         {
+          "hidden" : false,
           "image-name" : "15-Right-Eye.svg",
           "name" : "15-Right-Eye",
           "position" : {
             "scale" : 0.88,
             "translation-in-points" : [
-              35,
-              23
+              27,
+              -43
             ]
           }
         },
         {
+          "hidden" : false,
           "image-name" : "14-Left-Eye.svg",
           "name" : "14-Left-Eye",
           "position" : {
             "scale" : 0.9,
             "translation-in-points" : [
-              10,
-              38
+              2,
+              -28
             ]
           }
         },
@@ -36,8 +41,8 @@
           "position" : {
             "scale" : 0.88,
             "translation-in-points" : [
-              35,
-              23
+              34,
+              -39
             ]
           }
         },
@@ -48,24 +53,45 @@
           "position" : {
             "scale" : 0.9,
             "translation-in-points" : [
-              10,
-              38
+              9,
+              -21
             ]
           }
         },
         {
           "image-name" : "11-Timeline.svg",
-          "name" : "11-Timeline"
+          "name" : "11-Timeline",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -8,
+              -66
+            ]
+          }
         },
         {
           "glass" : false,
           "image-name" : "10-Timeline-Glow.svg",
-          "name" : "10-Timeline-Glow"
+          "name" : "10-Timeline-Glow",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -8,
+              -66
+            ]
+          }
         },
         {
           "glass" : false,
           "image-name" : "09-Rim-Glow.svg",
-          "name" : "09-Rim-Glow"
+          "name" : "09-Rim-Glow",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -8,
+              -66
+            ]
+          }
         },
         {
           "image-name" : "08-Class.svg",
@@ -73,35 +99,62 @@
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
-              0,
-              0
+              -8,
+              -66
             ]
           }
         },
         {
           "glass" : false,
           "image-name" : "07-Class-Shadow.svg",
-          "name" : "07-Class-Shadow"
+          "name" : "07-Class-Shadow",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -8,
+              -66
+            ]
+          }
         },
         {
+          "hidden" : true,
           "image-name" : "06-Mint.svg",
           "name" : "06-Mint"
         },
         {
           "glass" : false,
+          "hidden" : true,
           "image-name" : "04-Upper-Shadows.svg",
           "name" : "04-Upper-Shadows"
         },
         {
-          "glass" : true,
+          "glass" : false,
           "image-name" : "03-Ticks.svg",
-          "name" : "03-Ticks"
+          "name" : "03-Ticks",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -15,
+              0
+            ]
+          }
         },
         {
+          "glass" : false,
           "image-name" : "02-Grid.svg",
-          "name" : "02-Grid"
+          "name" : "02-Grid",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -15,
+              0
+            ]
+          }
         },
         {
+          "fill" : "none",
+          "glass" : true,
+          "hidden" : false,
           "image-name" : "01-Background.svg",
           "name" : "01-Background"
         }
