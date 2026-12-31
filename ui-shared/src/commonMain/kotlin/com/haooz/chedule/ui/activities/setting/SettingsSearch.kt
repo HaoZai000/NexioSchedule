@@ -40,6 +40,7 @@ import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.FeedbackStr
 import com.haooz.chedule.i18n.L10n
+import com.haooz.chedule.i18n.MascotStr
 import com.haooz.chedule.i18n.McpStr
 import com.haooz.chedule.i18n.MiscStr
 import com.haooz.chedule.i18n.PreferenceStr
@@ -433,6 +434,12 @@ internal fun settingsSearchIndex(
             )
         )
     }
+    add(
+        entry(
+            personalization, MascotStr.enabled(), AppRoute.PreferenceSettings,
+            summary = MascotStr.enabledSummary(), section = appSettingsSection,
+        )
+    )
     add(
         entry(
             personalization, PreferenceStr.showWeather(), AppRoute.PreferenceSettings,

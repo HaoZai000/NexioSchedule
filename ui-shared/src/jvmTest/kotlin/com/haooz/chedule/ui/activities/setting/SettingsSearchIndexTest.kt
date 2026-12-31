@@ -8,6 +8,7 @@ import com.haooz.chedule.data.platform.NoopReminderController
 import com.haooz.chedule.i18n.AboutStr
 import com.haooz.chedule.i18n.AiStr
 import com.haooz.chedule.i18n.BackupStr
+import com.haooz.chedule.i18n.MascotStr
 import com.haooz.chedule.i18n.PreferenceStr
 import com.haooz.chedule.i18n.ReminderStr
 import com.haooz.chedule.i18n.SettingsStr
@@ -126,6 +127,21 @@ class SettingsSearchIndexTest {
         assertEquals(isAndroidPlatform, PreferenceStr.hideFromRecents() in titles())
         // 触感反馈是各端都真生效的，别一起挡掉
         assertTrue(PreferenceStr.hapticFeedback() in titles())
+    }
+
+    @Test
+    fun companionAndWeatherStayTogetherAfterTheLastPlatformSwitch() {
+        val entries = settingsSearchIndex()
+        val previous = if (isAndroidPlatform) PreferenceStr.hideFromRecents() else PreferenceStr.hapticFeedback()
+        val start = entries.indexOfFirst { it.title == previous }
+        assertTrue(start >= 0)
+        val companion = entries.single { it.title == MascotStr.enabled() }
+        val weather = entries.single { it.title == PreferenceStr.showWeather() }
+        assertEquals(companion, entries[start + 1])
+        assertEquals(weather, entries[start + 2])
+        assertEquals(MascotStr.enabledSummary(), companion.summary)
+        assertEquals(weather.route, companion.route)
+        assertEquals(weather.ancestors, companion.ancestors)
     }
 
     @Test

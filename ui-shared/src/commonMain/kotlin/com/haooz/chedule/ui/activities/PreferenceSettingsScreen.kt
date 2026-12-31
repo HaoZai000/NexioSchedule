@@ -39,12 +39,14 @@ import com.haooz.chedule.data.school.ScriptRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.i18n.MascotStr
 import com.haooz.chedule.i18n.PreferenceStr
 import com.haooz.chedule.i18n.WeatherStr
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.mascot.MascotPrefs
 import com.haooz.chedule.ui.theme.KEY_MONET_COLOR
 import com.haooz.chedule.ui.theme.LocalSystemDarkTheme
 import com.haooz.chedule.ui.theme.isMonetColorAvailable
@@ -512,15 +514,6 @@ fun PreferenceSettingsScreen(
                                     }
                                 )
                             }
-                            val weatherVisible = rememberWeatherVisible()
-                            SwitchPreference(
-                                title = PreferenceStr.showWeather(),
-                                summary = PreferenceStr.showWeatherSummary(),
-                                checked = weatherVisible,
-                                onCheckedChange = {
-                                    appPrefs.edit { putBoolean(KEY_TODAY_INFO_CARDS, it) }
-                                }
-                            )
                             SwitchPreference(
                                 title = PreferenceStr.hapticFeedback(),
                                 summary = PreferenceStr.hapticFeedbackSummary(),
@@ -547,6 +540,31 @@ fun PreferenceSettingsScreen(
                                     }
                                 )
                             }
+                        }
+                    }
+                }
+
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(0.dp)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = MascotStr.enabled(),
+                                summary = MascotStr.enabledSummary(),
+                                checked = MascotPrefs.enabled,
+                                onCheckedChange = MascotPrefs::enable,
+                            )
+                            val weatherVisible = rememberWeatherVisible()
+                            SwitchPreference(
+                                title = PreferenceStr.showWeather(),
+                                summary = PreferenceStr.showWeatherSummary(),
+                                checked = weatherVisible,
+                                onCheckedChange = {
+                                    appPrefs.edit { putBoolean(KEY_TODAY_INFO_CARDS, it) }
+                                }
+                            )
                         }
                     }
                 }
