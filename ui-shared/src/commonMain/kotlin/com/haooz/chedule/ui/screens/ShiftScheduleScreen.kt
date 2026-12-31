@@ -45,6 +45,7 @@ import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.SwitchStr
 import com.haooz.chedule.ui.activities.classschedule.SchedulePageChrome
 import com.haooz.chedule.ui.activities.classschedule.ScheduleTopBar
+import com.haooz.chedule.ui.activities.classschedule.ScheduleWeekHeader
 import com.haooz.chedule.ui.activities.classschedule.SectionColumn
 import com.haooz.chedule.ui.activities.main.MorePopupMenus
 import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
@@ -367,9 +368,28 @@ fun ShiftScheduleScreen(
                     Modifier.layerBackdrop(topBarBackdrop, alwaysRecord = true)
                 } else Modifier
             )) {
+            val weekHeaderFor: (Int) -> ScheduleWeekHeader = remember(
+                smartWeekend,
+                scheduleDataVersion,
+                settingsViewModel,
+                repository,
+            ) {
+                { week ->
+                    val weekDayRange = (1..5).toList() +
+                        settingsViewModel.getWeekendDaysForWeek(week).filter { it in 6..7 }
+                    val weekDates = runCatching {
+                        (1..7).mapNotNull { day -> repository.dateForTeachingWeekDay(week, day) }
+                            .takeIf { it.size == 7 }
+                            .orEmpty()
+                    }.getOrDefault(emptyList())
+                    ScheduleWeekHeader(dayRange = weekDayRange, weekDates = weekDates)
+                }
+            }
             ScheduleTopBar(
                 visible = true,
                 chrome = c,
+                weekPageState = pageState,
+                weekHeaderFor = weekHeaderFor,
                 onOpenSwitchSchedule = c.onOpenSwitchSchedule,
                 onJumpWeek = c.onJumpWeek,
                 onEnterCustomize = c.onEnterCustomize,

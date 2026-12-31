@@ -655,6 +655,9 @@ fun MainScheduleScreen(
         )
     }
 
+    val agendaItems by viewModel.agendaItems.collectAsState()
+    val agendaIndex = remember(agendaItems) { AgendaDateIndex(agendaItems) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -683,8 +686,6 @@ fun MainScheduleScreen(
         val bounceState = remember { WallpaperBounceState() }
         WallpaperBounceBack(bounceState, minWallpaperScale, onWallpaperScaleChange)
 
-        val agendaItems by viewModel.agendaItems.collectAsState()
-        val agendaIndex = remember(agendaItems) { AgendaDateIndex(agendaItems) }
         WeekPagerHost(
             state = pageState,
             pageCount = totalWeeks,
@@ -835,12 +836,32 @@ fun MainScheduleScreen(
                     }
                 )
             ) {
+                val weekHeaderFor: (Int) -> ScheduleWeekHeader = remember(
+                    weekData,
+                    agendaIndex,
+                    semesterStartDate,
+                    teachingWeekReorganizations,
+                ) {
+                    { week ->
+                        ScheduleWeekHeader(
+                            dayRange = weekData.dayRange(week, agendaIndex),
+                            weekDates = TeachingWeekReorganization.datesForTeachingWeek(
+                                semesterStartDate,
+                                week,
+                                teachingWeekReorganizations,
+                            ),
+                        )
+                    }
+                }
                 ScheduleTopBar(
                     visible = true,
                     mainTabSwipe = mainTabSwipe,
                     onMainTabSwipeEnd = onMainTabSwipeEnd,
                     scheduleViewMode = scheduleViewMode,
                     onScheduleViewModeChange = onScheduleViewModeChange,
+                    weekPageState = pageState,
+                    weekJumpNeighbor = jumpNeighbor,
+                    weekHeaderFor = weekHeaderFor,
                     chrome = c,
                     onOpenSwitchSchedule = c.onOpenSwitchSchedule,
                     onJumpWeek = c.onJumpWeek,
