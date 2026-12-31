@@ -251,6 +251,62 @@ class CampusPackTest {
     }
 
     @Test
+    fun webLoginRequiresAnExactCatalogueApprovalOutsideEduCn() = runTest {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        val entry = "https://portal.example.cn/"
+        val target = "https://jw.example.cn/jsxsd/"
+        val pair = """{"entry":"$entry","target":"$target"}"""
+        var index = """{"protocol_version":2,"packs":[{"id":"demo","version":"1.0.0",
+            "path":"packs/demo/standard.json"}],"webLoginApprovals":{"demo":$pair}}"""
+        val json = """{"protocol_version":2,"id":"demo","version":"1.0.0",
+            "webLogin":{"entry":"$entry","guide":"进入教务"},
+            "fields":[{"key":"cookie","kind":"secret"},{"key":"baseUrl","kind":"url","default":"$target"}],
+            "prepare":[{"request":{"url":"baseUrl"},"check":"true"}],
+            "capabilities":[{"id":"timetable","kind":"timetable","request":{"url":"baseUrl"},
+              "once":true,"rows":"body","term":"'term'","maxSections":"12",
+              "row":{"name":"row['name']","code":"''","day":"1","weeks":"[1]","sections":"[1]"}}]}"""
+        val repo = CampusPackRepository(listOf("https://packs.example"), FakeHttp { _, url, _ ->
+            when {
+                url.endsWith("/index.json") -> index
+                url.endsWith("/standard.json") -> json
+                else -> "404"
+            }
+        })
+        assertFailsWith<IllegalArgumentException> { repo.loadDebugPack(json) }
+        val catalogue = repo.refreshCatalogue()
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackParser.parsePack(json.replaceFirst("{", """{"webLoginApprovals":{"demo":$pair},"""))
+        }
+        for (bad in listOf(
+            json.replace("demo", "other"), json.replace("portal.", "other."),
+            json.replace("demo", " demo"), json.replace(target, "$target "),
+            json.replace(target, "https://jw.example.cn/"), json.replace("进入教务", " "),
+            json.replace("jw.example.cn", "jw.other.cn"), json.replace(entry, "https://portal.example.edu.cn/"),
+        )) assertFailsWith<IllegalArgumentException> { repo.loadDebugPack(bad) }
+        for (bad in listOf(
+            index.replace("https:", "http:"), index.replace("jw.example", "jw.other"),
+            index.replace("example.cn", "edu.cn"), index.replace("example.cn", "com.cn"),
+            index.replace(target, target + "../"),
+            index.replace(entry, entry + "?x=1"), index.replace(".cn/", ".cn:443/"),
+        )) assertFailsWith<IllegalArgumentException> { CampusPackParser.parseCatalogue(bad) }
+
+        val portal = assertNotNull(repo.loadDebugPack(json).webLogin)
+        assertTrue(portal.accepts(target + "list.do"))
+        for (url in listOf(entry, "https://jw.example.cn/other/", target + "../", target + "%2e%2e/")) {
+            assertFalse(portal.accepts(url))
+        }
+        repo.closeDebug()
+        assertEquals(portal, repo.downloadPack(catalogue.packs.single()).webLogin)
+        val offline = CampusPackRepository()
+        assertEquals(portal, offline.installedPack("demo")?.webLogin)
+        index = index.replace("""{"demo":$pair}""", "{}")
+        assertFailsWith<IllegalStateException> { repo.updateInstalledPack(assertNotNull(repo.installedPack("demo"))) }
+        assertNull(offline.installedPack("demo"))
+        assertFailsWith<IllegalArgumentException> { repo.loadDebugPack(json) }
+    }
+
+    @Test
     fun credentialsMigrateOnlyAfterVerifiedReadback() {
         AppStorage.init { InMemoryKeyValueStore() }
         val store = AppStorage.store("campus_packs")

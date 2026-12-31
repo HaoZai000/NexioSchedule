@@ -86,7 +86,7 @@ class CampusPackRepository(
     private val parsedExtensionCache = mutableMapOf<String, Pair<String, CampusExtension>>()
 
     fun saveDebug(pack: CampusPack, values: Map<String, String>) {
-        check(debugPack === pack)
+        check(debugPack === pack && stillApproved(pack))
         require(CampusPackStore.isConfigured(pack, values))
         activeDebug = CampusAccount(pack, values.toMap(), LocalCampusData(debugSessions))
     }
@@ -108,7 +108,7 @@ class CampusPackRepository(
     /** 解析并临时加载本地功能包 JSON；解析失败抛异常，旧调试包保留。 */
     fun loadDebugPack(json: String): CampusPack {
         require(json.encodeToByteArray().size <= MAX_DOWNLOAD_BYTES)
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parsePack(json, ::cachedCatalogue)
         require(pack.id.isNotBlank()) { "功能包 id 不合法" }
         closeDebug()
         debugPack = pack
@@ -192,7 +192,7 @@ class CampusPackRepository(
         for (base in orderedRemotes()) {
             val bytes = download("$base/${summary.path}") ?: continue
             val pack = try {
-                CampusPackParser.parsePack(bytes.decodeToString())
+                CampusPackParser.parsePack(bytes.decodeToString(), ::cachedCatalogue)
             } catch (e: Exception) {
                 NexioLog.e(TAG, "功能包解析失败: ${e::class.simpleName}")
                 continue
@@ -226,13 +226,17 @@ class CampusPackRepository(
 
     /** 检查并更新已安装功能包：目录有新版本时覆盖安装。 */
     suspend fun updateInstalledPack(pack: CampusPack): CampusPack = withContext(ioDispatcher) {
-        if (isDebugPack(pack.id)) return@withContext pack
+        if (isDebugPack(pack.id)) {
+            check(stillApproved(pack))
+            return@withContext pack
+        }
         val current = installedPack(pack.id) ?: pack
         val catalogue = refreshCatalogue()
         val summary = catalogue.packs.firstOrNull { it.id == current.id }
         val latest = if (summary != null && newer(summary.version, current.version)) {
             downloadPack(summary)
         } else {
+            check(stillApproved(current))
             if (summary?.version == current.version && (summary.extension != null || !summary.extensionDeclared)) {
                 refreshExtension(current, summary.extension)
             }
@@ -327,7 +331,7 @@ class CampusPackRepository(
     fun selectedPackId(): String? = activeDebug?.pack?.id ?: persistedSelection()
 
     fun selectedAccount(): CampusAccount? {
-        activeDebug?.let { return it }
+        activeDebug?.let { return it.takeIf { account -> stillApproved(account.pack) } }
         val id = persistedSelection() ?: return null
         val pack = persistedPack(id) ?: return null
         return CampusAccount(pack, CampusPackStore.get(id))
@@ -357,8 +361,14 @@ class CampusPackRepository(
 
     /** 读取已下载到本地的功能包；未安装或文件损坏返回 null。调试包优先于同 id 的已安装包。 */
     fun installedPack(id: String): CampusPack? {
-        debugPack?.takeIf { it.id == id }?.let { return it }
+        debugPack?.takeIf { it.id == id }?.let { return it.takeIf(::stillApproved) }
         return persistedPack(id)
+    }
+
+    // 索引可能在包版本不变时撤回授权，命中内存缓存也要复核。
+    private fun stillApproved(pack: CampusPack): Boolean {
+        val approval = pack.webLogin?.approval ?: return true
+        return cachedCatalogue()?.webLoginApprovals?.get(pack.id) == approval
     }
 
     private fun persistedPack(id: String): CampusPack? {
@@ -369,9 +379,9 @@ class CampusPackRepository(
         val cached = synchronizedOn(installLock) {
             parsedPackCache[id]?.takeIf { it.first == text }?.second
         }
-        if (cached != null) return cached
+        if (cached != null) return cached.takeIf(::stillApproved)
         return try {
-            CampusPackParser.parsePack(text).takeIf { it.id == id }?.also { pack ->
+            CampusPackParser.parsePack(text, ::cachedCatalogue).takeIf { it.id == id }?.also { pack ->
                 synchronizedOn(installLock) { parsedPackCache[id] = text to pack }
             }
         } catch (e: Exception) {

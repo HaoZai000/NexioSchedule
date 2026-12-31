@@ -257,14 +257,42 @@ data class CampusPackSummary(
     val extensionDeclared: Boolean = extension != null,
 )
 
-data class CampusPackCatalogue(val protocolVersion: Int, val packs: List<CampusPackSummary>, val incomplete: Boolean = false)
+data class CampusPackCatalogue(
+    val protocolVersion: Int,
+    val packs: List<CampusPackSummary>,
+    val incomplete: Boolean = false,
+    val webLoginApprovals: Map<String, CampusWebLoginApproval> = emptyMap(),
+)
+
+/** 只有仓库索引可登记非 edu.cn 的地址对，标准包不能自行授权。 */
+data class CampusWebLoginApproval(val entry: String, val target: String) {
+    init {
+        val label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        val directory = Regex("""https://$label\.($label\.cn)/(?:[a-zA-Z0-9_-]+/)*""")
+        val school = requireNotNull(directory.matchEntire(target)).groupValues[1]
+        require(school !in campusPublicSuffixes && directory.matchEntire(entry)?.groupValues?.get(1) == school)
+    }
+}
 
 /** 用户在 entry 完成统一认证。只有 target 目录参与教务查询。 */
-data class CampusWebLogin(val entry: String, val target: String, val guide: CampusLocalizedText) {
+data class CampusWebLogin(
+    val entry: String,
+    val target: String,
+    val guide: CampusLocalizedText,
+    internal val approval: CampusWebLoginApproval? = null,
+) {
+    companion object {
+        internal val eduDirectory = Regex("""https://[a-z0-9-]+\.([a-z0-9-]+\.edu\.cn)/(?:[a-zA-Z0-9_-]+/)*""")
+    }
+
     init {
-        val directory = Regex("""https://[a-z0-9-]+\.([a-z0-9-]+\.edu\.cn)/(?:[a-zA-Z0-9_-]+/)*""")
-        val school = requireNotNull(directory.matchEntire(target)).groupValues[1]
-        require(directory.matchEntire(entry)?.groupValues?.get(1) == school && guide.resolve().isNotBlank())
+        require(guide.resolve().isNotBlank())
+        if (approval != null) {
+            require(entry == approval.entry && target == approval.target)
+        } else {
+            val school = requireNotNull(eduDirectory.matchEntire(target)).groupValues[1]
+            require(eduDirectory.matchEntire(entry)?.groupValues?.get(1) == school)
+        }
     }
 
     fun accepts(url: String): Boolean {
@@ -329,28 +357,38 @@ object CampusPackParser {
         val packs = root.optJsonArray("packs")?.mapNotNull { element ->
             runCatching { element.asSummary() }.getOrNull()
         }.orEmpty().distinctBy { it.id }
-        return CampusPackCatalogue(protocolVersion, packs, packs.size != root.optJsonArray("packs")?.size)
+        val approvals = root["webLoginApprovals"]?.let { entries ->
+            require(entries is JsonObject)
+            entries.mapValues { (id, pair) ->
+                require(isValidId(id) && pair is JsonObject && pair.keys == setOf("entry", "target"))
+                CampusWebLoginApproval(pair.optString("entry"), pair.optString("target"))
+            }
+        }.orEmpty()
+        return CampusPackCatalogue(protocolVersion, packs, packs.size != root.optJsonArray("packs")?.size, approvals)
     }
 
     /** 解析下载下来的功能包清单；字段缺失、表达式非法都会抛异常，保证落盘的都是可执行包。 */
-    fun parsePack(text: String): CampusPack = parseSpec(text).also { pack ->
+    fun parsePack(text: String, catalogue: () -> CampusPackCatalogue? = { null }): CampusPack {
+        val pack = parseSpec(parseJsonObject(text), catalogue)
         require(pack.timetableCapability() != null) { "缺少 timetable 能力" }
         require(pack.recordsCapabilities().none { it.id in extensionServices || it.parameters.isNotEmpty() }) {
             "拓展服务与查询参数只能在 extension.json 声明"
         }
+        return pack
     }
 
     /** 单独测试记录、登录等片段时不要求完整发布清单。 */
     internal fun parseSpec(text: String): CampusPack = parseSpec(parseJsonObject(text))
 
-    internal fun parseSpec(root: JsonObject): CampusPack {
+    internal fun parseSpec(root: JsonObject, catalogue: () -> CampusPackCatalogue? = { null }): CampusPack {
         val protocolVersion = protocol(root)
         require(protocolVersion == PROTOCOL_VERSION) { "功能包协议版本过高：$protocolVersion" }
         val id = root.optString("id").trim()
         require(isValidId(id)) { "功能包 id 不合法" }
         val version = root.optString("version").trim()
         require(version.isNotBlank()) { "功能包缺少版本号" }
-        val fields = root.optJsonArray("fields")?.map { it.asField() }.orEmpty()
+        val rawFields = root.optJsonArray("fields").orEmpty()
+        val fields = rawFields.map { it.asField() }
         require(fields.map { it.key }.toSet().size == fields.size) { "功能包字段 key 重复" }
         val defs = parseDefs(root.optJsonObject("defs"))
         val captchaModels = parseCaptchaModels(root.optJsonObject("captcha_models"))
@@ -361,7 +399,14 @@ object CampusPackParser {
             require(login == null && prepare.firstOrNull()?.check != null)
             require(fields.any { it.key == "cookie" && it.kind == CampusFieldKind.SECRET && it.required })
             val target = fields.single { it.key == "baseUrl" && it.kind == CampusFieldKind.URL && it.required }
-            CampusWebLogin(value.optString("entry"), target.defaultValue, requireNotNull(value.text("guide")))
+            val entry = value.optString("entry")
+            val approval = if (CampusWebLogin.eduDirectory.matches(target.defaultValue)) null else {
+                // 通用字段解析会 trim，登记的包 id 和目录须与原文逐字相符。
+                val rawTarget = rawFields[fields.indexOf(target)] as JsonObject
+                require(root["id"] == JsonPrimitive(id) && rawTarget["default"] == JsonPrimitive(target.defaultValue))
+                requireNotNull(catalogue()?.webLoginApprovals?.get(id))
+            }
+            CampusWebLogin(entry, target.defaultValue, requireNotNull(value.text("guide")), approval)
         }
         val category = root.optString("category").trim().lowercase().ifBlank { CampusPackCategory.SCHOOL }
         require(CampusPackCategory.isValid(category)) { "功能包分类不合法" }

@@ -51,6 +51,7 @@ class CampusCasesTest {
         val rootPath = System.getenv("CAMPUS_PACKS_DIR")
         assumeTrue(rootPath != null)
         val root = File(checkNotNull(rootPath))
+        val catalogue = CampusPackParser.parseCatalogue(root.resolve("index.json").readText())
         val cases = root.resolve("cases").walkTopDown().filter { it.extension == "json" }.toList()
         assertTrue(cases.isNotEmpty())
         for (case in cases) {
@@ -58,7 +59,7 @@ class CampusCasesTest {
             val targets = test["packs"] as? List<*> ?: listOf(case.parentFile.name)
             for (id in targets) {
                 require(id is String && CampusPackParser.isValidId(id))
-                val base = CampusPackParser.parsePack(root.resolve("packs/$id/standard.json").readText())
+                val base = CampusPackParser.parsePack(root.resolve("packs/$id/standard.json").readText()) { catalogue }
                 val capability = test["capability"] as String
                 val extension = if (test["package"] == "extension")
                     CampusExtension.parse(base, root.resolve("packs/$id/extension.json").readText()) else null

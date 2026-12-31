@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 /** 逐个加载真实云端通用包，用代表性教务响应做端到端验收（需设置环境变量 CAMPUS_PACKS_DIR）。 */
 class CampusPacksAcceptanceTest {
     private val packsDir: File? = System.getenv("CAMPUS_PACKS_DIR")?.let(::File)
+    private val catalogue by lazy { CampusPackParser.parseCatalogue(File(packsDir, "index.json").readText()) }
 
     @Before
     fun requirePackRepository() {
@@ -33,7 +34,7 @@ class CampusPacksAcceptanceTest {
 
     private fun pack(id: String): CampusPack {
         val dir = packsDir ?: error("CAMPUS_PACKS_DIR not set")
-        return CampusPackParser.parsePack(File(dir, "packs/$id/standard.json").readText())
+        return CampusPackParser.parsePack(File(dir, "packs/$id/standard.json").readText()) { catalogue }
     }
 
     private fun credentials(pack: CampusPack, draft: Map<String, String>): Map<String, String> =
@@ -663,7 +664,6 @@ class CampusPacksAcceptanceTest {
         val dir = packsDir ?: error("CAMPUS_PACKS_DIR not set")
         val files = File(dir, "packs").listFiles { f -> f.resolve("standard.json").isFile }!!.sortedBy { it.name }
         assertTrue(files.isNotEmpty())
-        val catalogue = CampusPackParser.parseCatalogue(dir.resolve("index.json").readText())
         assertEquals(files.map { it.nameWithoutExtension }, catalogue.packs.map { it.id }.sorted())
         for (summary in catalogue.packs) {
             val current = pack(summary.id)
