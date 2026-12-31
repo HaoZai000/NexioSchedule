@@ -437,6 +437,8 @@ fun SettingsScreen(
     showUpdateSettings: Boolean = true,
     /** 是否显示「桌面小部件」入口（鸿蒙无小组件能力）。 */
     showWidgetEntry: Boolean = true,
+    /** 只有提供「小米小部件」页面入口的手机才收录相关搜索项。 */
+    showXiaomiWidgets: Boolean = false,
     /**
      * 本机应用商店是否已上架本应用（Android 按机型判定）。
      * 只影响搜索索引：未上架时「应用商店更新」那行不渲染，索引里也不该出现。
@@ -538,6 +540,7 @@ fun SettingsScreen(
                 settingsSearchIndexFor(
                     showUpdate = showUpdateSettings,
                     showWidget = showWidgetEntry,
+                    showXiaomiWidgets = showXiaomiWidgets,
                     appStoreListed = appStoreCapable,
                     islandSupported = islandCapable,
                 ),

@@ -51,12 +51,24 @@ class XiaomiSingleWidgetProvider : XiaomiWidgetProvider(XiaomiWidget.Single, Tod
  *
  * 小部件 provider 在 AndroidManifest 里声明 supportBackgroundBlur=true 后，HyperOS 4 桌面会在
  * 小部件下方绘制系统玻璃材质；应用侧只需在系统材质开启时把容器底色设为透明，让玻璃透出来。
- * 旧系统 / 未开启系统材质时保持原来的实色圆角背景。
+ * 应用开关关闭、旧系统或未开启系统材质时保持原来的实色圆角背景。
  */
 internal object XiaomiWidgetGlass {
+    private const val KEY_ENABLED = "soft_glass_enabled"
+    private val preferences get() = AppStorage.store("xiaomi_widget_preferences")
+
+    // 旧版本可能已保存 true；本地开关只表示偏好，不能充当解锁凭据。
+    fun enabled(context: Context): Boolean =
+        ThemeWidgetUnlock.isUnlocked(context) && preferences.getBoolean(KEY_ENABLED, true)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        if (enabled && !ThemeWidgetUnlock.isUnlocked(context)) return
+        preferences.edit { putBoolean(KEY_ENABLED, enabled) }
+        XiaomiWidgetProvider.refreshInstalled(context)
+    }
 
     fun isActive(context: Context, manager: AppWidgetManager, appWidgetId: Int): Boolean {
-        if (!WidgetTextSizes.isXiaomi) return false
+        if (!WidgetTextSizes.isXiaomi || !enabled(context)) return false
         if (!isHyperOs4()) return false
         val provider = manager.getAppWidgetInfo(appWidgetId)?.provider ?: return false
         if (XiaomiWidget.entries.none { provider == ComponentName(context, it.provider) }) return false

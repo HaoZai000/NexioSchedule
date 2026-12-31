@@ -2,6 +2,20 @@ package com.haooz.chedule.i18n
 
 /** 桌面小组件（RemoteViews）文案 */
 object AndroidWidgetStr {
+    val requestGlassCode = L("在应用内获取解锁码", "Get code in app", "在 App 中取得解鎖碼", "在應用程式取得解鎖碼", "アプリでコードを取得")
+    val glassCode = L("解锁码 %s", "Code %s", "解鎖碼 %s", "解鎖碼 %s", "コード %s")
+    val checkWidget = L("请回到桌面查看新解锁码", "Check your Home screen for a new code.", "請回到主畫面查看新解鎖碼", "請返回主屏幕查看新解鎖碼", "ホーム画面で新しいコードを確認してください")
+    val glassUnlocked = L("柔光玻璃已解锁", "Unlocked", "柔光玻璃已解鎖", "柔光玻璃已解鎖", "解除済み")
+    val codeNotDisplayed = L(
+        "还没收到小部件的请求。请先将主题商店版 Nexio 小部件添加到桌面。",
+        "No widget request yet. Add the Nexio widget from Xiaomi Themes to your Home screen first.",
+        "尚未收到小工具的請求。請先將主題商店版 Nexio 小工具加入主畫面。",
+        "尚未收到小工具的請求。請先將主題商店版 Nexio 小工具加到主屏幕。",
+        "ウィジェットからの要求がありません。先に Xiaomi テーマの Nexio ウィジェットをホーム画面に追加してください。",
+    )
+    val codeInvalid = L("解锁码有误，请核对桌面上的数字", "Check the code on your Home screen.", "解鎖碼有誤，請核對主畫面的數字", "解鎖碼有誤，請核對主屏幕上的數字", "ホーム画面のコードを確認してください")
+    val codeExpired = L("解锁码已失效，请重新获取", "Code expired. Request a new one.", "解鎖碼已失效，請重新取得", "解鎖碼已失效，請重新取得", "コードが無効です。再取得してください")
+    val unlockSaveFailed = L("无法保存解锁状态，请重试", "Couldn't save. Try again.", "無法儲存解鎖狀態，請重試", "無法儲存解鎖狀態，請重試", "保存できません。もう一度お試しください")
     val added = L("小部件已添加到桌面", "Widget added to Home screen", "小工具已新增至主畫面", "小工具已添加至主屏幕", "ホーム画面に追加しました")
     val allowShortcut = L(
         "请允许 Nexio 创建桌面快捷方式，返回后会自动重试。",

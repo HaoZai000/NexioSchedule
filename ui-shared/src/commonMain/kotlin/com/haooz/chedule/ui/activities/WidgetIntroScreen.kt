@@ -1,6 +1,7 @@
 /** 小组件使用引导页面 - Screen */
 package com.haooz.chedule.ui.activities
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -35,6 +37,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -56,8 +60,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -75,6 +81,7 @@ import com.haooz.chedule.data.calculateWidgetCropRect
 import com.haooz.chedule.i18n.AboutStr
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.i18n.MiscStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
@@ -88,6 +95,7 @@ import com.haooz.chedule.ui.utils.isIosPlatform
 import com.haooz.chedule.uishared.resources.Res
 import com.haooz.chedule.uishared.resources.ic_widget_clock
 import com.haooz.chedule.uishared.resources.ic_widget_location
+import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.math.abs
@@ -96,11 +104,18 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.GridView
+import com.haooz.nexioui.nativetextfield.NativeTextField
+import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
+import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
@@ -1061,13 +1076,35 @@ enum class XiaomiWidget(val cells: String) {
 @Composable
 fun XiaomiWidgetsScreen(
     onBack: () -> Unit,
+    glassUnlocked: Boolean,
+    glassEnabled: Boolean,
+    onGlassEnabledChange: (Boolean) -> Unit,
+    onRequestCode: (resend: Boolean) -> Unit,
+    onCancelCode: () -> Unit,
+    onUnlock: (String) -> String?,
     preview: @Composable (XiaomiWidget) -> Painter,
     onAdd: (XiaomiWidget) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     val tablet = isTabletWidth()
-    val colors = NexioTheme.colorScheme
-    DocumentPageScaffold(title = AboutStr.xiaomiWidgets(), onBack = onBack) { behavior, _ ->
+    var showUnlock by rememberSaveable { mutableStateOf(false) }
+    DocumentPageScaffold(
+        title = AboutStr.xiaomiWidgets(),
+        onBack = onBack,
+        overlay = { backdrop ->
+            GlassUnlockDialog(
+                show = showUnlock && !glassUnlocked,
+                backdrop = backdrop,
+                onDismiss = {
+                    showUnlock = false
+                    onCancelCode()
+                },
+                onResend = { onRequestCode(true) },
+                onUnlock = { code ->
+                    onUnlock(code).also { error -> if (error == null) showUnlock = false }
+                },
+            )
+        },
+    ) { behavior, _ ->
         Scaffold(topBar = {}) { insets ->
             val scroll = rememberScrollState()
             Column(
@@ -1079,19 +1116,150 @@ fun XiaomiWidgetsScreen(
             ) {
                 Spacer(Modifier.height(insets.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
                     pageTopExtra(tablet, hasSmallTitle = false)))
-                Column(Modifier.widthIn(max = 360.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    WidgetChoice(XiaomiWidget.Wide, preview(XiaomiWidget.Wide), onAdd)
-                    WidgetChoice(XiaomiWidget.TodayTomorrow, preview(XiaomiWidget.TodayTomorrow), onAdd)
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        WidgetChoice(XiaomiWidget.Compact, preview(XiaomiWidget.Compact), onAdd, Modifier.weight(1f))
-                        WidgetChoice(XiaomiWidget.Single, preview(XiaomiWidget.Single), onAdd, Modifier.weight(1f))
+                BoxWithConstraints(Modifier.widthIn(max = 660.dp).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    val twoColumns = maxWidth >= 540.dp
+                    Column(
+                        Modifier.widthIn(max = if (twoColumns) 660.dp else 400.dp).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                            if (glassUnlocked) {
+                                SwitchPreference(
+                                    title = MiscStr.materialBest(),
+                                    summary = AboutStr.widgetGlassNote(),
+                                    startAction = { GlassSwatch(glassEnabled) },
+                                    checked = glassEnabled,
+                                    onCheckedChange = onGlassEnabledChange,
+                                )
+                            } else {
+                                ArrowPreference(
+                                    title = AboutStr.widgetGlassUnlockTitle(),
+                                    summary = AboutStr.widgetGlassLocked(),
+                                    startAction = { GlassSwatch(false) },
+                                    onClick = {
+                                        onRequestCode(false)
+                                        showUnlock = true
+                                    },
+                                )
+                            }
+                        }
+                        if (twoColumns) {
+                            // 宽屏每行一宽一方，按预览图的宽高比分配空间，让两张图等高。
+                            WidgetPair(XiaomiWidget.Wide, XiaomiWidget.Compact, preview, onAdd)
+                            WidgetPair(XiaomiWidget.TodayTomorrow, XiaomiWidget.Single, preview, onAdd)
+                        } else {
+                            WidgetPair(XiaomiWidget.Compact, XiaomiWidget.Single, preview, onAdd)
+                            WidgetChoice(XiaomiWidget.Wide, preview(XiaomiWidget.Wide), onAdd)
+                            WidgetChoice(XiaomiWidget.TodayTomorrow, preview(XiaomiWidget.TodayTomorrow), onAdd)
+                        }
                     }
                 }
-                Text(AboutStr.widgetGlassNote(), modifier = Modifier.widthIn(max = 360.dp).padding(8.dp, 4.dp),
-                    fontSize = 13.sp, lineHeight = 19.sp, color = colors.onSurfaceVariantActions)
                 Spacer(Modifier.height(insets.calculateBottomPadding() + 32.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun GlassUnlockDialog(
+    show: Boolean,
+    backdrop: GlassBackdrop,
+    onDismiss: () -> Unit,
+    onResend: () -> Unit,
+    onUnlock: (String) -> String?,
+) {
+    var input by remember(show) { mutableStateOf("") }
+    var error by remember(show) { mutableStateOf<String?>(null) }
+    val colors = NexioTheme.colorScheme
+    fun submit() {
+        if (input.length != 6) return
+        error = onUnlock(input)
+        input = ""
+    }
+    OverlayDialog(
+        show = show,
+        title = AboutStr.widgetGlassUnlockTitle(),
+        summary = AboutStr.widgetGlassInstructions(),
+        liquidGlassBackdrop = overlayDialogBackdrop(backdrop),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier.fillMaxWidth().background(colors.surfaceContainerHigh, ContinuousRoundedRectangle(18.dp))
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NativeTextField(
+                    value = input,
+                    onValueChange = { value ->
+                        input = value.filter { it in '0'..'9' }.take(6)
+                        error = null
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    hint = AboutStr.widgetGlassCode(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrectEnabled = false),
+                    textStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium),
+                    maxLength = 6,
+                    onDone = ::submit,
+                )
+                Text(
+                    AboutStr.widgetGlassResend(),
+                    color = colors.primary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.clip(ContinuousCapsule()).clickable(role = Role.Button) {
+                        input = ""
+                        error = null
+                        onResend()
+                    }.padding(12.dp, 15.dp),
+                )
+            }
+            error?.let { Text(it, color = colors.error, fontSize = 14.sp) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlatTextButton(text = CommonStr.cancel(), onClick = onDismiss, modifier = Modifier.weight(1f))
+                FlatTextButton(
+                    text = AboutStr.widgetGlassUnlock(),
+                    enabled = input.length == 6,
+                    onClick = ::submit,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassSwatch(enabled: Boolean) {
+    val colors = NexioTheme.colorScheme
+    val accent by animateColorAsState(if (enabled) colors.primary else colors.onSurfaceVariantActions)
+    val pane by animateColorAsState(if (enabled) colors.primary.copy(alpha = 0.22f) else colors.surfaceContainerHigh)
+    val shape = ContinuousRoundedRectangle(9.dp)
+    Box(Modifier.size(40.dp)) {
+        Box(
+            Modifier.align(Alignment.TopStart).size(29.dp)
+                .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.5f), accent)), shape),
+        )
+        Box(
+            Modifier.align(Alignment.BottomEnd).size(29.dp)
+                .background(pane, shape)
+                .background(Brush.linearGradient(listOf(ComposeColor.White.copy(alpha = 0.6f), ComposeColor.Transparent)), shape)
+                .border(1.dp, accent.copy(alpha = 0.34f), shape),
+        )
+    }
+}
+
+private val XiaomiWidget.previewRatio: Float get() = if (wide) 2.15f else 1f
+
+@Composable
+private fun WidgetPair(
+    first: XiaomiWidget,
+    second: XiaomiWidget,
+    preview: @Composable (XiaomiWidget) -> Painter,
+    onAdd: (XiaomiWidget) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        WidgetChoice(first, preview(first), onAdd, Modifier.weight(first.previewRatio))
+        WidgetChoice(second, preview(second), onAdd, Modifier.weight(second.previewRatio))
     }
 }
 
@@ -1104,8 +1272,9 @@ private fun WidgetChoice(
 ) {
     val haptic = LocalHapticFeedback.current
     val colors = NexioTheme.colorScheme
+    val shape = ContinuousRoundedRectangle(24.dp)
     Column(
-        modifier.clip(ContinuousRoundedRectangle(20.dp))
+        modifier.clip(shape)
             .clickable(role = Role.Button, onClickLabel = ChromeStr.addToHomeScreen()) {
                 haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 onAdd(style)
@@ -1114,13 +1283,30 @@ private fun WidgetChoice(
         Image(
             painter = painter,
             contentDescription = null,
-            modifier = Modifier.fillMaxWidth().aspectRatio(if (style.wide) 2.15f else 1f)
-                .clip(ContinuousRoundedRectangle(24.dp)),
+            modifier = Modifier.fillMaxWidth().aspectRatio(style.previewRatio)
+                .clip(shape).border(1.dp, colors.onSurface.copy(alpha = 0.08f), shape),
         )
-        Row(Modifier.fillMaxWidth().padding(8.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(style.title() + "  " + style.cells, modifier = Modifier.weight(1f),
-                fontSize = 14.sp, color = colors.onSurface)
-            Text(CommonStr.add(), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                Text(style.title(), fontSize = 16.sp, lineHeight = 21.sp,
+                    fontWeight = FontWeight.Medium, color = colors.onSurface)
+                Text(style.cells, fontSize = 13.sp, lineHeight = 17.sp, color = colors.onSurfaceVariantActions)
+            }
+            Row(
+                modifier = Modifier.background(colors.primary, ContinuousCapsule())
+                    .padding(horizontal = if (style.wide) 14.dp else 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(NexioIcons.Add, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
+                if (style.wide) {
+                    Text(CommonStr.add(), fontSize = 14.sp, lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium, color = colors.onPrimary)
+                }
+            }
         }
     }
 }

@@ -26,6 +26,10 @@ object WidgetTextSizes {
         Build.BRAND.lowercase(Locale.ROOT) in brands || Build.MANUFACTURER.lowercase(Locale.ROOT) in brands
     }
 
+    /** 引导页与设置搜索共用入口条件。按最小宽度区分平板，手机转横屏时仍显示。 */
+    fun isXiaomiPhone(configuration: Configuration): Boolean =
+        isXiaomi && configuration.smallestScreenWidthDp < 600
+
     /** ColorOS（OPPO/realme/OnePlus）：会按声明尺寸把小部件内容整体缩放，需按比例反补偿 */
     val isColorOs: Boolean by lazy {
         val brands = setOf("oppo", "realme", "oneplus")

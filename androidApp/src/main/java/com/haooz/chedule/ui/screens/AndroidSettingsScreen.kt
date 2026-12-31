@@ -3,6 +3,7 @@ package com.haooz.chedule.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.platform.showToast
@@ -17,6 +18,7 @@ import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.ShiftViewModel
+import com.haooz.chedule.widget.WidgetTextSizes
 import com.haooz.chedule.widget.WidgetUpdateCache
 import java.net.HttpURLConnection
 import java.net.URL
@@ -77,6 +79,7 @@ fun AndroidSettingsScreen(
         onExitShiftMode = onExitShiftMode,
         onEnterShiftMode = onEnterShiftMode,
         showUpdateSettings = showUpdateSettings,
+        showXiaomiWidgets = WidgetTextSizes.isXiaomiPhone(LocalConfiguration.current),
         navBarStyle = navBarStyle,
         settingsScrollBehavior = settingsScrollBehavior,
         liquidGlassBackdrop = liquidGlassBackdrop,

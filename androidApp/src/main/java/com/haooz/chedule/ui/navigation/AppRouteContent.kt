@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.core.content.ContextCompat
@@ -62,6 +63,9 @@ import com.haooz.chedule.ui.web.rememberAndroidWebHost
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.wearable.WearableScheduleSync
 import com.haooz.chedule.widget.PinResult
+import com.haooz.chedule.widget.ThemeWidgetUnlock
+import com.haooz.chedule.widget.WidgetTextSizes
+import com.haooz.chedule.widget.XiaomiWidgetGlass
 import com.haooz.chedule.widget.requestXiaomiWidget
 import com.haooz.chedule.wearable.rememberWatchSyncController
 import kotlinx.coroutines.Dispatchers
@@ -224,7 +228,9 @@ fun AppRouteContent(
             }
             WidgetIntroRoute(
                 router = router,
-                onOpenXiaomiWidgets = { router.navigate(AppRoute.XiaomiWidgets) },
+                onOpenXiaomiWidgets = if (WidgetTextSizes.isXiaomiPhone(LocalConfiguration.current)) {
+                    { router.navigate(AppRoute.XiaomiWidgets) }
+                } else null,
                 onRequestWidgetRefresh = {
                     com.haooz.chedule.widget.WidgetUpdateCache.clear()
                     com.haooz.chedule.widget.WidgetUpdateCache.updateInstalledWidgets(context)
@@ -454,6 +460,8 @@ private fun AndroidAiEduImportRoute(router: AppRouter) {
 @Composable
 private fun AndroidXiaomiWidgetsRoute(router: AppRouter) {
     val context = LocalContext.current
+    var glassUnlocked by remember { mutableStateOf(ThemeWidgetUnlock.isUnlocked(context)) }
+    var glassEnabled by remember { mutableStateOf(XiaomiWidgetGlass.enabled(context)) }
     var waitingForPermission by rememberSaveable { mutableStateOf<XiaomiWidget?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         // 权限编辑器即使授权也可能返回 RESULT_CANCELED，只重新检查一次。
@@ -493,6 +501,31 @@ private fun AndroidXiaomiWidgetsRoute(router: AppRouter) {
 
     XiaomiWidgetsScreen(
         onBack = { router.popBack() },
+        glassUnlocked = glassUnlocked,
+        glassEnabled = glassEnabled,
+        onGlassEnabledChange = { enabled ->
+            XiaomiWidgetGlass.setEnabled(context, enabled)
+            glassEnabled = XiaomiWidgetGlass.enabled(context)
+        },
+        onRequestCode = { resend ->
+            ThemeWidgetUnlock.request(context)
+            if (resend) showToast(AndroidWidgetStr.checkWidget())
+        },
+        onCancelCode = { ThemeWidgetUnlock.cancel(context) },
+        onUnlock = { code ->
+            when (ThemeWidgetUnlock.verify(context, code)) {
+                ThemeWidgetUnlock.Result.Unlocked -> {
+                    glassUnlocked = true
+                    glassEnabled = true
+                    showToast(AndroidWidgetStr.glassUnlocked())
+                    null
+                }
+                ThemeWidgetUnlock.Result.Invalid -> AndroidWidgetStr.codeInvalid()
+                ThemeWidgetUnlock.Result.NotDisplayed -> AndroidWidgetStr.codeNotDisplayed()
+                ThemeWidgetUnlock.Result.Expired -> AndroidWidgetStr.codeExpired()
+                ThemeWidgetUnlock.Result.SaveFailed -> AndroidWidgetStr.unlockSaveFailed()
+            }
+        },
         preview = { style ->
             painterResource(when (style) {
                 XiaomiWidget.Wide -> R.drawable.widget_course_preview

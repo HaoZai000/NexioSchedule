@@ -180,11 +180,29 @@ object AboutStr {
     val widgetSchedule = L("日程表", "Schedule", "行程表", "日程表", "予定表")
     val widgetSingle = L("单日程", "Next class", "單一行程", "單一日程", "次の授業")
     val widgetTodayTomorrow = L("今明课程", "Today & Tomorrow", "今明課程", "今明課堂", "今日と明日の授業")
+    val widgetGlassLocked = L(
+        "使用已购买的主题商店版 Nexio 小部件解锁，四款共用。",
+        "Unlock all four styles with a Nexio widget purchased from Xiaomi Themes.",
+        "使用已購買的主題商店版 Nexio 小工具解鎖，四款共用。",
+        "使用已購買的主題商店版 Nexio 小工具解鎖，四款共用。",
+        "Xiaomi テーマで購入した Nexio ウィジェットで全4種類のロックを解除できます。",
+    )
+    val widgetGlassUnlockTitle = L("解锁柔光玻璃", "Unlock Soft Glass", "解鎖柔光玻璃", "解鎖柔光玻璃", "ソフトグローガラスを解除")
+    val widgetGlassInstructions = L(
+        "回到桌面，查看从小米主题商店添加的 Nexio 小部件。请在 5 分钟内回到这里输入上面的 6 位解锁码。",
+        "On your Home screen, find the Nexio widget added from Xiaomi Themes. Enter its 6-digit code here within 5 minutes.",
+        "回到主畫面，查看從小米主題商店加入的 Nexio 小工具。請在 5 分鐘內回到這裡輸入上面的 6 位解鎖碼。",
+        "返回主屏幕，查看從小米主題商店加入的 Nexio 小工具。請在 5 分鐘內回來輸入上面的 6 位解鎖碼。",
+        "ホーム画面で Xiaomi テーマから追加した Nexio ウィジェットを確認し、5 分以内に6桁のコードをここに入力してください。",
+    )
+    val widgetGlassCode = L("6 位解锁码", "6-digit code", "6 位解鎖碼", "6 位解鎖碼", "6桁のコード")
+    val widgetGlassResend = L("重新获取", "New code", "重新取得", "重新取得", "再取得")
+    val widgetGlassUnlock = L("解锁并开启", "Unlock & enable", "解鎖並開啟", "解鎖並開啟", "解除して有効にする")
     val widgetGlassNote = L(
-        "应用内添加的小米小部件已接入系统模糊：HyperOS 4 开启系统材质时会自动显示柔光玻璃，无需导入主题包；不支持的系统会自动降级为普通圆角背景。",
-        "Xiaomi widgets added from the app now support system blur: on HyperOS 4 with system materials enabled they automatically use the home screen's soft glass, and fall back to a standard rounded background on unsupported systems.",
-        "應用內新增的小米小工具已接入系統模糊：HyperOS 4 開啟系統材質時會自動顯示柔光玻璃，無需匯入主題包；不支援的系統會自動降級為普通圓角背景。",
-        "應用內添加的小米小部件已接入系統模糊：HyperOS 4 開啟系統材質時會自動顯示柔光玻璃，無需導入主題包；不支持的系統會自動降級為普通圓角背景。",
-        "アプリから追加した小米ウィジェットはシステムのぼかしに対応しました。HyperOS 4 でシステムマテリアルが有効な場合は、テーマパックを読み込まずにホーム画面のソフトガラスが自動で表示され、非対応のシステムでは通常の角丸背景にフォールバックします。",
+        "需开启 HyperOS 系统材质，自定义壁纸优先显示",
+        "Requires HyperOS system materials, with custom wallpapers taking priority",
+        "需開啟 HyperOS 系統材質，自訂桌布優先顯示",
+        "需開啟 HyperOS 系統材質，自訂牆紙優先顯示",
+        "HyperOS のシステムマテリアルが必要で、カスタム壁紙が優先されます",
     )
 }

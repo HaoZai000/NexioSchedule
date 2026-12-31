@@ -41,6 +41,7 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.FeedbackStr
 import com.haooz.chedule.i18n.L10n
 import com.haooz.chedule.i18n.McpStr
+import com.haooz.chedule.i18n.MiscStr
 import com.haooz.chedule.i18n.PreferenceStr
 import com.haooz.chedule.i18n.ReminderStr
 import com.haooz.chedule.i18n.SchedStr
@@ -211,6 +212,7 @@ internal data class SettingsSearchScope(
     val showUpdate: Boolean = true,
     /** 宿主是否渲染「桌面小部件」入口。 */
     val showWidget: Boolean = true,
+    val showXiaomiWidgets: Boolean = false,
     /** 本机应用商店是否已上架（决定「应用商店更新」；未上架跳过去只会看到空详情页）。 */
     val appStoreListed: Boolean = false,
     /** 是否超级岛设备（决定「超级岛光晕」）。 */
@@ -362,8 +364,9 @@ internal fun settingsSearchIndex(
     if (scope.showWidget) {
         val widget = SettingsSearchGroup.Widget
         add(entry(widget, SettingsStr.homeScreenWidget(), AppRoute.WidgetIntro))
-        if (isAndroidPlatform) {
+        if (scope.showXiaomiWidgets) {
             add(entry(widget, AboutStr.xiaomiWidgets(), AppRoute.XiaomiWidgets))
+            add(entry(widget, MiscStr.materialBest(), AppRoute.XiaomiWidgets, section = AboutStr.xiaomiWidgets()))
         }
         add(entry(widget, SchedStr.customize(), AppRoute.WidgetIntro))
     }
@@ -687,6 +690,7 @@ internal fun settingsSearchIndex(
 internal fun settingsSearchIndexFor(
     showUpdate: Boolean,
     showWidget: Boolean,
+    showXiaomiWidgets: Boolean,
     appStoreListed: Boolean,
     islandSupported: Boolean,
 ): List<SettingsSearchEntry> {
@@ -695,6 +699,7 @@ internal fun settingsSearchIndexFor(
         SettingsSearchScope(
             showUpdate = showUpdate,
             showWidget = showWidget,
+            showXiaomiWidgets = showXiaomiWidgets,
             appStoreListed = appStoreListed,
             islandSupported = islandSupported,
             byokEnabled = !AiProviders.isFree(byok.provider),

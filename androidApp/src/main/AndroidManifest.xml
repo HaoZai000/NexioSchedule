@@ -46,6 +46,7 @@
     <uses-permission android:name="com.miui.home.launcher.permission.INSTALL_WIDGET" />
     <queries>
         <package android:name="com.miui.home" />
+        <package android:name="com.miui.personalassistant" />
     </queries>
 
     <application

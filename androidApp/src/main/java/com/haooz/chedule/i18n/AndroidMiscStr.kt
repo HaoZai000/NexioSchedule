@@ -136,15 +136,6 @@ object AndroidMiscStr {
     val unknownTime = L("未知时间", "Unknown time", "未知時間", "未知時間", "時刻不明")
     val backupOverSizeLimit = L("备份文件超过8 MB限制", "Backup file exceeds the 8 MB limit", "備份檔案超過8 MB限制", "備份檔案超過8 MB限制", "バックアップファイルが 8 MB の制限を超えています")
 
-    // ---- 小组件状态（TodayCoursesProvider）----
-
-    val holidayNoCourses = L("假期中，暂无课程", "On break, no classes", "假期中，暫無課程", "假期中，暫無課程", "休暇中、授業はありません")
-    val semesterNotStartedYet = L("学期暂未开始", "Semester not started yet", "學期暫未開始", "學期暫未開始", "学期はまだ始まっていません")
-    val noCoursesTomorrow = L("明日无课", "No classes tomorrow", "明日無課", "明日無課", "明日は授業なし")
-    val noCoursesToday = L("今日无课", "No classes today", "今日無課", "今日無課", "本日授業なし")
-    val todayCoursesFinished = L("今日课程已上完", "Today's classes are over", "今日課程已上完", "今日課程已上完", "今日の授業はすべて終了")
-    val minutesToEndN = L("%d分钟结束", "Ends in %d min", "%d分鐘結束", "%d分鐘結束", "あと%d分で終了")
-
     // ---- 主页 / 设置注入层（MainActivity / AndroidSettingsScreen / AppRouteContent）----
 
     val noImageSelected = L("未选择图片", "No image selected", "未選擇圖片", "未選擇圖片", "画像が選択されていません")
