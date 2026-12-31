@@ -1,5 +1,6 @@
 package com.haooz.chedule.ui.activities.today
 
+import com.haooz.chedule.ui.mascot.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1072,7 +1073,12 @@ fun TodayScreen(
                 val todayExams = remember(isPageToday, agendaById) {
                     if (isPageToday) agendaById.filterValues { it.exam != null } else emptyMap()
                 }
+                // 横向位移属于日期容器。用单日页面自身量落点，保留列表的纵向滚动。
+                // 跳远日时借来的页面显示另一日期，仍按屏幕上实际的槽位交接。
+                val dayFrame = remember(physicalPage) { MascotPage() }
                 CompositionLocalProvider(
+                    LocalMascotPage provides dayFrame,
+                    LocalTodayActive provides (physicalPage == pageState.currentPage),
                     LocalTodayExams provides todayExams,
                     LocalAllExams provides allExams,
                     LocalCourseCardCaptureScope provides pageScope,
@@ -1208,8 +1214,7 @@ fun TodayScreen(
 
                 if (isTablet) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxSize()
+                        modifier = dayFrame.frame
                             .then(LocalPageStartPadding.current)
                             .padding(
                                 start = tabletHorizontalPadding,
@@ -1387,7 +1392,7 @@ fun TodayScreen(
                         }
                     }
                 } else if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = dayFrame.frame) {
                         val topInset = paddingValues.calculateTopPadding() +
                             CollapsibleTopAppBarDefaults.CollapsedHeight +
                             todayTopExtra
@@ -1523,7 +1528,7 @@ fun TodayScreen(
                     // 日视图（列表）：简报卡 + 助手卡作为首段 item 跟着页面一起滚，
                     // 不再悬浮钉顶。无壁纸时 softGlassSurface 为 null，卡片传 null backdrop
                     // 即走纯色 Card，不需要再为它们垫一层采样底色。
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = dayFrame.frame) {
                         val topInset = paddingValues.calculateTopPadding() +
                             CollapsibleTopAppBarDefaults.CollapsedHeight +
                             todayTopExtra

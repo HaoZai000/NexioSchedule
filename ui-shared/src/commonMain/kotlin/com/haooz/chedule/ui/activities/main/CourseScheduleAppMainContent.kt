@@ -77,8 +77,15 @@ import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.AppearanceConfig
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NoopUpdateController
-import com.haooz.chedule.data.platform.Notice
+import com.haooz.chedule.ui.mascot.NoticeInbox
 import com.haooz.chedule.data.platform.NoticeFetcher
+import com.haooz.chedule.ui.mascot.LocalMascot
+import com.haooz.chedule.ui.mascot.LocalMascotPage
+import com.haooz.chedule.ui.mascot.MascotPage
+import com.haooz.chedule.ui.mascot.CompanionTabFade
+import com.haooz.chedule.ui.mascot.MascotHome
+import com.haooz.chedule.ui.mascot.SpeechGlass
+import com.haooz.chedule.ui.mascot.MascotPrefs
 import com.haooz.chedule.data.platform.randomUuidV4
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
@@ -96,6 +103,7 @@ import com.haooz.chedule.ui.activities.classschedule.millisUntilNextMinute
 import com.haooz.chedule.ui.activities.classschedule.nowMinuteOfDay
 import com.haooz.chedule.ui.activities.today.TodayCardCornerRadius
 import com.haooz.chedule.ui.activities.today.TodayPageChrome
+import com.haooz.chedule.ui.activities.today.LocalBriefingVisible
 import com.haooz.chedule.ui.activities.today.TodayScreen
 import com.haooz.chedule.ui.components.BackToNowFloatingButton
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
@@ -156,6 +164,7 @@ import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults.CollapsedHeight
 import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
@@ -172,6 +181,12 @@ import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
 /** 其余弹窗退场动画最长约 320ms；延迟 420ms 摘采样层，那时屏幕上已无玻璃 */
 private const val OVERLAY_GLASS_RELEASE_DELAY_MS = 420L
 
+private fun companionPage(index: Int, shift: Boolean): Int = when {
+    shift && index == 0 -> 1
+    !shift && index in 0..1 -> index
+    else -> -1
+}
+
 private const val BACK_TO_NOW_BUD_OUT_DAMPING = 0.75f
 private const val BACK_TO_NOW_BUD_OUT_STIFFNESS = 10.8f * 10.8f
 private const val BACK_TO_NOW_BUD_BACK_DAMPING = 0.92f
@@ -187,6 +202,7 @@ internal fun CourseScheduleAppMainContent(
     useNativeDetailBackdrop: Boolean,
     displayAppearance: AppearanceConfig,
     chromeBackdrop: GlassBackdrop,
+    scheduleGlassStyle: SoftGlassStyle,
     /** 采样层重录指纹：结构量变化时强制重录一帧 */
     liquidGlassRecordKey: List<Any?>,
     pageMustRecord: () -> Boolean,
@@ -635,7 +651,9 @@ internal fun CourseScheduleAppMainContent(
             // 这些开关提前到 Scaffold 之外订阅：Scaffold 最后才组 content，那时底栏已组完。
             val showJumpWeekDialog by viewModel.showJumpWeekDialog.collectAsState()
             val showAddDialog by viewModel.showAddDialog.collectAsState()
-            var notice by remember { mutableStateOf<Notice?>(null) }
+            val stage = LocalMascot.current
+            val inbox = remember(privacyConsented) { NoticeInbox(NoticeFetcher::markSeen) }
+            val notice = inbox.dialog
             var updateDialogShowing by remember { mutableStateOf(false) }
             // 今日页「跳转日期」弹窗状态在页内，需上报到这里才会挂底栏采样层
             var todayDatePickerShowing by remember { mutableStateOf(false) }
@@ -1008,6 +1026,10 @@ internal fun CourseScheduleAppMainContent(
                                                 AppNexioTheme(colors = todayThemeColors) {
                                                     CompositionLocalProvider(
                                                         LocalForcedDarkTheme provides todayForced,
+                                                        LocalBriefingVisible provides remember {
+                                                            { selectedTab == 0 || mainTabPosition.isAnimating ||
+                                                                (tabletTabTransitionActive && tabletTransitionFrom == 0) }
+                                                        },
                                                         LocalCourseCardCaptures provides courseCardCaptures,
                                                     ) {
                                                         val todayPageRouter = LocalAppRouter.current
@@ -1582,15 +1604,17 @@ internal fun CourseScheduleAppMainContent(
                                 }
                             }
                             val mainPagerPageContent: @Composable (Int) -> Unit = { page ->
+                                val petPage = remember { MascotPage() }
                                 CompositionLocalProvider(
                                     LocalPageStartPadding provides pageStartModifier,
                                     LocalAppMinuteClock provides appMinuteClock,
+                                    LocalMascotPage provides petPage,
                                 ) {
                                     // 只接今日和课程表的后代滚动；排班、侧栏其他页和弹层不参与。
                                     val pageModifier = if (!isShiftMode && page in 0..1 && page == selectedTab && !otherGlassActive) {
                                         Modifier.campusPull(state, page)
                                     } else Modifier
-                                    Box(Modifier.fillMaxSize().then(pageModifier)) {
+                                    Box(petPage.frame.then(pageModifier)) {
                                         mainPagerPageBody(page)
                                     }
                                 }
@@ -1914,16 +1938,67 @@ internal fun CourseScheduleAppMainContent(
                         if (!privacyConsented) return@LaunchedEffect
                         val n = NoticeFetcher.fetch()
                         if (n != null && NoticeFetcher.shouldShow(n)) {
-                            notice = n
+                            inbox.pending = n
                         }
+                    }
+                    // 公告到达不打开采样层。只有用户点信封，或已关闭陪伴功能，才展开弹窗。
+                    val deliverByPet = MascotPrefs.enabled && stage != null
+                    LaunchedEffect(inbox.pending, deliverByPet, stage?.onboarding) {
+                        if (inbox.pending != null && !deliverByPet && stage?.onboarding != true) {
+                            inbox.presentFallback()
+                        }
+                    }
+                    // 对话只消费顶栏已有的主页采样。无需为了说话开启弹窗录制或录制小奈自身。
+                    val speechGlass = if (deliverByPet && AppMaterialSettings.glassEffectsEnabled()) {
+                        remember(chromeBackdrop, scheduleGlassStyle) { SpeechGlass(chromeBackdrop, scheduleGlassStyle) }
+                    } else null
+                    // 设置覆盖的是整个主页。保留同一个演员，跟随主页一起缩放、模糊和揭开。
+                    // 退出动画完全结束前不接手势、不投递问候或节日首演。
+                    if (deliverByPet && !showCustomizePage && !showSwitchSchedule && !isWindowCutoutActive &&
+                        !campusPull.showingCampus) {
+                        val target = companionPage(selectedTab, isShiftMode)
+                        val from = if (navBarStyle != "rail") target else companionPage(
+                            if (tabletTabTransitionActive) tabletTransitionFrom else mainTabPosition.currentPage,
+                            isShiftMode,
+                        )
+                        val owner = if (target >= 0) target else from
+                        // 侧栏先写选中页，随后才启动交叉动画。此间仍是旧页的完整首帧。
+                        val tabFade = if ((from >= 0) != (target >= 0)) {
+                            CompanionTabFade(TabletTabTransitionSpec.SCALE_MIN) {
+                                val p = if (tabletTabTransitionActive) tabletTabTransition.floatValue
+                                    else if (mainTabPosition.currentPage == selectedTab) 1f else 0f
+                                if (target >= 0) p else 1f - p
+                            }
+                        } else null
+                        MascotHome(
+                            glass = speechGlass,
+                            tab = owner,
+                            tabFade = tabFade,
+                            pager = if (owner == 0) todayPageState else weekPageState,
+                            homePage = if (owner == 0) todayMaxDateOffset else currentWeek - 1,
+                            scrolling = scheduleScrollState.isScrollInProgress || todayListScrollInProgress.value,
+                            paused = settingsMorphActive || immersiveRouter.hasVisibleOverlay ||
+                                otherGlassActive || showMorePopup || showTodayMorePopup ||
+                                shortcutMenuVisible || floatingCardVisible,
+                            switching = mainTabPosition.isAnimating || tabletTabTransitionActive ||
+                                selectedTab != mainTabPosition.currentPage,
+                            tabPosition = {
+                                if (tabletTabTransitionActive) {
+                                    tabletTransitionFrom + (selectedTab - tabletTransitionFrom) * tabletTabTransition.floatValue
+                                } else mainTabPosition.currentPage + mainTabPosition.offsetFraction
+                            },
+                            notice = inbox.pending,
+                            onNotice = inbox::open,
+                            dataVersion = dataVersion,
+                            times = configuredSectionTimes,
+                        )
                     }
                     OverlayDialog(
                         title = notice?.title,
                         summary = notice?.content?.ifBlank { null },
                         show = notice != null,
                         liquidGlassBackdrop = overlayGlassBackdrop,
-                        onDismissRequest = { notice = null },
-                        onDismissFinished = { notice = null }
+                        onDismissRequest = inbox::dismiss
                     ) {
                         Row(
                             modifier = Modifier
@@ -1931,14 +2006,13 @@ internal fun CourseScheduleAppMainContent(
                                 .padding(top = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            notice?.let { n ->
+                            if (notice != null) {
                                 FlatTextButton(
                                     text = CommonStr.done(),
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                        NoticeFetcher.markSeen(n)
-                                        notice = null
+                                        inbox.confirm()
                                     }
                                 )
                             }

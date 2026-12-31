@@ -5,6 +5,7 @@
  */
 package com.haooz.chedule.ui.activities.oobe
 
+import com.haooz.chedule.ui.mascot.HeroPet
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -776,6 +777,7 @@ private fun OobeFinishHero(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        HeroPet(active = true, finish = true, alpha = progress)
         Text(
             text = desc(),
             modifier = Modifier

@@ -1,6 +1,7 @@
 /** HyperOS 4 激活引导复刻 */
 package com.haooz.chedule.ui.activities.oobe
 
+import com.haooz.chedule.ui.mascot.HeroPet
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -48,10 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -110,6 +109,7 @@ import com.haooz.softglass.glass.NoneFill
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.platform.isRuntimeShaderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.addContinuousRoundRect
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration.Companion.milliseconds
@@ -572,6 +572,9 @@ fun HyperOSActivationScreen(
             }
         }
 
+        if (backdropActive) {
+            HeroPet(active = !started, finish = false) { 1f - bgOutNow() }
+        }
         // 标题上方 Lottie（assets/language.json，70dp，播放一次）：组合从欢迎页起常驻，
         // 须按前台状态开播，否则欢迎页阶段就播完，滑入时只剩末帧。
         HyperLottie(
@@ -840,21 +843,28 @@ private fun Modifier.activationGlass(progress: () -> Float = { 1f }): Modifier =
         start = center - light,
         end = center + light,
     )
+    // 填充与内描边跟下一页语言卡片采用同一套 G2 曲线。形变停住后复用轮廓。
+    val fill = Path()
+    val edge = Path()
+    var previous = Float.NaN
     onDrawBehind {
         val t = progress()
-        val w = diameter + (size.width - diameter) * t
-        val h = diameter + (cardHeight - diameter) * t
-        val r = radius + (cardRadius - radius) * t
-        val topLeft = Offset(center.x - w / 2f, center.y - h / 2f)
+        if (t != previous) {
+            val w = diameter + (size.width - diameter) * t
+            val h = diameter + (cardHeight - diameter) * t
+            val r = radius + (cardRadius - radius) * t
+            val topLeft = Offset(center.x - w / 2f, center.y - h / 2f)
+            fill.reset()
+            fill.addContinuousRoundRect(w, h, r)
+            fill.translate(topLeft)
+            edge.reset()
+            edge.addContinuousRoundRect(w - stroke.width, h - stroke.width, r - inset)
+            edge.translate(topLeft + Offset(inset, inset))
+            previous = t
+        }
         val tint = ButtonTint.copy(alpha = ButtonTint.alpha + (CardTint.alpha - ButtonTint.alpha) * t)
-        drawRoundRect(tint, topLeft, Size(w, h), CornerRadius(r))
-        drawRoundRect(
-            brush = rim,
-            topLeft = topLeft + Offset(inset, inset),
-            size = Size(w - stroke.width, h - stroke.width),
-            cornerRadius = CornerRadius(r - inset),
-            style = stroke,
-        )
+        drawPath(fill, tint)
+        drawPath(edge, brush = rim, style = stroke)
     }
 }
 

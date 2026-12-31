@@ -1,5 +1,8 @@
 package com.haooz.chedule.ui.activities.main
 
+import com.haooz.chedule.ui.mascot.*
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -751,7 +754,11 @@ fun CourseScheduleApp(
             if (screenCornerRadius.maxRadius > 0f) screenCornerRadius.toShape(densityProvider) else null
         }
         val activeEnterShape = if (mainEnterClipActive) enterClipShape else null
-        Box(modifier = Modifier.fillMaxSize().background(shellBackground, activeEnterShape ?: RectangleShape)) {
+        val mascot = remember { MascotStage() }
+        mascot.onboarding = showOnboarding
+        Box(modifier = Modifier.fillMaxSize()
+            .onGloballyPositioned { mascot.origin = it.positionInRoot() }
+            .background(shellBackground, activeEnterShape ?: RectangleShape)) {
             // 材质档位进 remember key：切档当场重算，否则卡片模糊/折射需重启才生效
             val materialLevel = AppMaterialSettings.level
             val materialNone = materialLevel == AppMaterialSettings.NONE
@@ -934,10 +941,13 @@ fun CourseScheduleApp(
                             }
                         }
                         // 外壳底色随首页一起淡出，底下的实色返回区才不会被盖住。
+                        .onPlaced { mascot.home = it }
+                        .observeCompanionInput(mascot)
                         .then(if (campusPull.phase != CampusPhase.Home) Modifier.background(shellBackground) else Modifier),
                 ) {
                     CompositionLocalProvider(
                         LocalMorphSourceExclusions provides morphSourceExclusions,
+                        LocalMascot provides mascot,
                     ) {
                         GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
                             CourseScheduleAppMainContent(
@@ -945,6 +955,7 @@ fun CourseScheduleApp(
                                 useNativeDetailBackdrop = useNativeDetailBackdrop,
                                 displayAppearance = displayAppearance,
                                 chromeBackdrop = mainContentBackdrop,
+                                scheduleGlassStyle = scheduleGlassStyle,
                                 liquidGlassRecordKey = liquidGlassRecordKey,
                                 pageMustRecord = pageMustRecord,
                                 wallpaperImage = wallpaperBitmap,
@@ -980,7 +991,8 @@ fun CourseScheduleApp(
             }
 
             // 首启引导盖在最上层，隐私同意在其中完成。
-            if (showOnboarding) {
+            if (showOnboarding) CompositionLocalProvider(LocalMascot provides mascot) {
+                val motion = mascotMotionEnabled()
                 OnboardingFlow(
                     onFinish = {
                         showOnboarding = false
@@ -989,12 +1001,23 @@ fun CourseScheduleApp(
                     onFinishStart = {
                         // 和退场同一拍打开圆角，不等 LaunchedEffect
                         mainEnterClipActive = true
+                        mascot.takeOff(motion)
                         onboardingFinishing = true
                     },
-                    onReachedFinishPage = { mainContentReady = true },
+                    onReachedFinishPage = {
+                        // 引导直接写仓库，已创建的首页和设置 VM 还持有上一次选择。
+                        settingsViewModel.refreshSettings()
+                        val target = if (isShiftMode || settingsViewModel.defaultHomepage.value == "今日") 0 else 1
+                        selectedTab = target
+                        mainContentReady = true
+                        if (mainTabPosition.currentPage != target) {
+                            coroutineScope.launch { mainTabPosition.snapTo(target) }
+                        }
+                    },
                     mainContentLoaded = mainContentLoaded,
                 )
             }
+            MascotFlight(mascot, if (isShiftMode) 1 else selectedTab)
         }
 
         val hasWallpaper = campusPull.phase != CampusPhase.Campus && pageBehindHasWallpaper

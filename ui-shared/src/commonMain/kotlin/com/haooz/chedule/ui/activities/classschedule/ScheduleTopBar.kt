@@ -1,5 +1,6 @@
 package com.haooz.chedule.ui.activities.classschedule
 
+import com.haooz.chedule.ui.mascot.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -393,7 +395,9 @@ internal fun DayOfWeekRow(
                 }
             )
     ) {
-        Spacer(modifier = Modifier.width(scheduleSectionColumnWidth(isTablet)))
+        // 只移动锚点，星期列仍与下方课表严格对齐。手机的 48dp 触控区也能全部留在屏内。
+        MascotAnchor(1, Modifier.offset(x = if (isTablet) 0.dp else 7.dp)
+            .width(scheduleSectionColumnWidth(isTablet)).fillMaxHeight())
         DayColumnsLayout(
             count = { dayCount.value.value },
             modifier = Modifier
