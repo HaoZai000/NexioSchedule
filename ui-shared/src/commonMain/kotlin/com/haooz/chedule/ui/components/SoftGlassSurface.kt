@@ -73,7 +73,7 @@ val LocalGlassRedrawSignal = staticCompositionLocalOf<() -> Unit> { {} }
  * 实时录制版柔光：采样控件脚下的真实内容；与 [SoftGlassSurface] 仅采样源不同，两路共用 [SoftGlassStyle]。
  *
  * @param shape 可见轮廓；实时路径据此裁出玻璃形状。
- * @param radiusPx 圆角（px），仅用于倒角带的光学距离。
+ * @param radiusPx 圆角（px），仅用于倒角带的光学距离。传 null 时取实际短边的一半，适配可换行的胶囊。
  * @param redraw 绘制期读一次的位置信号，使平移中的浮层逐帧重采。
  * @param blurSigmaPx 模糊量口径（屏幕 px）。
  */
@@ -82,7 +82,7 @@ fun Modifier.softGlassBackdrop(
     backdrop: GlassBackdrop,
     shape: Shape,
     style: SoftGlassStyle,
-    radiusPx: Float,
+    radiusPx: Float?,
     redraw: () -> Unit = {},
     blurSigmaPx: Float? = null,
     /** 是否参与融球；默认 false 关闭，需要融球的组件显式传 true。 */
