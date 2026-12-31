@@ -181,6 +181,55 @@ import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
 /** 其余弹窗退场动画最长约 320ms；延迟 420ms 摘采样层，那时屏幕上已无玻璃 */
 private const val OVERLAY_GLASS_RELEASE_DELAY_MS = 420L
 
+// 转场起止和列表滚动只影响小奈。单独订阅，避免连带重组 Scaffold 里的两个常驻页。
+@Composable
+private fun CourseScheduleAppState.MainTabCompanion(
+    position: MainTabPosition,
+    rail: Boolean,
+    shift: Boolean,
+    week: Int,
+    version: Int,
+    times: Map<Int, String>,
+    glass: SpeechGlass?,
+    inbox: NoticeInbox,
+    paused: Boolean,
+) {
+    val target = companionPage(selectedTab, shift)
+    val from = if (!rail) target else companionPage(
+        if (tabletTabTransitionActive) tabletTransitionFrom else position.currentPage,
+        shift,
+    )
+    val owner = if (target >= 0) target else from
+    // 侧栏先写选中页，随后才启动交叉动画。此间仍是旧页的完整首帧。
+    val tabFade = if ((from >= 0) != (target >= 0)) {
+        CompanionTabFade(TabletTabTransitionSpec.SCALE_MIN) {
+            val p = if (tabletTabTransitionActive) tabletTabTransition.floatValue
+                else if (position.currentPage == selectedTab) 1f else 0f
+            if (target >= 0) p else 1f - p
+        }
+    } else null
+    MascotHome(
+        glass = glass,
+        tab = owner,
+        tabFade = tabFade,
+        pager = if (owner == 0) todayPageState else weekPageState,
+        homePage = if (owner == 0) todayMaxDateOffset else week - 1,
+        scrolling = scheduleScrollState.isScrollInProgress || todayListScrollInProgress.value,
+        paused = paused,
+        switching = position.isAnimating || tabletTabTransitionActive ||
+            selectedTab != position.currentPage,
+        tabPosition = {
+            if (tabletTabTransitionActive) {
+                tabletTransitionFrom + (selectedTab - tabletTransitionFrom) * tabletTabTransition.floatValue
+            } else position.currentPage + position.offsetFraction
+        },
+        notice = inbox.pending,
+        onNotice = inbox::open,
+        dataVersion = version,
+        times = times,
+    )
+}
+
 private fun companionPage(index: Int, shift: Boolean): Int = when {
     shift && index == 0 -> 1
     !shift && index in 0..1 -> index
@@ -694,7 +743,7 @@ internal fun CourseScheduleAppMainContent(
                                 Modifier.layerBackdrop(
                                     fullScreenBackdrop,
                                     recordKey = liquidGlassRecordKey,
-                                    mustRecord = liquidGlassMustRecord,
+                                    mustRecord = rememberTabLandingRecord(mainTabSwipe, liquidGlassMustRecord),
                                 )
                             } else Modifier
                         ),
@@ -719,7 +768,7 @@ internal fun CourseScheduleAppMainContent(
                                         Modifier.layerBackdrop(
                                             backdrop = bottomBarSampleBackdrop,
                                             recordKey = liquidGlassRecordKey,
-                                            mustRecord = chromeBarMustRecord,
+                                            mustRecord = rememberTabLandingRecord(mainTabSwipe, chromeBarMustRecord),
                                         )
                                     } else {
                                         Modifier
@@ -800,29 +849,9 @@ internal fun CourseScheduleAppMainContent(
                         val sharedWallpaperScale =
                             if (showCustomizePage && !isWindowCutoutActive) originalWallpaperScale
                             else wallpaperScale
-                        // derivedStateOf：pager 每帧改 offset 时不重组父层
-                        val showSharedWallpaperLayer by remember(
-                            isShiftMode,
-                            sharedWallpaperBitmap,
-                            showCustomizePage,
-                            mainTabPosition,
-                            navBarStyle,
-                            selectedTab,
-                        ) {
-                            derivedStateOf {
-                                // 搭配页/开洞编辑：必须始终显示壁纸层，否则选完壁纸「没反应」
-                                if (showCustomizePage && sharedWallpaperBitmap != null) {
-                                    return@derivedStateOf true
-                                }
-                                val page = mainTabPosition.currentPage
-                                val off = abs(mainTabPosition.offsetFraction)
-                                // 平板全程可见：侧栏玻璃采的就是这层，缺页会采到空白（深色块）；
-                                // 手机在今日/课表页铺，切回时随滑动提前铺上。
-                                val onMainPage = navBarStyle == "rail" || page != 2 || off > 0.01f
-                                !isShiftMode && sharedWallpaperBitmap != null && onMainPage
-                            }
-                        }
-                        if (showSharedWallpaperLayer && sharedWallpaperBitmap != null) {
+                        // 手机设置由二级页覆盖，平板侧栏常驻。两个主页切换时共享壁纸始终不动。
+                        val showSharedWallpaperLayer = sharedWallpaperBitmap != null && (!isShiftMode || showCustomizePage)
+                        if (showSharedWallpaperLayer) {
                             // 页滑走露出的空隙由背景色垫住，侧栏下不出漏
                             val wallpaperPadColor =
                                 NexioTheme.colorScheme.surface
@@ -1672,23 +1701,6 @@ internal fun CourseScheduleAppMainContent(
                         }
                     }
 
-                    // 仅手机端显示：不在当前周/天时常驻；
-                    // Pad 顶栏已有返回按钮，不叠加
-                    val isPhoneChrome = navBarStyle != "rail"
-                    val shouldShowBackToNowFab =
-                            isPhoneChrome &&
-                            !isShiftMode &&
-                            !showCustomizePage &&
-                            !showSwitchSchedule &&
-                            !isWindowCutoutActive &&
-                            !shortcutMenuVisible &&
-                            !floatingCardVisible &&
-                            when (selectedTab) {
-                                0 -> !todayIsToday
-                                1 -> !isViewingCurrentWeek
-                                else -> false
-                            }
-                    val backToNowLabel = ChromeStr.todayBadge()
                     // 沿用底栏的间距算法：按钮悬在底栏胶囊上方，底栏间距变了这里要跟着变。
                     // 沉浸模式没有底栏，直接贴安全区。
                     val backToNowBottomPadding = when {
@@ -1696,72 +1708,14 @@ internal fun CourseScheduleAppMainContent(
                         immersiveUi -> bottomFloatingPadding()
                         else -> bottomFloatingPadding() + 56.dp
                     }
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val budAnim = remember { Animatable(0f) }
-                        var budPresent by remember { mutableStateOf(false) }
-                        LaunchedEffect(shouldShowBackToNowFab) {
-                            if (shouldShowBackToNowFab) {
-                                budPresent = true
-                                budAnim.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = BACK_TO_NOW_BUD_OUT_DAMPING,
-                                        stiffness = BACK_TO_NOW_BUD_OUT_STIFFNESS,
-                                        visibilityThreshold = 0.002f,
-                                    ),
-                                )
-                            } else if (budPresent) {
-                                budAnim.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = BACK_TO_NOW_BUD_BACK_DAMPING,
-                                        stiffness = BACK_TO_NOW_BUD_BACK_STIFFNESS,
-                                        visibilityThreshold = 0.002f,
-                                    ),
-                                )
-                                budPresent = false
-                            }
-                        }
-                        if (budPresent) {
-                            // 采样层只供弹窗等浮层合成采样，动画期间无需逐帧重录：只在起/止稳态各录一次。
-                            val recordGate = remember { BackToNowRecordGate() }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    // 原生 chrome 上报的 occupied region 已含安全区
-                                    .padding(bottom = backToNowBottomPadding)
-                                    .zIndex(20f)
-                            ) {
-                                Box(
-                                    modifier = Modifier.then(
-                                        if (AppMaterialSettings.isNoneTier()) {
-                                            Modifier
-                                        } else {
-                                            Modifier.layerBackdrop(
-                                                backToNowSampleBackdrop,
-                                                recordKey = backToNowLabel,
-                                                mustRecord = { recordGate.shouldRecord(budAnim.value) },
-                                            )
-                                        }
-                                    )
-                                ) {
-                                    BackToNowFloatingButton(
-                                        backdrop = chromeBackdrop,
-                                        label = backToNowLabel,
-                                        budProgress = { budAnim.value },
-                                        onClick = {
-                                            if (selectedTab == 0) {
-                                                scrollToTodayTrigger++
-                                            } else {
-                                                // 标题立刻切到本周，再滑一页过去
-                                                coroutineScope.launch { jumpToWeek(currentWeek) }
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    BackToNowOverlay(
+                        enabled = navBarStyle != "rail" && !isShiftMode && !showCustomizePage &&
+                            !showSwitchSchedule && !isWindowCutoutActive && !shortcutMenuVisible &&
+                            !floatingCardVisible,
+                        week = currentWeek,
+                        bottomPadding = backToNowBottomPadding,
+                        chromeBackdrop = chromeBackdrop,
+                    )
 
                     // 宿主把分享 Intent 摊平成 SharedFileIntent，并提供读 uri 全文的回调
                     ShareImportDialog(
@@ -1956,41 +1910,18 @@ internal fun CourseScheduleAppMainContent(
                     // 退出动画完全结束前不接手势、不投递问候或节日首演。
                     if (deliverByPet && !showCustomizePage && !showSwitchSchedule && !isWindowCutoutActive &&
                         !campusPull.showingCampus) {
-                        val target = companionPage(selectedTab, isShiftMode)
-                        val from = if (navBarStyle != "rail") target else companionPage(
-                            if (tabletTabTransitionActive) tabletTransitionFrom else mainTabPosition.currentPage,
-                            isShiftMode,
-                        )
-                        val owner = if (target >= 0) target else from
-                        // 侧栏先写选中页，随后才启动交叉动画。此间仍是旧页的完整首帧。
-                        val tabFade = if ((from >= 0) != (target >= 0)) {
-                            CompanionTabFade(TabletTabTransitionSpec.SCALE_MIN) {
-                                val p = if (tabletTabTransitionActive) tabletTabTransition.floatValue
-                                    else if (mainTabPosition.currentPage == selectedTab) 1f else 0f
-                                if (target >= 0) p else 1f - p
-                            }
-                        } else null
-                        MascotHome(
+                        MainTabCompanion(
+                            position = mainTabPosition,
+                            rail = navBarStyle == "rail",
+                            shift = isShiftMode,
+                            week = currentWeek,
+                            version = dataVersion,
+                            times = configuredSectionTimes,
                             glass = speechGlass,
-                            tab = owner,
-                            tabFade = tabFade,
-                            pager = if (owner == 0) todayPageState else weekPageState,
-                            homePage = if (owner == 0) todayMaxDateOffset else currentWeek - 1,
-                            scrolling = scheduleScrollState.isScrollInProgress || todayListScrollInProgress.value,
+                            inbox = inbox,
                             paused = settingsMorphActive || immersiveRouter.hasVisibleOverlay ||
                                 otherGlassActive || showMorePopup || showTodayMorePopup ||
                                 shortcutMenuVisible || floatingCardVisible,
-                            switching = mainTabPosition.isAnimating || tabletTabTransitionActive ||
-                                selectedTab != mainTabPosition.currentPage,
-                            tabPosition = {
-                                if (tabletTabTransitionActive) {
-                                    tabletTransitionFrom + (selectedTab - tabletTransitionFrom) * tabletTabTransition.floatValue
-                                } else mainTabPosition.currentPage + mainTabPosition.offsetFraction
-                            },
-                            notice = inbox.pending,
-                            onNotice = inbox::open,
-                            dataVersion = dataVersion,
-                            times = configuredSectionTimes,
                         )
                     }
                     OverlayDialog(
@@ -2255,6 +2186,92 @@ private fun TabletMainTabPages(
     }
 }
 
+// 回到今日 / 本周按钮的进退场在自己的作用域内完成，切换到非本周时也不用重组两张主页。
+@Composable
+private fun CourseScheduleAppState.BackToNowOverlay(
+    enabled: Boolean,
+    week: Int,
+    bottomPadding: Dp,
+    chromeBackdrop: GlassBackdrop,
+) {
+    val awayFromNow by remember(this, week, weekPageState) {
+        derivedStateOf {
+            when (selectedTab) {
+                0 -> !todayIsToday
+                1 -> currentViewingWeek != week
+                else -> false
+            }
+        }
+    }
+    val visible = enabled && awayFromNow
+    val backToNowLabel = ChromeStr.todayBadge()
+    Box(modifier = Modifier.fillMaxSize()) {
+        val budAnim = remember { Animatable(0f) }
+        var budPresent by remember { mutableStateOf(false) }
+        LaunchedEffect(visible) {
+            if (visible) {
+                budPresent = true
+                budAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = BACK_TO_NOW_BUD_OUT_DAMPING,
+                        stiffness = BACK_TO_NOW_BUD_OUT_STIFFNESS,
+                        visibilityThreshold = 0.002f,
+                    ),
+                )
+            } else if (budPresent) {
+                budAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = BACK_TO_NOW_BUD_BACK_DAMPING,
+                        stiffness = BACK_TO_NOW_BUD_BACK_STIFFNESS,
+                        visibilityThreshold = 0.002f,
+                    ),
+                )
+                budPresent = false
+            }
+        }
+        if (budPresent) {
+            // 采样层只供弹窗等浮层合成采样，动画期间无需逐帧重录：只在起/止稳态各录一次。
+            val recordGate = remember { BackToNowRecordGate() }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    // 原生 chrome 上报的 occupied region 已含安全区
+                    .padding(bottom = bottomPadding)
+                    .zIndex(20f)
+            ) {
+                Box(
+                    modifier = Modifier.then(
+                        if (AppMaterialSettings.isNoneTier()) {
+                            Modifier
+                        } else {
+                            Modifier.layerBackdrop(
+                                backToNowSampleBackdrop,
+                                recordKey = backToNowLabel,
+                                mustRecord = { recordGate.shouldRecord(budAnim.value) },
+                            )
+                        }
+                    )
+                ) {
+                    BackToNowFloatingButton(
+                        backdrop = chromeBackdrop,
+                        label = backToNowLabel,
+                        budProgress = { budAnim.value },
+                        onClick = {
+                            if (selectedTab == 0) {
+                                scrollToTodayTrigger++
+                            } else {
+                                // 标题立刻切到本周，再滑一页过去
+                                coroutineScope.launch { jumpToWeek(currentWeek) }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** 返回今日采样层录制节流：仅在速度稳态（0 或 1）各录一次，动画过渡中不重录。 */
 private class BackToNowRecordGate {

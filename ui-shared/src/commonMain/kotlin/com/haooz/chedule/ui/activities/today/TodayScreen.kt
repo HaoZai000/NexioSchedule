@@ -111,6 +111,7 @@ import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
 import com.haooz.chedule.ui.activities.main.TodayTopBar
 import com.haooz.chedule.ui.activities.main.jumpToPageSmoothly
 import com.haooz.chedule.ui.activities.main.rememberScheduleGlassStyle
+import com.haooz.chedule.ui.activities.main.rememberTabLandingRecord
 import com.haooz.chedule.ui.components.ExamTicket
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
@@ -1006,7 +1007,7 @@ fun TodayScreen(
                     Modifier.layerBackdrop(
                         contentBackdrop,
                         chrome.contentRecordKey,
-                        chrome.contentMustRecord,
+                        rememberTabLandingRecord(mainTabSwipe, chrome.contentMustRecord),
                     )
                 } else Modifier
             )
@@ -1110,7 +1111,7 @@ fun TodayScreen(
                         Modifier.layerBackdrop(
                             pageContentBackdrop,
                             recordKey = pageContentRecordKey,
-                            mustRecord = chrome.contentMustRecord,
+                            mustRecord = rememberTabLandingRecord(mainTabSwipe, chrome.contentMustRecord),
                         )
                     } else {
                         Modifier
@@ -1121,7 +1122,7 @@ fun TodayScreen(
                         Modifier.layerBackdrop(
                             headerBackdrop,
                             recordKey = pageContentRecordKey,
-                            mustRecord = chrome.contentMustRecord,
+                            mustRecord = rememberTabLandingRecord(mainTabSwipe, chrome.contentMustRecord),
                         )
                     } else {
                         Modifier

@@ -1273,13 +1273,7 @@ private fun WidgetChoice(
     val haptic = LocalHapticFeedback.current
     val colors = NexioTheme.colorScheme
     val shape = ContinuousRoundedRectangle(24.dp)
-    Column(
-        modifier.clip(shape)
-            .clickable(role = Role.Button, onClickLabel = ChromeStr.addToHomeScreen()) {
-                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                onAdd(style)
-            },
-    ) {
+    Column(modifier) {
         Image(
             painter = painter,
             contentDescription = null,
@@ -1296,12 +1290,22 @@ private fun WidgetChoice(
                 Text(style.cells, fontSize = 13.sp, lineHeight = 17.sp, color = colors.onSurfaceVariantActions)
             }
             Row(
-                modifier = Modifier.background(colors.primary, ContinuousCapsule())
+                modifier = Modifier.clip(ContinuousCapsule())
+                    .background(colors.primary)
+                    .clickable(role = Role.Button, onClickLabel = ChromeStr.addToHomeScreen()) {
+                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                        onAdd(style)
+                    }
                     .padding(horizontal = if (style.wide) 14.dp else 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(NexioIcons.Add, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
+                Icon(
+                    NexioIcons.Add,
+                    contentDescription = "${CommonStr.add()} ${style.title()} ${style.cells}",
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
                 if (style.wide) {
                     Text(CommonStr.add(), fontSize = 14.sp, lineHeight = 18.sp,
                         fontWeight = FontWeight.Medium, color = colors.onPrimary)

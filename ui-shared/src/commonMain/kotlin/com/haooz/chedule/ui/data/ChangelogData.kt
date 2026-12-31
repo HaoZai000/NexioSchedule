@@ -11,6 +11,17 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
+        version = "v2.1.1",
+        date = "2026-12-31",
+        changes = listOf(
+            L("新增「小奈陪伴」，轻点小奈聊天，向右拉玩小游戏", "Meet Xiaonai! Tap to chat or drag right to play a mini-game", "新增「小奈陪伴」，輕點小奈聊天，向右拉玩小遊戲", "新增「小奈陪伴」，輕點小奈聊天，向右拉玩小遊戲", "シャオナイが登場。タップでおしゃべり、右に引くとミニゲームを楽しめます"),
+            L("今日简报换上了新的节日和节气插画", "New holiday and solar term illustrations in the daily briefing", "今日簡報換上了新的節日和節氣插畫", "今日簡報換上了新的節日和節氣插畫", "今日のブリーフィングに祝日や二十四節気の新しいイラストが加わりました"),
+            L("应用内新增四款小米小部件，主题商店旧版仅用于获取柔光玻璃解锁码", "Add four new Xiaomi widgets in the app. The old Xiaomi Themes widgets now only provide the Soft Glass unlock code", "App 內新增四款小米小工具，主題商店舊版僅用於取得柔光玻璃解鎖碼", "應用程式內新增四款小米小工具，主題商店舊版僅用於取得柔光玻璃解鎖碼", "アプリから追加できる Xiaomi ウィジェットが4種類登場。テーマストアの旧版はソフトグローガラスの解除コード表示専用になりました"),
+            L("校园课表自动更新时会为新学期单独建表，保留旧课表", "Automatic campus updates now create a separate timetable for each new term and keep your old one", "校園課表自動更新時會為新學期另建課表，保留舊課表", "校園課表自動更新時會為新學期另建課表，保留舊課表", "キャンパスの自動更新時に新学期の時間割を別に作成し、以前の時間割も残します"),
+            L("支持切换新旧桌面图标，修复课表日期消失和页面闪屏等问题", "Switch between the new and classic app icons. Fixed missing timetable dates and screen flicker", "支援切換新舊主畫面圖示，修正課表日期消失和畫面閃爍等問題", "支援切換新舊主屏幕圖示，修正課表日期消失和畫面閃爍等問題", "新旧のアプリアイコンを切り替えられるようになり、時間割の日付が消える問題や画面のちらつきを修正しました"),
+        )
+    ),
+    ChangelogEntry(
         version = "v2.1.0-1229",
         date = "2026-12-29",
         changes = listOf(

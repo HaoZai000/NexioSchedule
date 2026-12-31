@@ -102,6 +102,7 @@ import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.activities.main.MorePopupMenus
 import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
 import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
+import com.haooz.chedule.ui.activities.main.rememberTabLandingRecord
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.LocalPageStartPadding
@@ -664,7 +665,7 @@ fun MainScheduleScreen(
                     Modifier.layerBackdrop(
                         contentBackdrop,
                         chrome.contentRecordKey,
-                        chrome.contentMustRecord,
+                        rememberTabLandingRecord(mainTabSwipe, chrome.contentMustRecord),
                     )
                 } else {
                     Modifier

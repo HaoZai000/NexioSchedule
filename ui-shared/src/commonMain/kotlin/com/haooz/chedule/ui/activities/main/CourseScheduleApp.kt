@@ -474,7 +474,7 @@ fun CourseScheduleApp(
         }
 
         // 纵向 pager 与自绘平移共用状态源；pageCount 须首帧前写入，否则首次点底栏被夹到 0。
-        val tabInitial = selectedTab.coerceIn(0, mainPagerPageCount - 1)
+        val tabInitial = remember(state) { selectedTab.coerceIn(0, mainPagerPageCount - 1) }
         val switchTabState = rememberPageSwitchState(tabInitial)
         val verticalTabPager = rememberPagerState(
             initialPage = tabInitial,
@@ -572,13 +572,15 @@ fun CourseScheduleApp(
         // 今日页首帧前定好选中那天：remember 保证只写一次，也不订阅（订阅会让每次点日期重组外壳）
         remember { if (todaySelectedDayOfWeek == 0) todaySelectedDayOfWeek = currentDayOfWeek }
 
-        // 切 tab 时取消周页/今日页平移与回弹，今日页吸到最近整页
-        LaunchedEffect(mainTabPosition.currentPage) {
-            todayPageState.cancel()
-            val visual = todayPageState.currentPage + todayPageState.offsetFraction
-            val target = visual.roundToInt()
-            if (abs(visual - target) > 0.001f) todayPageState.snapTo(target)
-            weekPageState.cancel()
+        // 翻过中点时清理内层翻页，避免首页外壳为这一项副作用重新组合。
+        LaunchedEffect(mainTabPosition, todayPageState, weekPageState) {
+            snapshotFlow { mainTabPosition.currentPage }.collect {
+                todayPageState.cancel()
+                val visual = todayPageState.currentPage + todayPageState.offsetFraction
+                val target = visual.roundToInt()
+                if (abs(visual - target) > 0.001f) todayPageState.snapTo(target)
+                weekPageState.cancel()
+            }
         }
 
         // 跳周落页后撤掉标题覆盖。
@@ -692,9 +694,10 @@ fun CourseScheduleApp(
             }
         }
 
-        SideEffect {
-            hostNavigation?.let { host ->
-                host.selectedTab = selectedTab
+        hostNavigation?.let { host ->
+            val hostTab = selectedTab
+            SideEffect {
+                host.selectedTab = hostTab
                 host.tabCount = if (isShiftMode) 2 else 3
                 host.shiftMode = isShiftMode
                 // 宿主能一起模糊底栏时保留其占位，避免展开期间底部留白归零、课表跳动。
@@ -804,11 +807,11 @@ fun CourseScheduleApp(
                     scheme.tertiaryContainer,
                 )
             }
-            // 横移过程由固定采样端跟踪，等位置交接完成后再为落页补录。
+            // 手机横移的落页补录交给各采样层在绘制时处理，避免变更两张主页的结构键。
             val recordedTab = if (useVerticalMainPager || isShiftMode) {
                 mainTabPosition.currentPage
             } else {
-                mainTabSwitchState.settledPage
+                null
             }
             val liquidGlassRecordKey = remember(
                 recordedTab,
@@ -1017,7 +1020,7 @@ fun CourseScheduleApp(
                     mainContentLoaded = mainContentLoaded,
                 )
             }
-            MascotFlight(mascot, if (isShiftMode) 1 else selectedTab)
+            if (mascot.flying) MascotFlight(mascot, if (isShiftMode) 1 else selectedTab)
         }
 
         val hasWallpaper = campusPull.phase != CampusPhase.Campus && pageBehindHasWallpaper

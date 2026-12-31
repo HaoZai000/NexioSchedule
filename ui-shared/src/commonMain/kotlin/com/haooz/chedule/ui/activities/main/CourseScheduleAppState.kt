@@ -440,7 +440,8 @@ class CourseScheduleAppState {
         get() = expandedCardOverlays.lastOrNull()?.request
         set(value) {
             if (value == null) {
-                expandedCardOverlays.clear()
+                // 翻页过半会关闭详情。空列表调用 clear 也会通知订阅它的首页和两张常驻页。
+                if (expandedCardOverlays.isNotEmpty()) expandedCardOverlays.clear()
             } else if (expandedCardOverlays.isEmpty()) {
                 addExpandedCardOverlay(value)
             } else {
@@ -566,16 +567,9 @@ class CourseScheduleAppState {
     // 今日页与课程表页壁纸恒同步，故两者共用同一壁纸锁定主题
     val todayPageForcedDark get() = wallpaperForcedDark
 
-    // 顶栏/底栏等 chrome 跟当前页有效主题
+    // 手机的两个主页共用壁纸，设置通过二级页打开。仅侧栏有独立主题的其它标签页。
     val forcedDark
-        get() = when {
-            isShiftMode -> null
-            showCustomizePage -> wallpaperForcedDark
-            selectedTab == 2 -> null
-            selectedTab == 1 -> wallpaperForcedDark
-            selectedTab == 0 -> todayPageForcedDark
-            else -> null
-        }
+        get() = if (!isTablet || showCustomizePage || selectedTab in 0..1) wallpaperForcedDark else null
     val effectiveIsDark get() = forcedDark ?: isDark
 
     // 状态栏跟页面实际深浅；导航栏图标始终跟应用设置
@@ -828,7 +822,7 @@ class CourseScheduleAppState {
     val pageBehindHasWallpaper
         get() = wallpaperBitmap != null &&
                 !isShiftMode &&
-                mainTabPosition.currentPage in 0..1
+                (!isTablet || mainTabPosition.currentPage in 0..1)
 
     /**
      * 今日页当前选中的星期几（1..7）。0 = 还没初始化，外壳在首帧前补成今天。

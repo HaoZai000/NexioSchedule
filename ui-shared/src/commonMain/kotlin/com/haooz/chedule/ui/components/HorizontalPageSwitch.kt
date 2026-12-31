@@ -365,6 +365,8 @@ private fun Pages(
     // 单次翻页保留原窗口。连翻或借位交接跨出窗口时，同一帧就得补齐可见页，不能等协程追上。
     val anchor by remember(state, windowAnchor, beyond, lastPage) {
         derivedStateOf {
+            // 今日与课表等小窗口已包含全部页面，越过中点时无需重新计算槽位。
+            if (beyond >= lastPage) return@derivedStateOf 0
             val preferred = windowAnchor?.invoke()
             val center = if (preferred == null || beyond == 0) {
                 state.currentPage
