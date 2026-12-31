@@ -556,21 +556,43 @@ class CourseRepository private constructor() : PeriodTimeSource {
         return checkNotNull(CourseStorage.rows).load(target)
     }
 
+    /** 旧版本没记录教务学期，读取原始开学日，避免给空值补上今天。 */
+    internal fun storedClassStart(target: String): String? = rowSettingsOf(target)?.classStart
+
     internal fun commitSync(
         target: String, previous: List<Course>, next: List<Course>,
-        totalWeeks: Int, start: String?, changedMessage: String, commitSettings: () -> Unit,
+        totalWeeks: Int, start: String?, changedMessage: String, destination: String = target,
+        commitSettings: () -> Unit,
     ) {
         val rows = checkNotNull(CourseStorage.rows)
-        val normalized = next.normalizeScheduleId(target)
+        val newSemester = destination != target
+        val normalized = next.normalizeScheduleId(destination)
         check(normalized.isNotEmpty() && totalWeeks in 1..MAX_TOTAL_WEEKS)
-        rows.syncTransaction {
-            check(target in getScheduleNames() && rows.load(target) == previous) { changedMessage }
-            rows.writeDiff(courseRowAnchor(target), previous, normalized)
-            rows.writeSettings(target, null, totalWeeks, start)
-            commitSettings()
+        try {
+            rows.syncTransaction {
+                val names = getScheduleNames()
+                check(target in names && rows.load(target) == previous) { changedMessage }
+                if (newSemester) {
+                    check(destination !in names && destination !in rows.bindings()) { changedMessage }
+                    catalog.copySemesterSettings(target, destination)
+                    check(rows.bindingOf(destination) != null) { changedMessage }
+                }
+                rows.writeDiff(courseRowAnchor(destination), if (newSemester) emptyList() else previous, normalized)
+                rows.writeSettings(destination, null, totalWeeks, start)
+                commitSettings()
+                if (newSemester) saveScheduleNames(names + destination)
+            }
+        } catch (failure: Throwable) {
+            // 作息和绑定在写入时会更新缓存，事务回滚后须一起丢弃。
+            invalidateAllCaches()
+            throw failure
         }
-        synchronizedOn(cacheLock) { courseCache = courseCache + (target to normalized) }
-        markScheduleSettingsChanged(target)
+        synchronizedOn(cacheLock) { courseCache = courseCache + (destination to normalized) }
+        markScheduleSettingsChanged(destination)
+        if (newSemester) {
+            HolidayManager.onScheduleCopied(target, destination)
+            switchToSchedule(destination)
+        }
         dispatchCourseChanged("bulk", "")
     }
 

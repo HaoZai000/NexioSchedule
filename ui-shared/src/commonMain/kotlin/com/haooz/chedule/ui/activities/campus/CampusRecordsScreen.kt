@@ -526,43 +526,10 @@ internal fun gradeSections(records: List<CampusRecord>, today: LocalDate): List<
     return buckets.values.sortedByDescending { it.term }.map { GradeSection(it.label, it.term, it.records) }
 }
 
-internal fun parseGradeTerm(raw: String): CampusTerm? {
-    val text = raw.trim()
-    if (text.isEmpty()) return null
-    academicTermRegex.find(text)?.let { match ->
-        val startYear = match.groupValues[1].toIntOrNull() ?: return@let
-        val semester = semesterOf(match.groupValues[3]) ?: return@let
-        return if (semester == 1) {
-            CampusTerm(startYear, CampusTerm.Season.AutumnWinter)
-        } else {
-            CampusTerm(startYear + 1, CampusTerm.Season.SpringSummer)
-        }
-    }
-    singleTermRegex.find(text)?.let { match ->
-        val year = match.groupValues[1].toIntOrNull() ?: return@let
-        val semester = semesterOf(match.groupValues[2]) ?: return@let
-        return if (semester == 1) {
-            CampusTerm(year, CampusTerm.Season.AutumnWinter)
-        } else {
-            CampusTerm(year + 1, CampusTerm.Season.SpringSummer)
-        }
-    }
-    return null
-}
-
-private fun semesterOf(raw: String): Int? = when (raw) {
-    "1", "一" -> 1
-    "2", "二" -> 2
-    else -> null
-}
+internal fun parseGradeTerm(raw: String): CampusTerm? = CampusTerm.parse(raw)
 
 private fun recordTerm(record: CampusRecord): String =
     record.value("term", listOf("学期", "Term", "学年学期"))
-
-private val academicTermRegex =
-    Regex("""(\d{4})\s*[-–—~至/]\s*(\d{4})\D*?(?:第)?\s*([12一二])\s*(?:学期)?""")
-private val singleTermRegex =
-    Regex("""(\d{4})\D+?(?:第)?\s*([12一二])\s*(?:学期)?""")
 
 /** 从同一份账号快照解析所有标准能力，避免同名调试包读到正式凭据。 */
 private fun selectedConfiguredAccount(): CampusAccount? =
@@ -609,9 +576,9 @@ internal suspend fun syncTimetableFromPack(
     val result = withContext(ioDispatcher) {
         com.haooz.chedule.data.campus.CampusSyncCoordinator.sync(
             source, targetScheduleId, changed, confirm, manual = manual,
-        ) { applyCampusTimeSlots(repository, targetScheduleId, it) }
+        ) { destination, slots -> applyCampusTimeSlots(repository, destination, slots) }
     } ?: return null
-    if (targetScheduleId == repository.getCurrentScheduleId()) {
+    if ((result.newScheduleId ?: targetScheduleId) == repository.getCurrentScheduleId()) {
         settingsViewModel?.refreshSettings()
         courseViewModel.reloadCourses()
     }

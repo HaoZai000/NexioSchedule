@@ -14,6 +14,20 @@ data class CampusTerm(val year: Int, val season: Season) : Comparable<CampusTerm
     val number get() = if (season == Season.AutumnWinter) 1 else 2
 
     companion object {
+        // 学年写法与单年写法都取学年开始年份，避免把「2026-2027」的第二个年份误读成第 2 学期。
+        private val termPattern = Regex(
+            """(?:^|\D)(\d{4})(?:\s*[-–—~至/]\s*\d{4}\D*|\D+|0?)([12一二])(?!\d)"""
+        )
+
+        fun parse(raw: String): CampusTerm? {
+            val match = termPattern.find(raw) ?: return null
+            val year = match.groupValues[1].toInt()
+            return when (match.groupValues[2]) {
+                "1", "一" -> CampusTerm(year, Season.AutumnWinter)
+                else -> CampusTerm(year + 1, Season.SpringSummer)
+            }
+        }
+
         fun of(date: LocalDate, offset: Int = 0, spring: Int = 2, autumn: Int = 8): CampusTerm {
             require(spring in 1 until autumn && autumn <= 12)
             val month = date.month.number

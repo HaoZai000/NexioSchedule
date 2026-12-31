@@ -148,7 +148,15 @@ internal class ScheduleCatalog(private val host: Host) {
             names.add(name)
             saveScheduleNames(names)
         }
-        // 先在外面复制作息：addTimeConfig 自己会提交一次事务，嵌套在别的写操作里会打乱顺序
+        copySemesterSettings(currentId, name)
+        // 行是绕过仓库直写的，scheduleSettingsCache 里可能还存着建行那一刻的旧值 —— 全库作废一次
+        host.invalidateAllCaches()
+        HolidayManager.onScheduleCopied(currentId, name)
+        return names
+    }
+
+    /** 自动更新可能指向非当前课表。只准备新表的行数据，成功后再把新名字加入目录。 */
+    fun copySemesterSettings(currentId: String, name: String) {
         val duplicatedConfigId = host.addTimeConfig(
             host.getTimeConfig(host.getScheduleTimeConfigId(currentId)).copy(id = 0L, name = name),
         )
@@ -169,10 +177,6 @@ internal class ScheduleCatalog(private val host: Host) {
                 rows.writeShowNonCurrentWeek(name, srcDisplay.showNonCurrentWeek)
             }
         }
-        // 行是绕过仓库直写的，scheduleSettingsCache 里可能还存着建行那一刻的旧值 —— 全库作废一次
-        host.invalidateAllCaches()
-        HolidayManager.onScheduleCopied(currentId, name)
-        return names
     }
 
     // ── 删除与改名 ────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 package com.haooz.chedule.data.campus
 
+import com.haooz.chedule.data.platform.ScheduleEffects
 import com.haooz.chedule.data.repo.CourseRepository
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -19,7 +20,7 @@ object CampusSyncCoordinator {
         confirm: suspend (Int) -> Boolean,
         manual: Boolean = false,
         runtime: CampusPackRuntime = account.runtime(),
-        saveTimes: (List<CampusTimeSlot>) -> Unit,
+        saveTimes: (String, List<CampusTimeSlot>) -> Unit,
     ): CampusTimetableSyncResult? = gate.withLock {
         val repo = CourseRepository.getInstance()
         val pack = account.pack
@@ -42,17 +43,32 @@ object CampusSyncCoordinator {
             !(account.temporary && old.any { CampusCourseMerger.owns(it.id, account.importId) })
         if (needsOverwriteConfirmation(first, old.size) && !confirm(old.size)) return@withLock null
         check(validSource()) { changedMessage }
-        val (next, result) = runtime.syncTimetable(
-            pack, account.credentials, if (first) emptyList() else old, target, account.importId,
-        )
+        val (incoming, result) = runtime.fetchTimetable(pack, account.credentials, account.importId)
         val start = CourseRepository.normalizeClassStartDate(result.startDate)
         check(result.startDate.isNullOrBlank() || start != null) { changedMessage }
         currentCoroutineContext().ensureActive()
         check(validSource()) { changedMessage }
-        repo.commitSync(target, old, next, result.totalWeeks, start, changedMessage) {
-            if (result.timeSlots.isNotEmpty()) saveTimes(result.timeSlots)
-            CampusUpdateStore.markUpdated(account, CampusUpdateStore.diff(old, next), target)
+        val change = if (!manual && CampusUpdateStore.isBoundTo(source, target)) {
+            campusSemesterChange(
+                CampusUpdateStore.boundTerm(),
+                CampusUpdateStore.boundStart().ifBlank { repo.storedClassStart(target) },
+                result, old.filter { CampusCourseMerger.owns(it.id, account.importId) }, incoming,
+            )
+        } else CampusSemesterChange.SAME
+        // 教务接口偶尔回退到上一学期，不能用旧数据反向覆盖或反复建表。
+        if (change == CampusSemesterChange.OLDER) return@withLock null
+        val newSchedule = if (change == CampusSemesterChange.NEXT) {
+            newSemesterName(result, repo.getScheduleNames())
+        } else null
+        val destination = newSchedule ?: target
+        val previous = if (newSchedule == null) old else emptyList()
+        val next = CampusCourseMerger.merge(account.importId, if (first) emptyList() else previous, incoming, destination)
+        repo.commitSync(target, old, next, result.totalWeeks, start, changedMessage, destination) {
+            if (result.timeSlots.isNotEmpty()) saveTimes(destination, result.timeSlots)
+            check(CampusUpdateStore.load().targetScheduleId == target) { changedMessage }
+            CampusUpdateStore.markUpdated(account, CampusUpdateStore.diff(previous, next), destination, result.term, start)
         }
-        result
+        if (newSchedule != null) ScheduleEffects.rescheduleReminders()
+        result.copy(newScheduleId = newSchedule)
     }
 }

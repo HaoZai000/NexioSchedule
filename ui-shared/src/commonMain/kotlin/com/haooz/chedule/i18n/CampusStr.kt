@@ -229,6 +229,13 @@ internal object CampusStr {
     )
     val updateSuccess = L("课表已更新（%d 门课程）", "Timetable updated (%d courses)", "課表已更新（%d 門課程）", "課表已更新（%d 門課程）", "時間割を更新しました（%d 科目）")
     val updateIntervalTitle = L("自动更新频率", "Auto-update frequency", "自動更新頻率", "自動更新頻率", "自動更新の頻度")
+    val switchedSemester = L(
+        "已创建并切换到新学期课表「%s」",
+        "Created and switched to the new timetable “%s”.",
+        "已建立並切換到新學期課表「%s」",
+        "已建立並切換至新學期課表「%s」",
+        "新学期の時間割「%s」を作成し、切り替えました",
+    )
     val updateSource = L("更新来源", "Update source", "更新來源", "更新來源", "更新元")
     val updateLastTime = L("上次更新", "Last updated", "上次更新", "上次更新", "前回の更新")
     val updateLastAt = L("上次更新 %s", "Last updated %s", "上次更新 %s", "上次更新 %s", "前回の更新 %s")

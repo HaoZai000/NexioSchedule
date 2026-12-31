@@ -383,7 +383,9 @@ internal fun PackAutoUpdateRunner(
                 settingsViewModel = settingsViewModel,
                 confirm = { count -> withContext(kotlinx.coroutines.Dispatchers.Main) { confirm(count) } },
             )
-            if (showResult && result != null) showToast(ImportStr.coursesSavedN(result.courseCount))
+            val newSchedule = result?.newScheduleId
+            if (newSchedule != null) showToast(CampusStr.switchedSemester(newSchedule))
+            else if (showResult && result != null) showToast(ImportStr.coursesSavedN(result.courseCount))
             completed.value = true
             onDone()
         } catch (e: CancellationException) {

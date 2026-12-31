@@ -34,6 +34,8 @@ object CampusUpdateStore {
     private const val KEY_TOTAL = "last_total"
     private const val KEY_BOUND_SOURCE = "bound_source"
     private const val KEY_BOUND_TARGET = "bound_target"
+    private const val KEY_BOUND_TERM = "bound_term"
+    private const val KEY_BOUND_START = "bound_start"
     private const val KEY_SYNCED_SCHEDULES = "synced_schedules"
 
     /** 自动更新间隔选项（小时）；0 表示仅手动更新。 */
@@ -78,10 +80,15 @@ object CampusUpdateStore {
             prefs.getString(KEY_BOUND_SOURCE, "") == source && prefs.getString(KEY_BOUND_TARGET, "") == target
     }
 
+    internal fun boundTerm(): String = settings().getString(KEY_BOUND_TERM, "")
+    internal fun boundStart(): String = settings().getString(KEY_BOUND_START, "")
+
     internal fun markUpdated(
         account: CampusAccount,
         diff: CampusCourseDiff,
-        scheduleId: String? = null,
+        scheduleId: String,
+        term: String,
+        start: String?,
         now: Long = Clock.System.now().toEpochMilliseconds(),
     ) {
         val prefs = account.local?.updates ?: AppStorage.store(PREFS_NAME)
@@ -91,11 +98,12 @@ object CampusUpdateStore {
             putInt(KEY_REMOVED, diff.removed)
             putInt(KEY_CHANGED, diff.changed)
             putInt(KEY_TOTAL, diff.total)
-            if (!scheduleId.isNullOrBlank()) {
-                putString(KEY_BOUND_SOURCE, account.source)
-                putString(KEY_BOUND_TARGET, scheduleId)
-                putString(KEY_SYNCED_SCHEDULES, (syncedSchedules(prefs) + scheduleId).joinToString("\n"))
-            }
+            putString(KEY_TARGET_SCHEDULE, scheduleId)
+            putString(KEY_BOUND_SOURCE, account.source)
+            putString(KEY_BOUND_TARGET, scheduleId)
+            putString(KEY_BOUND_TERM, term)
+            putString(KEY_BOUND_START, start.orEmpty())
+            putString(KEY_SYNCED_SCHEDULES, (syncedSchedules(prefs) + scheduleId).joinToString("\n"))
         }
     }
 
@@ -156,7 +164,7 @@ object CampusCourseMerger {
     fun owns(id: String, packId: String): Boolean =
         id.substringBeforeLast('_', "") == "cp_$packId" && id.substringAfterLast('_').isNotEmpty()
 
-    fun merge(packId: String, existing: List<Course>, incoming: List<Course>): List<Course> {
+    fun merge(packId: String, existing: List<Course>, incoming: List<Course>, targetScheduleId: String? = null): List<Course> {
         val oldSynced = existing.filter { owns(it.id, packId) }
         val oldById = oldSynced.associateBy { it.id }
         val oldSlotIndex = oldSynced.groupBy { it.slotKey() }
@@ -166,7 +174,10 @@ object CampusCourseMerger {
         val preservedNameColors = oldSynced.groupBy { it.name }.mapNotNull { (name, list) ->
             list.map { it.colorRes }.distinct().singleOrNull()?.let { name to it }
         }.toMap()
-        val synced = incoming.map { course ->
+        val synced = incoming.map { raw ->
+            // 课程 id 是全库主键，跨表写入必须隔离；旧版未按课表分配的 id 沿用原值。
+            val course = if (targetScheduleId == null || raw.id in oldById) raw
+            else raw.copy(id = prefixFor(packId) + md5Hex("$targetScheduleId|" + raw.id).take(16))
             val previous = oldById[course.id] ?: oldSlotIndex[course.slotKey()]?.singleOrNull()
             val colorRes = preservedNameColors[course.name] ?: course.colorRes
             if (previous == null) {

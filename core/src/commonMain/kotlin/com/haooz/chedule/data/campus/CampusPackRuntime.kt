@@ -58,6 +58,8 @@ data class CampusTimetableSyncResult(
     val timeSlots: List<CampusTimeSlot> = emptyList(),
     /** 因节次为空/非法或超出 maxSections 被跳过的原始行数（周次展开前），便于排查静默丢课。 */
     val skippedRows: Int = 0,
+    /** 自动更新跨学期时已切换到的新课表。 */
+    val newScheduleId: String? = null,
 )
 
 /** 仅本地预览版注入的假 HTTP 服务；正式包不设置，运行时走平台真实网络。 */
@@ -599,6 +601,16 @@ class CampusPackRuntime(
         targetScheduleId: String? = null,
         importId: String = pack.id,
     ): Pair<List<Course>, CampusTimetableSyncResult> {
+        val (incoming, result) = fetchTimetable(pack, credentials, importId)
+        return CampusCourseMerger.merge(importId, existingCourses, incoming, targetScheduleId) to result
+    }
+
+    /** 先拿到完整学期再决定目标课表，避免把旧表的手工课、备注和课程主键带到新学期。 */
+    internal suspend fun fetchTimetable(
+        pack: CampusPack,
+        credentials: Map<String, String>,
+        importId: String,
+    ): Pair<List<Course>, CampusTimetableSyncResult> {
         val spec = pack.timetableCapability()
             ?: throw IllegalStateException(
                 displayText("该功能包不支持课表同步", "This pack has no timetable capability", "該功能包不支援課表同步", "該功能包不支援課表同步", "このパックは時間割に対応していません")
@@ -692,20 +704,13 @@ class CampusPackRuntime(
                 total
             }
 
-            // 课程 id 是全库主键。同一包写入第二张表时不能搬走第一张表的课程。
-            val existingIds = existingCourses.mapTo(mutableSetOf()) { it.id }
-            val incoming = timetable.courses(nowMillis(), importId).map { course ->
-                if (targetScheduleId == null || course.id in existingIds) course
-                else course.copy(id = CampusCourseMerger.prefixFor(importId) +
-                    md5Hex("$targetScheduleId|" + course.id).take(16))
-            }
+            val incoming = timetable.courses(nowMillis(), importId)
             if (incoming.isEmpty()) {
                 throw IllegalStateException(
                     displayText("没有解析到课程，请检查账号配置", "No courses found, check your account settings", "沒有解析到課程，請檢查帳號設定", "沒有解析到課程，請檢查帳號設定", "授業が見つかりません。アカウント設定を確認してください")
                 )
             }
-            val merged = CampusCourseMerger.merge(importId, existingCourses, incoming)
-            merged to CampusTimetableSyncResult(
+            incoming to CampusTimetableSyncResult(
                 courseCount = incoming.size,
                 totalWeeks = totalWeeks,
                 term = term,
