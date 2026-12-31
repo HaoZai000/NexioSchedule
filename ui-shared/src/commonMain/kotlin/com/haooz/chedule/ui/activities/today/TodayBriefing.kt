@@ -1,6 +1,11 @@
 package com.haooz.chedule.ui.activities.today
 
-import androidx.compose.foundation.layout.Box
+import com.haooz.chedule.ui.mascot.*
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -329,14 +335,23 @@ internal fun TodayBriefingCard(
         glassBackdrop = glassBackdrop,
         glassStyle = glassStyle,
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            if (decors.isNotEmpty()) {
+        val companion = LocalMascot.current != null && MascotPrefs.enabled
+        val decorated = decors.isNotEmpty()
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = if (decorated) 76.dp else 0.dp)) {
+            // 只给节日插画留出卡尾，窄屏、大字号下将插画放在正文下方。
+            val stacked = decorated && maxWidth - 16.dp - BriefingDecorReserve <
+                with(LocalDensity.current) { 18.sp.toDp() * 9 }
+            if (companion) {
+                BriefingMascotAnchor(Modifier.align(Alignment.TopStart))
+            }
+            if (decorated) {
                 BriefingDecorBackdrop(
                     decors = decors,
                     isDark = isAppDarkTheme(),
                     dayIndex = holiday?.dayIndex ?: 0,
                     totalDays = holiday?.totalDays ?: 0,
                     modifier = Modifier.matchParentSize(),
+                    stacked = stacked,
                 )
             }
             Column(
@@ -345,8 +360,8 @@ internal fun TodayBriefingCard(
                     .padding(
                         start = 16.dp,
                         top = 16.dp,
-                        end = if (decors.isNotEmpty()) BriefingDecorReserve else 16.dp,
-                        bottom = 16.dp,
+                        end = if (decorated && !stacked) BriefingDecorReserve else 16.dp,
+                        bottom = if (stacked) 76.dp else 16.dp,
                     )
             ) {
                 Text(
@@ -366,4 +381,11 @@ internal fun TodayBriefingCard(
             }
         }
     }
+}
+
+// 小奈由主页浮层绘制，这里只定位。中心压在卡片上沿，脸靠着左上圆角，正文始终整行排版。
+@Composable
+internal fun BriefingMascotAnchor(modifier: Modifier) {
+    MascotAnchor(0, modifier.offset(x = (-7).dp, y = (-19).dp).size(40.dp),
+        active = LocalTodayActive.current)
 }

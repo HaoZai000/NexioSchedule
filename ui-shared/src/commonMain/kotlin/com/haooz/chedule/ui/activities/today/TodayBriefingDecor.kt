@@ -8,9 +8,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
@@ -28,6 +31,8 @@ import com.haooz.chedule.data.calendar.BriefingDateIdentity
 import com.haooz.chedule.data.calendar.BriefingLunarFestival
 import com.haooz.chedule.data.calendar.DailyBriefing
 import com.haooz.chedule.data.calendar.SolarTerm
+import com.haooz.chedule.ui.mascot.LocalTodayActive
+import com.haooz.softglass.shape.addContinuousRoundRect
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -37,7 +42,7 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.number
 
 /**
- * 简报卡底纹的种类：12 个节日 / 节假日 + 二十四节气。
+ * 简报卡底纹覆盖节假日、节气、纪念日和民俗。
  * 普通日 / 周末 / 调休不套底纹，卡片保持玻璃本来的样子，免得一年到头红配绿。
  * 图形全部用 Canvas 现画，不落图片资源（省一套 drawable 双份同步），动效也只驱动这一层重绘。
  */
@@ -290,7 +295,7 @@ private fun pal(wash: Long, washAlpha: Float, accent: Long, accent2: Long, isDar
  * 深色卡反过来用亮色图形，靠黑底托住。
  */
 private fun paletteOf(decor: BriefingDecor, isDark: Boolean): DecorPalette = when (decor) {
-    // 元旦 / 国庆只有烟花：红烟花压在红晕染上会糊成一片，主体改用金 + 珊瑚（深色）/ 深红（浅色）
+    // 元旦 / 国庆：红烟花压在红晕染上会糊成一片，主体改用金 + 珊瑚（深色）/ 深红（浅色）
     BriefingDecor.NEW_YEAR,
     BriefingDecor.NATIONAL_DAY,
     -> if (isDark) pal(0xFFC8322E, 0.28f, 0xFFFF9A5B, 0xFFFFD166, true)
@@ -550,6 +555,9 @@ private fun paletteOf(decor: BriefingDecor, isDark: Boolean): DecorPalette = whe
 
 private const val DECOR_LOOP_MS = 12_000
 
+// 主页面会预挂相邻页。锚点仍要参与测量，但不让屏外的卡片每帧刷新。
+internal val LocalBriefingVisible = staticCompositionLocalOf<() -> Boolean> { { true } }
+
 /**
  * 节日 / 节气卡的底纹层：左往右由透明渐浓的晕染 + 卡尾一枚主图形。
  * 晕染只往卡尾加重，文字起点一侧保持干净；图形半径锁在 [BriefingDecorReserve] 内。
@@ -564,8 +572,17 @@ internal fun BriefingDecorBackdrop(
     dayIndex: Int,
     totalDays: Int,
     modifier: Modifier = Modifier,
+    stacked: Boolean = false,
 ) {
     if (decors.isEmpty()) return
+    val still = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    if (still || !LocalTodayActive.current || !LocalBriefingVisible.current() || !LocalWindowInfo.current.isWindowFocused) {
+        Canvas(modifier.clipToBounds()) {
+            drawBriefingDecor(decors.first(), isDark, dayIndex, totalDays, if (still) .5f else 0f,
+                stacked = stacked)
+        }
+        return
+    }
     val count = decors.size
     val transition = rememberInfiniteTransition(label = "briefingDecor")
     val phase = transition.animateFloat(
@@ -585,11 +602,11 @@ internal fun BriefingDecorBackdrop(
         val local = (global - index).coerceIn(0f, 1f)
         val fadeOut = ((1f - local) / DECOR_CROSSFADE).coerceIn(0f, 1f)
         if (count == 1 || fadeOut >= 1f) {
-            drawBriefingDecor(decors[index], isDark, dayIndex, totalDays, local)
+            drawBriefingDecor(decors[index], isDark, dayIndex, totalDays, local, stacked = stacked)
         } else {
             // 换枚：当前枚在圈尾淡出，下一枚在自己的起点淡入 —— 交叉淡变，卡面不会空一拍。
-            drawBriefingDecor(decors[index], isDark, dayIndex, totalDays, local, fadeOut)
-            drawBriefingDecor(decors[(index + 1) % count], isDark, dayIndex, totalDays, 0f, 1f - fadeOut)
+            drawBriefingDecor(decors[index], isDark, dayIndex, totalDays, local, fadeOut, stacked)
+            drawBriefingDecor(decors[(index + 1) % count], isDark, dayIndex, totalDays, 0f, 1f - fadeOut, stacked)
         }
     }
 }
@@ -642,14 +659,15 @@ internal fun DrawScope.drawBriefingDecor(
     totalDays: Int,
     phase: Float,
     fade: Float = 1f,
+    stacked: Boolean = false,
 ) {
-    if (fade <= 0.01f) return
+    if (size.isEmpty() || fade <= 0.01f) return
     if (fade >= 0.99f) {
-        drawDecorLayers(decor, isDark, dayIndex, totalDays, phase)
+        drawDecorLayers(decor, isDark, dayIndex, totalDays, phase, stacked)
         return
     }
     drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = fade })
-    drawDecorLayers(decor, isDark, dayIndex, totalDays, phase)
+    drawDecorLayers(decor, isDark, dayIndex, totalDays, phase, stacked)
     drawContext.canvas.restore()
 }
 
@@ -659,6 +677,7 @@ private fun DrawScope.drawDecorLayers(
     dayIndex: Int,
     totalDays: Int,
     phase: Float,
+    stacked: Boolean,
 ) {
     val palette = paletteOf(decor, isDark)
     val motion = DecorMotion(phase)
@@ -673,14 +692,16 @@ private fun DrawScope.drawDecorLayers(
             end = Offset(size.width, size.height),
         ),
     )
-    val reserve = BriefingDecorReserve.toPx()
-    val r = min(size.height * 0.42f, reserve / 2.4f)
-    val c = Offset(size.width - r * 1.2f, size.height * 0.5f)
+    // 晕染铺满卡片。前景和远景独享卡尾，主图形两侧留 0.2r 给摆动和流苏。
+    val width = min(size.width, BriefingDecorReserve.toPx())
+    val height = if (stacked) min(size.height, BriefingDecorReserve.toPx()) else size.height
+    val r = min(height * .4f, width / 2.4f)
+    val c = Offset(size.width - width / 2f, size.height - height * .5f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
                 palette.accent.copy(alpha = if (isDark) 0.30f else 0.24f),
-                Color.Transparent,
+                palette.accent.copy(alpha = 0f),
             ),
             center = c,
             radius = r * 1.9f,
@@ -688,6 +709,7 @@ private fun DrawScope.drawDecorLayers(
         radius = r * 1.9f,
         center = c,
     )
+    drawDecorLandscape(decor, c, r, palette, motion)
     when (decor) {
         BriefingDecor.NEW_YEAR,
         BriefingDecor.NEW_YEARS_EVE,
@@ -707,68 +729,12 @@ private fun DrawScope.drawDecorLayers(
     }
 }
 
-private fun DrawScope.drawFestiveMotif(
-    decor: BriefingDecor,
-    c: Offset,
-    r: Float,
-    p: DecorPalette,
-    m: DecorMotion,
-    isDark: Boolean,
-    dayIndex: Int,
-    totalDays: Int,
-) {
-    when (decor) {
-        BriefingDecor.NEW_YEAR -> {
-            drawBurst(c + Offset(-r * 0.1f, -r * 0.15f), r * 0.95f, p.accent2, rays = 12, progress = (m.progress2 + 0.3f) % 1f)
-            drawBurst(c + Offset(r * 0.5f, r * 0.62f), r * 0.45f, p.accent, rays = 8, progress = (m.progress2 + 0.8f) % 1f)
-        }
-        BriefingDecor.NEW_YEARS_EVE -> {
-            drawBurst(c + Offset(-r * 0.15f, -r * 0.2f), r * 0.9f, p.accent, rays = 12, progress = (m.progress2 + 0.3f) % 1f)
-            drawBurst(c + Offset(r * 0.5f, r * 0.62f), r * 0.48f, p.accent2, rays = 8, progress = (m.progress2 + 0.8f) % 1f)
-        }
-        BriefingDecor.NATIONAL_DAY -> {
-            drawBurst(c + Offset(-r * 0.1f, -r * 0.1f), r, p.accent2, rays = 14, progress = (m.progress2 + 0.3f) % 1f)
-            drawBurst(c + Offset(r * 0.5f, r * 0.62f), r * 0.46f, p.accent, rays = 8, progress = (m.progress2 + 0.8f) % 1f)
-        }
-        BriefingDecor.LUNAR_EVE -> drawLantern(c, r, p.accent, p.accent2, m.sway)
-        BriefingDecor.SPRING_FESTIVAL -> {
-            drawLantern(c + Offset(-r * 0.15f, r * 0.1f), r * 0.82f, p.accent, p.accent2, m.sway)
-            drawBurst(c + Offset(r * 0.6f, -r * 0.75f), r * 0.42f, p.accent2, rays = 8, progress = m.progress2)
-        }
-        BriefingDecor.LANTERN -> {
-            drawLantern(c + Offset(-r * 0.25f, -r * 0.05f), r * 0.72f, p.accent, p.accent2, m.sway)
-            drawLantern(c + Offset(r * 0.55f, r * 0.35f), r * 0.5f, p.accent, p.accent2, m.sway2 * 0.8f)
-        }
-        BriefingDecor.DRAGON_BOAT -> drawZongzi(
-            c = c + Offset(0f, m.sway * r * 0.04f),
-            r = r,
-            leaf = p.accent,
-            vein = p.accent2,
-            string = Color(0xFFE9D8A6),
-        )
-        BriefingDecor.MID_AUTUMN -> drawMoon(
-            c = c,
-            r = r,
-            moon = p.accent,
-            // 浅色卡的云要更白：底色本身发淡，云再带色就压成一块紫疙瘩
-            cloud = if (isDark) p.overlay else p.overlay.mixWith(Color.White, 0.62f),
-            drift = m.sway,
-            glow = m.breath,
-        )
-        BriefingDecor.DOUBLE_NINTH -> drawChrysanthemum(c, r, p.accent, p.accent2, m.spin)
-        BriefingDecor.LABA -> drawBowl(c, r, p.accent, p.accent2, m.progress)
-        BriefingDecor.QINGMING -> {
-            drawRain(c, r, p.overlay, m.progress2)
-            drawSprout(c + Offset(r * 0.05f, r * 0.1f), r * 0.85f, p.accent, p.accent.mixWith(Color.Black, 0.2f), m.sway)
-        }
-        BriefingDecor.HOLIDAY -> drawHolidayDots(c, r, p.accent, p.accent2, dayIndex, totalDays, m.breath)
-        else -> Unit
-    }
-}
-
 // ── 通用图元（节日与节气共用）──────────────────────────────────────────────
-// 下面这些圆角 / 圆形都是一次性装饰图元（灯笼金盖、云带、碗沿、进度点），不是组件外形或裁剪轮廓，
-// 按 NexioUI 的 G2 约定，这类图元可以直接用 drawRoundRect / drawCircle。
+internal fun DrawScope.drawDecorRect(color: Color, topLeft: Offset, size: Size, radius: Float) {
+    val path = Path().addContinuousRoundRect(size.width, size.height, radius)
+    path.translate(topLeft)
+    drawPath(path, color)
+}
 
 /**
  * 哑光渐变：左上略提亮、右下略压暗，幅度默认压在 6% / 12% 以内。
@@ -782,9 +748,9 @@ internal fun matteBrush(
     lift: Float = 0.06f,
 ): Brush = Brush.linearGradient(
     colors = listOf(
-        color.mixWith(Color.White, lift),
+        color.mixWith(Color.White, lift).copy(alpha = color.alpha),
         color,
-        color.mixWith(Color.Black, shade),
+        color.mixWith(Color.Black, shade).copy(alpha = color.alpha),
     ),
     start = topLeft,
     end = Offset(topLeft.x + size.width, topLeft.y + size.height),
@@ -856,7 +822,7 @@ internal fun DrawScope.drawLeaf(
             for (i in 1..sideVeins) {
                 val t = i / (sideVeins + 1f)
                 val y = c.y - length * t
-                val reach = half * (0.82f - 0.32f * t)
+                val reach = half * (.77f - .39f * t)
                 val side = v.copy(alpha = v.alpha * 0.7f)
                 drawLine(
                     color = side,
@@ -882,27 +848,47 @@ internal fun DrawScope.drawSparkle(c: Offset, r: Float, color: Color) {
     val k = r * 0.14f
     val path = Path().apply {
         moveTo(c.x, c.y - r)
-        quadraticBezierTo(c.x + k, c.y - k, c.x + r, c.y)
-        quadraticBezierTo(c.x + k, c.y + k, c.x, c.y + r)
-        quadraticBezierTo(c.x - k, c.y + k, c.x - r, c.y)
-        quadraticBezierTo(c.x - k, c.y - k, c.x, c.y - r)
+        quadraticTo(c.x + k, c.y - k, c.x + r, c.y)
+        quadraticTo(c.x + k, c.y + k, c.x, c.y + r)
+        quadraticTo(c.x - k, c.y + k, c.x - r, c.y)
+        quadraticTo(c.x - k, c.y - k, c.x, c.y - r)
         close()
     }
     drawPath(path, color = color)
 }
 
-/** 云：三朵大小不一的云头 + 一条平底，压得比较扁，当云带用。 */
+/** 云头和底边共用一个轮廓，半透明云带相交处不会出现深色接缝。 */
 internal fun DrawScope.drawCloud(c: Offset, r: Float, color: Color, alpha: Float = 1f) {
-    val col = color.copy(alpha = color.alpha * alpha)
-    drawRoundRect(
-        color = col,
-        topLeft = Offset(c.x - r, c.y - r * 0.06f),
-        size = Size(r * 2f, r * 0.34f),
-        cornerRadius = CornerRadius(r * 0.17f),
-    )
-    drawCircle(color = col, radius = r * 0.3f, center = Offset(c.x - r * 0.45f, c.y - r * 0.1f))
-    drawCircle(color = col, radius = r * 0.4f, center = Offset(c.x + r * 0.1f, c.y - r * 0.22f))
-    drawCircle(color = col, radius = r * 0.24f, center = Offset(c.x + r * 0.58f, c.y - r * 0.06f))
+    val x = c.x
+    val y = c.y
+    val path = Path().apply {
+        moveTo(x - .8f * r, y + .27f * r)
+        cubicTo(x - 1.06f * r, y + .27f * r, x - 1.08f * r, y - .07f * r, x - .78f * r, y - .07f * r)
+        cubicTo(x - .76f * r, y - .4f * r, x - .46f * r, y - .49f * r, x - .27f * r, y - .32f * r)
+        cubicTo(x - .13f * r, y - .8f * r, x + .48f * r, y - .67f * r, x + .5f * r, y - .24f * r)
+        cubicTo(x + .62f * r, y - .35f * r, x + .8f * r, y - .21f * r, x + .8f * r, y - .07f * r)
+        cubicTo(x + 1.06f * r, y - .07f * r, x + 1.06f * r, y + .27f * r, x + .8f * r, y + .27f * r)
+        close()
+    }
+    drawPath(path, color, alpha)
+}
+
+internal fun DrawScope.drawMidnightClock(c: Offset, r: Float, p: DecorPalette, m: DecorMotion) {
+    val face = p.wash.mixWith(Color(0xFF162450), .55f)
+    val brass = p.accent.mixWith(Color(0xFFFFE4A1), .65f)
+    drawMatteCircle(c, r, face)
+    drawCircle(brass, r, c, style = Stroke(r * .105f))
+    repeat(12) { i ->
+        val angle = i * PI.toFloat() / 6f
+        val ray = Offset(cos(angle), sin(angle)) * r
+        val major = i % 3 == 0
+        drawLine(brass, c + ray * (if (major) .69f else .79f), c + ray * .86f, r * .075f, StrokeCap.Round)
+    }
+    drawLine(brass, c, c - Offset(.34f * r, .32f * r), r * .12f, StrokeCap.Round)
+    rotate(m.spin, c) {
+        drawLine(Color.White, c + Offset(0f, r * .15f), c - Offset(0f, r * .61f), r * .09f, StrokeCap.Round)
+    }
+    drawCircle(brass, .125f * r, c)
 }
 
 /**
@@ -911,11 +897,14 @@ internal fun DrawScope.drawCloud(c: Offset, r: Float, color: Color, alpha: Float
  * 透明度只在首尾各一小段变化（[loopEnvelope]），后四成圈靠「散尽」收尾——光芒变细、点变小，
  * 颜色保持饱和：整朵半透明地淡出，在冷色晕染上会糊成一片灰。
  */
-internal fun DrawScope.drawBurst(c: Offset, r: Float, color: Color, rays: Int, progress: Float = 0f) {
+internal fun DrawScope.drawBurst(
+    c: Offset, r: Float, color: Color, rays: Int, progress: Float = 0f, hollow: Boolean = false,
+) {
     val alpha = loopEnvelope(progress, fadeIn = 0.08f, fadeOut = 0.16f)
     if (alpha <= 0.01f) return
     val dissipate = 1f - ((progress - 0.6f) / 0.4f).coerceIn(0f, 1f)
-    val reach = r * (0.55f + 0.45f * easeOut(progress))
+    val reach = r * (.24f + .72f * easeOut((progress * 1.65f).coerceAtMost(1f)))
+    val gravity = Offset(0f, progress * progress * r * .34f)
     val stroke = r * 0.075f * (0.4f + 0.6f * dissipate)
     val dot = r * 0.065f * dissipate
     // 炸开时的一团柔光：只给环境亮度，不在图形上打高光
@@ -928,25 +917,27 @@ internal fun DrawScope.drawBurst(c: Offset, r: Float, color: Color, rays: Int, p
         radius = reach,
         center = c,
     )
+    val trail = Path()
+    val line = Stroke(stroke, cap = StrokeCap.Round)
     for (i in 0 until rays) {
         val angle = (i.toFloat() / rays) * 2f * PI.toFloat()
         val dir = Offset(cos(angle), sin(angle))
         val outer = if (i % 2 == 0) reach else reach * 0.66f
-        drawLine(
-            color = color.copy(alpha = alpha),
-            start = c + dir * (outer * 0.34f),
-            end = c + dir * outer,
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
+        val tip = c + dir * outer + gravity
+        val start = c + dir * (outer * (.36f + .43f * progress)) + gravity * (progress * .5f)
+        val control = c + dir * (outer * (.68f + .21f * progress)) + gravity * .4f
+        trail.moveTo(start.x, start.y)
+        trail.quadraticTo(control.x, control.y, tip.x, tip.y)
         if (dot > 0.001f) {
             drawCircle(
                 color = color.copy(alpha = alpha),
                 radius = dot,
-                center = c + dir * (outer + r * 0.12f),
+                center = tip + dir * (r * .105f),
             )
         }
     }
+    drawPath(trail, color.copy(alpha = alpha), style = line)
+    if (hollow) return
     // 内圈再套一层短芒，烟花才有内外两层的层次
     val innerRays = rays / 2
     for (i in 0 until innerRays) {
@@ -966,7 +957,7 @@ internal fun DrawScope.drawBurst(c: Offset, r: Float, color: Color, rays: Int, p
 }
 
 /** 灯笼：挂绳、灯骨、金盖盖沿、绳结流苏。绕挂绳顶端轻摆，才不会像贴纸。 */
-internal fun DrawScope.drawLantern(c: Offset, r: Float, body: Color, gold: Color, sway: Float = 0f) {
+internal fun DrawScope.drawLantern(c: Offset, r: Float, body: Color, gold: Color, sway: Float = 0f, flutter: Float = 0f) {
     rotate(degrees = sway * 3.5f, pivot = Offset(c.x, c.y - r * 1.35f)) {
         drawLine(
             color = gold.copy(alpha = 0.6f),
@@ -980,8 +971,14 @@ internal fun DrawScope.drawLantern(c: Offset, r: Float, body: Color, gold: Color
         val topLeft = Offset(c.x - w / 2f, c.y - h / 2f)
         val size = Size(w, h)
         drawOval(brush = matteBrush(body, topLeft, size, shade = 0.14f, lift = 0.05f), topLeft = topLeft, size = size)
+        val light = c + Offset(flutter * r * .05f, r * .11f)
+        drawCircle(
+            Brush.radialGradient(listOf(gold.copy(alpha = .43f + .09f * flutter), gold.copy(alpha = 0f)), light, .73f * r),
+            r * .73f, light,
+        )
         // 灯骨：两道内收弧线 + 一圈极淡的外轮廓，线宽统一
-        for (k in listOf(0.36f, 0.68f)) {
+        repeat(2) { index ->
+            val k = if (index == 0) .36f else .68f
             drawOval(
                 color = gold.copy(alpha = 0.42f),
                 topLeft = Offset(c.x - w * k / 2f, topLeft.y),
@@ -995,31 +992,43 @@ internal fun DrawScope.drawLantern(c: Offset, r: Float, body: Color, gold: Color
             size = size,
             style = Stroke(width = r * 0.028f),
         )
+        // 立体灯穗与金线跟随灯身。中心剪纸花与火光不遮住两侧灯骨。
+        drawCircle(body.mixWith(Color(0xffae182d), .5f), .281f * r, c)
+        drawCircle(gold, .269f * r, c, style = Stroke(.03f * r))
+        repeat(5) { i ->
+            rotate(i * 72f + flutter * 6f, c) {
+                drawOval(gold, c + Offset(-.061f, -.207f) * r, Size(.122f * r, .154f * r))
+            }
+        }
+        drawCircle(Color(0xffffefb6), .048f * r, c)
+        drawArc(Color(0x9affedb4), 199f, 34f, false,
+            c - Offset(.657f, .735f) * r, Size(1.314f * r, 1.47f * r),
+            style = Stroke(.058f * r, cap = StrokeCap.Round))
         // 上下金盖：盖身 + 一道盖沿细线
         val capShade = gold.mixWith(Color.Black, 0.18f)
-        drawRoundRect(
+        drawDecorRect(
             color = gold,
             topLeft = Offset(c.x - r * 0.3f, c.y - r * 0.99f),
             size = Size(r * 0.6f, r * 0.15f),
-            cornerRadius = CornerRadius(r * 0.06f),
+            radius = r * 0.06f,
         )
-        drawRoundRect(
+        drawDecorRect(
             color = capShade,
             topLeft = Offset(c.x - r * 0.34f, c.y - r * 0.86f),
             size = Size(r * 0.68f, r * 0.05f),
-            cornerRadius = CornerRadius(r * 0.025f),
+            radius = r * 0.025f,
         )
-        drawRoundRect(
+        drawDecorRect(
             color = gold,
             topLeft = Offset(c.x - r * 0.3f, c.y + r * 0.84f),
             size = Size(r * 0.6f, r * 0.15f),
-            cornerRadius = CornerRadius(r * 0.06f),
+            radius = r * 0.06f,
         )
-        drawRoundRect(
+        drawDecorRect(
             color = capShade,
             topLeft = Offset(c.x - r * 0.34f, c.y + r * 0.81f),
             size = Size(r * 0.68f, r * 0.05f),
-            cornerRadius = CornerRadius(r * 0.025f),
+            radius = r * 0.025f,
         )
         // 流苏：绳结 + 三缕
         drawCircle(color = gold, radius = r * 0.065f, center = Offset(c.x, c.y + r * 1.05f))
@@ -1027,7 +1036,7 @@ internal fun DrawScope.drawLantern(c: Offset, r: Float, body: Color, gold: Color
             drawLine(
                 color = gold.copy(alpha = 0.8f),
                 start = Offset(c.x + i * r * 0.05f, c.y + r * 1.1f),
-                end = Offset(c.x + i * r * 0.13f, c.y + r * 1.36f),
+                end = Offset(c.x + (i * .13f + flutter * .1f) * r, c.y + r * 1.36f),
                 strokeWidth = r * 0.035f,
                 cap = StrokeCap.Round,
             )
@@ -1035,198 +1044,15 @@ internal fun DrawScope.drawLantern(c: Offset, r: Float, body: Color, gold: Color
     }
 }
 
-/** 圆月：月海暗斑 + 两朵云带错动。光晕只做环境光，不在月面上打高光。 */
-internal fun DrawScope.drawMoon(c: Offset, r: Float, moon: Color, cloud: Color, drift: Float = 0f, glow: Float = 0.5f) {
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(moon.mixWith(Color.White, 0.35f), moon.copy(alpha = 0f)),
-            center = c,
-            radius = r * 1.4f,
-        ),
-        radius = r * 1.4f,
-        center = c,
-        alpha = 0.16f + 0.2f * glow,
-    )
-    val discR = r * 0.78f
-    drawMatteCircle(c, discR, moon, shade = 0.1f, lift = 0.07f)
-    // 月海：三块极淡的暗斑，只到「看得出是月亮」为止
-    val mare = moon.mixWith(Color.Black, 0.1f).copy(alpha = 0.28f)
-    drawCircle(color = mare, radius = discR * 0.22f, center = c + Offset(-discR * 0.28f, -discR * 0.18f))
-    drawCircle(color = mare, radius = discR * 0.15f, center = c + Offset(discR * 0.12f, discR * 0.1f))
-    drawCircle(color = mare, radius = discR * 0.09f, center = c + Offset(-discR * 0.05f, discR * 0.36f))
-    // 云带压住月面下缘并左右错动，圆月才不至于像一颗孤零零的球
-    drawCloud(c + Offset(-r * 0.2f + drift * r * 0.07f, r * 0.55f), r * 0.6f, cloud, alpha = 0.78f)
-    drawCloud(c + Offset(r * 0.3f - drift * r * 0.07f, r * 0.85f), r * 0.42f, cloud, alpha = 0.6f)
-}
-
-/** 粽子：斜向缠叶纹 + 横绳 + 绳结垂头。 */
-internal fun DrawScope.drawZongzi(c: Offset, r: Float, leaf: Color, vein: Color, string: Color) {
-    val apex = Offset(c.x, c.y - r * 0.85f)
-    val left = Offset(c.x - r * 0.82f, c.y + r * 0.62f)
-    val right = Offset(c.x + r * 0.82f, c.y + r * 0.62f)
-    val path = Path().apply {
-        moveTo(apex.x, apex.y)
-        lineTo(right.x, right.y)
-        lineTo(left.x, left.y)
-        close()
-    }
-    // 圆角靠「圆角描边垫底 + 填充盖住内半边」得到，Path 本身没有圆角 API
-    drawPath(path, color = leaf, style = Stroke(width = r * 0.2f, join = StrokeJoin.Round))
-    drawPath(
-        path,
-        brush = matteBrush(leaf, Offset(c.x - r, c.y - r), Size(r * 2f, r * 2f), shade = 0.12f, lift = 0.06f),
-    )
-    // 粽叶的缠绕纹：两个方向交错，越往下越宽；用叶色压暗，深浅卡上都读得出
-    val wrap = leaf.mixWith(Color.Black, 0.25f).copy(alpha = 0.5f)
-    for (i in 1..3) {
-        val t = i / 4f
-        val y = apex.y + (left.y - apex.y) * t
-        val half = r * 0.82f * t * 0.8f
-        drawLine(
-            color = wrap,
-            start = Offset(c.x - half, y + r * 0.05f),
-            end = Offset(c.x + half, y - r * 0.07f),
-            strokeWidth = r * 0.032f,
-            cap = StrokeCap.Round,
-        )
-    }
-    for (i in 1..2) {
-        val t = (i + 0.5f) / 4f
-        val y = apex.y + (left.y - apex.y) * t
-        val half = r * 0.82f * t * 0.8f
-        drawLine(
-            color = vein.copy(alpha = 0.55f),
-            start = Offset(c.x - half, y - r * 0.06f),
-            end = Offset(c.x + half, y + r * 0.05f),
-            strokeWidth = r * 0.032f,
-            cap = StrokeCap.Round,
-        )
-    }
-    // 捆绳：一道横绳 + 绳结 + 两缕垂下的绳头
-    drawLine(
-        color = string,
-        start = Offset(c.x - r * 0.5f, c.y - r * 0.02f),
-        end = Offset(c.x + r * 0.5f, c.y + r * 0.12f),
-        strokeWidth = r * 0.06f,
-        cap = StrokeCap.Round,
-    )
-    drawCircle(color = string, radius = r * 0.075f, center = Offset(c.x + r * 0.3f, c.y + r * 0.08f))
-    drawLine(
-        color = string.copy(alpha = 0.85f),
-        start = Offset(c.x + r * 0.3f, c.y + r * 0.12f),
-        end = Offset(c.x + r * 0.42f, c.y + r * 0.42f),
-        strokeWidth = r * 0.045f,
-        cap = StrokeCap.Round,
-    )
-    drawLine(
-        color = string.copy(alpha = 0.85f),
-        start = Offset(c.x + r * 0.3f, c.y + r * 0.12f),
-        end = Offset(c.x + r * 0.22f, c.y + r * 0.46f),
-        strokeWidth = r * 0.045f,
-        cap = StrokeCap.Round,
-    )
-}
-
-/** 菊：三层收尖花瓣（外圈先画）+ 花心一圈细蕊。整圈慢转，首尾无缝。 */
-internal fun DrawScope.drawChrysanthemum(c: Offset, r: Float, petal: Color, core: Color, spin: Float = 0f) {
-    rotate(degrees = spin, pivot = c) {
-        listOf(1.0f, 0.76f, 0.52f).forEachIndexed { index, length ->
-            val count = 16 - index * 2
-            val color = petal.mixWith(Color.White, 0.09f * index)
-            val len = r * length
-            val wid = r * 0.115f * (1f - index * 0.12f)
-            rotate(degrees = index * 11f, pivot = c) {
-                for (i in 0 until count) {
-                    rotate(degrees = i * 360f / count, pivot = c) {
-                        val path = Path().apply {
-                            moveTo(c.x, c.y)
-                            cubicTo(c.x + wid, c.y - len * 0.3f, c.x + wid * 0.85f, c.y - len * 0.8f, c.x, c.y - len)
-                            cubicTo(c.x - wid * 0.85f, c.y - len * 0.8f, c.x - wid, c.y - len * 0.3f, c.x, c.y)
-                            close()
-                        }
-                        drawPath(path, color = color)
-                    }
-                }
-            }
-        }
-    }
-    drawMatteCircle(c, r * 0.19f, core, shade = 0.14f)
-    for (i in 0 until 8) {
-        val a = i * PI.toFloat() / 4f
-        drawCircle(
-            color = core.mixWith(Color.Black, 0.2f).copy(alpha = 0.55f),
-            radius = r * 0.022f,
-            center = c + Offset(cos(a), sin(a)) * r * 0.12f,
-        )
-    }
-}
-
-/** 碗：碗身、碗足、碗沿压边、粥面；热气三缕错开相位往上飘，起步淡入、收尾淡出。 */
-internal fun DrawScope.drawBowl(c: Offset, r: Float, bowl: Color, cream: Color, phase: Float = 0f) {
-    val rimY = c.y + r * 0.05f
-    val halfW = r * 0.85f
-    val bowlPath = Path().apply {
-        moveTo(c.x - halfW, rimY)
-        lineTo(c.x + halfW, rimY)
-        arcTo(Rect(c.x - halfW, rimY - r * 0.9f, c.x + halfW, rimY + r * 0.9f), 0f, 180f, false)
-        close()
-    }
-    drawPath(
-        bowlPath,
-        brush = matteBrush(bowl, Offset(c.x - halfW, rimY), Size(halfW * 2f, r * 0.9f), shade = 0.14f, lift = 0.05f),
-    )
-    drawRoundRect(
-        color = bowl.mixWith(Color.Black, 0.18f),
-        topLeft = Offset(c.x - r * 0.32f, rimY + r * 0.82f),
-        size = Size(r * 0.64f, r * 0.12f),
-        cornerRadius = CornerRadius(r * 0.05f),
-    )
-    drawRoundRect(
-        color = bowl.mixWith(Color.White, 0.16f),
-        topLeft = Offset(c.x - r * 0.95f, rimY - r * 0.09f),
-        size = Size(r * 1.9f, r * 0.18f),
-        cornerRadius = CornerRadius(r * 0.09f),
-    )
-    drawLine(
-        color = bowl.mixWith(Color.Black, 0.2f).copy(alpha = 0.45f),
-        start = Offset(c.x - r * 0.78f, rimY + r * 0.09f),
-        end = Offset(c.x + r * 0.78f, rimY + r * 0.09f),
-        strokeWidth = r * 0.028f,
-        cap = StrokeCap.Round,
-    )
-    // 粥面：夹在碗色与热气色之间，浅色卡上也不会太暗
-    drawOval(
-        color = bowl.mixWith(cream, 0.55f),
-        topLeft = Offset(c.x - r * 0.78f, rimY - r * 0.13f),
-        size = Size(r * 1.56f, r * 0.16f),
-    )
-    for (i in -1..1) {
-        val local = (phase + (i + 1) * 0.33f) % 1f
-        val alpha = loopEnvelope(local, fadeIn = 0.2f, fadeOut = 0.4f)
-        if (alpha <= 0.01f) continue
-        val x = c.x + i * r * 0.36f
-        val top = rimY - r * (0.3f + local * 0.5f)
-        val steam = Path().apply {
-            moveTo(x, top)
-            cubicTo(x + r * 0.13f, top - r * 0.16f, x - r * 0.13f, top - r * 0.32f, x, top - r * 0.48f)
-        }
-        drawPath(
-            steam,
-            color = cream.copy(alpha = alpha * 0.8f),
-            style = Stroke(width = r * 0.065f, cap = StrokeCap.Round),
-        )
-    }
-}
-
 /** 雨：斜线错开相位下落，长短不一；每滴起步淡入、收尾淡出，循环处不跳。 */
 internal fun DrawScope.drawRain(c: Offset, r: Float, color: Color, phase: Float, count: Int = 6) {
     listOf(
-        -0.9f to -0.6f,
+        -.78f to -.6f,
         -0.35f to -0.15f,
         0.2f to -0.75f,
         0.75f to -0.2f,
         -0.7f to 0.35f,
-        0.45f to 0.45f,
+        .45f to .24f,
     ).take(count).forEachIndexed { i, (dx, dy) ->
         val local = (phase + i * 0.17f) % 1f
         val alpha = loopEnvelope(local, fadeIn = 0.18f, fadeOut = 0.35f) * 0.85f
@@ -1290,6 +1116,9 @@ internal fun DrawScope.drawHolidayDots(
     }
 }
 
+private val branchStops = floatArrayOf(.44f, .7f)
+private val denseBranchStops = floatArrayOf(.36f, .58f, .8f)
+
 /** 雪花晶：六根主枝 + 侧枝 + 中心六边形；[dense] 多一层侧枝，大雪晶才撑得住。 */
 internal fun DrawScope.drawSnowCrystal(
     c: Offset,
@@ -1299,7 +1128,8 @@ internal fun DrawScope.drawSnowCrystal(
     dense: Boolean = false,
     spin: Float = 0f,
 ) {
-    val width = r * 0.085f
+    val width = r * .085f
+    val stops = if (dense) denseBranchStops else branchStops
     rotate(degrees = spin, pivot = c) {
         for (i in 0 until 6) {
             rotate(degrees = i * 60f, pivot = c) {
@@ -1311,7 +1141,6 @@ internal fun DrawScope.drawSnowCrystal(
                     cap = StrokeCap.Round,
                 )
                 if (branch) {
-                    val stops = if (dense) listOf(0.36f, 0.58f, 0.8f) else listOf(0.44f, 0.7f)
                     for (k in stops) {
                         val y = c.y - r * k
                         val len = r * 0.26f * (1.2f - k)
@@ -1404,21 +1233,6 @@ internal fun DrawScope.drawSun(
         style = Stroke(width = r * 0.035f),
     )
     drawMatteCircle(c, r * 0.55f, core, shade = 0.1f, lift = 0.06f)
-}
-
-/** 闪电：圆角靠「描边垫底 + 填充盖住内半边」得到。 */
-internal fun DrawScope.drawBolt(c: Offset, r: Float, color: Color) {
-    val path = Path().apply {
-        moveTo(c.x + r * 0.2f, c.y - r * 0.9f)
-        lineTo(c.x - r * 0.36f, c.y + r * 0.06f)
-        lineTo(c.x + r * 0.02f, c.y + r * 0.06f)
-        lineTo(c.x - r * 0.2f, c.y + r * 0.9f)
-        lineTo(c.x + r * 0.38f, c.y - r * 0.14f)
-        lineTo(c.x, c.y - r * 0.14f)
-        close()
-    }
-    drawPath(path, color = color, style = Stroke(width = r * 0.06f, join = StrokeJoin.Round))
-    drawPath(path, color = color)
 }
 
 /** 嫩芽：茎 + 两片叶 + 顶芽。 */
