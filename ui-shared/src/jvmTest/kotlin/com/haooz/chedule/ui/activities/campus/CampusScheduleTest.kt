@@ -17,6 +17,7 @@ import com.haooz.chedule.data.model.CampusTerm
 import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.LanguagePref
+import com.haooz.chedule.ui.activities.calendarLocation
 import com.haooz.chedule.ui.screens.AgendaFormState
 import com.haooz.nexioui.theme.NexioTheme
 import kotlin.test.Test
@@ -42,6 +43,22 @@ class CampusScheduleTest {
 
     private val date = LocalDate(2026, 12, 12)
     private val exam = AgendaItem("id", "Math", date.toString(), "09:00", "11:00", exam = ExamInfo())
+
+    @Test
+    fun examCalendarLocationUsesIcsColumnsAndKeepsNotesSeparate() {
+        val previous = AppLanguage.pref
+        try {
+            AppLanguage.set(LanguagePref.ZH)
+            val item = exam.copy(location = "B203", exam = ExamInfo(seat = " 07 "), note = "带证件")
+            assertEquals("B203｜座位 07", item.calendarLocation())
+            assertEquals("｜座位 07", item.copy(location = "").calendarLocation())
+            assertEquals("B203｜", item.copy(exam = ExamInfo(seat = " ")).calendarLocation())
+            assertEquals("", exam.calendarLocation())
+            assertEquals("B203", item.copy(exam = null).calendarLocation())
+        } finally {
+            AppLanguage.set(previous)
+        }
+    }
 
     @Test
     fun editingFromAnotherEntryKeepsExamAndSeat() {

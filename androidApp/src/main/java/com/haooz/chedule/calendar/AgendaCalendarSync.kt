@@ -11,6 +11,7 @@ import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.synchronizedOn
 import com.haooz.chedule.data.util.parseHmMinutes
+import com.haooz.chedule.ui.activities.calendarLocation
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.number
 import java.time.ZoneId
@@ -55,8 +56,9 @@ object AgendaCalendarSync {
                 put(CalendarContract.Events.CALENDAR_ID, calendarId)
                 put(CalendarContract.Events.TITLE, item.title)
                 put(CalendarContract.Events.DESCRIPTION, item.note)
-                if (item.location.isNotBlank()) {
-                    put(CalendarContract.Events.EVENT_LOCATION, item.location)
+                val location = item.calendarLocation()
+                if (location.isNotBlank()) {
+                    put(CalendarContract.Events.EVENT_LOCATION, location)
                 }
                 put(CalendarContract.Events.DTSTART, times.first)
                 put(CalendarContract.Events.DTEND, times.second)

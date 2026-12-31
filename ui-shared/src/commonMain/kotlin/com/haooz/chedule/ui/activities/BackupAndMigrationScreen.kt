@@ -41,6 +41,7 @@ import com.haooz.chedule.data.holiday.HolidayEndCourseExclusion
 import com.haooz.chedule.data.holiday.HolidayEntry
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.platform.showToast
@@ -49,6 +50,7 @@ import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.util.formatIcsTimestamp
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.i18n.BackupStr
+import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
@@ -955,7 +957,7 @@ internal fun icsEventUid(courseId: String, teachingWeek: Int, date: LocalDate): 
  * 一条待写进系统日历的课程事件；时间与地点都按「生效日 + 节次」算好。
  *
  * ICS 导出与「同步到日历」（Android 系统日历 / 鸿蒙 calendarManager）共用同一份事件生成，
- * [location] 统一为标准化 `地点｜教师`（仅教师 `｜教师`、仅地点 `地点`），两边完全一致。
+ * [location] 统一为标准化 `地点｜教师`（仅教师 `｜教师`、仅地点 `地点｜`），两边完全一致。
  */
 data class ScheduleCalendarEvent(
     val uid: String,
@@ -965,6 +967,12 @@ data class ScheduleCalendarEvent(
     val start: LocalDateTime,
     val end: LocalDateTime,
 )
+
+/** 考试沿用 ICS 的双栏地点格式，第二栏显示座位。普通日程保留原地点。 */
+fun AgendaItem.calendarLocation(): String {
+    val seat = exam?.seat?.trim() ?: return location
+    return formatIcsLocation(location, if (seat.isEmpty()) "" else CampusStr.examCardSeat(seat))
+}
 
 /** 「同步到日历」的结果。未实现的平台恒为 [Unsupported]。 */
 sealed interface CalendarSyncResult {
@@ -1028,8 +1036,6 @@ fun buildScheduleCalendarEvents(scheduleName: String): List<ScheduleCalendarEven
             events += ScheduleCalendarEvent(
                 uid = icsEventUid(course.id, week, actualDate),
                 title = course.name,
-                // 统一 LOCATION 规范：`地点｜教师`（仅教师为 `｜教师`，仅地点为 `地点`），
-                // 不再用前导/尾随空格表达，也无需额外扩展属性。
                 location = formatIcsLocation(course.classroom, course.teacher),
                 // 备注写入 ICS DESCRIPTION / 系统日历备注，导入侧按同一口径读回课程备注
                 description = course.noteForWeek(week),
