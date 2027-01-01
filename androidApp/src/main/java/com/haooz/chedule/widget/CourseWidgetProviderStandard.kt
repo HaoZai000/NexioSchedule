@@ -85,11 +85,12 @@ class CourseWidgetProviderStandard : AppWidgetProvider() {
         newOptions: android.os.Bundle
     ) {
         // 尺寸变了必须重建：内容签名里虽然带了尺寸，这里再兜一层
-        WidgetUpdateCache.invalidateWidget("course_std_$appWidgetId")
+        WidgetUpdateCache.invalidateWidget(cacheKey(appWidgetId))
         updateWidget(context, appWidgetManager, appWidgetId)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        WidgetUpdateCache.invalidateForSystemUpdate(intent, ::cacheKey)
         super.onReceive(context, intent)
         if (intent.action == ACTION_UPDATE_WIDGET) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
@@ -99,6 +100,8 @@ class CourseWidgetProviderStandard : AppWidgetProvider() {
             onUpdate(context, appWidgetManager, appWidgetIds)
         }
     }
+
+    private fun cacheKey(appWidgetId: Int) = "course_std_$appWidgetId"
 
     private fun updateWidget(
         context: Context,
@@ -221,7 +224,7 @@ class CourseWidgetProviderStandard : AppWidgetProvider() {
                 }
             }
         }
-        if (WidgetUpdateCache.shouldSkip("course_std_$appWidgetId", signature)) return
+        if (WidgetUpdateCache.shouldSkip(cacheKey(appWidgetId), signature)) return
 
         fun buildViews(size: WidgetWallpaperRender.WidgetSize): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_course_reminder_standard)
@@ -316,7 +319,7 @@ class CourseWidgetProviderStandard : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        appWidgetIds.forEach { WidgetUpdateCache.invalidateWidget("course_std_$it") }
+        appWidgetIds.forEach { WidgetUpdateCache.invalidateWidget(cacheKey(it)) }
     }
 
     /**

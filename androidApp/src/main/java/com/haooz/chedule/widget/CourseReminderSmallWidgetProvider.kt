@@ -65,6 +65,7 @@ class CourseReminderSmallWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        WidgetUpdateCache.invalidateForSystemUpdate(intent, ::cacheKey)
         super.onReceive(context, intent)
         if (intent.action == ACTION_UPDATE_WIDGET) {
             val appWidgetManager = AppWidgetManager.getInstance(context)

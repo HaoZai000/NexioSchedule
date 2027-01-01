@@ -4,6 +4,7 @@ package com.haooz.chedule.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import java.util.concurrent.ConcurrentHashMap
 
 object WidgetUpdateCache {
@@ -24,6 +25,12 @@ object WidgetUpdateCache {
     /** 组件被删除时清掉该 id 的签名，避免系统复用 id 后首帧被误跳过 */
     fun invalidateWidget(key: String) {
         lastSignatures.remove(key)
+    }
+
+    /** 启停组件后系统可能已清空桌面的 RemoteViews。只重绘系统点名的实例，应用自己的刷新仍按内容去重。 */
+    internal fun invalidateForSystemUpdate(intent: Intent, cacheKey: (Int) -> String) {
+        if (intent.action != AppWidgetManager.ACTION_APPWIDGET_UPDATE) return
+        intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)?.forEach { invalidateWidget(cacheKey(it)) }
     }
 
     fun clear() = lastSignatures.clear()

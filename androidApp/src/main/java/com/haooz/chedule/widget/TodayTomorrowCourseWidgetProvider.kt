@@ -89,11 +89,12 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
         newOptions: android.os.Bundle
     ) {
         // 尺寸变了必须重建：内容签名里虽然带了尺寸，这里再兜一层
-        WidgetUpdateCache.invalidateWidget("course_tt_$appWidgetId")
+        WidgetUpdateCache.invalidateWidget(cacheKey(appWidgetId))
         updateWidget(context, appWidgetManager, appWidgetId)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        WidgetUpdateCache.invalidateForSystemUpdate(intent, ::cacheKey)
         super.onReceive(context, intent)
         if (intent.action == ACTION_UPDATE_WIDGET) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
@@ -103,6 +104,8 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
             onUpdate(context, appWidgetManager, appWidgetIds)
         }
     }
+
+    private fun cacheKey(appWidgetId: Int) = "course_tt_$appWidgetId"
 
     private fun updateWidget(
         context: Context,
@@ -222,7 +225,7 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
             slotsSig(todaySlots)
             slotsSig(tomorrowSlots)
         }
-        if (WidgetUpdateCache.shouldSkip("course_tt_$appWidgetId", signature)) return
+        if (WidgetUpdateCache.shouldSkip(cacheKey(appWidgetId), signature)) return
 
         fun buildViews(size: WidgetWallpaperRender.WidgetSize): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_today_tomorrow_course)
@@ -327,7 +330,7 @@ class TodayTomorrowCourseWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        appWidgetIds.forEach { WidgetUpdateCache.invalidateWidget("course_tt_$it") }
+        appWidgetIds.forEach { WidgetUpdateCache.invalidateWidget(cacheKey(it)) }
     }
 
     /**
