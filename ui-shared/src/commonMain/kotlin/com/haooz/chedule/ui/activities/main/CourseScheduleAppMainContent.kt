@@ -2,6 +2,7 @@ package com.haooz.chedule.ui.activities.main
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -170,7 +171,6 @@ import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.colorControls
 import com.haooz.softglass.platform.isRenderEffectSupported
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -464,28 +464,17 @@ internal fun CourseScheduleAppMainContent(
             }
         }
         LaunchedEffect(expandedCardRequest == null) {
-            // 展开时由浮层 morph 实时背景状态推送（见 onBackdrop）；这里只管
-            // 被动关闭（切页、外部置空）时的兜底复位。
-            if (expandedCardRequest == null) {
-                coroutineScope {
-                    launch {
-                        managePageBlurRadius.animateTo(
-                            0f,
-                            animationSpec = tween(180, easing = FastOutSlowInEasing),
-                        )
-                    }
-                    launch {
-                        expandBackgroundScale.animateTo(
-                            1f,
-                            animationSpec = tween(180, easing = FastOutSlowInEasing),
-                        )
-                    }
-                    launch {
-                        expandBackgroundDimAlpha.animateTo(
-                            0f,
-                            animationSpec = tween(180, easing = FastOutSlowInEasing),
-                        )
-                    }
+            // 外部切页直接卸载时，用同一条时间轴复位背景。
+            if (expandedCardRequest != null) return@LaunchedEffect
+            val blur = managePageBlurRadius.floatValue
+            val scale = expandBackgroundScale.floatValue
+            val dim = expandBackgroundDimAlpha.floatValue
+            if (blur == 0f && scale == 1f && dim == 0f) return@LaunchedEffect
+            animate(1f, 0f, animationSpec = tween(180, easing = FastOutSlowInEasing)) { remaining, _ ->
+                if (expandedCardOverlays.isEmpty()) {
+                    managePageBlurRadius.floatValue = blur * remaining
+                    expandBackgroundScale.floatValue = 1f + (scale - 1f) * remaining
+                    expandBackgroundDimAlpha.floatValue = dim * remaining
                 }
             }
         }
@@ -532,13 +521,13 @@ internal fun CourseScheduleAppMainContent(
             }
         }
         // 设置页和课程展开共用页面级模糊。绘制时读原始半径，宿主接管后只跳过 Compose 这一遍。
-        fun pageBlurDp(): Float = maxOf(managePageBlurRadius.value, settingsPageBlurRadius.value)
+        fun pageBlurDp(): Float = maxOf(managePageBlurRadius.floatValue, settingsPageBlurRadius.value)
 
         LiveMirroredMorphBackdrop(
-            shrink = { minOf(settingsBackgroundScale.value, expandBackgroundScale.value) },
+            shrink = { minOf(settingsBackgroundScale.value, expandBackgroundScale.floatValue) },
             blurRadiusPx = { if (useNativeDetailBackdrop) 0f else pageBlurDp() * density.density },
             backgroundColor = NexioTheme.colorScheme.surface,
-            dimAlpha = { maxOf(settingsBackgroundDimAlpha.value, expandBackgroundDimAlpha.value) },
+            dimAlpha = { maxOf(settingsBackgroundDimAlpha.value, expandBackgroundDimAlpha.floatValue) },
             dimColor = if (appSettingDark) Color(0xFF2C2C2C) else Color.Black,
         ) {
         Box(

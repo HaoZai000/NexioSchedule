@@ -368,7 +368,7 @@ internal fun CourseExpandOverlay(
     /** 底部加号 */
     onAdd: ((Course) -> Unit)? = null,
     /** 实时背景状态：缩放、模糊进度、压暗 alpha；由库内 morph 聚合后同步给宿主。 */
-    onBackdrop: suspend (scale: Float, blur: Float, dimAlpha: Float) -> Unit = { _, _, _ -> },
+    onBackdrop: ((scale: Float, blur: Float, dimAlpha: Float) -> Unit)? = null,
     /** 实时录制采样层 */
     glassBackdrop: GlassBackdrop? = null,
     /** 玻璃样式，需 [glassBackdrop] 非空 */
@@ -449,7 +449,6 @@ internal fun CourseExpandOverlay(
     val submitAdd by rememberUpdatedState(onAdd)
     val currentOnExitStart by rememberUpdatedState(onExitStart)
     val currentOnReopen by rememberUpdatedState(onReopen)
-    val reportBackdrop by rememberUpdatedState(onBackdrop)
     val dimDark = NexioTheme.isDark
 
     // 只在指针事件/点击时读取，避免进度过半触发整层重组与命中盾重启
@@ -508,19 +507,22 @@ internal fun CourseExpandOverlay(
     }
     val screenCenterX = screenWidth * 0.5f
     val screenCenterY = screenHeight * 0.5f
-    LaunchedEffect(morph.state, morph.backgroundScale, morph.backgroundBlur) {
-        snapshotFlow {
-            Triple(
-                morph.backgroundScale.value,
-                morph.backgroundBlur.value,
-                morph.state.value.bgAlpha,
-            )
-        }.collect { [scale, blur, bgAlpha] ->
-            reportBackdrop(
-                scale,
-                blur,
-                bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD),
-            )
+    if (onBackdrop != null) {
+        val reportBackdrop by rememberUpdatedState(onBackdrop)
+        LaunchedEffect(morph.state, morph.backgroundScale, morph.backgroundBlur, dimDark) {
+            snapshotFlow {
+                Triple(
+                    morph.backgroundScale.value,
+                    morph.backgroundBlur.value,
+                    morph.state.value.bgAlpha,
+                )
+            }.collect { [scale, blur, bgAlpha] ->
+                reportBackdrop(
+                    scale,
+                    blur,
+                    bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD),
+                )
+            }
         }
     }
 
@@ -1085,8 +1087,7 @@ private fun ExpandedCourseCard(
             density = density,
             progressX = { cardMotion.page.value },
             progressY = { cardMotion.pageY.value },
-            anchorWidth = { handoffFrom.width },
-            anchorHeight = { handoffFrom.height },
+            anchor = { handoffFrom },
             sourceRadius = OverlapCardCornerRadius,
             targetRadius = TargetCornerRadius,
         )
@@ -1460,8 +1461,7 @@ private fun MorphCard(
         density = density,
         progressX = { motion.progress.value },
         progressY = { motion.progress.value },
-        anchorWidth = { scaledAnchor().width },
-        anchorHeight = { scaledAnchor().height },
+        anchor = scaledAnchor,
         sourceRadius = sourceRadius,
         targetRadius = TargetCornerRadius,
     )
@@ -1480,8 +1480,9 @@ private fun MorphCard(
                 },
                 visualRadiusPx = {
                     with(density) {
+                        val p = motion.progress.value
                         (sourceRadius + (TargetCornerRadius - sourceRadius) *
-                            motion.progress.value.coerceIn(0f, 1f)).toPx()
+                            p.coerceIn(0f, 1f)).toPx() * exitBounceScale(p)
                     }
                 },
                 alpha = { glass?.conflictAlpha() ?: 0f },
@@ -1961,8 +1962,7 @@ private fun OverlapCourseCard(
         density = density,
         progressX = { cardProgress.value },
         progressY = { cardProgress.value },
-        anchorWidth = { fromRect().width },
-        anchorHeight = { fromRect().height },
+        anchor = fromRect,
         sourceRadius = sourceCornerRadius,
         targetRadius = OverlapCardCornerRadius,
     )
@@ -2402,14 +2402,14 @@ private fun HandoffIcon(
 
 /** 每段只跑一个线性时钟。错峰在时间域做，避免逐卡反解已经缓动过的进度。 */
 @Stable
-private class ExpandClock {
+internal class ExpandClock {
     private val enter = Animatable(0f)
     private val exit = Animatable(0f)
     // 退出途中被源卡点击反向续开：从当前每张卡的位置沿展开曲线补回全屏。
     private val reopen = Animatable(0f)
-    private var resumeFrom: ResumeSnapshot? = null
+    private var resumeFrom by mutableStateOf<ResumeSnapshot?>(null)
     // 续开途中再次收起：从当前每张卡的位置沿原收回弹簧落回。
-    private var fallFrom: ResumeSnapshot? = null
+    private var fallFrom by mutableStateOf<ResumeSnapshot?>(null)
     private var lastCount = 1
 
     // 与 NexioUI MorphTransition 的两组收回弹簧一致；所有卡共享轨迹，只错开采样时间。
@@ -2426,7 +2426,7 @@ private class ExpandClock {
     private fun exitDuration(count: Int) =
         ((springNanos + 999_999L) / 1_000_000L).toInt() + (count - 1).coerceAtLeast(0) * ExitStaggerMs
 
-    val elapsed: Float get() = enter.value + exit.value
+    val elapsed: Float get() = resumeFrom?.let { reopen.value } ?: (enter.value + exit.value)
     // 只有卡片可以越过原位，压暗、模糊和按钮透明度不能为负。
     val scale = derivedStateOf { progress(0, 1).coerceIn(0f, 1f) }
 
@@ -2488,28 +2488,27 @@ private class ExpandClock {
 
     /** 背景跟末张卡展开，收起时从当前强度立即退回，不等末张卡起步。 */
     fun backdropProgress(count: Int): Float {
-        if (reopen.value > 0f || resumeFrom != null) {
-            // 续开是从收起途中接手：收起时背景跟首卡，续开也必须从首卡当前进度续，
-            // 不能切到尚未起步的末张卡，否则背景会瞬间跳回满强度。
-            return progress(0, count, vertical = false).coerceIn(0f, 1f)
-        }
+        // 多卡错峰时背景与首卡进度不同，连续换向时独立交接。
+        resumeFrom?.let { return resumeProgress(it.backdrop, vertical = false).coerceIn(0f, 1f) }
+        fallFrom?.let { return (it.backdrop * remaining(0, 1, vertical = false)).coerceIn(0f, 1f) }
         if (count <= 1 || enter.value >= 1f) return scale.value
         val last = openProgress(count - 1, count, vertical = false)
         return (last * remaining(0, 1, vertical = false)).coerceIn(0f, 1f)
     }
 
-    fun progress(index: Int, count: Int, vertical: Boolean = false): Float {
-        resumeFrom?.let { snapshot ->
-            val from = snapshot.value(index, vertical)
-            val eased = if (vertical) {
-                OobeFifthpowerOutEasing.transform(
-                    (reopen.value * MORPH_OPEN_MILLIS / MORPH_OPEN_TRANS_MILLIS).coerceIn(0f, 1f)
-                )
-            } else {
-                OobeQuartOutEasing.transform(reopen.value.coerceIn(0f, 1f))
-            }
-            return from + (1f - from) * eased
+    private fun resumeProgress(from: Float, vertical: Boolean): Float {
+        val eased = if (vertical) {
+            OobeFifthpowerOutEasing.transform(
+                (reopen.value * MORPH_OPEN_MILLIS / MORPH_OPEN_TRANS_MILLIS).coerceIn(0f, 1f)
+            )
+        } else {
+            OobeQuartOutEasing.transform(reopen.value.coerceIn(0f, 1f))
         }
+        return from + (1f - from) * eased
+    }
+
+    fun progress(index: Int, count: Int, vertical: Boolean = false): Float {
+        resumeFrom?.let { return resumeProgress(it.value(index, vertical), vertical) }
         fallFrom?.let { snapshot ->
             val from = snapshot.value(index, vertical)
             return from * remainingAt(index, count, vertical, exit.value)
@@ -2524,7 +2523,7 @@ private class ExpandClock {
             scaleFrom[i] = progress(i, count, vertical = false)
             transFrom[i] = progress(i, count, vertical = true)
         }
-        return ResumeSnapshot(scaleFrom, transFrom)
+        return ResumeSnapshot(scaleFrom, transFrom, backdropProgress(count))
     }
 
     /** 与 MorphTransition 一致：水平位置随尺寸，纵向位移先到。两轴从同一毫秒起步。 */
@@ -2554,6 +2553,7 @@ private class ExpandClock {
 private class ResumeSnapshot(
     private val scaleFrom: FloatArray,
     private val transFrom: FloatArray,
+    val backdrop: Float,
 ) {
     fun value(index: Int, vertical: Boolean): Float {
         val arr = if (vertical) transFrom else scaleFrom
@@ -2762,7 +2762,7 @@ private fun Modifier.inactiveStageShield(
 // ── 形变几何 ─────────────────────────────────────────────────────────
 
 /** 局部裁剪框（相对卡片自身） */
-private data class ClipRect(
+internal data class ClipRect(
     val left: Float,
     val top: Float,
     val width: Float,
@@ -2781,7 +2781,7 @@ private class RevealFrame(
 )
 
 /** 形变卡的当前帧位姿 */
-private class MorphFrame(
+internal class MorphFrame(
     val scale: Float,
     val dx: Float,
     val dy: Float,
@@ -2825,12 +2825,15 @@ private fun Rect.scaledAroundCenter(scale: Float, centerX: Float, centerY: Float
     return Rect(cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f)
 }
 
+/** 收起弹簧的负半波同时带动位移和整卡缩放，幅度与 MorphTransition 一致。 */
+private fun exitBounceScale(progress: Float): Float = 1f + progress.coerceIn(-0.03f, 0f)
+
 /** 单卡形变的一帧 */
-private fun morphFrame(anchor: Rect, target: Rect, progress: Float, transY: Float): MorphFrame {
+internal fun morphFrame(anchor: Rect, target: Rect, progress: Float, transY: Float): MorphFrame {
     val p = progress.coerceAtMost(1f)
     val geometry = morphGeometry(target.width, target.height, anchor.width, anchor.height, p, p)
     return MorphFrame(
-        scale = geometry.scale,
+        scale = geometry.scale * exitBounceScale(p),
         dx = (anchor.center.x - target.center.x) * (1f - p),
         dy = (anchor.center.y - target.center.y) * (1f - transY),
         clip = geometry.clip,
@@ -2848,9 +2851,9 @@ private fun morphGeometry(
     progressX: Float,
     progressY: Float,
 ): MorphGeometry {
-    // 位置保留弹簧的越界量，尺寸和裁切只跟随一小段，与 MorphTransition 的收尾一致。
-    val widthP = if (progressX < 0f) progressX * 0.2f else progressX
-    val heightP = if (progressY < 0f) progressY * 0.4f else progressY
+    // 越过落点后固定裁切和快照比例，让外层矩阵带着整张卡一起回弹。
+    val widthP = progressX.coerceAtLeast(0f)
+    val heightP = progressY.coerceAtLeast(0f)
     val visualWidth = (anchorWidth + (width - anchorWidth) * widthP).coerceAtLeast(1f)
     val visualHeight = (anchorHeight + (height - anchorHeight) * heightP).coerceAtLeast(1f)
     val scale = maxOf(
@@ -2903,8 +2906,7 @@ private fun bounceScale(overshoot: Float): Float = 1f + abs(overshoot) * 0.4f
 private class ExpandClipShape(
     private val progressX: () -> Float,
     private val progressY: () -> Float,
-    private val anchorWidth: () -> Float,
-    private val anchorHeight: () -> Float,
+    private val anchor: () -> Rect,
     private val sourceRadiusPx: Float,
     private val targetRadiusPx: Float,
 ) : Shape {
@@ -2913,23 +2915,40 @@ private class ExpandClipShape(
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
-        val px = progressX().coerceAtMost(1f)
-        val py = progressY().coerceAtMost(1f)
-        val geometry = morphGeometry(size.width, size.height, anchorWidth(), anchorHeight(), px, py)
-        val visualRadius = sourceRadiusPx + (targetRadiusPx - sourceRadiusPx) * px.coerceAtLeast(0f)
+        // 回弹期仅外层矩阵改变。一次取完整源矩形，避免重复遍历布局坐标。
+        val px = progressX().coerceIn(0f, 1f)
+        val py = progressY().coerceIn(0f, 1f)
+        val source = anchor()
+        val cached = lastOutline
+        if (cached != null && lastSize == size && lastAnchorSize == source.size &&
+            lastX == px && lastY == py
+        ) return cached
+        val geometry = morphGeometry(size.width, size.height, source.width, source.height, px, py)
+        val visualRadius = sourceRadiusPx + (targetRadiusPx - sourceRadiusPx) * px
         val radius = (visualRadius / geometry.scale)
             .coerceIn(0f, minOf(geometry.clip.width, geometry.clip.height) * 0.5f)
         val clip = geometry.clip
-        if (radius <= 0f) {
-            return Outline.Rectangle(Rect(clip.left, clip.top, clip.left + clip.width, clip.top + clip.height))
+        val outline = if (radius <= 0f) {
+            Outline.Rectangle(Rect(clip.left, clip.top, clip.left + clip.width, clip.top + clip.height))
+        } else {
+            path.buildContinuousRoundedRect(clip.width, clip.height, radius)
+            path.translate(Offset(clip.left, clip.top))
+            Outline.Generic(path)
         }
-        path.buildContinuousRoundedRect(clip.width, clip.height, radius)
-        path.translate(Offset(clip.left, clip.top))
-        return Outline.Generic(path)
+        lastSize = size
+        lastAnchorSize = source.size
+        lastX = px
+        lastY = py
+        lastOutline = outline
+        return outline
     }
 
-    /** 每帧重建轮廓，复用同一条原生路径避免逐帧分配 */
     private val path = Path()
+    private var lastSize = Size.Zero
+    private var lastAnchorSize = Size.Zero
+    private var lastX = Float.NaN
+    private var lastY = Float.NaN
+    private var lastOutline: Outline? = null
 }
 
 /** 连续圆角矩形写入可复用路径，避免绘制期逐帧分配 Path */
@@ -2956,15 +2975,13 @@ private fun cardClipShape(
     density: Density,
     progressX: () -> Float,
     progressY: () -> Float,
-    anchorWidth: () -> Float,
-    anchorHeight: () -> Float,
+    anchor: () -> Rect,
     sourceRadius: Dp,
     targetRadius: Dp,
 ): ExpandClipShape = ExpandClipShape(
     progressX = progressX,
     progressY = progressY,
-    anchorWidth = anchorWidth,
-    anchorHeight = anchorHeight,
+    anchor = anchor,
     sourceRadiusPx = with(density) { sourceRadius.toPx() },
     targetRadiusPx = with(density) { targetRadius.toPx() },
 )

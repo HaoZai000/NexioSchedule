@@ -1029,12 +1029,12 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         recordBackdrop = if (isTop) state.expandOverlayBackdrop else null,
                         // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
                         sectionTimes = settingsViewModel.sectionTimes.collectAsState().value,
-                        // 原生顶栏和底栏只随背景模糊，课表也保持原尺寸和亮度。
-                        onBackdrop = { scale, blur, dimAlpha ->
-                            managePageBlurRadius.snapTo(blur * ExpandOverlayBlurDp)
-                            if (!useNativeDetailBackdrop) {
-                                expandBackgroundScale.snapTo(scale)
-                                expandBackgroundDimAlpha.snapTo(dimAlpha)
+                        // 背景已由 morph 聚合，只让当前顶层同步，避免旧层退出时覆盖新值。
+                        onBackdrop = if (!isTop) null else { scale, blur, dimAlpha ->
+                            if (expandedCardOverlays.lastOrNull() === entry) {
+                                managePageBlurRadius.floatValue = blur * ExpandOverlayBlurDp
+                                expandBackgroundScale.floatValue = if (useNativeDetailBackdrop) 1f else scale
+                                expandBackgroundDimAlpha.floatValue = if (useNativeDetailBackdrop) 0f else dimAlpha
                             }
                         },
                         onReopen = {
@@ -1705,6 +1705,13 @@ private fun SettingsMorphOverlay(
     val shadowResolution = if (shadowEffectSupported) 0.5f else 1f
     val shadowBlurPx = with(shadowDensity) { 24.dp.toPx() * shadowResolution }
     val shadowSpreadPx = with(shadowDensity) { 2.dp.toPx() * shadowResolution }
+    // 轮廓会跟着形变变化，但阴影的笔宽和模糊半径不变，路径与矩阵也可跨帧复用。
+    val shadowPath = remember { Path() }
+    val shadowMatrix = remember { Matrix() }
+    val shadowStroke = remember(shadowSpreadPx) { Stroke(width = shadowSpreadPx * 2f, join = StrokeJoin.Round) }
+    val shadowBlur = remember(shadowEffectSupported, shadowBlurPx) {
+        if (shadowEffectSupported) BlurEffect(null, shadowBlurPx, shadowBlurPx, TileMode.Clamp) else null
+    }
     // 投影只看内容淡入淡出：用 derivedState 盯 shadowAlpha，阴影消失后不再逐帧触发图层与绘制。
     val shadowAlphaState = remember(morph) {
         derivedStateOf { 1f - morph.state.value.contentAlpha }
@@ -1720,11 +1727,7 @@ private fun SettingsMorphOverlay(
                     scaleY = 1f / shadowResolution
                     transformOrigin = TransformOrigin(0f, 0f)
                     val shadowAlpha = shadowAlphaState.value
-                    renderEffect = if (shadowAlpha > 0.001f && shadowEffectSupported) {
-                        BlurEffect(null, shadowBlurPx, shadowBlurPx, TileMode.Clamp)
-                    } else {
-                        null
-                    }
+                    renderEffect = if (shadowAlpha > 0.001f) shadowBlur else null
                 },
         ) {
             // 圆钮投影只留在起步 / 收尾：设置页内容淡入时阴影同步淡出，展开后不再整屏空模糊。
@@ -1735,29 +1738,24 @@ private fun SettingsMorphOverlay(
             val fullWidth = size.width / shadowResolution
             val fullHeight = size.height / shadowResolution
             val localOutline = morph.clipShape.createOutline(Size(fullWidth, fullHeight), layoutDirection, this)
-            val path = when (localOutline) {
-                is Outline.Rectangle -> Path().apply { addRect(localOutline.rect) }
-                is Outline.Rounded -> Path().apply { addRoundRect(localOutline.roundRect) }
-                is Outline.Generic -> Path().apply { addPath(localOutline.path) }
+            shadowPath.rewind()
+            when (localOutline) {
+                is Outline.Rectangle -> shadowPath.addRect(localOutline.rect)
+                is Outline.Rounded -> shadowPath.addRoundRect(localOutline.roundRect)
+                is Outline.Generic -> shadowPath.addPath(localOutline.path)
             }
             val pivotX = fullWidth * s.anchorX
             val pivotY = fullHeight * 0.5f
-            val matrix = Matrix().apply {
+            shadowMatrix.apply {
                 values[0] = s.scale * shadowResolution
                 values[5] = s.scale * shadowResolution
                 values[12] = (pivotX * (1f - s.scale) + s.translationX) * shadowResolution
                 values[13] = (pivotY * (1f - s.scale) + s.translationY) * shadowResolution
             }
-            path.transform(matrix)
+            shadowPath.transform(shadowMatrix)
             val shadowColor = Color.Black.copy(alpha = 0.1f * shadowAlpha)
-            drawPath(path, shadowColor)
-            if (shadowSpreadPx > 0f) {
-                drawPath(
-                    path = path,
-                    color = shadowColor,
-                    style = Stroke(width = shadowSpreadPx * 2f, join = StrokeJoin.Round),
-                )
-            }
+            drawPath(shadowPath, shadowColor)
+            if (shadowSpreadPx > 0f) drawPath(shadowPath, shadowColor, style = shadowStroke)
         }
         MorphOverlayPage(
             morph = morph,

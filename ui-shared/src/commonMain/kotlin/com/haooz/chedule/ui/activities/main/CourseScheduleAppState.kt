@@ -740,9 +740,9 @@ class CourseScheduleAppState {
     var switchReloadJob by mutableStateOf<Job?>(null)
     val switchAnimProgress = Animatable(0f)
     /** 课程展开浮层实时背景：模糊半径(px)与设置页分开；缩放/压暗也由展开 morph 聚合后同步。 */
-    val managePageBlurRadius = Animatable(0f)
-    val expandBackgroundScale = Animatable(1f)
-    val expandBackgroundDimAlpha = Animatable(0f)
+    val managePageBlurRadius = mutableFloatStateOf(0f)
+    val expandBackgroundScale = mutableFloatStateOf(1f)
+    val expandBackgroundDimAlpha = mutableFloatStateOf(0f)
 
     // 仅课程长按菜单模糊；空白格菜单不模糊
     val shortcutMenuBlurRadius = Animatable(0f)
