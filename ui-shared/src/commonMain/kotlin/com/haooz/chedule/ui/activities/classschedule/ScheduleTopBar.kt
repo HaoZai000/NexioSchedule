@@ -23,12 +23,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -45,6 +49,7 @@ import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.activities.main.PageMoreMenuState
+import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
 import com.haooz.chedule.ui.components.LocalChromeStartInset
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.tabletNavRailStartPadding
@@ -72,6 +77,8 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.platform.isRenderEffectSupported
 import kotlinx.datetime.LocalDate
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private val DAY_NAMES = listOf(
@@ -84,6 +91,12 @@ private data class DayCellContent(
     val dayOfWeek: Int,
     val dateText: String?,
     val isToday: Boolean,
+)
+
+/** One week's weekday columns and dates for the sliding header row. */
+data class ScheduleWeekHeader(
+    val dayRange: List<Int>,
+    val weekDates: List<LocalDate>,
 )
 
 /**
@@ -169,6 +182,12 @@ fun ScheduleTopBar(
     /** 当前视图；平板右上角的切换按钮读它。 */
     scheduleViewMode: ScheduleViewMode = ScheduleViewMode.WEEK,
     onScheduleViewModeChange: (ScheduleViewMode) -> Unit = {},
+    /** Week pager position; when provided with [weekHeaderFor], the weekday/date row slides with it. */
+    weekPageState: PageSwitchState? = null,
+    /** Borrowed neighbor mapping for long-distance week jumps. */
+    weekJumpNeighbor: PagerJumpNeighbor? = null,
+    /** Provides weekday columns and dates for the given 1-based teaching week. */
+    weekHeaderFor: ((week: Int) -> ScheduleWeekHeader)? = null,
 ) {
     if (!visible || liquidGlassBackdrop == null) return
 
@@ -322,16 +341,86 @@ fun ScheduleTopBar(
                     },
                 )
             }
-            DayOfWeekRow(
-                dayRange = chrome.dayRange,
-                currentDayOfWeek = chrome.currentDayOfWeek,
-                isCurrentWeek = chrome.viewingWeek == chrome.currentWeek && chrome.currentWeek in 1..chrome.totalWeeks,
-                weekDates = chrome.weekDates,
-                isReorganized = chrome.isReorganized,
-                isTablet = isTablet,
-                contentEndPadding = titleEndPadding,
-                modifier = Modifier.dayOfWeekTopPadding(statusBarHeight, noTopStatusBar, scrollBehavior),
-            )
+            if (weekPageState != null && weekHeaderFor != null && chrome.totalWeeks > 0) {
+                SlidingDayOfWeekRow(
+                    pageState = weekPageState,
+                    pageCount = chrome.totalWeeks,
+                    jumpNeighbor = weekJumpNeighbor,
+                    weekHeaderFor = weekHeaderFor,
+                    currentDayOfWeek = chrome.currentDayOfWeek,
+                    currentWeek = chrome.currentWeek,
+                    isReorganized = chrome.isReorganized,
+                    isTablet = isTablet,
+                    contentEndPadding = titleEndPadding,
+                    modifier = Modifier.dayOfWeekTopPadding(statusBarHeight, noTopStatusBar, scrollBehavior),
+                )
+            } else {
+                DayOfWeekRow(
+                    dayRange = chrome.dayRange,
+                    currentDayOfWeek = chrome.currentDayOfWeek,
+                    isCurrentWeek = chrome.viewingWeek == chrome.currentWeek && chrome.currentWeek in 1..chrome.totalWeeks,
+                    weekDates = chrome.weekDates,
+                    isReorganized = chrome.isReorganized,
+                    isTablet = isTablet,
+                    contentEndPadding = titleEndPadding,
+                    modifier = Modifier.dayOfWeekTopPadding(statusBarHeight, noTopStatusBar, scrollBehavior),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SlidingDayOfWeekRow(
+    pageState: PageSwitchState,
+    pageCount: Int,
+    jumpNeighbor: PagerJumpNeighbor? = null,
+    weekHeaderFor: (week: Int) -> ScheduleWeekHeader,
+    currentDayOfWeek: Int,
+    currentWeek: Int,
+    isReorganized: Boolean,
+    isTablet: Boolean,
+    contentEndPadding: Dp = 0.dp,
+    modifier: Modifier = Modifier,
+) {
+    val lastPage = (pageCount - 1).coerceAtLeast(0)
+    // Only compose pages intersecting the viewport; layer transforms track fractional drags with zero recomposition.
+    val visiblePages by remember(pageState, lastPage) {
+        derivedStateOf {
+            val visual = pageState.visual
+            val first = floor(visual).toInt().coerceIn(0, lastPage)
+            val last = ceil(visual).toInt().coerceIn(0, lastPage)
+            first..last
+        }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clipToBounds()
+    ) {
+        for (physicalPage in visiblePages) {
+            val resolvedPage = jumpNeighbor?.resolve(physicalPage) ?: physicalPage
+            val week = resolvedPage + 1
+            val isBorrowed = jumpNeighbor?.isBorrowed(physicalPage) == true
+            val header = remember(weekHeaderFor, week) { weekHeaderFor(week) }
+            // Key by resolved week so jump handoff from borrowed page to real page reuses the row cleanly.
+            key(week) {
+                CompositionLocalProvider(LocalTextMotionInstant provides isBorrowed) {
+                    DayOfWeekRow(
+                        dayRange = header.dayRange,
+                        currentDayOfWeek = currentDayOfWeek,
+                        isCurrentWeek = week == currentWeek && currentWeek in 1..pageCount,
+                        weekDates = header.weekDates,
+                        isReorganized = isReorganized,
+                        isTablet = isTablet,
+                        contentEndPadding = contentEndPadding,
+                        modifier = Modifier.graphicsLayer {
+                            translationX = (physicalPage - pageState.visual) * size.width
+                        },
+                    )
+                }
+            }
         }
     }
 }
