@@ -43,6 +43,12 @@ fn bench_blur(c: &mut Criterion) {
 }
 
 fn bench_pyramid(c: &mut Criterion) {
+    // 实际的 SoftGlass 热路径：长边缩至 1024，7 级，每级三次半径为 1 的盒式模糊。
+    let wallpaper = frame(461, 1024, 11);
+    c.bench_function("pyramid/softglass-461x1024", |b| {
+        b.iter(|| black_box(pyramid::build_pyramid(&wallpaper, 461, 1024, 7, 1)));
+    });
+
     let (width, height) = (1080, 2400);
     let src = frame(width, height, 11);
     let mut group = c.benchmark_group("pyramid/1080x2400");

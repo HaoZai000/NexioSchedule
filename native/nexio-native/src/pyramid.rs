@@ -18,35 +18,32 @@ pub fn build_pyramid(
     level_count: usize,
     blur_radius: usize,
 ) -> Vec<Level> {
-    let mut levels = Vec::with_capacity(level_count.saturating_sub(1));
+    let mut levels: Vec<Level> = Vec::with_capacity(level_count.saturating_sub(1));
     if width == 0 || height == 0 || level_count <= 1 || src.len() < width * height {
         return levels;
     }
 
-    let mut pixels: Vec<u32> = Vec::new();
+    // 第一级最大，后续各级只取工作区前缀。结果直接进入 levels，下一层从上一层借用。
+    let mut scratch = Vec::new();
     let mut w = width;
     let mut h = height;
     for _ in 1..level_count {
         let next_w = (w / 2).max(1);
         let next_h = (h / 2).max(1);
-        if next_w == w && next_h == h {
-            // 已到最小尺寸：Kotlin 复用上一级实例，这里复制像素保持级数一致
-            let level_pixels = if pixels.is_empty() { src.to_vec() } else { pixels.clone() };
-            levels.push(Level {
-                pixels: level_pixels,
-                width: w,
-                height: h,
-            });
-            continue;
-        }
-        let source: &[u32] = if pixels.is_empty() { src } else { pixels.as_slice() };
-        let down = downsample2x(source, w, h, next_w, next_h);
-        pixels = down;
+        let source = levels.last().map_or(src, |level| level.pixels.as_slice());
+        let mut pixels = if next_w == w && next_h == h {
+            vec![source[0]]
+        } else {
+            downsample2x(source, w, h, next_w, next_h)
+        };
         w = next_w;
         h = next_h;
-        box_blur_triple(&mut pixels, w, h, blur_radius);
+        if blur_radius > 0 && pixels.len() > 1 {
+            scratch.resize(pixels.len(), 0);
+            blur_with_scratch(&mut pixels, &mut scratch, w, h, blur_radius);
+        }
         levels.push(Level {
-            pixels: pixels.clone(),
+            pixels,
             width: w,
             height: h,
         });
@@ -60,6 +57,27 @@ fn downsample2x(src: &[u32], width: usize, height: usize, out_w: usize, out_h: u
     let fy = (height / out_h).max(1);
     let count = (fx * fy) as u32;
     let mut out = vec![0u32; out_w * out_h];
+    if fx == 2 && fy == 2 {
+        // 两个通道共用一次加法，16 位槽容得下 4 × 255，右移仍是逐通道向下取整。
+        const MASK: u32 = 0x00ff_00ff;
+        for (y, row) in out.chunks_exact_mut(out_w).enumerate() {
+            let top = &src[y * width * 2..][..width];
+            let bottom = &src[(y * 2 + 1) * width..][..width];
+            for ((dst, a), b) in row
+                .iter_mut()
+                .zip(top.chunks_exact(2))
+                .zip(bottom.chunks_exact(2))
+            {
+                let rb = (a[0] & MASK) + (a[1] & MASK) + (b[0] & MASK) + (b[1] & MASK);
+                let ag = ((a[0] >> 8) & MASK)
+                    + ((a[1] >> 8) & MASK)
+                    + ((b[0] >> 8) & MASK)
+                    + ((b[1] >> 8) & MASK);
+                *dst = ((rb >> 2) & MASK) | (((ag >> 2) & MASK) << 8);
+            }
+        }
+        return out;
+    }
     for y in 0..out_h {
         for x in 0..out_w {
             let (mut sa, mut sr, mut sg, mut sb) = (0u32, 0u32, 0u32, 0u32);
@@ -74,10 +92,8 @@ fn downsample2x(src: &[u32], width: usize, height: usize, out_w: usize, out_h: u
                     sb += c & 0xFF;
                 }
             }
-            out[y * out_w + x] = ((sa / count) << 24)
-                | ((sr / count) << 16)
-                | ((sg / count) << 8)
-                | (sb / count);
+            out[y * out_w + x] =
+                ((sa / count) << 24) | ((sr / count) << 16) | ((sg / count) << 8) | (sb / count);
         }
     }
     out
@@ -89,9 +105,59 @@ pub fn box_blur_triple(pixels: &mut [u32], width: usize, height: usize, radius: 
         return;
     }
     let mut tmp = vec![0u32; width * height];
+    blur_with_scratch(
+        &mut pixels[..width * height],
+        &mut tmp,
+        width,
+        height,
+        radius,
+    );
+}
+
+fn blur_with_scratch(
+    pixels: &mut [u32],
+    tmp: &mut [u32],
+    width: usize,
+    height: usize,
+    radius: usize,
+) {
     for _ in 0..3 {
-        box_pass(pixels, &mut tmp, width, height, radius, true);
-        box_pass(&tmp, pixels, width, height, radius, false);
+        if radius == 1 {
+            box_radius_one(pixels, tmp, width, height);
+        } else {
+            box_pass(pixels, tmp, width, height, radius, true);
+            box_pass(tmp, pixels, width, height, radius, false);
+        }
+    }
+}
+
+// 三点窗口无跨像素累加依赖。纵向也逐行连续读写，编译器可以并行计算多个像素。
+fn box_radius_one(pixels: &mut [u32], tmp: &mut [u32], width: usize, height: usize) {
+    #[inline]
+    fn mean(a: u32, b: u32, c: u32) -> u32 {
+        let avg =
+            |shift: u32| (((a >> shift) & 255) + ((b >> shift) & 255) + ((c >> shift) & 255)) / 3;
+        (avg(24) << 24) | (avg(16) << 16) | (avg(8) << 8) | avg(0)
+    }
+    for (row, out) in pixels.chunks_exact(width).zip(tmp.chunks_exact_mut(width)) {
+        if width == 1 {
+            out[0] = row[0];
+            continue;
+        }
+        let last = width - 1;
+        out[0] = mean(row[0], row[0], row[1]);
+        for (dst, abc) in out[1..last].iter_mut().zip(row.windows(3)) {
+            *dst = mean(abc[0], abc[1], abc[2]);
+        }
+        out[last] = mean(row[last - 1], row[last], row[last]);
+    }
+    for (y, out) in pixels.chunks_exact_mut(width).enumerate() {
+        let prev = &tmp[y.saturating_sub(1) * width..][..width];
+        let curr = &tmp[y * width..][..width];
+        let next = &tmp[(y + 1).min(height - 1) * width..][..width];
+        for x in 0..width {
+            out[x] = mean(prev[x], curr[x], next[x]);
+        }
     }
 }
 
@@ -109,38 +175,27 @@ fn box_pass(
     let line_start = if horizontal { width } else { 1 };
 
     let div = DivBy::new((radius * 2 + 1) as u32);
-    let mut line = vec![0u32; inner];
-    let mut out = vec![0u32; inner];
-
     for o in 0..outer {
         let base = o * line_start;
-        for i in 0..inner {
-            line[i] = src[base + i * step];
-        }
-
+        let sample = |i: usize| src[base + i.min(inner - 1) * step];
         let (mut sa, mut sr, mut sg, mut sb) = (0u32, 0u32, 0u32, 0u32);
         for k in 0..=radius * 2 {
-            let c = line[k.saturating_sub(radius).min(inner - 1)];
+            let c = sample(k.saturating_sub(radius));
             sa += (c >> 24) & 0xFF;
             sr += (c >> 16) & 0xFF;
             sg += (c >> 8) & 0xFF;
             sb += c & 0xFF;
         }
         for i in 0..inner {
-            out[i] = (div.div(sa) << 24)
-                | (div.div(sr) << 16)
-                | (div.div(sg) << 8)
-                | div.div(sb);
-            let remove = line[i.saturating_sub(radius).min(inner - 1)];
-            let add = line[(i + radius + 1).min(inner - 1)];
+            dst[base + i * step] =
+                (div.div(sa) << 24) | (div.div(sr) << 16) | (div.div(sg) << 8) | div.div(sb);
+            let remove = sample(i.saturating_sub(radius));
+            let add = sample(i + radius + 1);
             // 与 Kotlin 的 Int 累加一致：通道差为负时按模 2^32 回绕。
             sa = sa.wrapping_add(((add >> 24) & 0xFF).wrapping_sub((remove >> 24) & 0xFF));
             sr = sr.wrapping_add(((add >> 16) & 0xFF).wrapping_sub((remove >> 16) & 0xFF));
             sg = sg.wrapping_add(((add >> 8) & 0xFF).wrapping_sub((remove >> 8) & 0xFF));
             sb = sb.wrapping_add((add & 0xFF).wrapping_sub(remove & 0xFF));
-        }
-        for i in 0..inner {
-            dst[base + i * step] = out[i];
         }
     }
 }
@@ -279,6 +334,40 @@ mod tests {
                 assert_eq!(f.width, s.1, "width level {i} {w}x{h}");
                 assert_eq!(f.height, s.2, "height level {i} {w}x{h}");
                 assert_eq!(f.pixels, s.0, "pixels level {i} {w}x{h}");
+            }
+        }
+    }
+
+    #[test]
+    fn odd_edges_and_alpha_match_reference_for_every_pass() {
+        for (w, h) in [
+            (1, 67),
+            (43, 1),
+            (2, 2),
+            (3, 7),
+            (7, 3),
+            (37, 59),
+            (128, 100),
+        ] {
+            let mut src = random_image(w, h, 979);
+            for (i, px) in src.iter_mut().enumerate() {
+                *px ^= (i as u32).wrapping_mul(0x9e37_79b9);
+            }
+            for radius in [0, 1, 2, 4, 17] {
+                let actual = build_pyramid(&src, w, h, 7, radius);
+                let expected = reference_pyramid(&src, w, h, 7, radius);
+                for (i, level) in actual.iter().enumerate() {
+                    assert_eq!(
+                        level.pixels,
+                        expected[i + 1].0,
+                        "{w}x{h}, r={radius}, level={i}"
+                    );
+                }
+                let mut direct = src.clone();
+                let mut reference = src.clone();
+                box_blur_triple(&mut direct, w, h, radius);
+                reference_blur_triple(&mut reference, w, h, radius);
+                assert_eq!(direct, reference, "box {w}x{h}, r={radius}");
             }
         }
     }
