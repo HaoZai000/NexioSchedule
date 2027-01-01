@@ -4,17 +4,23 @@
 
 package com.haooz.chedule.ui.glass
 
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import com.haooz.softglass.glass.SOFT_GLASS_BODY_SHADER
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.shape.Continuity
+import com.haooz.softglass.shape.G2CapsuleField
 import com.haooz.softglass.shape.G2Continuity
 import com.haooz.softglass.shape.G2CornerField
+import com.haooz.softglass.shape.G2Profile
 import com.haooz.softglass.shape.PathSegment
 import com.haooz.softglass.shape.Point
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -81,14 +87,40 @@ class G2CornerParityTest {
     }
 
     /** 胶囊保持 G2 连续曲率路径，不退化成原生 RoundRect。 */
+    @OptIn(InternalComposeUiApi::class)
     @Test
     fun capsuleKeepsG2ContinuousCurvature() {
+        registerSkikoComposeImplementation()
         val segments = G2Continuity().createCapsulePathSegments(137.0, 42.0)
         assertTrue(segments.any { it is PathSegment.Cubic }, "胶囊丢了 G2 的贝塞尔肩部")
         assertTrue(segments.any { it is PathSegment.Arc }, "胶囊丢了 G2 的圆弧")
 
         val outline = G2Continuity().createCapsuleOutline(Size(137f, 42f))
         assertTrue(outline is Outline.Generic, "胶囊被降级成 Outline.Rounded（普通圆角 clip）")
+    }
+
+    @Test
+    fun circularProfileHasFiniteCornersAndNoHoleAtArcCenter() {
+        val profile = G2Continuity(G2Profile.Circular, G2Profile.Circular)
+        val field = G2CornerField.of(32f, Size(96f, 64f), profile)
+        val diagonal = 32.0 * (1.0 - 1.0 / sqrt(2.0))
+        assertTrue(field.extentV.isFinite())
+        assertTrue(abs(field.distance(diagonal, diagonal)) < 0.001)
+        assertTrue(field.distance(32.0, 32.0) < -31.99)
+    }
+
+    @Test
+    fun squareCapsuleHasRadialNormalsInEveryDirection() {
+        for (r in listOf(1.0, 20.0, 64.0, 215.0)) {
+            val field = G2CapsuleField.of((2 * r).toFloat(), (2 * r).toFloat())
+            for (angle in 0 until 360) {
+                val x = cos(angle * PI / 180)
+                val y = sin(angle * PI / 180)
+                val normal = field.worldNormal(x * r, y * r, r)
+                assertTrue(abs(field.worldDistance(x * r, y * r, r)) < 1e-5)
+                assertTrue(hypot(x - normal.first, y - normal.second) < 1e-5)
+            }
+        }
     }
 
     /** 采样右上角曲线段并换算到角部局部系（角点为原点，向内为正）。 */
