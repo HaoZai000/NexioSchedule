@@ -2,6 +2,7 @@ package com.haooz.chedule.data.backup
 
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.AgendaRepeat
+import com.haooz.chedule.data.model.ExamCourseLink
 import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.data.model.truncateAgendaLocation
 import com.haooz.chedule.data.model.truncateAgendaTitle
@@ -48,6 +49,12 @@ internal fun encodeAgendaItems(items: List<AgendaItem>): String {
                     put("seat", JsonPrimitive(exam.seat))
                     // 后加字段：缺键 = 空串（继续用地点/座位拼第一行）
                     if (exam.summary.isNotBlank()) put("summary", JsonPrimitive(exam.summary))
+                    exam.linkedCourse?.let { course ->
+                        put("linkedCourse", JsonObject(mapOf(
+                            "id" to JsonPrimitive(course.id),
+                            "name" to JsonPrimitive(course.name),
+                        )))
+                    }
                 }))
             }
             // 后加字段：缺键 / null = 不重复；普通日程与老格式逐字一致
@@ -133,6 +140,7 @@ private fun JsonObject.toAgendaItem(): AgendaItem? {
         is JsonObject -> ExamInfo(
             seat = (raw["seat"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
             summary = (raw["summary"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
+            linkedCourse = (raw["linkedCourse"] as? JsonObject)?.toExamCourseLink(),
         )
         else -> return null
     }
@@ -163,6 +171,13 @@ private fun JsonObject.toAgendaItem(): AgendaItem? {
             .getOrNull() ?: 0L,
         exam = exam,
     ).takeIf { exam == null || it.minuteRange() != null }
+}
+
+private fun JsonObject.toExamCourseLink(): ExamCourseLink? {
+    val id = (this["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+    val name = (this["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+    if (id.isBlank() || name.isBlank()) return null
+    return ExamCourseLink(id, name)
 }
 
 /** 重复规则容错读：字段缺失/越界由 [AgendaRepeat.normalized] 夹回，单位不认识则整条丢掉。 */

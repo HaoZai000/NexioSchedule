@@ -92,7 +92,13 @@ data class AgendaItem(
     }
 }
 
-data class ExamInfo(val seat: String = "", val summary: String = "")
+data class ExamInfo(
+    val seat: String = "",
+    val summary: String = "",
+    val linkedCourse: ExamCourseLink? = null,
+)
+
+data class ExamCourseLink(val id: String, val name: String)
 
 /** 标题截断，规则同 [truncateNote]（不切半个代理对）。 */
 fun String.truncateAgendaTitle(): String {

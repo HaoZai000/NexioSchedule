@@ -11,6 +11,7 @@ import com.haooz.chedule.data.backup.parseBackupPayload
 import com.haooz.chedule.data.backup.restoreFullBackup
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.AgendaRepeat
+import com.haooz.chedule.data.model.ExamCourseLink
 import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.data.platform.AgendaCalendarBridge
 import com.haooz.chedule.data.repo.AgendaRepository
@@ -85,6 +86,33 @@ class AgendaBackupTest {
         id = "exam-a", title = "高数", date = "2026-12-18", exam = ExamInfo("A-09"),
     )
     private val examB = examA.copy(id = "exam-b", date = "2026-12-25", exam = ExamInfo())
+
+    @Test
+    fun linkedExamSurvivesBackupAndRefreshUntilUnlinked() {
+        val agenda = AgendaRepository()
+        val link = ExamCourseLink("math-id", "高等数学")
+        val linked = examA.copy(exam = ExamInfo("A-09", "期末", link))
+        agenda.upsert(linked)
+        assertEquals(listOf(linked), decodeAgendaItems(agenda.rawJsonForBackup()))
+
+        val refreshed = examA.copy(exam = ExamInfo("A-10", "闭卷"))
+        agenda.replacePrefix("exam-", listOf(refreshed, examB))
+        assertEquals(listOf(refreshed.copy(exam = ExamInfo("A-10", "闭卷", link)), examB), agenda.getAll())
+
+        agenda.upsert(refreshed)
+        agenda.replacePrefix("exam-", listOf(examA))
+        assertEquals(listOf(examA), decodeAgendaItems(agenda.rawJsonForBackup()))
+        assertTrue("linkedCourse" !in agenda.rawJsonForBackup())
+    }
+
+    @Test
+    fun malformedCourseLinkKeepsExam() {
+        val items = decodeAgendaItems("""[{
+            "id":"exam-a","date":"2026-12-18","start":"15:00","end":"16:00",
+            "exam":{"seat":"A-09","linkedCourse":{"id":[],"name":"高等数学"}}
+        }]""")
+        assertEquals(ExamInfo("A-09"), items.single().exam)
+    }
 
     @Test
     fun `兼容旧日程和带课表的考试且重编码只保留座位`() {

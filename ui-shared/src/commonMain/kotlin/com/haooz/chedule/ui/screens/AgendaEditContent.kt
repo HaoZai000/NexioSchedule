@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,8 +22,10 @@ import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.AgendaRepeat
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.ExamCourseLink
 import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.data.model.truncateAgendaLocation
+import com.haooz.chedule.data.model.truncateAgendaTitle
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.platform.AgendaCalendarBridge
 import com.haooz.chedule.data.util.parseHmMinutes
@@ -30,11 +33,18 @@ import com.haooz.chedule.i18n.AgendaStr
 import com.haooz.chedule.i18n.CampusStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.CourseEditStr
+import com.haooz.chedule.i18n.SwitchStr
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.components.overlayCardColor
+import com.haooz.chedule.ui.utils.CourseSorting
+import com.haooz.chedule.ui.utils.rememberImeDismiss
 import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.blurbottomsheet.LocalSheetContentBackdrop
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
+import com.haooz.nexioui.dropdown.DropdownEntry
+import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.theme.NexioTheme
 import kotlinx.datetime.LocalDate
@@ -57,12 +67,14 @@ internal class AgendaFormState(
     defaultEndTime: String?,
     newExam: Boolean = false,
 ) {
-    val exam = when {
+    private val exam = when {
         item != null -> item.exam
         newExam -> ExamInfo()
         else -> null
     }
     val isExam = exam != null
+    var linkedCourse by mutableStateOf(exam?.linkedCourse)
+        private set
     var seat by mutableStateOf(exam?.seat.orEmpty())
     var title by mutableStateOf(item?.title ?: "")
     var location by mutableStateOf(item?.location ?: "")
@@ -83,6 +95,21 @@ internal class AgendaFormState(
     var reminderMinutes by mutableStateOf(item?.reminderMinutes)
     /** 重复规则；null = 不重复。锚点取 [date]，修改日期不会重置已选规则，但规则会从新日期重新落位。 */
     var repeat by mutableStateOf(if (isExam) null else item?.repeat)
+
+    fun selectExamCourse(course: ExamCourseLink?) {
+        if (course != null && (title.isBlank() || title == linkedCourse?.name?.truncateAgendaTitle())) {
+            title = course.name.truncateAgendaTitle()
+        }
+        linkedCourse = course
+    }
+
+    fun examForSave(courses: List<Course>): ExamInfo? {
+        val link = linkedCourse?.let { saved ->
+            val current = courses.firstOrNull { it.id == saved.id && it.name.isNotBlank() }
+            if (current == null) saved else saved.copy(name = current.name.trim())
+        }
+        return exam?.copy(seat = seat.trim(), linkedCourse = link)
+    }
 
     // 轮盘和最终保存共用校验，防止预填的考试时间绕过同日限制。普通日程仍可跨午夜。
     fun acceptsTimeRange(start: String = startTime, end: String = endTime): Boolean {
@@ -108,7 +135,7 @@ internal class AgendaFormState(
  * （`sheetContentBackdropHolder`），弹窗挂在这张表单里会拿不到玻璃背景。
  */
 @Composable
-internal fun AgendaInfoCard(form: AgendaFormState) {
+internal fun AgendaInfoCard(form: AgendaFormState, examCourses: List<Course>) {
     val cardColors = agendaCardColors()
     Card(modifier = Modifier.fillMaxWidth(), colors = cardColors) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -120,6 +147,9 @@ internal fun AgendaInfoCard(form: AgendaFormState) {
                 topPadding = 17.dp,
                 bottomPadding = 14.dp,
             )
+            if (form.isExam) {
+                ExamCoursePicker(form, examCourses)
+            }
             AgendaTextFieldRow(
                 label = if (form.isExam) CampusStr.room() else AgendaStr.location(),
                 read = { form.location },
@@ -148,6 +178,52 @@ internal fun AgendaInfoCard(form: AgendaFormState) {
             )
         }
     }
+}
+
+internal fun examCourseOptions(courses: List<Course>, selectedId: String?): List<ExamCourseLink> =
+    courses.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+        .groupBy { it.name.trim() }
+        .map { [name, group] ->
+            val course = group.firstOrNull { it.id == selectedId } ?: group.first()
+            ExamCourseLink(course.id, name)
+        }
+        .sortedWith { first, second -> CourseSorting.compareNames(first.name, second.name) }
+
+@Composable
+private fun ExamCoursePicker(form: AgendaFormState, courses: List<Course>) {
+    val linked = form.linkedCourse
+    val options = remember(courses, linked?.id) { examCourseOptions(courses, linked?.id) }
+    val empty = options.isEmpty() && linked == null
+    val dismissKeyboard = rememberImeDismiss()
+    val items = buildList {
+        add(DropdownItem(
+            text = if (empty) SwitchStr.noCourses() else CampusStr.noLinkedCourse(),
+            selected = linked == null,
+            onClick = { form.selectExamCourse(null) },
+        ))
+        if (linked != null && options.none { it.id == linked.id }) {
+            add(DropdownItem(
+                text = linked.name,
+                summary = CampusStr.courseOutsideTimetable(),
+                selected = true,
+                enabled = false,
+            ))
+        }
+        options.forEach { course ->
+            add(DropdownItem(
+                text = course.name,
+                selected = linked?.id == course.id,
+                onClick = { form.selectExamCourse(course) },
+            ))
+        }
+    }
+    OptionDropdownMenu(
+        title = CampusStr.linkedCourse(),
+        entry = DropdownEntry(items = items),
+        enabled = !empty,
+        onExpandedChange = { expanded -> if (expanded) dismissKeyboard() },
+        liquidGlassBackdrop = LocalSheetContentBackdrop.current,
+    )
 }
 
 /** 日期 / 时间两行，点开各自的二级弹窗。用的是设置页同一套带箭头行。 */

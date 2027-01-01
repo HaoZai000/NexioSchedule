@@ -1427,6 +1427,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 showTypeSwitch = addDialogAllowAgenda,
                 defaultDate = addDialogDate,
                 editingAgenda = addDialogEditingAgenda,
+                examCourses = viewModel.courses.collectAsState().value,
                 getConflictHints = { dayOfWeek, startSection, endSection, weeks, excludeIds, startTime, endTime ->
                     viewModel.getConflictHints(
                         dayOfWeek, startSection, endSection, weeks, excludeIds.toSet(), startTime, endTime

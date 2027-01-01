@@ -247,6 +247,7 @@ fun AddCourseDialog(
     sectionTimes: Map<Int, String> = emptyMap(),
     /** 仅新建时指定考试模式；编辑时由 [editingAgenda] 决定。 */
     newExam: Boolean = false,
+    examCourses: List<Course> = emptyList(),
 ) {
     val isEdit = course != null
     // 表单状态只随「打开」重建，不能随 show 重置：关闭时还有退出动画
@@ -410,7 +411,7 @@ fun AddCourseDialog(
         }
     }
 
-    val contentSnapshot = remember(openKey) { arrayOfNulls<Any?>(25) }
+    val contentSnapshot = remember(openKey, examCourses) { arrayOfNulls<Any?>(26) }
     val contentMustRecord: () -> Boolean = remember(contentScroll, contentSnapshot) {
         {
             val now = arrayOf<Any?>(
@@ -422,7 +423,7 @@ fun AddCourseDialog(
                 editorMode, agendaForm.title, agendaForm.note, agendaForm.date,
                 agendaForm.startTime, agendaForm.endTime, agendaForm.selectedColor,
                 agendaForm.reminderMinutes, agendaForm.repeat,
-                agendaForm.location, agendaForm.seat,
+                agendaForm.location, agendaForm.seat, agendaForm.linkedCourse,
             )
             val changed = !now.contentEquals(contentSnapshot)
             if (changed) now.copyInto(contentSnapshot)
@@ -457,7 +458,7 @@ fun AddCourseDialog(
                         color = agendaForm.selectedColor,
                         reminderMinutes = agendaForm.reminderMinutes,
                         repeat = if (isExam) null else agendaForm.repeat,
-                        exam = agendaForm.exam?.copy(seat = agendaForm.seat.trim()),
+                        exam = agendaForm.examForSave(examCourses),
                         lastModified = Clock.System.now().toEpochMilliseconds(),
                     )
                     dismissKeyboard()
@@ -580,6 +581,7 @@ fun AddCourseDialog(
             conflictHintText = conflictHintText,
             mode = editorMode,
             agendaForm = agendaForm,
+            examCourses = examCourses,
             onShowAgendaDateDialog = { showAgendaDateDialog = true },
             onShowAgendaTimeDialog = {
                 agendaTempStartHour = parseTimeHour(agendaForm.startTime)
@@ -1305,6 +1307,7 @@ private fun AddCourseDialogContent(
     /** 0 = 课程，1 = 日程 */
     mode: Int,
     agendaForm: AgendaFormState,
+    examCourses: List<Course>,
     onShowAgendaDateDialog: () -> Unit,
     onShowAgendaTimeDialog: () -> Unit,
     /** 提醒：点开的是「不提醒 / 开始时 / 自定义」的选择菜单，不是轮盘。 */
@@ -1348,7 +1351,7 @@ private fun AddCourseDialogContent(
             // 日程：日期 + 起止时间 + 名称备注。不出现周次、节次、教室、教师 ——
             // 那几项都属于「课」，混进来只会让人以为日程也要选周。
             CardReveal(index = 0) {
-                AgendaInfoCard(form = agendaForm)
+                AgendaInfoCard(form = agendaForm, examCourses = examCourses)
             }
             CardReveal(index = 1) {
                 AgendaScheduleCard(
