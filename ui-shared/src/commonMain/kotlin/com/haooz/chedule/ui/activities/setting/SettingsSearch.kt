@@ -104,9 +104,6 @@ class SettingsSearchState {
 internal fun rememberSettingsSearchState(): SettingsSearchState =
     rememberSaveable(saver = SettingsSearchState.Saver) { SettingsSearchState() }
 
-/** 无材质档：搜索框玻璃恒定关闭 */
-private val NoGlassAlpha: () -> Float = { 0f }
-
 /**
  * 搜索框本体：由路由挂在 `DocumentPageScaffold.headerOverlay` 上，
  * 采样页面级 [backdrop]，位置与教务导入页一致（标题下方、跟随折叠）。
@@ -131,8 +128,8 @@ internal fun SettingsSearchHeader(
             // 列表滚过阈值，或内容不足一屏被向上顶出边缘（与全站判据同一支）
             state.listScrolled || pageEdge?.isUnderEdge(thresholdPx) == true
         }
-    // 无材质档：搜索框本来就没有玻璃，恒定 0
-    val glassAlpha: () -> Float = if (glassDisabled) NoGlassAlpha else material.alpha
+    // 阴影与返回键共用滚动进度，无材质只关闭背景采样。
+    val scrollAlpha = material.alpha()
     val horizontalPadding = if (isTabletWidth()) 20.dp else 16.dp
     SettingsSearchField(
         query = state.query,
@@ -140,8 +137,8 @@ internal fun SettingsSearchHeader(
         expanded = state.expanded && !deferBackToStack,
         onExpandedChange = { state.expanded = it },
         backdrop = if (glassDisabled) null else backdrop,
-        backdropAlpha = glassAlpha(),
-        shadowAlpha = glassAlpha(),
+        backdropAlpha = if (glassDisabled) 0f else scrollAlpha,
+        shadowAlpha = scrollAlpha,
         modifier = Modifier.padding(
             // SearchBar 的输入框自带 10dp 内边距，这里补足差值，让胶囊与下方卡片左右对齐
             start = (horizontalPadding - 10.dp).coerceAtLeast(0.dp),

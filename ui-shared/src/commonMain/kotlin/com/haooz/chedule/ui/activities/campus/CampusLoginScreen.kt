@@ -244,8 +244,8 @@ internal fun CampusLoginScreen(
         headerOverlay = if (!isDetail) {
             { backdrop, _ ->
                 val glassDisabled = AppMaterialSettings.isNoneTier()
-                val material = LocalTopBarMaterial.current
-                val glassAlpha: () -> Float = if (glassDisabled) { { 0f } } else material?.alpha ?: { 0f }
+                val scrollAlpha = LocalTopBarMaterial.current?.alpha?.invoke() ?: 0f
+                val glassAlpha = if (glassDisabled) 0f else scrollAlpha
                 val searchBackdrop = if (glassDisabled) null else backdrop
                 Column(Modifier.fillMaxWidth()) {
                     SearchBar(
@@ -264,8 +264,8 @@ internal fun CampusLoginScreen(
                                 onExpandedChange = { searchExpanded = it },
                                 label = CampusStr.packSearch(),
                                 backdrop = searchBackdrop,
-                                backdropAlpha = glassAlpha(),
-                                shadowAlpha = glassAlpha(),
+                                backdropAlpha = glassAlpha,
+                                shadowAlpha = scrollAlpha,
                                 isLightTheme = { searchIsLightTheme },
                             )
                         },
@@ -277,7 +277,7 @@ internal fun CampusLoginScreen(
                             searchQuery = ""
                         },
                         backdrop = searchBackdrop,
-                        backdropAlpha = glassAlpha(),
+                        backdropAlpha = glassAlpha,
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth()
