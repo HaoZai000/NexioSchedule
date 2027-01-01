@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,7 +43,7 @@ import com.haooz.chedule.ui.theme.actionTextColor
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.shape.ContinuousCapsule
@@ -76,6 +77,8 @@ fun BackToNowFloatingButton(
     shadowPadding: Dp = 12.dp,
     /** 侧栏：内边距随折叠↔展开插值（折叠紧凑、展开饱满） */
     adaptiveToSidebarExpand: Boolean = false,
+    /** 下方有同层底栏时，等实色按钮露出底栏上沿再显现。 */
+    emergeFromBottomBar: Boolean = false,
     /** 水滴登场进度 0..1（惰性读取，不进组合） */
     budProgress: () -> Float = { 1f },
 ) {
@@ -85,8 +88,9 @@ fun BackToNowFloatingButton(
     val accentColor = NexioTheme.colorScheme.primary
     val accentUnshade = if (isLightTheme) 0.65f else 0.55f
     val solidFill = AppMaterialSettings.needsSolidActionFill()
+    val solidBud = emergeFromBottomBar && AppMaterialSettings.isNoneTier()
     val glassEffectsOn = !solidFill && AppMaterialSettings.glassEffectsEnabled()
-    val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
+    val meltBinding = rememberGlassMeltBinding()
     val interactiveHighlight = remember(animationScope) {
         InteractiveHighlight(
             animationScope = animationScope,
@@ -126,9 +130,8 @@ fun BackToNowFloatingButton(
             }
         }
     val buttonOnDrawSurface: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit =
-        remember(interactiveHighlight, accentColor) {
+        remember(interactiveHighlight) {
             {
-                drawRect(accentColor.copy(alpha = 1f))
                 drawRect(Color.Black.copy(alpha = 0.03f * interactiveHighlight.pressProgress))
             }
         }
@@ -140,7 +143,8 @@ fun BackToNowFloatingButton(
                 val progress = budProgress().coerceIn(0f, 1.1f)
                 val budScale = BACK_TO_NOW_BUD_SEED_SCALE +
                     (1f - BACK_TO_NOW_BUD_SEED_SCALE) * progress
-                transformOrigin = TransformOrigin(0.5f, 1.5f)
+                val pivot = 1.5f
+                transformOrigin = TransformOrigin(0.5f, pivot)
                 scaleX = budScale
                 scaleY = budScale
                 val offset = interactiveHighlight.offset
@@ -149,7 +153,16 @@ fun BackToNowFloatingButton(
                 translationY = contentMin * tanh(GlassDragTranslationDamping * offset.y / contentMin) +
                     BACK_TO_NOW_BUD_DIP_DP.dp.toPx() * (1f - progress)
                 if (!adaptiveToSidebarExpand) {
-                    alpha = (progress / 0.12f).coerceIn(0f, 1f)
+                    alpha = if (solidBud) {
+                        // 外层底部正对底栏上沿。由实际锚点、缩放和下沉距离算露出的高度，
+                        // 避免尚被底栏包住的蓝色种子盖住图标。反向收回走同一条曲线。
+                        val exposed = (size.height * pivot - shadowPadding.toPx()) * budScale -
+                            size.height * (pivot - 1f) - translationY
+                        // 此段文字还未出现，单次填充无需离屏合成，肩部可伸出缩小后的布局边界。
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        val t = (exposed / 8.dp.toPx()).coerceIn(0f, 1f)
+                        t * t * (3f - 2f * t)
+                    } else (progress / 0.12f).coerceIn(0f, 1f)
                 }
             },
         contentAlignment = Alignment.Center
@@ -174,7 +187,7 @@ fun BackToNowFloatingButton(
                         onClick()
                     }
                 )
-                .drawBackdrop(
+                .drawMeltSurface(
                     backdrop = backdrop,
                     shadow = null,
                     shape = buttonShapeBlock,
@@ -192,10 +205,10 @@ fun BackToNowFloatingButton(
                         scaleX = drag.scaleX
                         scaleY = drag.scaleY
                     },
-                        onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
-                        melt = glassEffectsOn,
-                        meltBinding = meltBinding,
-                    )
+                    onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
+                    solidColor = if (glassEffectsOn) Color.Unspecified else accentColor.copy(alpha = 1f),
+                    meltBinding = meltBinding,
+                )
                 .then(interactiveHighlight.modifier)
                 .then(interactiveHighlight.gestureModifier)
                 .then(

@@ -1702,6 +1702,7 @@ internal fun CourseScheduleAppMainContent(
                             !floatingCardVisible,
                         week = currentWeek,
                         bottomPadding = backToNowBottomPadding,
+                        emergeFromBottomBar = !immersiveUi && !nativeBottomBar && nativeBottomBarHost?.ownsBottomBar != true,
                         chromeBackdrop = chromeBackdrop,
                     )
 
@@ -2180,6 +2181,7 @@ private fun CourseScheduleAppState.BackToNowOverlay(
     enabled: Boolean,
     week: Int,
     bottomPadding: Dp,
+    emergeFromBottomBar: Boolean,
     chromeBackdrop: GlassBackdrop,
 ) {
     val awayFromNow by remember(this, week, weekPageState) {
@@ -2245,6 +2247,7 @@ private fun CourseScheduleAppState.BackToNowOverlay(
                     BackToNowFloatingButton(
                         backdrop = chromeBackdrop,
                         label = backToNowLabel,
+                        emergeFromBottomBar = emergeFromBottomBar,
                         budProgress = { budAnim.value },
                         onClick = {
                             if (selectedTab == 0) {
