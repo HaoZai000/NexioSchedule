@@ -104,8 +104,14 @@ class AgendaRepository private constructor() {
         return synchronizedOn(lock) {
             hydrateIfNeeded()
             val (previous, retained) = cache.partition { owns(it.id) }
-            commit(retained + normalized)
-            return@synchronizedOn previous.map { it.id }.toSet()
+            val previousById = previous.associateBy { it.id }
+            val refreshed = normalized.map { item ->
+                val exam = item.exam ?: return@map item
+                val link = previousById[item.id]?.exam?.linkedCourse ?: return@map item
+                if (exam.linkedCourse != null) item else item.copy(exam = exam.copy(linkedCourse = link))
+            }
+            commit(retained + refreshed)
+            previousById.keys
         }
     }
 
