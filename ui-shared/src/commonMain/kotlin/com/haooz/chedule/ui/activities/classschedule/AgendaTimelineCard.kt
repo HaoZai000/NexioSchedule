@@ -1,5 +1,6 @@
 package com.haooz.chedule.ui.activities.classschedule
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ internal fun AgendaTimelineCard(
     showLocation: Boolean = true,
     showNote: Boolean = true,
     captureSource: CourseCardSource = CourseCardSource.Schedule,
+    contentPadding: PaddingValues? = null,
     onClick: (Rect) -> Unit,
 ) {
     val cardModel = remember(item, AppLanguage.resolved) { item.toCardCourse() }
@@ -61,6 +63,7 @@ internal fun AgendaTimelineCard(
         // 日程没有周次：永远按「本周生效」画
         isCurrentWeek = true,
         customCardHeightDp = cardHeightDp,
+        contentPadding = contentPadding,
         isDark = isDark,
         softGlassSurface = softGlassSurface,
         glassBackdrop = glassBackdrop,

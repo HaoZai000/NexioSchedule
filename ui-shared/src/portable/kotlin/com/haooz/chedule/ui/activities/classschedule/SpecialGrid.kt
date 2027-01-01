@@ -1,6 +1,7 @@
 package com.haooz.chedule.ui.activities.classschedule
 
 import com.haooz.chedule.data.model.SpecialBlock
+import kotlin.math.roundToInt
 
 /** 特殊时间块在整列时间轴上的位置（单位 dp）。 */
 data class SpecialGridBand(
@@ -27,20 +28,64 @@ data class VirtualGridRow(
     val height: Float,
 )
 
+/** 只有空休段才有分界带。绘制与网格线都直接使用这里预留的范围。 */
+data class GridDivider(val kind: VirtualRowKind, val top: Float, val height: Float)
+
+/** 可定位课程的时间区间。特殊横带独占空间，不接收调课落点。 */
+data class GridTimeRow(val start: Int, val end: Int, val top: Float, val bottom: Float) {
+    fun yAt(minute: Int): Float = top + (bottom - top) * ((minute - start).toFloat() / (end - start))
+}
+
 /** 课表纵向几何；长度单位均为 dp，[sectionTop] 的键是全局节次号 1..n。 */
 data class SpecialGridLayout(
     val totalHeight: Float,
     val sectionTop: Map<Int, Float>,
-    val dividerY: List<Float>,
+    val dividers: List<GridDivider>,
     val specialBands: List<SpecialGridBand>,
-    val virtualRows: List<VirtualGridRow> = emptyList(),
-)
+    val virtualRows: List<VirtualGridRow>,
+    val timeRows: List<GridTimeRow>,
+) {
+    fun minuteAt(y: Float): Int? {
+        if (y < 0f || specialBands.any { y >= it.top && y < it.top + it.height }) return null
+        val row = timeRows.firstOrNull { y >= it.top && y < it.bottom }
+            ?: return timeRows.lastOrNull()?.takeIf { y >= it.bottom }?.end
+        return row.start + ((row.end - row.start) * (y - row.top) / (row.bottom - row.top)).roundToInt()
+    }
 
-/** 极短特殊块的最小可见高度。 */
-private const val MIN_SPECIAL_HEIGHT_DP = 32f
+    // 横带两侧可能是同一分钟。开课取下行顶，结课取上行底，不能把同分钟锚点去重。
+    fun yAt(minute: Int, ending: Boolean = false): Float {
+        var previous: GridTimeRow? = null
+        for (row in timeRows) {
+            if (minute < row.start) {
+                if (previous == null) {
+                    return if (specialBands.any { it.top < row.top }) row.top else row.yAt(minute).coerceAtLeast(0f)
+                }
+                // 部分落在特殊横带里的卡，起止边贴到可见行，避免卡面和吸附中心落入横带。
+                if (specialBands.any { it.top >= previous.bottom && it.top < row.top }) {
+                    return if (ending) previous.bottom else row.top
+                }
+                if (minute == previous.end) return previous.bottom
+                val fraction = (minute - previous.end).toFloat() / (row.start - previous.end)
+                return previous.bottom + (row.top - previous.bottom) * fraction
+            }
+            if (minute < row.end || (ending && minute == row.end)) return row.yAt(minute)
+            previous = row
+        }
+        val last = previous ?: return 0f
+        return if (specialBands.any { it.top >= last.bottom }) last.bottom else last.yAt(minute).coerceAtMost(totalHeight)
+    }
 
-/** 虚拟行最小可见高度：左侧要放下名称与起止时间，太矮会挤成一团。 */
-private const val MIN_VIRTUAL_ROW_HEIGHT_DP = 32f
+    fun customTimeVerticalSpanDp(startMinute: Int, endMinute: Int): Pair<Float, Float>? {
+        if (timeRows.isEmpty() || startMinute < 0 || endMinute < 0 || startMinute == endMinute) return null
+        val top = yAt(startMinute)
+        val end = if (endMinute < startMinute) 24 * 60 else endMinute.coerceAtMost(24 * 60)
+        val bottom = yAt(end, ending = true)
+        return top to (bottom - top).coerceAtLeast(0f)
+    }
+}
+
+internal const val BREAK_DIVIDER_HEIGHT_DP = 24
+private const val MIN_ROW_HEIGHT_DP = 32f
 
 /** "HH:mm" → 当日分钟数；无法解析返回 -1。 */
 internal fun parseClockMinutes(time: String?): Int {
@@ -52,14 +97,9 @@ internal fun parseClockMinutes(time: String?): Int {
     return hour * 60 + minute
 }
 
-private data class SectionTime(val start: Int, val end: Int, val section: Int)
+private data class TimedBlock(val block: SpecialBlock, val start: Int, val end: Int)
 
-/**
- * 把「节次 + 特殊时间块」压成一份纵向几何。
- *
- * 节次默认按固定高度排列，特殊块按起止时间插值成浮层并挤占下方节次。块锚定在
- * 「它压到的第一个节次之前」，保证块永远落在节次边界上、不会盖住课程卡。
- */
+/** 按节次间隙统一排版。表前、休段、表后可以插入虚拟行，普通课间只排特殊横带。 */
 fun computeSpecialGridLayout(
     morningSections: Int,
     afternoonSections: Int,
@@ -72,206 +112,145 @@ fun computeSpecialGridLayout(
     timeRanges: List<Pair<Int, Int>> = emptyList(),
 ): SpecialGridLayout {
     val totalSections = morningSections + afternoonSections + eveningSections
-    val dividerAfter = setOf(morningSections, morningSections + afternoonSections)
+    val sections = (1..totalSections).mapNotNull { section ->
+        val parts = sectionTimes[section]?.split("-") ?: return@mapNotNull null
+        if (parts.size != 2) return@mapNotNull null
+        val start = parseClockMinutes(parts[0].trim())
+        val end = parseClockMinutes(parts[1].trim())
+        if (start < 0 || end < 0 || start == end) return@mapNotNull null
+        section to (start to if (end < start) end + 24 * 60 else end)
+    }.toMap()
+    val first = sections.values.firstOrNull()
+    val last = sections.values.lastOrNull()
+    val refMinutes = first?.let { it.second - it.first } ?: 45
+    fun rowHeight(minutes: Int) = maxOf(MIN_ROW_HEIGHT_DP, minutes * (cardHeightPerSection / refMinutes))
 
-    val originalTop = HashMap<Int, Float>(totalSections)
-    var cursor = 0f
-    for (section in 1..totalSections) {
-        originalTop[section] = cursor
-        cursor += cardHeightPerSection
-        if (section in dividerAfter) cursor += dividerGap
-    }
-
-    val sectionTimesOrdered = buildList {
-        for (section in 1..totalSections) {
-            val raw = sectionTimes[section] ?: continue
-            val parts = raw.split("-")
-            if (parts.size != 2) continue
-            val start = parseClockMinutes(parts[0])
-            val end = parseClockMinutes(parts[1])
-            if (start >= 0 && end >= 0) add(SectionTime(start, end, section))
-        }
-    }
-
-    // 高度按真实时长换算，避免被午/晚休空隙压缩；虚拟行与特殊块共用这一比例
-    val refCardMinutes = sectionTimesOrdered.firstOrNull()
-        ?.let { (it.end - it.start).coerceAtLeast(1) } ?: 45
-
-    // ── 虚拟行：取课程区间与休段/越界区的交集，多门课并成一行（最早开始～最晚结束） ──
-    val lunchGapAfter = morningSections.takeIf { it in 1 until totalSections }
-    val dinnerGapAfter = (morningSections + afternoonSections).takeIf {
-        afternoonSections > 0 && it in 1 until totalSections && it != lunchGapAfter
-    }
-    fun gapWindow(after: Int?): Pair<Int, Int>? {
-        if (after == null) return null
-        val end = sectionTimesOrdered.firstOrNull { it.section == after }?.end ?: return null
-        val start = sectionTimesOrdered.firstOrNull { it.section == after + 1 }?.start ?: return null
-        return if (start > end) end to start else null
-    }
     val ranges = timeRanges.mapNotNull { [s, e] ->
         if (s < 0 || e < 0 || s == e) null else s to if (e < s) 24 * 60 else e
     }
-    fun rowHeight(minutes: Int): Float =
-        maxOf(minutes * (cardHeightPerSection / refCardMinutes), MIN_VIRTUAL_ROW_HEIGHT_DP)
-    fun breakRow(kind: VirtualRowKind, window: Pair<Int, Int>?): VirtualGridRow? {
-        window ?: return null
-        var lo = Int.MAX_VALUE
-        var hi = Int.MIN_VALUE
-        for ([s, e] in ranges) {
-            val a = maxOf(s, window.first)
-            val b = minOf(e, window.second)
-            if (a < b) {
-                lo = minOf(lo, a)
-                hi = maxOf(hi, b)
-            }
-        }
-        if (lo >= hi) return null
-        return VirtualGridRow(kind, lo, hi, 0f, rowHeight(hi - lo))
-    }
-    val lunchRow = breakRow(VirtualRowKind.LUNCH, gapWindow(lunchGapAfter))
-    val dinnerRow = breakRow(VirtualRowKind.DINNER, gapWindow(dinnerGapAfter))
-    val firstStart = sectionTimesOrdered.firstOrNull()?.start
-    val lastEnd = sectionTimesOrdered.lastOrNull()?.end
-    val beforeRow = firstStart?.let { first ->
-        val minStart = ranges.filter { it.first < first }.minOfOrNull { it.first }
-        if (minStart != null) VirtualGridRow(VirtualRowKind.BEFORE, minStart, first, 0f, rowHeight(first - minStart)) else null
-    }
-    val afterRow = lastEnd?.let { last ->
-        val maxEnd = ranges.filter { it.second > last }.maxOfOrNull { it.second }
-        if (maxEnd != null) VirtualGridRow(VirtualRowKind.AFTER, last, maxEnd, 0f, rowHeight(maxEnd - last)) else null
+    // 直接按分钟锚定，关闭分界线后同一课间的不同时间也不会塌成同一个 y。
+    val blocks = specialBlocks.map {
+        TimedBlock(it, parseClockMinutes(it.startTime), parseClockMinutes(it.endTime))
+    }.sortedWith(compareBy({ it.start }, { it.end }))
+    val blocksAfter = blocks.groupBy { band ->
+        if (sections.isEmpty()) 0
+        else sections.entries.firstOrNull { band.start < it.value.second }?.key?.minus(1) ?: totalSections
     }
 
-    // 节次起止点即时间锚点：节间与两端按边缘斜率延伸，课间时长也成比例。
-    val anchors = buildList {
-        sectionTimesOrdered.forEach { info ->
-            val top = originalTop[info.section] ?: 0f
-            add(info.start to top)
-            add(info.end to top + cardHeightPerSection)
-        }
-    }.sortedBy { it.first }.fold(mutableListOf<Pair<Int, Float>>()) { unique, anchor ->
-        // 连续节次 end == 下节 start，去重避免零宽插值区间
-        if (unique.isEmpty() || unique.last().first != anchor.first) unique.add(anchor)
-        unique
-    }
-
-    fun timeToY(minutes: Int): Float {
-        if (anchors.isEmpty()) return 0f
-        if (minutes <= anchors.first().first) {
-            val a0 = anchors[0]
-            val a1 = anchors.getOrElse(1) { a0 }
-            val rate = if (a1.first > a0.first) (a1.second - a0.second) / (a1.first - a0.first) else 0f
-            return a0.second + (minutes - a0.first) * rate
-        }
-        if (minutes >= anchors.last().first) {
-            val a1 = anchors.last()
-            val a0 = anchors.getOrElse(anchors.lastIndex - 1) { a1 }
-            val rate = if (a1.first > a0.first) (a1.second - a0.second) / (a1.first - a0.first) else 0f
-            return a1.second + (minutes - a1.first) * rate
-        }
-        for (i in 1..anchors.lastIndex) {
-            if (minutes <= anchors[i].first) {
-                val a0 = anchors[i - 1]
-                val a1 = anchors[i]
-                val span = a1.first - a0.first
-                val t = if (span > 0) (minutes - a0.first).toFloat() / span else 0f
-                return a0.second + (a1.second - a0.second) * t
-            }
-        }
-        return anchors.last().second
-    }
-
-    // 块顶落在第 g 节区间内就锚到 g；晚于最后一节则贴表底依次堆叠
-    fun anchorSectionOf(rawTop: Float): Int {
-        for (section in 1..totalSections) {
-            if (rawTop < (originalTop[section] ?: 0f) + cardHeightPerSection) return section
-        }
-        return totalSections + 1
-    }
-
-    data class Band(val rawIndex: Int, val anchorSection: Int, val rawTop: Float, val height: Float)
-
-    val sortedBands = specialBlocks.mapIndexed { index, block ->
-        val start = parseClockMinutes(block.startTime)
-        val end = parseClockMinutes(block.endTime)
-        val rawTop = timeToY(start)
-        val rawHeight = if (end > start) {
-            (end - start) * (cardHeightPerSection / refCardMinutes)
-        } else {
-            0f
-        }
-        Band(index, anchorSectionOf(rawTop), rawTop, maxOf(rawHeight, MIN_SPECIAL_HEIGHT_DP))
-    }.sortedBy { it.rawTop }
-
-    val sectionTop = HashMap<Int, Float>(totalSections)
-    val bandTop = HashMap<Int, Float>(sortedBands.size)
-    // 表前越界行置顶；休段被虚拟行撑开时取代原来的分界缝
-    var y = beforeRow?.height ?: 0f
-    var lunchTop = 0f
-    var dinnerTop = 0f
-    for (section in 1..totalSections) {
-        sortedBands.forEach { band ->
-            if (band.anchorSection != section) return@forEach
-            bandTop[band.rawIndex] = y
-            y += band.height
-        }
-        sectionTop[section] = y
-        y += cardHeightPerSection
-        if (section in dividerAfter) {
-            when (section) {
-                lunchGapAfter -> if (lunchRow != null) {
-                    lunchTop = y
-                    y += lunchRow.height
-                } else {
-                    y += dividerGap
-                }
-                dinnerGapAfter -> if (dinnerRow != null) {
-                    dinnerTop = y
-                    y += dinnerRow.height
-                } else {
-                    y += dividerGap
-                }
-                else -> y += dividerGap
-            }
-        }
-    }
-    // 最后一节后已补过分界缝时退回一道，避免表底悬空（虚拟行要求有后续节次，末节缝必为 dividerGap）
-    val baseTotal = if (totalSections > 0 && totalSections in dividerAfter) y - dividerGap else y
-    var tailY = baseTotal
-    val afterTop = tailY
-    if (afterRow != null) tailY += afterRow.height
-    sortedBands.forEach { band ->
-        if (band.anchorSection != totalSections + 1) return@forEach
-        bandTop[band.rawIndex] = tailY
-        tailY += band.height
-    }
-
-    val dividers = dividerAfter.map { section -> (sectionTop[section] ?: 0f) + cardHeightPerSection }
+    val sectionTop = mutableMapOf<Int, Float>()
+    val bands = mutableListOf<SpecialGridBand>()
+    val virtualRows = mutableListOf<VirtualGridRow>()
+    val dividers = mutableListOf<GridDivider>()
+    val timeRows = mutableListOf<GridTimeRow>()
+    var y = 0f
+    var coveredUntil = 0
 
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
-    val specialBands = sortedBands.map { band ->
-        val block = specialBlocks[band.rawIndex]
+    fun placeBand(band: TimedBlock) {
+        coveredUntil = maxOf(coveredUntil, band.end)
+        val block = band.block
+        val height = rowHeight(band.end - band.start)
         // Gson 旁路可能留下 null 字段
-        SpecialGridBand(
-            top = (bandTop[band.rawIndex] ?: 0f).coerceAtLeast(0f),
-            height = band.height,
-            name = block.name ?: "",
-            startTime = block.startTime ?: "08:00",
-            endTime = block.endTime ?: "08:40",
-            blockId = block.id,
+        bands.add(
+            SpecialGridBand(
+                top = y,
+                height = height,
+                name = block.name ?: "",
+                startTime = block.startTime ?: "08:00",
+                endTime = block.endTime ?: "08:40",
+                blockId = block.id,
+            )
         )
+        y += height
     }
 
-    val bandBottom = specialBands.maxOfOrNull { it.top + it.height } ?: 0f
-    return SpecialGridLayout(
-        totalHeight = maxOf(tailY, bandBottom),
-        sectionTop = sectionTop,
-        dividerY = dividers,
-        specialBands = specialBands,
-        virtualRows = listOfNotNull(
-            beforeRow?.copy(top = 0f),
-            lunchRow?.copy(top = lunchTop),
-            dinnerRow?.copy(top = dinnerTop),
-            afterRow?.copy(top = afterTop),
-        ),
-    )
+    fun placeVirtual(kind: VirtualRowKind, start: Int, end: Int, occupied: Boolean = false) {
+        if (end <= start) return
+        var lo = end
+        var hi = start
+        for ([s, e] in ranges) {
+            // 跨过横带的卡不重复撑高。完全落入横带的独立课程仍需自己的可点击行。
+            if (occupied && (s < start || e > end)) continue
+            if (s < end && e > start) {
+                lo = minOf(lo, maxOf(s, start))
+                hi = maxOf(hi, minOf(e, end))
+            }
+        }
+        if (lo >= hi) return
+        if (!occupied && kind == VirtualRowKind.BEFORE) hi = end
+        if (!occupied && kind == VirtualRowKind.AFTER) lo = start
+        val height = rowHeight(hi - lo)
+        virtualRows.add(VirtualGridRow(kind, lo, hi, y, height))
+        timeRows.add(GridTimeRow(lo, hi, y, y + height))
+        y += height
+    }
+
+    fun placeGap(after: Int) {
+        val pending = blocksAfter[after].orEmpty()
+        val kind = when {
+            after == 0 -> VirtualRowKind.BEFORE
+            after == totalSections -> VirtualRowKind.AFTER
+            after == morningSections -> VirtualRowKind.LUNCH
+            after == morningSections + afternoonSections -> VirtualRowKind.DINNER
+            else -> null
+        }
+        if (kind == null) {
+            pending.forEach(::placeBand)
+            return
+        }
+
+        val start = when (kind) {
+            VirtualRowKind.BEFORE -> 0
+            VirtualRowKind.AFTER -> last?.second
+            else -> sections[after]?.second
+        }
+        val end = when (kind) {
+            VirtualRowKind.BEFORE -> first?.first
+            VirtualRowKind.AFTER -> 24 * 60
+            else -> sections[after + 1]?.first
+        }
+        val isBreak = kind == VirtualRowKind.LUNCH || kind == VirtualRowKind.DINNER
+        var index = 0
+        val gapTop = y
+        var overlapsPrevious = false
+        if (start != null && end != null && start < end) {
+            // 从上一节延伸过来的特殊课已在前面排过，仍要从本段扣除它占用的时间。
+            var from: Int = start
+            var until = coveredUntil.coerceIn(start, end)
+            overlapsPrevious = until > start
+            while (index < pending.size && pending[index].start < end) {
+                val band = pending[index++]
+                if (band.start > until) {
+                    placeVirtual(kind, from, until, occupied = true)
+                    placeVirtual(kind, until, band.start)
+                    from = band.start
+                }
+                // 重叠横带逐条画，时间取并集，避免虚拟行重复扣除。
+                placeBand(band)
+                until = coveredUntil.coerceIn(from, end)
+            }
+            placeVirtual(kind, from, until, occupied = true)
+            placeVirtual(kind, until, end)
+        }
+        // 下一节内开始的特殊课锚在该节之前，不应误吞上一段的分界线。
+        if (isBreak && dividerGap > 0 && !overlapsPrevious && gapTop == y) {
+            dividers.add(GridDivider(kind, y, dividerGap.toFloat()))
+            if (start != null && end != null && start < end) {
+                timeRows.add(GridTimeRow(start, end, y, y + dividerGap))
+            }
+            y += dividerGap
+        }
+        while (index < pending.size) placeBand(pending[index++])
+    }
+
+    placeGap(0)
+    for (section in 1..totalSections) {
+        sectionTop[section] = y
+        sections[section]?.let { [start, end] ->
+            timeRows.add(GridTimeRow(start, end, y, y + cardHeightPerSection))
+        }
+        y += cardHeightPerSection
+        placeGap(section)
+    }
+    return SpecialGridLayout(y, sectionTop, dividers, bands, virtualRows, timeRows)
 }

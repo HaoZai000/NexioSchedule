@@ -38,8 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
@@ -166,7 +168,36 @@ private data class CourseRenderData(
 )
 
 /** 一张卡在列内的纵向几何（dp）：顶部位置与整卡高度。 */
-private data class CustomTimeLayout(val topDp: Float, val heightDp: Float)
+private data class CustomTimeLayout(
+    val topDp: Float,
+    val heightDp: Float,
+    val contentPadding: PaddingValues? = null,
+)
+
+/** 卡面仍跨行，文字和角标放在最大的连续可见区域，避免居中文字被特殊横带裁掉。 */
+internal fun SpecialGridLayout.cardContentPadding(top: Float, height: Float): PaddingValues? {
+    if (specialBands.isEmpty()) return null
+    val bottom = top + height
+    var cursor = top
+    var bestTop = top
+    var bestHeight = 0f
+    for (band in specialBands) {
+        if (band.top >= bottom) break
+        val bandBottom = band.top + band.height
+        if (bandBottom <= top) continue
+        if (band.top - cursor > bestHeight) {
+            bestTop = cursor
+            bestHeight = band.top - cursor
+        }
+        cursor = bandBottom
+    }
+    if (cursor == top) return null
+    if (bottom - cursor > bestHeight) {
+        bestTop = cursor
+        bestHeight = bottom - cursor
+    }
+    return PaddingValues(top = (bestTop - top).dp, bottom = (bottom - bestTop - bestHeight).coerceAtLeast(0f).dp)
+}
 
 /** 课程卡在网格里的共享视觉参数，避免两层调用各传十几份。 */
 @Stable
@@ -320,7 +351,22 @@ fun DayColumn(
         softGlassSurface = softGlassSurface,
     )
 
-    Box(modifier = modifier.height(grid.totalHeight.dp)) {
+    // 跨行卡片保留完整的测量和手势范围，绘制时让出特殊横带对应的点击区。
+    val cardArea = remember(grid.specialBands) {
+        if (grid.specialBands.isEmpty()) Modifier else Modifier.drawWithContent {
+            val canvas = drawContext.canvas
+            canvas.save()
+            try {
+                for (band in grid.specialBands) {
+                    canvas.clipRect(0f, band.top.dp.toPx(), size.width, (band.top + band.height).dp.toPx(), ClipOp.Difference)
+                }
+                drawContent()
+            } finally {
+                canvas.restore()
+            }
+        }
+    }
+    Box(modifier = modifier.height(grid.totalHeight.dp).then(cardArea)) {
         // 单节点承载所有空节次点击/长按；落点高亮由页面层遮罩负责
         Box(
             modifier = Modifier
@@ -460,7 +506,6 @@ private fun AgendaCardsLayer(
                 morningSections = morningSections,
                 afternoonSections = afternoonSections,
                 eveningSections = eveningSections,
-                cardHeightPerSection = style.cardHeightPerSection,
                 sectionTimes = sectionTimes,
                 grid = grid,
             )
@@ -491,6 +536,7 @@ private fun AgendaCardsLayer(
                     isDark = style.isDark,
                     cardCornerRadius = style.cardCornerRadius,
                     cardHeightDp = layout.heightDp.coerceAtLeast(MIN_CARD_HEIGHT_DP),
+                    contentPadding = layout.contentPadding,
                     isTablet = style.isTablet,
                     softGlassSurface = style.softGlassSurface,
                     cardAlpha = style.cardAlpha,
@@ -743,6 +789,7 @@ private fun CourseSlotCard(
         solidBackingColor = style.solidBackingColor,
         cardHeightPerSection = style.cardHeightPerSection,
         customCardHeightDp = geometry.heightDp,
+        contentPadding = geometry.contentPadding,
         cardCornerRadius = style.cardCornerRadius,
         isTablet = style.isTablet,
         cardContentAlignment = style.cardContentAlignment,
@@ -918,19 +965,15 @@ private fun buildCardLayouts(
                 morningSections = morningSections,
                 afternoonSections = afternoonSections,
                 eveningSections = eveningSections,
-                cardHeightPerSection = cardHeightPerSection,
                 sectionTimes = sectionTimes,
                 grid = grid,
                 oneLineHeightDp = oneLineHeightDp,
             )
             if (layout != null) layouts[course.id] = layout
         } else {
-            layouts[course.id] = CustomTimeLayout(
-                topDp = grid.sectionTop[course.startSection] ?: 0f,
-                heightDp = sectionSpanHeightDp(
-                    grid, course.startSection, course.endSection, cardHeightPerSection,
-                ),
-            )
+            val top = grid.sectionTop[course.startSection] ?: 0f
+            val height = sectionSpanHeightDp(grid, course.startSection, course.endSection, cardHeightPerSection)
+            layouts[course.id] = CustomTimeLayout(top, height, grid.cardContentPadding(top, height))
         }
     }
     renderDataList.forEach { renderData ->
@@ -950,87 +993,6 @@ private fun sectionSpanHeightDp(
     val top = grid.sectionTop[startSection] ?: 0f
     val bottom = (grid.sectionTop[endSection] ?: top) + cardHeightPerSection
     return (bottom - top).coerceAtLeast(cardHeightPerSection)
-}
-
-/** 自定义时间课在列内的纵向区间（dp）：`topDp to heightDp` */
-internal fun customTimeVerticalSpanDp(
-    startMinute: Int,
-    endMinute: Int,
-    totalSections: Int,
-    sectionTimes: Map<Int, String>,
-    sectionTopDp: Map<Int, Float>,
-    cardHeightPerSection: Float,
-    columnBottomDp: Float,
-    virtualRows: List<VirtualGridRow> = emptyList(),
-): Pair<Float, Float>? {
-    if (startMinute < 0 || endMinute < 0 || startMinute == endMinute) return null
-
-    // 分钟→y 锚点 = 节次起止 + 虚拟行起止，分段线性插值。
-    // 休段/越界段在虚拟行内按真实时长展开；没有虚拟行的空隙也按时间线性，
-    // 与调课落点的 y→分钟 反查（gridMinuteAt）保持同一口径。
-    val anchors = buildList {
-        for (section in 1..totalSections) {
-            val parts = sectionTimes[section]?.split("-").orEmpty()
-            if (parts.size != 2) continue
-            val sectionStart = parseClockMinutes(parts[0])
-            val sectionEnd = parseClockMinutes(parts[1])
-            if (sectionStart < 0 || sectionEnd < 0) continue
-            val top = sectionTopDp[section] ?: 0f
-            add(sectionStart to top)
-            add(sectionEnd to top + cardHeightPerSection)
-        }
-        virtualRows.forEach { row ->
-            add(row.startMinute to row.top)
-            add(row.endMinute to row.top + row.height)
-        }
-    }.sortedBy { it.first }.fold(mutableListOf<Pair<Int, Float>>()) { unique, anchor ->
-        // 连续节次 end == 下节 start、虚拟行边界 == 节次边界：去重避免零宽插值区间
-        if (unique.isNotEmpty() && unique.last().first == anchor.first) {
-            unique[unique.lastIndex] = anchor
-        } else {
-            unique.add(anchor)
-        }
-        unique
-    }
-    if (anchors.isEmpty()) return null
-
-    fun timeToY(minutes: Int): Float {
-        // 与 SpecialGrid.timeToY 同口径：首尾之外按相邻锚点的斜率延伸，而不是直接夹到列底。
-        // 尤其 minutes == 最后一个锚点（末节结束）时，底边必须落在 anchor.second：
-        // 曾在此处一律返回 columnBottomDp，导致结束时间正好等于末节结束（如 20:50）的
-        // 自定义时间课被从末节顶一直拉到列底（19:00-20:50 的 2 行卡撑成 4 行）。
-        if (minutes <= anchors.first().first) {
-            val a0 = anchors[0]
-            val a1 = anchors.getOrElse(1) { a0 }
-            val rate = if (a1.first > a0.first) (a1.second - a0.second) / (a1.first - a0.first) else 0f
-            return (a0.second + (minutes - a0.first) * rate).coerceIn(0f, columnBottomDp)
-        }
-        if (minutes >= anchors.last().first) {
-            val a1 = anchors.last()
-            val a0 = anchors.getOrElse(anchors.lastIndex - 1) { a1 }
-            val rate = if (a1.first > a0.first) (a1.second - a0.second) / (a1.first - a0.first) else 0f
-            return (a1.second + (minutes - a1.first) * rate).coerceIn(0f, columnBottomDp)
-        }
-        for (i in 1..anchors.lastIndex) {
-            if (minutes <= anchors[i].first) {
-                val a0 = anchors[i - 1]
-                val a1 = anchors[i]
-                val span = a1.first - a0.first
-                val t = if (span > 0) (minutes - a0.first).toFloat() / span else 0f
-                return (a0.second + (a1.second - a0.second) * t).coerceIn(0f, columnBottomDp)
-            }
-        }
-        return columnBottomDp
-    }
-
-    val top = timeToY(startMinute)
-    // 跨午夜（结束早于开始，或落点越过 24 点）：当天没有「次日」格，画到列底
-    val bottom = if (endMinute < startMinute || endMinute >= 24 * 60) {
-        columnBottomDp
-    } else {
-        timeToY(endMinute)
-    }
-    return top to (bottom - top).coerceAtLeast(0f)
 }
 
 /**
@@ -1068,7 +1030,6 @@ private fun computeCustomTimeLayout(
     morningSections: Int,
     afternoonSections: Int,
     eveningSections: Int,
-    cardHeightPerSection: Float,
     sectionTimes: Map<Int, String>,
     grid: SpecialGridLayout,
     /** 课间贴顶卡的高度：课程卡传实测「一行课名」高，日程默认沿用最小卡高。 */
@@ -1088,17 +1049,8 @@ private fun computeCustomTimeLayout(
         grid = grid,
     )
     if (breakTop != null) return CustomTimeLayout(breakTop, oneLineHeightDp)
-    val span = customTimeVerticalSpanDp(
-        startMinute = start,
-        endMinute = end,
-        totalSections = morningSections + afternoonSections + eveningSections,
-        sectionTimes = sectionTimes,
-        sectionTopDp = grid.sectionTop,
-        cardHeightPerSection = cardHeightPerSection,
-        columnBottomDp = grid.totalHeight,
-        virtualRows = grid.virtualRows,
-    ) ?: return null
-    return CustomTimeLayout(span.first, span.second)
+    val (top, height) = grid.customTimeVerticalSpanDp(start, end) ?: return null
+    return CustomTimeLayout(top, height, grid.cardContentPadding(top, height))
 }
 
 // ── 加号卡与玻璃面板 ────────────────────────────────────────────────────────

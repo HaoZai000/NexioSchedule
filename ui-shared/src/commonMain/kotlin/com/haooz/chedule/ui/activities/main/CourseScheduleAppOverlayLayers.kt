@@ -393,7 +393,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                         it,
                                         course.startSection,
                                         course.endSection,
-                                        dividerPxFor(it)
                                     )
                                 } ?: ((course.endSection - course.startSection + 1) * sectionH)
                             } else {

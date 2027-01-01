@@ -1260,13 +1260,11 @@ internal fun CourseScheduleAppMainContent(
                                                                     val anchorCenter: Offset
                                                                     val anchorSize: Offset
                                                                     if (geom != null) {
-                                                                        val div = dividerPxFor(geom)
                                                                         val fullH =
                                                                             courseVisualHeightPx(
                                                                                 geom,
                                                                                 course.startSection,
                                                                                 course.endSection,
-                                                                                div
                                                                             )
                                                                         val bounds =
                                                                             geom.dayBounds[course.dayOfWeek]
@@ -1275,7 +1273,6 @@ internal fun CourseScheduleAppMainContent(
                                                                         val topRel = sectionTopPx(
                                                                             geom,
                                                                             course.startSection,
-                                                                            div
                                                                         )
                                                                         // X 用卡片实测 left：调课日数据星期 ≠ 列星期，
                                                                         // dayBounds[course.dayOfWeek] 会取到隔壁列

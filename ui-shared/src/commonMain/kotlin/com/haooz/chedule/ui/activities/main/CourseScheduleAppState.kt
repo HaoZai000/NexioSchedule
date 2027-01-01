@@ -54,13 +54,9 @@ import com.haooz.chedule.ui.activities.classschedule.MinuteDragTarget
 import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.classschedule.TimelineDragProbe
-import com.haooz.chedule.ui.activities.classschedule.VirtualRowKind
-import com.haooz.chedule.ui.activities.classschedule.customTimeVerticalSpanDp
-import com.haooz.chedule.ui.activities.classschedule.minuteAtSectionFraction
 import com.haooz.chedule.ui.activities.classschedule.minuteText
 import com.haooz.chedule.ui.activities.classschedule.sectionEndMinute
 import com.haooz.chedule.ui.activities.classschedule.sectionForDropMinute
-import com.haooz.chedule.ui.activities.classschedule.sectionFractionAtMinute
 import com.haooz.chedule.ui.activities.classschedule.sectionStartMinute
 import com.haooz.chedule.ui.activities.classschedule.snapToFiveMinutes
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
@@ -104,7 +100,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -1043,40 +1038,19 @@ class CourseScheduleAppState {
         }
     }
 
-    // 网格几何：分界缝只在开启时计入；节次 top / 课程视觉高度用于跨午休/晚修落点
-    fun dividerPxFor(geom: ScheduleGridGeometry): Float =
-        if (geom.showBreakDividers) with(densityProvider) { 24.dp.toPx() } else 0f
-
-    fun sectionTopPx(geom: ScheduleGridGeometry, section: Int, dividerPx: Float): Float {
-        // 优先用网格布局的实际节次顶（含特殊块挤占）；下面的现算公式漏掉特殊块高度，
-        // 会让长按浮层与吸附落点整体偏上，偏移量等于该节次上方的特殊块总高。
-        geom.sectionTopDp[section]?.let { dp -> return with(densityProvider) { dp.dp.toPx() } }
-        val sectionH = geom.sectionHeightPx
-        if (sectionH <= 0f) return 0f
-        val morning = geom.morningSections
-        val afternoon = geom.afternoonSections
-        return when {
-            section <= morning -> (section - 1) * sectionH
-            section <= morning + afternoon ->
-                morning * sectionH + dividerPx + (section - morning - 1) * sectionH
-
-            else ->
-                morning * sectionH + dividerPx + afternoon * sectionH + dividerPx +
-                        (section - morning - afternoon - 1) * sectionH
-        }
-    }
+    fun sectionTopPx(geom: ScheduleGridGeometry, section: Int): Float =
+        with(densityProvider) { (geom.grid.sectionTop[section] ?: 0f).dp.toPx() }
 
     fun courseVisualHeightPx(
         geom: ScheduleGridGeometry,
         startSection: Int,
         endSection: Int,
-        dividerPx: Float
     ): Float {
         val sectionH = geom.sectionHeightPx
         if (sectionH <= 0f) return 0f
-        val top = sectionTopPx(geom, startSection, dividerPx)
+        val top = sectionTopPx(geom, startSection)
         val bottom =
-            sectionTopPx(geom, endSection.coerceAtLeast(startSection), dividerPx) + sectionH
+            sectionTopPx(geom, endSection.coerceAtLeast(startSection)) + sectionH
         return (bottom - top).coerceAtLeast(sectionH)
     }
 
@@ -1087,10 +1061,9 @@ class CourseScheduleAppState {
         if (bounds.size < 3) return null
         val centerX = (bounds[0] + bounds[1]) / 2f
         val topY = bounds[2]
-        val dividerPx = dividerPxFor(geom)
-        val startTop = sectionTopPx(geom, startSection, dividerPx)
+        val startTop = sectionTopPx(geom, startSection)
         val endSection = startSection + sectionSpan
-        val visualH = courseVisualHeightPx(geom, startSection, endSection, dividerPx)
+        val visualH = courseVisualHeightPx(geom, startSection, endSection)
         val cardCenterY = topY + startTop + visualH / 2f
         return Offset(centerX, cardCenterY)
     }
@@ -1404,40 +1377,10 @@ class CourseScheduleAppState {
         if (relY < 0f) return null
         val sectionH = geom.sectionHeightPx
 
-        // 优先用网格权威节次顶（sectionTopDp 含分界缝与特殊块挤占），与卡片排版、落点高亮保持一致；
-        // 下面那套手写遍历漏掉特殊块，会让「实际落到的格子」与「高亮显示的格子」错开。
-        val totalSections = geom.morningSections + geom.afternoonSections + geom.eveningSections
-        if (geom.sectionTopDp.isNotEmpty() && totalSections > 0) {
-            for (s in 1..totalSections) {
-                val top =
-                    geom.sectionTopDp[s]?.let { with(densityProvider) { it.dp.toPx() } } ?: continue
-                if (relY < top + sectionH) return day to s
-            }
-            // 落在最后一节之下：吸到最后一节
-            return day to totalSections
+        for ((section, top) in geom.grid.sectionTop) {
+            if (relY < with(densityProvider) { top.dp.toPx() } + sectionH) return day to section
         }
-
-        val dividerH = with(densityProvider) { 24.dp.toPx() }
-        var cursor = 0f
-        for (s in 1..geom.morningSections) {
-            if (relY < cursor + sectionH) return day to s
-            cursor += sectionH
-        }
-        if (geom.showBreakDividers) cursor += dividerH
-        val afternoonStart = geom.morningSections + 1
-        for (i in 1..geom.afternoonSections) {
-            val s = afternoonStart + i - 1
-            if (relY < cursor + sectionH) return day to s
-            cursor += sectionH
-        }
-        if (geom.showBreakDividers) cursor += dividerH
-        val eveningStart = afternoonStart + geom.afternoonSections
-        for (i in 1..geom.eveningSections) {
-            val s = eveningStart + i - 1
-            if (relY < cursor + sectionH) return day to s
-            cursor += sectionH
-        }
-        return null
+        return geom.grid.sectionTop.keys.lastOrNull()?.let { day to it }
     }
 
     /**
@@ -1471,7 +1414,7 @@ class CourseScheduleAppState {
         val cardHeightPx = if (course.hasValidCustomTime()) {
             draggedCardSize.y
         } else {
-            courseVisualHeightPx(geom, course.startSection, course.endSection, dividerPxFor(geom))
+            courseVisualHeightPx(geom, course.startSection, course.endSection)
         }
         val centerX = draggedCardPosition.x + floatingOffsetX.floatValue
         val cardTopY = draggedCardPosition.y + floatingOffsetY.floatValue - cardHeightPx / 2f
@@ -1563,76 +1506,8 @@ class CourseScheduleAppState {
     private fun gridMinuteAt(geom: ScheduleGridGeometry, columnDay: Int, rootY: Float): Int? {
         val bounds = geom.dayBounds[columnDay] ?: return null
         if (bounds.size < 3 || geom.sectionHeightPx <= 0f) return null
-        val localY = rootY - bounds[2]
-        // 顶边跑到网格上方（拖到表头/导航栏）：不给落点，松手吸回原位
-        if (localY < 0f) return null
-        // 虚拟行（表前-/午休/晚休/表后+）没有节次号，只有自定义时间课会走到这条分钟路径
-        for ((kind, startMinute, endMinute, top, height) in geom.virtualRows) {
-            val top = with(densityProvider) { top.dp.toPx() }
-            val height = with(densityProvider) { height.dp.toPx() }
-            if (height > 0f && localY >= top && localY < top + height) {
-                val fraction = (localY - top) / height
-                return startMinute +
-                    ((endMinute - startMinute) * fraction).roundToInt()
-            }
-        }
-        val divider = dividerPxFor(geom)
-        var fallback: Int? = null
-        var prevEnd: Int? = null
-        var prevBottom = 0f
-        for (section in 1..totalSections) {
-            val start = sectionStartMinute(configuredSectionTimes, section) ?: continue
-            val end = sectionEndMinute(configuredSectionTimes, section) ?: continue
-            val top = sectionTopPx(geom, section, divider)
-            if (localY <= top + geom.sectionHeightPx) {
-                // 上一节末到本节首的空隙（分界缝）：按时间线性，自定义课能落进还没有课的休段
-                val pe = prevEnd
-                if (pe != null && localY < top && top > prevBottom && start > pe) {
-                    val fraction = ((localY - prevBottom) / (top - prevBottom)).coerceIn(0f, 1f)
-                    return pe + ((start - pe) * fraction).roundToInt()
-                }
-                val fraction = ((localY - top) / geom.sectionHeightPx).coerceIn(0f, 1f)
-                return minuteAtSectionFraction(start, end, fraction)
-            }
-            fallback = end
-            prevEnd = end
-            prevBottom = top + geom.sectionHeightPx
-        }
-        // 拖到表后虚拟行下沿之外：贴行尾，不跳回末节末
-        val afterRow = geom.virtualRows.firstOrNull { it.kind == VirtualRowKind.AFTER }
-        return afterRow?.endMinute ?: fallback
-    }
-
-    /** 分钟 → 网格内纵向位置：与卡片绘制同一口径（节内/虚拟行内线性，空隙按时间线性）。 */
-    private fun gridYForMinute(geom: ScheduleGridGeometry, minute: Int): Float {
-        for ((kind, startMinute, endMinute, top, height) in geom.virtualRows) {
-            if (height > 0f && minute >= startMinute && minute <= endMinute) {
-                val span = endMinute - startMinute
-                val fraction = if (span > 0) (minute - startMinute).toFloat() / span else 0f
-                return with(densityProvider) { (top + height * fraction).dp.toPx() }
-            }
-        }
-        val divider = dividerPxFor(geom)
-        var fallback = 0f
-        var prevEnd: Int? = null
-        var prevBottom = 0f
-        for (section in 1..totalSections) {
-            val start = sectionStartMinute(configuredSectionTimes, section) ?: continue
-            val end = sectionEndMinute(configuredSectionTimes, section) ?: continue
-            val top = sectionTopPx(geom, section, divider)
-            if (minute <= end) {
-                val pe = prevEnd
-                if (pe != null && minute < start && top > prevBottom) {
-                    val fraction = (minute - pe).toFloat() / (start - pe)
-                    return prevBottom + (top - prevBottom) * fraction
-                }
-                return top + geom.sectionHeightPx * sectionFractionAtMinute(start, end, minute)
-            }
-            fallback = top + geom.sectionHeightPx
-            prevEnd = end
-            prevBottom = fallback
-        }
-        return fallback
+        val localY = with(densityProvider) { (rootY - bounds[2]).toDp().value }
+        return geom.grid.minuteAt(localY)
     }
 
     /** 周视图松手（自定义时间课）：按 5 分钟档写起止，时长照旧，再吸到网格里的真实位置。 */
@@ -1666,7 +1541,7 @@ class CourseScheduleAppState {
             val inset = with(densityProvider) { CourseCardInnerInset.toPx() }
             val center = Offset(
                 (bounds[0] + bounds[1]) / 2f,
-                bounds[2] + gridYForMinute(geom, target.startMinute) + inset +
+                bounds[2] + with(densityProvider) { geom.grid.yAt(target.startMinute).dp.toPx() } + inset +
                     draggedCardSize.y / 2f,
             )
             snapFloatingCardTo(
@@ -1683,7 +1558,7 @@ class CourseScheduleAppState {
      * 分钟级落点的遮罩框（root px，卡面尺寸）。
      *
      * 时间轴整列、周视图里的自定义时间课都没有「格子」可高亮，落点只能自己画一块。
-     * 纵向几何直接复用 [customTimeVerticalSpanDp] —— 和卡片同一份算法，
+     * 纵向几何直接复用 网格的分钟映射 —— 和卡片同一份算法，
      * 卡片多高遮罩就多高；宽度取整列，扣掉卡片的 2dp 内缩。
      */
     fun minuteDropMaskBox(): DropMaskBox? {
@@ -1701,18 +1576,8 @@ class CourseScheduleAppState {
         val geom = gridGeometry ?: return null
         val bounds = geom.dayBounds[target.columnDay] ?: return null
         if (bounds.size < 3) return null
-        if (geom.contentBottomDp <= 0f) return null
-        val totalSections = configuredSectionTimes.keys.maxOrNull() ?: return null
-        val span = customTimeVerticalSpanDp(
-            startMinute = target.startMinute,
-            endMinute = target.startMinute + duration,
-            totalSections = totalSections,
-            sectionTimes = configuredSectionTimes,
-            sectionTopDp = geom.sectionTopDp,
-            cardHeightPerSection = with(density) { geom.sectionHeightPx.toDp().value },
-            columnBottomDp = geom.contentBottomDp,
-            virtualRows = geom.virtualRows,
-        ) ?: return null
+        val span = geom.grid.customTimeVerticalSpanDp(target.startMinute, target.startMinute + duration)
+            ?: return null
         val top = bounds[2] + with(density) { span.first.dp.toPx() } + inset
         val height = (with(density) { span.second.dp.toPx() } - inset * 2f).coerceAtLeast(0f)
         return DropMaskBox(

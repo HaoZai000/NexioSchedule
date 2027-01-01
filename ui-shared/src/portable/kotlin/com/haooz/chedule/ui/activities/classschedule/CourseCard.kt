@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -212,6 +213,7 @@ fun CourseCard(
     cardHeightPerSection: Float = 54f,
     /** 自定义时间课显式指定高度；null 时按节次数计算。 */
     customCardHeightDp: Float? = null,
+    contentPadding: PaddingValues? = null,
     cardCornerRadius: Float = 10f,
     isTablet: Boolean = false,
     cardContentAlignment: CardContentAlignment = CardContentAlignment.CENTER_CENTER,
@@ -500,12 +502,15 @@ fun CourseCard(
         ),
         contentAlignment = Alignment.Center,
     ) {
+        val innerHeight = if (disablePadding) cardHeight else cardHeight - CourseCardInnerInset * 2
         val cardContent: @Composable BoxScope.() -> Unit = {
             CardContent(
                 course = course,
                 textColor = textColor,
                 isExam = isExam,
-                contentHeight = if (disablePadding) cardHeight else cardHeight - CourseCardInnerInset * 2,
+                contentHeight = if (contentPadding == null) innerHeight else {
+                    innerHeight - contentPadding.calculateTopPadding() - contentPadding.calculateBottomPadding()
+                },
                 hasMultipleCourses = hasMultipleCourses,
                 conflictCourseCount = conflictCourseCount,
                 isTablet = isTablet,
@@ -538,9 +543,12 @@ fun CourseCard(
                     },
             )
         }
-        if (glassSourceReady) {
+        if (glassSourceReady || contentPadding != null) {
             // 内容单独成合成层，与玻璃采样节点的每帧失效隔离
-            Box(modifier = Modifier.matchParentSize().graphicsLayer { }) {
+            var area = Modifier.matchParentSize()
+            if (contentPadding != null) area = area.padding(contentPadding)
+            if (glassSourceReady) area = area.graphicsLayer { }
+            Box(modifier = area) {
                 this.cardContent()
             }
         } else {

@@ -322,31 +322,6 @@ internal fun dropStartMinuteAt(
 }
 
 /**
- * 节内线性映射：卡片在节内的纵向比例 → 分钟。
- * 周视图里自定义时间课按墙钟画卡片（节内线性），反过来读卡片顶边的位置就得到开始时刻。
- * 跨午夜的节按 24 小时回环算跨度。
- */
-internal fun minuteAtSectionFraction(sectionStart: Int, sectionEnd: Int, fraction: Float): Int {
-    val span = if (sectionEnd > sectionStart) {
-        sectionEnd - sectionStart
-    } else {
-        sectionEnd + 24 * 60 - sectionStart
-    }
-    return sectionStart + (span * fraction.coerceIn(0f, 1f)).roundToInt()
-}
-
-/** 反向映射：分钟 → 节内纵向比例（0..1），与 [minuteAtSectionFraction] 同一口径。 */
-internal fun sectionFractionAtMinute(sectionStart: Int, sectionEnd: Int, minute: Int): Float {
-    val span = if (sectionEnd > sectionStart) {
-        sectionEnd - sectionStart
-    } else {
-        sectionEnd + 24 * 60 - sectionStart
-    }
-    if (span <= 0) return 0f
-    return ((minute - sectionStart).toFloat() / span).coerceIn(0f, 1f)
-}
-
-/**
  * 把一天的课程铺到时间轴上。
  *
  * 与网格同一套出牌逻辑：按 [courseSlotKey]（起止完全重合）归并成一张代表卡（同格只显一张，

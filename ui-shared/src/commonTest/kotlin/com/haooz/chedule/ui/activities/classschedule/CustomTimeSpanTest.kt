@@ -29,29 +29,11 @@ class CustomTimeSpanTest {
         10 to "20:00-20:50",
     )
 
-    private val sectionTop: Map<Int, Float> = run {
-        var y = 0f
-        val tops = mutableMapOf<Int, Float>()
-        for (section in 1..12) {
-            tops[section] = y
-            y += cardHeight
-            // 午休/晚休分界留缝（具体值不影响本测试的断言）
-            if (section == 4 || section == 8) y += 24f
-        }
-        tops
-    }
-
+    private val grid = computeSpecialGridLayout(4, 4, 4, emptyList(), sectionTimes, cardHeight, 24)
+    private val sectionTop = grid.sectionTop
     private val columnBottom = sectionTop.getValue(12) + cardHeight
 
-    private fun span(startMinute: Int, endMinute: Int) = customTimeVerticalSpanDp(
-        startMinute = startMinute,
-        endMinute = endMinute,
-        totalSections = 12,
-        sectionTimes = sectionTimes,
-        sectionTopDp = sectionTop,
-        cardHeightPerSection = cardHeight,
-        columnBottomDp = columnBottom,
-    )
+    private fun span(startMinute: Int, endMinute: Int) = grid.customTimeVerticalSpanDp(startMinute, endMinute)
 
     @Test
     fun `结束时间等于最后一个锚点时不落到列底`() {

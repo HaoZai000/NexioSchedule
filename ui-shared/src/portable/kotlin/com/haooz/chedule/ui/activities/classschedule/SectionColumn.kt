@@ -7,13 +7,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,7 +74,7 @@ fun SectionColumn(
             specialBlocks = specialBlocks,
             sectionTimes = sectionTimes,
             cardHeightPerSection = cardHeightPerSection,
-            dividerGap = if (showBreakDividers) 24 else 0,
+            dividerGap = if (showBreakDividers) BREAK_DIVIDER_HEIGHT_DP else 0,
         )
     }
 
@@ -82,7 +85,7 @@ fun SectionColumn(
         Box(
             modifier = modifier
                 .width(sectionWidth)
-                .height(effectiveGrid.totalHeight.toInt().dp)
+                .height(effectiveGrid.totalHeight.dp)
         ) {
             for (section in 1..totalSections) {
                 SectionItem(
@@ -144,7 +147,7 @@ private fun SectionItem(
         modifier = Modifier
             .fillMaxWidth()
             .height(cardHeightPerSection.dp)
-            .offset(y = (grid.sectionTop[section] ?: 0f).toInt().dp),
+            .offset(y = (grid.sectionTop[section] ?: 0f).dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -194,7 +197,9 @@ private fun SpecialTimeLabel(
     }
 }
 
-/** 虚拟行标签：名称（午休/晚休/-/+）+ 按交集算出的起止时间；样式对齐自定义节次名。 */
+internal fun VirtualGridRow.hourRange(): String = "${startMinute / 60}-${endMinute / 60}"
+
+/** 按实测文字高度降级，避免字号、系统缩放或译文换行挤掉结束时间。 */
 @Composable
 private fun VirtualRowLabel(row: VirtualGridRow, sectionWidth: Dp) {
     val name = when (row.kind) {
@@ -211,27 +216,42 @@ private fun VirtualRowLabel(row: VirtualGridRow, sectionWidth: Dp) {
     val timeStyle = remember(baseFootnote2) { baseFootnote2.copy(fontSize = 10.sp) }
     val nameColor = NexioTheme.colorScheme.onSurface
     val timeColor = NexioTheme.colorScheme.onSurfaceVariantActions
-    Box(
-        modifier = Modifier
-            .width(sectionWidth)
-            .height(row.height.dp)
-            .offset(y = row.top.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val compactSize = remember { TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 10.sp) }
+    Layout(
+        modifier = Modifier.width(sectionWidth).height(row.height.dp).offset(y = row.top.dp),
+        content = {
             Text(text = name, style = nameStyle, color = nameColor, textAlign = TextAlign.Center)
             Text(
-                text = minuteText(row.startMinute),
+                text = "${minuteText(row.startMinute)}\n${minuteText(row.endMinute)}",
                 style = timeStyle,
                 color = timeColor,
                 textAlign = TextAlign.Center,
+                softWrap = false,
             )
             Text(
-                text = minuteText(row.endMinute),
+                text = row.hourRange(),
                 style = timeStyle,
                 color = timeColor,
                 textAlign = TextAlign.Center,
+                autoSize = compactSize,
+                maxLines = 1,
             )
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        // 先不限高测量，避免拿到已经被行高截断的尺寸。
+        val times = measurables[1].measure(Constraints())
+        val compact = times.height > height || times.width > width
+        val label = if (compact) null else {
+            measurables[0].measure(Constraints(maxWidth = width)).takeIf { it.height + times.height <= height }
+        }
+        val value = if (compact) measurables[2].measure(Constraints(maxWidth = width, maxHeight = height)) else times
+        val labelHeight = label?.height ?: 0
+        layout(width, height) {
+            val top = (height - labelHeight - value.height) / 2
+            if (label != null) label.placeRelative((width - label.width) / 2, top)
+            value.placeRelative((width - value.width) / 2, top + labelHeight)
         }
     }
 }
