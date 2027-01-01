@@ -126,8 +126,8 @@ internal fun MorePopupMenus(
     /** 收起态「更多」横划松手后的落点页。 */
     onMainTabSwipeEnd: (Int) -> Unit = {},
     /** 沉浸模式：底栏没有设置圆钮，入口放到两个菜单的最后一项。 */
-    immersive: Boolean = false,
-    onOpenSettings: () -> Unit = {},
+    immersive: Boolean,
+    onOpenSettings: () -> Unit,
 ) {
     if (!enabled) {
         // 菜单展开时进入禁用场景（平板侧栏、课表外观、课表切换）：先收起，否则会盖在新页面上仍可点击

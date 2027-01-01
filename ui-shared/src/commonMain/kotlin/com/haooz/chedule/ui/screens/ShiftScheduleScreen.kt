@@ -90,6 +90,9 @@ fun ShiftScheduleScreen(
     pageState: PageSwitchState,
     /** 总周数。 */
     pageCount: Int,
+    /** 沉浸模式下底栏收起，设置入口由「更多」菜单提供。 */
+    immersive: Boolean,
+    onOpenSettings: () -> Unit,
     scheduleDataVersion: Int = 0,
     cardHeightPerSection: Float = 54f,
     scheduleScrollBehavior: SharedScrollBehavior? = null,
@@ -393,6 +396,8 @@ fun ShiftScheduleScreen(
             }
             c.moreMenu?.let { menu ->
                 MorePopupMenus(
+                    immersive = immersive,
+                    onOpenSettings = onOpenSettings,
                     showMorePopup = menu.show,
                     onMorePopupDismiss = menu.onDismiss,
                     onMorePopupExpand = menu.onExpand,

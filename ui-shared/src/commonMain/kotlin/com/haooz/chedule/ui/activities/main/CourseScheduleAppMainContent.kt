@@ -1569,6 +1569,8 @@ internal fun CourseScheduleAppMainContent(
                                                     settingsViewModel = settingsViewModel,
                                                     pageState = weekPageState,
                                                     pageCount = totalWeeks,
+                                                    immersive = immersiveUi,
+                                                    onOpenSettings = openSettingsEntry,
                                                     scheduleDataVersion = dataVersion,
                                                     cardHeightPerSection = currentAppearance().cardHeight,
                                                     scheduleScrollBehavior = scheduleScrollBehavior,
