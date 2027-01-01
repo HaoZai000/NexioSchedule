@@ -1650,7 +1650,8 @@ private fun SettingsMorphOverlay(
     val isDark = isAppDarkTheme()
     // 设置页上又压了二级/三级路由时，返回必须交给 AppNavHost 逐层出栈；
     // 这里切到 embedded 关掉 morph 自己的返回处理器与跟手，否则会被它抢走穿透到设置页。
-    val overlaidByRoute = router.hasVisibleOverlay
+    // 子页出栈后立即把下一次返回交给设置页，退场绘制仍由路由栈负责。
+    val overlaidByRoute = router.hasOverlay
     // 放行状态只在本浮层组合期读取，状态翻转不让宿主大函数跟着重组。
     val startedNow = started()
     val morph = rememberMorphTransition(

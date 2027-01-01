@@ -387,8 +387,9 @@ class IosAppHost {
     val isTabletLayout: Boolean get() = navigation.isTabletLayout
     val keepsNativeHeaderDuringCutout: Boolean get() = navigation.keepsNativeHeaderDuringCutout
     val isDark: Boolean get() = navigation.isDark
+    // UIKit 用此值切换命中与辅助功能，最后一页退场时即恢复底层交互。
     val overlayActive: Boolean
-        get() = router.hasOverlay || navigationOverlayActive || overlays.isActive || scheduleLibraryOverlays.isActive
+        get() = router.hasOverlay || overlays.isActive || scheduleLibraryOverlays.isActive
     val mainProgress: Double get() = mainTransition.value.toDouble()
     val cutoutScale: Float get() = navigation.cutoutScale
     val cutoutCenterYRatio: Float get() = navigation.cutoutCenterYRatio

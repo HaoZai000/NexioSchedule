@@ -1,6 +1,5 @@
 package com.haooz.chedule.ui.activities.setting
 
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,20 +17,13 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,13 +65,7 @@ import com.haooz.chedule.ui.navigation.HolidaySettingsRoute
 import com.haooz.chedule.ui.navigation.McpServiceRoute
 import com.haooz.chedule.ui.navigation.LicenseRoute
 import com.haooz.chedule.ui.navigation.LocalAppRouter
-import com.haooz.chedule.ui.navigation.NAV_ENTER_DURATION
-import com.haooz.chedule.ui.navigation.NAV_ENTER_EASING
-import com.haooz.chedule.ui.navigation.NAV_EXIT_DURATION
-import com.haooz.chedule.ui.navigation.NAV_EXIT_EASING
-import com.haooz.chedule.ui.navigation.NAV_PARALLAX
 import com.haooz.chedule.ui.navigation.NavDirection
-import com.haooz.chedule.ui.navigation.NavTransitionState
 import com.haooz.chedule.ui.navigation.PreferenceSettingsRoute
 import com.haooz.chedule.ui.navigation.PrivacyPolicyRoute
 import com.haooz.chedule.ui.navigation.ScheduleSettingsRoute
@@ -87,8 +73,6 @@ import com.haooz.chedule.ui.navigation.UpdatePreferencesRoute
 import com.haooz.chedule.ui.navigation.UpdateSettingsRoute
 import com.haooz.chedule.ui.navigation.WebDavSettingsRoute
 import com.haooz.chedule.ui.navigation.WidgetIntroRoute
-import com.haooz.chedule.ui.navigation.NAV_BG_DIM
-import com.haooz.chedule.ui.navigation.settleOnGlobalCurve
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.screenWidthDp
@@ -102,9 +86,11 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
+import com.haooz.nexioui.navstack.NavStackDirection
+import com.haooz.nexioui.navstack.NexioNavStack
+import com.haooz.nexioui.navstack.rememberNavTransitionState
+import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.softglass.backdrop.GlassBackdrop
-import kotlin.math.roundToInt
 
 /** 右栏页面壳：二级页无返回按钮，标题锁折叠态。 */
 data class TabletSettingsPaneChrome(
@@ -253,92 +239,29 @@ private fun TabletPaneTopChrome(
 @Composable
 private fun TabletPaneNavHost(
     router: AppRouter,
+    backEnabled: Boolean,
     content: @Composable (AppRoute) -> Unit,
 ) {
-    var activeProgress by remember { mutableStateOf(NavTransitionState(1f)) }
-    val progress = activeProgress
-    var lastRoute by remember { mutableStateOf(router.current) }
-    var outgoing by remember { mutableStateOf<AppRoute?>(null) }
-
-    // 组合期同步，晚一帧会闪
-    if (lastRoute !== router.current) {
-        val interrupted = outgoing
-        lastRoute = router.current
-        outgoing = null
-        if (router.lastDirection == NavDirection.Pop) {
-            outgoing = router.lastPopped
-        } else if (router.depth > 1 && interrupted?.id != router.current?.id) {
-            progress.snapTo(0f)
-        }
-    }
-
-    LaunchedEffect(router.current) {
-        when {
-            router.lastDirection == NavDirection.Pop -> {
-                val (dur, easing) = settleOnGlobalCurve(
-                    progress.value, 0f, NAV_EXIT_EASING, NAV_EXIT_DURATION, true, 0
+    val routes = router.routes.ifEmpty { listOf(AppRoute.ScheduleSettings) }
+    val root = routes.first()
+    // 左栏选中新的根页仍直接替换，右栏内部进退复用页面栈的打断与跟手。
+    key(root.id) {
+        NexioNavStack(
+            routes = routes,
+            current = routes.last(),
+            direction = if (router.lastDirection == NavDirection.Pop) NavStackDirection.Pop else NavStackDirection.Push,
+            lastPopped = router.lastPopped,
+            routeKey = { it.id },
+            mainTransition = rememberNavTransitionState(1f),
+            onBack = if (backEnabled && routes.size > 1) ({ router.popBack() }) else null,
+            predictiveBackEnabled = { PredictiveBackSettings.enabled },
+        ) { layerKey, route ->
+            CompositionLocalProvider(
+                LocalTabletSettingsPaneChrome provides TabletSettingsPaneChrome(
+                    showBackButton = layerKey != root.id,
+                    forceCollapsedTitle = true,
                 )
-                if (progress.animateTo(0f, tween(dur, easing = easing))) {
-                    outgoing = null
-                    // 旧布局闭包继续读到 0，下一次组合才把新栈顶放在屏内。
-                    activeProgress = NavTransitionState(1f)
-                }
-            }
-            // 左栏换的是栈底二级页，静态替换；只有二级→三级才播入场
-            router.depth > 1 -> {
-                val (dur, easing) = settleOnGlobalCurve(
-                    progress.value, 1f, NAV_ENTER_EASING, NAV_ENTER_DURATION, false, 0
-                )
-                progress.animateTo(1f, tween(dur, easing = easing))
-            }
-        }
-    }
-
-    val layers = router.routes.ifEmpty { listOf(AppRoute.ScheduleSettings) } +
-        listOfNotNull(outgoing)
-    Box(Modifier.fillMaxSize()) {
-        val top = layers.lastIndex
-        layers.forEachIndexed { index, route ->
-            val isTop = index == top
-            // 黑幕压暗下层，不随页面平移
-            if (isTop && top > 0) {
-                Box(
-                    Modifier.fillMaxSize().drawBehind {
-                        val a = if (progress.value < 1f) NAV_BG_DIM * progress.value else 0f
-                        if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
-                    }
-                )
-            }
-            key(index) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        // 稳态时下层被盖住，停绘省一屏
-                        .then(
-                            if (isTop) Modifier
-                            else Modifier.drawWithContent {
-                                if (progress.value < 1f) drawContent()
-                            }
-                        )
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            layout(placeable.width, placeable.height) {
-                                val f = if (isTop) 1f - progress.value
-                                else -NAV_PARALLAX * progress.value
-                                placeable.place((f * placeable.width).roundToInt(), 0)
-                            }
-                        }
-                ) {
-                    // 按层给口径：栈底二级页无返回按钮，三级页起才有
-                    CompositionLocalProvider(
-                        LocalTabletSettingsPaneChrome provides TabletSettingsPaneChrome(
-                            showBackButton = index > 0,
-                            forceCollapsedTitle = true,
-                            hostHandlesHorizontalInsets = true,
-                        )
-                    ) { content(route) }
-                }
-            }
+            ) { content(route) }
         }
     }
 }
@@ -385,15 +308,6 @@ fun TabletSettingsScreen(
         }
     }
     val paneContent = LocalTabletSettingsPaneRouteContent.current
-
-    // 三级页压在右栏局部栈里，返回键要先退二级页；宿主那层只在全局有浮层时才接管，
-    // 不拦的话系统返回会直接退出应用。
-    val paneDepth = paneRouter.depth
-    NavigationBackHandlerFor(
-        enabled = paneDepth > 1 && !globalRouter.hasOverlay,
-        onBackCompleted = { paneRouter.popBack() },
-        onBackCancelled = {},
-    )
 
     fun openFromLeft(route: AppRoute) {
         // 清空旧栈，不残留上一次的三级页
@@ -497,7 +411,7 @@ fun TabletSettingsScreen(
                         SettingsSearchHeader(
                             state = leftSearchState,
                             backdrop = leftPaneBackdrop,
-                            deferBackToStack = paneDepth > 1,
+                            deferBackToStack = paneRouter.depth > 1,
                         )
                     }
                 }
@@ -518,7 +432,9 @@ fun TabletSettingsScreen(
                         if (AppMaterialSettings.isNoneTier()) null
                         else overlayDialogBackdrop,
                 ) {
-                    TabletPaneNavHost(paneRouter) { route -> paneContent(paneRouter, route) }
+                    TabletPaneNavHost(paneRouter, backEnabled = !globalRouter.hasOverlay) { route ->
+                        paneContent(paneRouter, route)
+                    }
                 }
             }
         }
