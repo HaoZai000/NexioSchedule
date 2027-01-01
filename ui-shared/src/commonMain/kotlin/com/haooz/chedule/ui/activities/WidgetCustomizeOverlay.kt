@@ -91,7 +91,7 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BrightTone
@@ -624,14 +624,12 @@ private fun WidgetChromeCapsule(
             }
         }
     }
-    val capsuleSurface: (androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit)? =
-        if (glassEffectsOn) null else ({ drawRect(containerColor.copy(AppMaterialSettings.solidSurfaceAlpha(0.8f))) })
     ProvideGlassPressLight(highlight) {
         Box(
             modifier = Modifier
                 .width(84.dp)
                 .height(40.dp)
-                .drawBackdrop(
+                .drawMeltSurface(
                     backdrop = backdrop,
                     shape = { capsuleShape },
                     effects = capsuleEffects,
@@ -649,8 +647,7 @@ private fun WidgetChromeCapsule(
                         translationX = drag.translationX
                         translationY = drag.translationY
                     },
-                    onDrawSurface = capsuleSurface,
-                    melt = glassEffectsOn,
+                    solidColor = if (glassEffectsOn) Color.Unspecified else containerColor.copy(alpha = 1f),
                 )
                 .clickable(
                     interactionSource = null,

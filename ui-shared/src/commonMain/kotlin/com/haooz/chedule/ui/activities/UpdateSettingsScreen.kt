@@ -151,7 +151,7 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BrightTone
@@ -160,6 +160,7 @@ import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.melt.glassTransform
+import com.haooz.softglass.melt.solidMeltSurface
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -787,8 +788,8 @@ private fun UpdateActionButton(
         {
             val m = mix().coerceIn(0f, 1f)
             val c = cover().coerceIn(0f, 1f)
-            // 无材质档没有 shader 底色，这里补一层，否则会透出背景。
-            if (!effectsOn) drawRect(lerp(idleFill, blue, m))
+            // 进度颜色在绘制期更新，避免每帧重组按钮。
+            if (!effectsOn && m > 0f) drawRect(lerp(idleFill, blue, m))
             if (c < 0.999f) {
                 clipRect(left = size.width * c) {
                     drawRect(trackColor, alpha = if (solidFill) 1f else UpdateActionTrackAlpha)
@@ -797,16 +798,19 @@ private fun UpdateActionButton(
         }
     }
     val glassModifier = if (backdrop != null) {
-        Modifier.drawBackdrop(
+        Modifier.drawMeltSurface(
             backdrop = backdrop,
             shape = { shape },
             effects = glassEffects,
-            layerBlock = {},
             onDrawSurface = surface,
-            melt = effectsOn,
+            solidColor = if (effectsOn) Color.Unspecified else idleFill,
         )
     } else {
-        Modifier.clip(shape).drawBehind { surface() }
+        Modifier.solidMeltSurface(
+            color = idleFill,
+            shape = shape,
+            melt = AppMaterialSettings.isNoneTier(),
+        ).drawBehind(surface)
     }
     val measurer = rememberTextMeasurer()
     val baseTextStyle = LocalTextStyle.current
@@ -1660,9 +1664,6 @@ private fun UpdateStatusAction(
     } else {
         Color(0xFF242424).copy(AppMaterialSettings.glassSurfaceAlpha(0.84f, isLight = false))
     }
-    val solidSurface: DrawScope.() -> Unit = remember(containerColor) {
-        { drawRect(containerColor) }
-    }
     val capsule = remember { ContinuousCapsule() }
     val effectsOn = AppMaterialSettings.glassEffectsEnabled()
     val glassBlur = AppMaterialSettings.glassBlurDp()
@@ -1689,13 +1690,12 @@ private fun UpdateStatusAction(
         }
     }
     val surfaceModifier = if (glass != null && !solidFill) {
-        Modifier.drawBackdrop(
+        Modifier.drawMeltSurface(
             backdrop = glass,
             shape = { capsule },
             effects = effects,
-            layerBlock = {},
-            // 开 shader 时表面交给 fill，避免底色盖住折射；无材质档必须保留容器色。
-            onDrawSurface = if (effectsOn) null else solidSurface,
+            solidColor = if (effectsOn) Color.Unspecified else containerColor,
+            melt = false,
         )
     } else {
         Modifier

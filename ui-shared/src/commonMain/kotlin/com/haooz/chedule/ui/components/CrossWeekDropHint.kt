@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import com.haooz.nexioui.cardexpand.cardContentSize
@@ -37,7 +36,7 @@ import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.shape.ContinuousCapsule
@@ -77,7 +76,7 @@ fun CrossWeekDropHint(
         fill = CustomizeFill(NexioTheme.colorScheme.primary),
         tone = BrightTone,
     )
-    // drawBackdrop 按引用比较 shape / effects / onDrawSurface，lambda 每帧新建会重录采样层。
+    // drawBackdrop 按引用比较 shape / effects，lambda 每帧新建会重录采样层。
     val glassEffects: com.haooz.softglass.backdrop.GlassEffectScope.() -> Unit =
         remember(glassBlur, glassEffectsOn, hintGlassStyle) {
             {
@@ -97,21 +96,17 @@ fun CrossWeekDropHint(
                 }
             }
         }
-    // 底色随材质档（无材质档 alpha → 1），必须进 key，否则切档后仍画旧半透明面
-    val onDrawSurface: DrawScope.() -> Unit = remember(containerColor) {
-        { drawRect(containerColor) }
-    }
 
     Box(modifier = modifier.wrapContentSize(), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier
-                .drawBackdrop(
+                .drawMeltSurface(
                     backdrop = backdrop,
                     shadow = null,
                     shape = hintShapeBlock,
                     effects = glassEffects,
-                    // 柔光自己画玻璃色与方向光；无材质档不跑 shader，必须留容器色。
-                    onDrawSurface = if (glassEffectsOn) null else onDrawSurface,
+                    solidColor = if (glassEffectsOn) Color.Unspecified else containerColor,
+                    melt = false,
                 )
                 // 尺寸补间与 CardExpand 同一条 spring
                 .cardContentSize()

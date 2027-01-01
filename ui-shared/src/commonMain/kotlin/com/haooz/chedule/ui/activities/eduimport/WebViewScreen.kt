@@ -46,7 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -87,7 +86,7 @@ import com.haooz.chedule.uishared.resources.ic_phone_pc
 import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.shape.ContinuousCapsule
@@ -256,11 +255,7 @@ fun WebViewScreen(
     } else {
         Color(0xFF121212).copy(AppMaterialSettings.solidSurfaceAlpha(0.54f))
     }
-    val webDockOnDrawSurface: DrawScope.() -> Unit = remember(webDockSurfaceColor) {
-        {
-            drawRect(webDockSurfaceColor)
-        }
-    }
+
     var importCompleted by remember { mutableStateOf(false) }
 
     val currentOnImportComplete by rememberUpdatedState(onImportComplete)
@@ -276,7 +271,6 @@ fun WebViewScreen(
     val showSelectionCallback by rememberUpdatedState { title: String, items: List<String>, defaultIndex: Int, onResult: (Int?) -> Unit ->
         selectionData = SelectionData(title, items, defaultIndex, onResult)
     }
-
 
     // ── 网页宿主 ──
     // 网页本体（WebView / JS 桥 / PixelCopy 采色）在平台侧，页面只通过 WebHost 契约驱动它。
@@ -449,7 +443,6 @@ fun WebViewScreen(
         )
     }
 
-
     NavigationBackHandlerFor(
         enabled = true,
         onBackCompleted = {
@@ -546,12 +539,12 @@ fun WebViewScreen(
                     // 与首页底栏同一套底部间距算法
                     .padding(bottom = bottomFloatingPadding())
                     .fillMaxWidth()
-                    .drawBackdrop(
+                    .drawMeltSurface(
                         backdrop = webContentBackdrop,
                         shape = webDockShapeBlock,
                         effects = webDockEffects,
-                        // 柔光自己画玻璃色与方向光；无材质档不跑 shader，必须留容器色
-                        onDrawSurface = if (webDockGlassOn) null else webDockOnDrawSurface
+                        solidColor = if (webDockGlassOn) Color.Unspecified else webDockSurfaceColor,
+                        melt = false,
                     )
             ) {
                 WebImportDockContent(

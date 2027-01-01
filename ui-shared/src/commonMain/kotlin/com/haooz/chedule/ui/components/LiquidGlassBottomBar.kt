@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -64,6 +63,7 @@ import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.backdrop.shadow.Shadow
@@ -98,13 +98,13 @@ fun LiquidGlassBottomBar(
     val isLightTheme = !isAppDarkTheme()
     val containerColor =
         if (isLightTheme) Color(0xFFFAFAFA).copy(alpha = 0.4f) else Color(0xFF121212).copy(alpha = 0.4f)
-    val tabsBackdrop = rememberLayerBackdrop()
-    val sliderBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
     val shape: () -> androidx.compose.ui.graphics.Shape = remember { { ContinuousCapsule() } }
 
     // 底栏背景复用应用液态玻璃材质（与顶栏按钮、下拉面板同一套）
     val glassBlur = AppMaterialSettings.glassBlurDp()
     val glassEffectsOn = AppMaterialSettings.glassEffectsEnabled()
+    val tabsBackdrop = if (glassEffectsOn) rememberLayerBackdrop() else null
+    val sliderBackdrop = if (tabsBackdrop != null) rememberCombinedBackdrop(backdrop, tabsBackdrop) else backdrop
     val barGlassStyle = AppMaterialSettings.chromeGlassStyle(
         base = ScheduleSoftGlassStyle,
         isDark = !isLightTheme,
@@ -117,9 +117,7 @@ fun LiquidGlassBottomBar(
                 if (glassEffectsOn) {
                     blur(glassBlur.dp.toPx())
                     runtimeShaderEffect(
-                        // 可见栏与录制副本尺寸差一圈，key 必须带尺寸，否则两边的 uniform 会互相覆盖
-                        key = "${LIQUID_BAR_GLASS_KEY}_" +
-                            "${size.width.toInt()}x${size.height.toInt()}_p${padding.toInt()}",
+                        key = LIQUID_BAR_GLASS_KEY,
                         shaderString = SOFT_GLASS_LIVE_SHADER,
                         uniformShaderName = "content",
                     ) {
@@ -134,7 +132,6 @@ fun LiquidGlassBottomBar(
             }
         }
     // 无材质档才需要实色底；玻璃档由材质自己画
-    val surface: DrawScope.() -> Unit = remember(containerColor) { { drawRect(containerColor) } }
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
         val density = LocalDensity.current
         val densityScale = density.density
@@ -217,70 +214,71 @@ fun LiquidGlassBottomBar(
             )
         }
 
-        // ② 录制副本的录制时机：静止时绝不重录。无 key 逐帧重录会让 contentVersion 自增，
-        // 采样它的滑块玻璃每帧失效，整条底栏逐帧重绘。
-        val recordKey = remember(currentIndex, isLightTheme, glassBlur, glassEffectsOn) {
-            listOf(currentIndex, isLightTheme, glassBlur, glassEffectsOn)
-        }
-        val recordProbe = remember { FloatArray(4) }
-        val mustRecord: () -> Boolean = {
-            val p = recordProbe
-            val value = dampedDragAnimation.value
-            val press = dampedDragAnimation.pressProgress
-            val highlight = interactiveHighlight.pressProgress
-            val offset = panelOffset
-            val changed = value != p[0] || press != p[1] || highlight != p[2] || offset != p[3]
-            p[0] = value
-            p[1] = press
-            p[2] = highlight
-            p[3] = offset
-            changed
-        }
+        // 实色滑块不采样页面或图标，省去整份不可交互的录制副本。
+        if (tabsBackdrop != null) {
+            // 滑块和按压都静止时复用同一份录制。
+            val recordKey = remember(currentIndex, isLightTheme, glassBlur) {
+                listOf(currentIndex, isLightTheme, glassBlur)
+            }
+            val recordProbe = remember { FloatArray(4) }
+            val mustRecord: () -> Boolean = {
+                val p = recordProbe
+                val value = dampedDragAnimation.value
+                val press = dampedDragAnimation.pressProgress
+                val highlight = interactiveHighlight.pressProgress
+                val offset = panelOffset
+                val changed = value != p[0] || press != p[1] || highlight != p[2] || offset != p[3]
+                p[0] = value
+                p[1] = press
+                p[2] = highlight
+                p[3] = offset
+                changed
+            }
 
-        // ① 录制副本：与可见底栏同位置，`tabsBackdrop` 仅它使用。
-        // 玻璃四边各减 [CAPTURE_GLASS_INSET_X] / [CAPTURE_GLASS_INSET_Y] 画小一圈
-        // （减高减宽而非缩放，缩放会把两端胶囊拉成椭圆）；图标几何不动，只放大。
-        // 副本须真实绘制，不能 alpha(0) 蒙掉：图层录制依赖这一帧确实画过。
-        Box(
-            Modifier
-                .clearAndSetSemantics {}
-                // 拖动位移留在录制层外面，否则内容会在录制缓冲里被自己截掉一条边
-                .graphicsLayer { translationX = panelOffset }
-                .layerBackdrop(tabsBackdrop, recordKey, mustRecord)
-                .height(barHeight)
-                .fillMaxWidth()
-        ) {
-            // 玻璃：只画进收进来一圈的那块，按压高光跟着画在裁剪内
-            ProvideGlassPressLight(interactiveHighlight) {
-                Box(
+            // ① 录制副本：与可见底栏同位置，`tabsBackdrop` 仅它使用。
+            // 玻璃四边各减 [CAPTURE_GLASS_INSET_X] / [CAPTURE_GLASS_INSET_Y] 画小一圈
+            // （减高减宽而非缩放，缩放会把两端胶囊拉成椭圆）；图标几何不动，只放大。
+            // 副本须真实绘制，不能 alpha(0) 蒙掉：图层录制依赖这一帧确实画过。
+            Box(
+                Modifier
+                    .clearAndSetSemantics {}
+                    // 拖动位移留在录制层外面，否则内容会在录制缓冲里被自己截掉一条边
+                    .graphicsLayer { translationX = panelOffset }
+                    .layerBackdrop(tabsBackdrop, recordKey, mustRecord)
+                    .height(barHeight)
+                    .fillMaxWidth()
+            ) {
+                // 玻璃：只画进收进来一圈的那块，按压高光跟着画在裁剪内
+                ProvideGlassPressLight(interactiveHighlight) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(
+                                horizontal = CAPTURE_GLASS_INSET_X,
+                                vertical = CAPTURE_GLASS_INSET_Y,
+                            )
+                            .drawBackdrop(
+                                backdrop = backdrop,
+                                shape = shape,
+                                effects = barEffects,
+                            )
+                            .then(interactiveHighlight.modifier)
+                    )
+                }
+                // 图标：列宽与位置跟可见底栏逐项一致，只差缩放
+                Row(
                     Modifier
                         .fillMaxSize()
-                        .padding(
-                            horizontal = CAPTURE_GLASS_INSET_X,
-                            vertical = CAPTURE_GLASS_INSET_Y,
-                        )
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = shape,
-                            effects = barEffects,
-                            onDrawSurface = if (glassEffectsOn) null else surface,
-                        )
-                        .then(interactiveHighlight.modifier)
-                )
-            }
-            // 图标：列宽与位置跟可见底栏逐项一致，只差缩放
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CompositionLocalProvider(
-                    LocalLiquidBottomTabScale provides {
-                        lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
-                    }
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    content()
+                    CompositionLocalProvider(
+                        LocalLiquidBottomTabScale provides {
+                            lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
+                        }
+                    ) {
+                        content()
+                    }
                 }
             }
         }
@@ -289,22 +287,20 @@ fun LiquidGlassBottomBar(
         ProvideGlassPressLight(interactiveHighlight) {
             Row(
                 Modifier
-                    .graphicsLayer { translationX = panelOffset }
-                    .drawBackdrop(
+                    .drawMeltSurface(
                         backdrop = backdrop,
                         shape = shape,
                         effects = barEffects,
                         // 与柔光档一致：底栏整体不画投影，只留选中滑块的阴影
                         shadow = null,
                         layerBlock = {
+                            translationX = panelOffset
                             val progress = dampedDragAnimation.pressProgress
                             val scale = 1f + GlassDragPressScale * progress
                             scaleX = scale
                             scaleY = scale
                         },
-                        onDrawSurface = if (glassEffectsOn) null else surface,
-                        // 可见底栏只在材质开启时参与融球；上面的录制副本不参与
-                        melt = glassEffectsOn,
+                        solidColor = if (glassEffectsOn) Color.Unspecified else containerColor.copy(alpha = 1f),
                     )
                     .then(interactiveHighlight.modifier)
                     .height(barHeight)
@@ -340,10 +336,12 @@ fun LiquidGlassBottomBar(
             }
             .then(interactiveHighlight.gestureModifier)
             .then(dampedDragAnimation.modifier)
-            .drawBackdrop(
+            .drawMeltSurface(
                 backdrop = sliderBackdrop,
                 shape = shape,
                 effects = sliderEffects,
+                solidColor = if (glassEffectsOn) Color.Unspecified else Color.Transparent,
+                melt = false,
                 shadow = {
                     val progress = dampedDragAnimation.pressProgress
                     if (progress > 0.001f) Shadow(

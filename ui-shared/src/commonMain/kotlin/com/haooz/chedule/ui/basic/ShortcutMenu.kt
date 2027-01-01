@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -44,7 +43,7 @@ import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.backdrop.shadow.glassShadow
@@ -107,7 +106,7 @@ fun ShortcutMenu(
         isDark = !isLightTheme,
     )
     val cornerRadiusPx = with(density) { 18.dp.toPx() }
-    // drawBackdrop 按引用比较 shape / effects / onDrawSurface；lambda 每帧新建会让节点
+    // drawBackdrop 按引用比较 shape / effects；lambda 每帧新建会让节点
     // 每帧 invalidateDraw、重新录制采样层并重跑采样。
     val shortcutShapeBlock: () -> Shape = remember { { ContinuousRoundedRectangle(20.dp) } }
     val glassEffects: com.haooz.softglass.backdrop.GlassEffectScope.() -> Unit =
@@ -130,9 +129,7 @@ fun ShortcutMenu(
                 }
             }
         }
-    val surfaceOnDraw: DrawScope.() -> Unit = remember(containerColor) {
-        { drawRect(containerColor) }
-    }
+
     val scale = remember { Animatable(0f) }
     val alpha = remember { Animatable(0f) }
     var mounted by remember { mutableStateOf(show) }
@@ -250,7 +247,7 @@ fun ShortcutMenu(
                 // 按压/拖动位移源：纯视觉观察者，不消费事件
                 // 光跟手、位移喂给上面的 computeDragTransform 做形变
                 .then(interactiveHighlight.gestureModifier)
-                .drawBackdrop(
+                .drawMeltSurface(
                     backdrop = backdrop,
                     shadow = null,
                     shape = shortcutShapeBlock,
@@ -267,8 +264,7 @@ fun ShortcutMenu(
                         scaleX = drag.scaleX
                         scaleY = drag.scaleY
                     },
-                    // 柔光自己画玻璃色与方向光，再叠容器色会把折射盖住
-                    onDrawSurface = if (glassEffectsOn) null else surfaceOnDraw,
+                    solidColor = if (glassEffectsOn) Color.Unspecified else containerColor,
                     melt = false,
                 )
                 .clip(ContinuousRoundedRectangle(18.dp))

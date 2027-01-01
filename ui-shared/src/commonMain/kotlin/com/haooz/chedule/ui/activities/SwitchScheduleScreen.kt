@@ -66,7 +66,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -126,7 +125,7 @@ import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.window.toShape
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BarFill
@@ -814,10 +813,6 @@ fun SwitchScheduleScreen(
                                 }
                             }
                         }
-                    val bottomBarOnDrawSurface: DrawScope.() -> Unit = remember(containerColor) {
-                        { drawRect(containerColor) }
-                    }
-
                     // 按压高光：整条胶囊按哪亮哪。触发挂整条胶囊；下面的总手势会消费事件，
                     // 但 gestureModifier 是 observeConsumed=true 的纯视觉观察者，照常跟手。
                     val bottomBarScope = rememberCoroutineScope()
@@ -860,24 +855,22 @@ fun SwitchScheduleScreen(
                                 .fillMaxWidth(0.72f)
                                 .height(56.dp)
                                 // 与主页底栏同一套形变：按压微放大，左右滑按栏宽归一化后
-                                // EaseOut 压到 ±4dp。放在 drawBackdrop 之前 = 包住材质、高光与条目一起动。
-                                .glassTransform {
-                                    val fraction =
-                                        (barDragOffset.value / size.width).coerceIn(-1f, 1f)
-                                    translationX = 4f.dp.toPx() * fraction.sign *
-                                        EaseOut.transform(abs(fraction))
-                                    val press = interactiveHighlight.pressProgress
-                                    val s = 1f + GlassDragPressScale * press
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                .drawBackdrop(
+                                // EaseOut 压到 ±4dp。按同一图层带动材质、高光和条目。
+                                .drawMeltSurface(
                                     backdrop = liquidGlassBackdrop,
                                     shape = bottomBarShapeBlock,
                                     effects = bottomBarEffects,
-                                    // 柔光自己画玻璃色与方向光；无材质档不跑 shader，必须留容器色
-                                    onDrawSurface = if (bottomBarGlassOn) null else bottomBarOnDrawSurface,
-                                    melt = bottomBarGlassOn,
+                                    layerBlock = {
+                                        val fraction =
+                                            (barDragOffset.value / size.width).coerceIn(-1f, 1f)
+                                        translationX = 4f.dp.toPx() * fraction.sign *
+                                            EaseOut.transform(abs(fraction))
+                                        val press = interactiveHighlight.pressProgress
+                                        val s = 1f + GlassDragPressScale * press
+                                        scaleX = s
+                                        scaleY = s
+                                    },
+                                    solidColor = if (bottomBarGlassOn) Color.Unspecified else containerColor,
                                 )
                                 // 高光画在材质之上、条目之下（条目在 drawContent 里更靠内），
                                 // 且被 drawBackdrop 的 clipPath 裁进胶囊外形

@@ -120,7 +120,7 @@ import com.haooz.softglass.GlassEnvironment
 import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur as backdropBlur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BrightTone
@@ -818,15 +818,13 @@ private fun CustomizeTopBar(
             useGlassLight = { AppMaterialSettings.glassEffectsEnabled() },
         )
     }
-    val cancelSurface: DrawScope.() -> Unit = remember(capsuleColor, cancelHighlight) {
+    val cancelSurface: DrawScope.() -> Unit = remember(cancelHighlight) {
         {
-            drawRect(capsuleColor)
             drawRect(Color.Black.copy(alpha = 0.03f * cancelHighlight.pressProgress))
         }
     }
-    val applySurface: DrawScope.() -> Unit = remember(primaryColor, applyHighlight) {
+    val applySurface: DrawScope.() -> Unit = remember(applyHighlight) {
         {
-            drawRect(primaryColor.copy(alpha = AppMaterialSettings.solidSurfaceAlpha(0.8f)))
             drawRect(Color.Black.copy(alpha = 0.03f * applyHighlight.pressProgress))
         }
     }
@@ -858,7 +856,7 @@ private fun CustomizeTopBar(
                 effects = cancelEffects,
                 onDrawSurface = if (glassOn) null else cancelSurface,
                 highlight = cancelHighlight,
-                melt = glassOn,
+                solidColor = if (glassOn) Color.Unspecified else capsuleColor,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                     onCancel()
@@ -876,7 +874,7 @@ private fun CustomizeTopBar(
                 effects = applyEffects,
                 onDrawSurface = if (glassOn) null else applySurface,
                 highlight = applyHighlight,
-                melt = glassOn,
+                solidColor = if (glassOn) Color.Unspecified else primaryColor,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                     onApply()
@@ -894,7 +892,7 @@ private fun GlassCapsuleButton(
     effects: GlassEffectScope.() -> Unit,
     onDrawSurface: (DrawScope.() -> Unit)?,
     highlight: InteractiveHighlight,
-    melt: Boolean,
+    solidColor: Color,
     onClick: () -> Unit,
 ) {
     ProvideGlassPressLight(highlight) {
@@ -902,7 +900,7 @@ private fun GlassCapsuleButton(
             modifier = Modifier
                 .width(84.dp)
                 .height(40.dp)
-                .drawBackdrop(
+                .drawMeltSurface(
                     backdrop = backdrop,
                     shape = shape,
                     effects = effects,
@@ -922,7 +920,7 @@ private fun GlassCapsuleButton(
                     },
                     // 柔光自绘玻璃色；无材质档必须保留实色底
                     onDrawSurface = onDrawSurface,
-                    melt = melt,
+                    solidColor = solidColor,
                 )
                 .clickable(
                     interactionSource = null,
