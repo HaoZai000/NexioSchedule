@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -71,6 +72,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -150,6 +152,26 @@ private val ListSidePadding = 28.dp
 
 /** 卡片垂直间距。 */
 private val CardGap = 8.dp
+
+private val ContinueBarHeight = 88.dp
+private val ContinueFadeHeight = 24.dp
+
+/** 形变的起点、终点和静止控件共用布局，避免横屏时首卡落到底栏下方。 */
+internal class ActivationLayout(height: Dp, safeTop: Dp, navBottom: Dp) {
+    private val fullBarTop = maxOf(StatusBarHeight, safeTop)
+    private val fullTitleTop = fullBarTop + ActionBarHeight + LottieMarginTop + LottieSize + LottieMarginBottom
+    private val contentBottom = height - navBottom - ContinueBarHeight - ContinueFadeHeight
+    val compact = fullTitleTop + TitleHeight + ContentMarginTop + CardHeight > contentBottom
+    val barTop = if (compact) safeTop else fullBarTop
+    val titleTop = if (compact) barTop else fullTitleTop
+    val titleHeight = if (compact) ActionBarHeight else TitleHeight
+    val listTop = titleTop + titleHeight + if (compact) 12.dp else ContentMarginTop
+
+    // 字标底边约在屏幕中线。矮窗口里让白色字标、玻璃外沿和导航栏之间仍有留白。
+    val buttonPadding = (height / 2 - ButtonSize - 12.dp)
+        .coerceAtMost(ButtonCenterFromBottom - ButtonSize / 2)
+        .coerceAtLeast(navBottom + 12.dp)
+}
 
 /** AnimationConfig.PATH_INTERPOLATOR = PathInterpolator(0.4, 0.8, 0.74, 1.0)。 */
 private val MorphEasing = CubicBezierEasing(0.4f, 0.8f, 0.74f, 1f)
@@ -457,13 +479,15 @@ fun HyperOSActivationScreen(
         // 卡片左右留白按屏宽渐进加大，与引导页其它元素同一口径
         val listSidePadding = oobeHorizontalPadding(ListSidePadding)
         val listWidth = screenW - listSidePadding * 2
-        // 列表顶部 = statusBar(46) + actionbar(56) + lottie(10+70+6) + titleArea(96) + contentMarginTop(20)
-        val headerTop = StatusBarHeight + ActionBarHeight +
-            LottieMarginTop + LottieSize + LottieMarginBottom
-        val listTop = headerTop + TitleHeight + ContentMarginTop
         val density = LocalDensity.current
         // 导航栏高度：底栏白底铺到屏幕最下沿，仅按钮让位；整组加 navigationBarsPadding 会露出渐变、显得不沉浸。
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+        val slots = remember(screenH, safeTop, navBottom) { ActivationLayout(screenH, safeTop, navBottom) }
+        val listTop = slots.listTop
+        val buttonCenterPx = constraints.maxHeight - with(density) {
+            slots.buttonPadding.roundToPx() + ButtonSize.roundToPx() / 2f
+        }
 
         // ---- 时间线：一律「绘制阶段再读」 ----
         fun elapsedMsNow() = progress.value * TRANSITION_MILLIS
@@ -543,7 +567,7 @@ fun HyperOSActivationScreen(
                         val out = bgOutNow()
                         backdrop.settingProgress = out
                         backdrop.buttonShadowAlpha = buttonAlphaNow()
-                        backdrop.buttonCenterY = (screenH - ButtonCenterFromBottom).toPx() + buttonDropPx(this)
+                        backdrop.buttonCenterY = buttonCenterPx + buttonDropPx(this)
                         alpha = 1f - out
                     },
                 // 淡出到全透明后光场不可见，停逐帧重绘；返回时 bgOut 回落自动恢复。
@@ -551,7 +575,7 @@ fun HyperOSActivationScreen(
             )
         }
 
-        // 按钮阴影的几何中心跟随欢迎页玻璃按钮（圆心距底 ButtonCenterFromBottom、直径 ButtonSize）。
+        // 按钮阴影和形变起点都使用对齐到实际布局像素的圆心。
         // 圆心 Y 随返回落位逐帧变，改由光场那一层的 graphicsLayer 写（见上），这里只固定不变量。
         LaunchedEffect(screenW, screenH) {
             val px = with(density) { ButtonSize.toPx() }
@@ -577,29 +601,31 @@ fun HyperOSActivationScreen(
         }
         // 标题上方 Lottie（assets/language.json，70dp，播放一次）：组合从欢迎页起常驻，
         // 须按前台状态开播，否则欢迎页阶段就播完，滑入时只剩末帧。
-        HyperLottie(
-            asset = "language",
-            // active = started && !reversing：仅首次进语言页播；进出设置页不重播，退回欢迎页再进才重播。
-            active = started && !reversing,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = StatusBarHeight + ActionBarHeight + LottieMarginTop)
-                .size(LottieSize)
-                .zIndex(2f)
-                .graphicsLayer(headerAnim),
-        )
+        if (!slots.compact) {
+            HyperLottie(
+                asset = "language",
+                active = started && !reversing,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = slots.barTop + ActionBarHeight + LottieMarginTop)
+                    .size(LottieSize)
+                    .zIndex(2f)
+                    .graphicsLayer(headerAnim),
+            )
+        }
 
-        // 标题：96dp 定高带内上下居中 + 左右居中。换语言时新旧两条都锁在同一中线上缩放淡变，
-        // 不用通用 TextMotionBox —— 它按「贴顶」落字（多行正文首行不动），标题行数一变就会往上跳。
+        // 矮窗口将标题放进顶栏，为左侧返回键留出位置。新旧标题共用同一条中心线。
+        val titleInset = if (slots.compact) 68.dp else 12.dp
         LanguageTitleText(
             text = OnboardingStr.languageTitle(),
             active = interactive,
+            compact = slots.compact,
             modifier = Modifier
                 .then(if (interactive) Modifier else Modifier.clearAndSetSemantics { })
                 .align(Alignment.TopCenter)
-                .padding(top = headerTop, start = 12.dp, end = 12.dp)
+                .padding(top = slots.titleTop, start = titleInset, end = titleInset)
                 .fillMaxWidth()
-                .height(TitleHeight)
+                .height(slots.titleHeight)
                 .zIndex(2f)
                 .graphicsLayer(headerAnim),
         )
@@ -608,7 +634,7 @@ fun HyperOSActivationScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = StatusBarHeight)
+                    .padding(top = slots.barTop)
                     .fillMaxWidth()
                     .height(ActionBarHeight)
                     .zIndex(3f)
@@ -698,7 +724,7 @@ fun HyperOSActivationScreen(
                                 scaleY = rowScale
                                 val moveT = springStep(ms - startMs - 83f, 0.9f, 0.8f)
                                 val rowTop = (listTop + CardHeight + (CardHeight + CardGap) * (index - 1)).toPx()
-                                val entryTop = (screenH - 168.8.dp).toPx()
+                                val entryTop = buttonCenterPx - 20.8.dp.toPx()
                                 translationY = (entryTop - rowTop) * (1f - moveT)
                             }
                             // 选中卡是语言页 → 设置页形变的源：录背景快照期间整行跳过
@@ -726,7 +752,7 @@ fun HyperOSActivationScreen(
                 performHapticFeedback = false,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = ButtonCenterFromBottom - ButtonSize / 2)
+                    .padding(bottom = slots.buttonPadding)
                     .graphicsLayer {
                         translationY = buttonDropPx(this)
                         alpha = buttonAlphaNow()
@@ -745,7 +771,7 @@ fun HyperOSActivationScreen(
                 pageT = { pageTNow() },
                 buttonHandoff = { buttonHandoffNow() },
                 reversing = reversing,
-                screenH = screenH,
+                buttonCenterPx = buttonCenterPx,
                 listTop = listTop,
                 listWidth = listWidth,
                 listState = listState,
@@ -761,7 +787,7 @@ fun HyperOSActivationScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(88.dp + navBottom)
+                    .height(ContinueBarHeight + navBottom)
                     .graphicsLayer {
                         alpha = barAlphaNow()
                         translationY = if (reversing) exitTNow() * screenH.toPx() * EXIT_TRAVEL else 0f
@@ -772,9 +798,9 @@ fun HyperOSActivationScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 88.dp)
+                    .padding(bottom = ContinueBarHeight)
                     .fillMaxWidth()
-                    .height(24.dp)
+                    .height(ContinueFadeHeight)
                     .graphicsLayer {
                         alpha = barAlphaNow()
                         translationY = if (reversing) exitTNow() * screenH.toPx() * EXIT_TRAVEL else 0f
@@ -902,7 +928,7 @@ private fun BoxScope.CardMorphOverlay(
     pageT: () -> Float,
     buttonHandoff: () -> Float,
     reversing: Boolean,
-    screenH: Dp,
+    buttonCenterPx: Float,
     listTop: Dp,
     listWidth: Dp,
     listState: LazyListState,
@@ -919,9 +945,8 @@ private fun BoxScope.CardMorphOverlay(
             .graphicsLayer {
                 val itemStride = CardHeight.roundToPx() + CardGap.roundToPx()
                 val scroll = listState.firstVisibleItemIndex * itemStride + listState.firstVisibleItemScrollOffset
-                val start = (screenH - ButtonCenterFromBottom).toPx()
                 val end = listTop.roundToPx() + CardHeight.roundToPx() / 2f - scroll
-                translationY = start + (end - start) * cardMorph() - size.height / 2f
+                translationY = buttonCenterPx + (end - buttonCenterPx) * cardMorph() - size.height / 2f
                 alpha = 1f - buttonHandoff()
             }
             .activationGlass(progress = cardMorph)
@@ -956,7 +981,7 @@ private val TITLE_MOTION_BLUR = 8.dp
 
 /** 语言页标题 */
 @Composable
-private fun LanguageTitleText(text: String, active: Boolean, modifier: Modifier = Modifier) {
+private fun LanguageTitleText(text: String, active: Boolean, compact: Boolean, modifier: Modifier = Modifier) {
     var shown by remember { mutableStateOf(text) }
     var outgoing by remember { mutableStateOf<String?>(null) }
     val progress = remember { Animatable(1f) }
@@ -980,6 +1005,7 @@ private fun LanguageTitleText(text: String, active: Boolean, modifier: Modifier 
         outgoing?.let { old ->
             LanguageTitleLayer(
                 text = old,
+                compact = compact,
                 modifier = Modifier.graphicsLayer {
                     val p = progress.value
                     alpha = 1f - p
@@ -997,6 +1023,7 @@ private fun LanguageTitleText(text: String, active: Boolean, modifier: Modifier 
         }
         LanguageTitleLayer(
             text = shown,
+            compact = compact,
             modifier = Modifier.graphicsLayer {
                 val p = progress.value
                 alpha = p
@@ -1016,11 +1043,13 @@ private fun LanguageTitleText(text: String, active: Boolean, modifier: Modifier 
 
 /** 标题的一层文字：铺满宽度、逐行居中，配合外层盒子的 Center 对齐即上下左右都居中。 */
 @Composable
-private fun LanguageTitleLayer(text: String, modifier: Modifier = Modifier) {
+private fun LanguageTitleLayer(text: String, compact: Boolean, modifier: Modifier = Modifier) {
     NexioText(
         text = text,
         color = Color(0xE6000000),
-        fontSize = 32.sp,
+        fontSize = if (compact) 24.sp else 32.sp,
+        maxLines = if (compact) 1 else Int.MAX_VALUE,
+        overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip,
         fontWeight = FontWeight.Medium,
         fontFamily = FontFamily.SansSerif,
         textAlign = TextAlign.Center,

@@ -109,6 +109,7 @@ import com.haooz.chedule.uishared.resources.Res
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.melt.GlassMeltGroup
 import com.haooz.softglass.platform.isRenderEffectSupported
 import io.github.alexzhirkevich.compottie.Lottie
 import io.github.alexzhirkevich.compottie.LottieCompositionSpec
@@ -673,7 +674,8 @@ internal fun OnboardingSetupScreen(
 /** 应用内《隐私政策》全文页，盖在引导之上；返回只关这一层。 */
 @Composable
 private fun PolicyOverlay(onClose: () -> Unit) {
-    Box(
+    // 主页仍在转场底下，正文滚动时吸顶栏的玻璃只与本页控件配对。
+    GlassMeltGroup(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.White)

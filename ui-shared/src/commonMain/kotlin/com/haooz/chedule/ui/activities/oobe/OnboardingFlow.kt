@@ -51,6 +51,7 @@ import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
 import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.nexioui.motion.rememberMorphTransition
+import com.haooz.softglass.melt.GlassMeltGroup
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.nexioui.window.toShape
 import com.haooz.softglass.platform.isRenderEffectSupported
@@ -196,30 +197,31 @@ private fun OnboardingFlowContent(
                 dimAlpha = { bgDim.value },
                 dimColor = Color.Black,
             ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                HyperOSActivationScreen(
-                    onContinue = { pref, source ->
-                        if (setupSource == null && !enteringSetup) {
-                            enteringSetup = true
-                            scope.launch {
-                                selectLanguage(pref)
-                                setupSource = source
-                                setupSession++
-                                morphStarted = false
-                                // 先切页：形变层以起点卡态上屏，底下的欢迎页保持实时绘制
-                                page = OobePage.Setup
-                                bgScale.floatValue = 1f
-                                bgBlur.floatValue = 0f
-                                bgDim.floatValue = 0f
-                                // 形变层挂载后再放行动画
-                                withFrameNanos { }
-                                morphStarted = true
+                // 两层在形变结束后仍同时挂载。分组避免上下两页的返回键在同一位置融合。
+                GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
+                    HyperOSActivationScreen(
+                        onContinue = { pref, source ->
+                            if (setupSource == null && !enteringSetup) {
+                                enteringSetup = true
+                                scope.launch {
+                                    selectLanguage(pref)
+                                    setupSource = source
+                                    setupSession++
+                                    morphStarted = false
+                                    // 先切页：形变层以起点卡态上屏，底下的欢迎页保持实时绘制
+                                    page = OobePage.Setup
+                                    bgScale.floatValue = 1f
+                                    bgBlur.floatValue = 0f
+                                    bgDim.floatValue = 0f
+                                    // 形变层挂载后再放行动画
+                                    withFrameNanos { }
+                                    morphStarted = true
+                                }
                             }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
 
             // 设置页：从选中那张语言卡片形变展开，翻完就地留下；返回时缩回卡片
@@ -345,7 +347,7 @@ private fun OobeSetupMorphLayer(
         sourceShape = ContinuousRoundedRectangle(source.cornerRadius),
         backgroundColor = Color.White,
     ) {
-        Box(Modifier.fillMaxSize()) {
+        GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
             content({ morph.close() }, settled, lottieReady)
         }
     }
