@@ -11,8 +11,8 @@ data class ChangelogEntry(
 )
 val changelogData = listOf(
     ChangelogEntry(
-        version = "v2.1.1",
-        date = "2026-12-31",
+        version = "v2.1.2-0101",
+        date = "2027-01-01",
         changes = listOf(
             L("新增「小奈陪伴」，轻点小奈聊天，向右拉玩小游戏", "Meet Xiaonai! Tap to chat or drag right to play a mini-game", "新增「小奈陪伴」，輕點小奈聊天，向右拉玩小遊戲", "新增「小奈陪伴」，輕點小奈聊天，向右拉玩小遊戲", "シャオナイが登場。タップでおしゃべり、右に引くとミニゲームを楽しめます"),
             L("今日简报换上了新的节日和节气插画", "New holiday and solar term illustrations in the daily briefing", "今日簡報換上了新的節日和節氣插畫", "今日簡報換上了新的節日和節氣插畫", "今日のブリーフィングに祝日や二十四節気の新しいイラストが加わりました"),
