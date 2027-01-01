@@ -42,6 +42,7 @@ import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.UpdateChecker
 import com.haooz.chedule.wearable.WearableScheduleSync
 import com.haooz.chedule.widget.WidgetMonetColors
+import com.haooz.chedule.widget.XiaomiWidgetGlass
 import com.haooz.softglass.glass.SoftGlassBackdropAccelerator
 import java.io.File
 import java.util.concurrent.Callable
@@ -231,6 +232,7 @@ class NexioApplication : Application() {
      */
     private fun armReminderAndWidgetChain() {
         CoroutineScope(Dispatchers.IO).launch {
+            XiaomiWidgetGlass.syncProviders(applicationContext)
             ignoreFailure { CourseReminderHelper.startReminderService(applicationContext) }
         }
     }

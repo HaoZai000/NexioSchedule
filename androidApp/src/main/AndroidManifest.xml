@@ -246,7 +246,6 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_wide" />
             <meta-data android:name="miuiWidget" android:value="true" />
             <meta-data android:name="miuiAutoScale" android:value="false" />
-            <meta-data android:name="supportBackgroundBlur" android:value="true" />
         </receiver>
 
         <receiver
@@ -260,7 +259,6 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_today_tomorrow" />
             <meta-data android:name="miuiWidget" android:value="true" />
             <meta-data android:name="miuiAutoScale" android:value="false" />
-            <meta-data android:name="supportBackgroundBlur" android:value="true" />
         </receiver>
 
         <receiver
@@ -274,13 +272,72 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_compact" />
             <meta-data android:name="miuiWidget" android:value="true" />
             <meta-data android:name="miuiAutoScale" android:value="false" />
-            <meta-data android:name="supportBackgroundBlur" android:value="true" />
         </receiver>
 
         <receiver
             android:name=".widget.XiaomiSingleWidgetProvider"
             android:exported="false"
             android:label="@string/widget_xiaomi_single">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_single" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiAutoScale" android:value="false" />
+        </receiver>
+
+        <!-- 桌面按 receiver 读取模糊能力。保留原组件名给普通版，玻璃版由解锁状态和偏好启用。 -->
+        <receiver
+            android:name=".widget.XiaomiGlassWideWidgetProvider"
+            android:enabled="false"
+            android:exported="false"
+            android:label="@string/widget_xiaomi_glass_wide">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_wide" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiAutoScale" android:value="false" />
+            <meta-data android:name="supportBackgroundBlur" android:value="true" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.XiaomiGlassTodayTomorrowWidgetProvider"
+            android:enabled="false"
+            android:exported="false"
+            android:label="@string/widget_xiaomi_glass_today_tomorrow">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_today_tomorrow" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiAutoScale" android:value="false" />
+            <meta-data android:name="supportBackgroundBlur" android:value="true" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.XiaomiGlassCompactWidgetProvider"
+            android:enabled="false"
+            android:exported="false"
+            android:label="@string/widget_xiaomi_glass_compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/appwidget_xiaomi_compact" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiAutoScale" android:value="false" />
+            <meta-data android:name="supportBackgroundBlur" android:value="true" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.XiaomiGlassSingleWidgetProvider"
+            android:enabled="false"
+            android:exported="false"
+            android:label="@string/widget_xiaomi_glass_single">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />

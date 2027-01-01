@@ -18,6 +18,9 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueStore
 import com.haooz.chedule.i18n.AndroidWidgetStr
 import com.haooz.chedule.ui.activities.XiaomiWidget
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val HOME = "com.miui.home"
 private const val INSTALL = "com.miui.home.launcher.action.INSTALL_WIDGET"
@@ -25,13 +28,12 @@ private const val SHORTCUT_OP = 10017
 
 internal enum class PinResult { Requested, PermissionRequired, Unavailable }
 
-internal val XiaomiWidget.provider: Class<out XiaomiWidgetProvider>
-    get() = when (this) {
-        XiaomiWidget.Wide -> XiaomiWideWidgetProvider::class.java
-        XiaomiWidget.TodayTomorrow -> XiaomiTodayTomorrowWidgetProvider::class.java
-        XiaomiWidget.Compact -> XiaomiCompactWidgetProvider::class.java
-        XiaomiWidget.Single -> XiaomiSingleWidgetProvider::class.java
-    }
+internal fun XiaomiWidget.provider(glass: Boolean): Class<out XiaomiWidgetProvider> = when (this) {
+    XiaomiWidget.Wide -> if (glass) XiaomiGlassWideWidgetProvider::class.java else XiaomiWideWidgetProvider::class.java
+    XiaomiWidget.TodayTomorrow -> if (glass) XiaomiGlassTodayTomorrowWidgetProvider::class.java else XiaomiTodayTomorrowWidgetProvider::class.java
+    XiaomiWidget.Compact -> if (glass) XiaomiGlassCompactWidgetProvider::class.java else XiaomiCompactWidgetProvider::class.java
+    XiaomiWidget.Single -> if (glass) XiaomiGlassSingleWidgetProvider::class.java else XiaomiSingleWidgetProvider::class.java
+}
 
 internal val XiaomiWidget.standardProvider: Class<out AppWidgetProvider>
     get() = when (this) {
@@ -46,32 +48,89 @@ class XiaomiTodayTomorrowWidgetProvider : XiaomiWidgetProvider(XiaomiWidget.Toda
 class XiaomiCompactWidgetProvider : XiaomiWidgetProvider(XiaomiWidget.Compact, CourseReminderSmallWidgetProvider())
 class XiaomiSingleWidgetProvider : XiaomiWidgetProvider(XiaomiWidget.Single, TodayCourseWidgetProviderStandard())
 
-/**
- * 小米桌面柔光玻璃：与系统「小米运动健康」小部件同一套接入方式。
- *
- * 小部件 provider 在 AndroidManifest 里声明 supportBackgroundBlur=true 后，HyperOS 4 桌面会在
- * 小部件下方绘制系统玻璃材质；应用侧只需在系统材质开启时把容器底色设为透明，让玻璃透出来。
- * 应用开关关闭、旧系统或未开启系统材质时保持原来的实色圆角背景。
- */
+class XiaomiGlassWideWidgetProvider : XiaomiWidgetProvider(XiaomiWidget.Wide, CourseWidgetProviderStandard())
+class XiaomiGlassTodayTomorrowWidgetProvider : XiaomiWidgetProvider(XiaomiWidget.TodayTomorrow, TodayTomorrowCourseWidgetProvider())
+class XiaomiGlassCompactWidgetProvider : XiaomiWidgetProvider(XiaomiWidget.Compact, CourseReminderSmallWidgetProvider())
+class XiaomiGlassSingleWidgetProvider : XiaomiWidgetProvider(XiaomiWidget.Single, TodayCourseWidgetProviderStandard())
+
+// HyperOS 按 receiver 的 supportBackgroundBlur 绘制玻璃，RemoteViews 的底色无法撤销桌面材质。
 internal object XiaomiWidgetGlass {
     private const val KEY_ENABLED = "soft_glass_enabled"
     private val preferences get() = AppStorage.store("xiaomi_widget_preferences")
 
     // 旧版本可能已保存 true；本地开关只表示偏好，不能充当解锁凭据。
     fun enabled(context: Context): Boolean =
-        ThemeWidgetUnlock.isUnlocked(context) && preferences.getBoolean(KEY_ENABLED, true)
+        enabled(ThemeWidgetUnlock.isUnlocked(context), preferences)
+
+    internal fun enabled(unlocked: Boolean, store: KeyValueStore): Boolean =
+        unlocked && store.getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         if (enabled && !ThemeWidgetUnlock.isUnlocked(context)) return
         preferences.edit { putBoolean(KEY_ENABLED, enabled) }
+        syncProviders(context)
         XiaomiWidgetProvider.refreshInstalled(context)
     }
 
+    fun useGlassProvider(context: Context): Boolean =
+        WidgetTextSizes.isXiaomi && enabled(context) && isHyperOs4()
+
+    // 普通版在清单中默认启用，玻璃版默认停用。切回普通版时可直接撤销系统中的覆盖值。
+    internal fun registrationChange(
+        glassProvider: Boolean,
+        glassSelected: Boolean,
+        current: Int,
+        hasWidgets: () -> Boolean,
+    ): Int? {
+        val wanted = glassProvider == glassSelected
+        val target = when {
+            !glassSelected -> PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            wanted -> PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else -> PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        if (current == target) return null
+        // 禁用仍在使用的 receiver 会删除桌面实例。等最后一份移除再收起旧入口。
+        if (!wanted && hasWidgets()) return null
+        return target
+    }
+
+    // 覆盖安装后 PackageManager 会保留之前的组件状态，首次启动时也要按本机解锁状态校正。
+    @Synchronized
+    fun syncProviders(context: Context) {
+        if (!WidgetTextSizes.isXiaomi) return
+        try {
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            val pm = context.packageManager
+            val glassSelected = useGlassProvider(context)
+            val changes = mutableListOf<Pair<ComponentName, Int>>()
+            for (glass in listOf(glassSelected, !glassSelected)) {
+                for (style in XiaomiWidget.entries) {
+                    val component = ComponentName(context, style.provider(glass))
+                    val state = registrationChange(glass, glassSelected, pm.getComponentEnabledSetting(component)) {
+                        manager.getAppWidgetIds(component).isNotEmpty()
+                    } ?: continue
+                    changes += component to state
+                }
+            }
+            if (changes.isEmpty()) return
+            val flags = PackageManager.DONT_KILL_APP
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.setComponentEnabledSettings(changes.map { (name, state) ->
+                    PackageManager.ComponentEnabledSetting(name, state, flags)
+                })
+            } else {
+                changes.forEach { (name, state) -> pm.setComponentEnabledSetting(name, state, flags) }
+            }
+        } catch (error: RuntimeException) {
+            NexioLog.e("XiaomiWidget", "Failed to update widget providers", error)
+        }
+    }
+
     fun isActive(context: Context, manager: AppWidgetManager, appWidgetId: Int): Boolean {
-        if (!WidgetTextSizes.isXiaomi || !enabled(context)) return false
-        if (!isHyperOs4()) return false
+        // 开关决定下一次添加的版本。旧实例保留绑定时的材质，避免玻璃底座与卡片配色不一致。
+        if (!WidgetTextSizes.isXiaomi || !ThemeWidgetUnlock.isUnlocked(context) || !isHyperOs4()) return false
         val provider = manager.getAppWidgetInfo(appWidgetId)?.provider ?: return false
-        if (XiaomiWidget.entries.none { provider == ComponentName(context, it.provider) }) return false
+        if (XiaomiWidget.entries.none { provider == ComponentName(context, it.provider(glass = true)) }) return false
         return Settings.Secure.getInt(context.contentResolver, "material_style", -1) != -1
     }
 
@@ -90,9 +149,12 @@ internal object XiaomiWidgetGlass {
     }
 }
 
-internal fun requestXiaomiWidget(context: Context, style: XiaomiWidget): PinResult {
+internal suspend fun requestXiaomiWidget(context: Context, style: XiaomiWidget): PinResult {
     val manager = AppWidgetManager.getInstance(context) ?: return PinResult.Unavailable
-    val provider = ComponentName(context, style.provider)
+    val glass = XiaomiWidgetGlass.useGlassProvider(context)
+    val provider = ComponentName(context, style.provider(glass))
+    // 刚切换开关时，系统可能还在异步注册新组件。等待注册完成，避免桌面静默丢弃安装请求。
+    if (WidgetTextSizes.isXiaomi && !manager.awaitRegistration(context, provider, glass)) return PinResult.Unavailable
     val install = Intent(INSTALL).setClassName(HOME, "$HOME.launcher.InstallWidgetReceiver")
         .putExtra("miui.intent.extra.provider_component_name", provider)
         .putExtra(Intent.EXTRA_UID, Process.myUid())
@@ -109,7 +171,7 @@ internal fun requestXiaomiWidget(context: Context, style: XiaomiWidget): PinResu
         context.packageManager.queryBroadcastReceivers(install, 0)
             .mapNotNull { it.activityInfo }.firstOrNull { it.exported && it.enabled }
     }.getOrNull()
-    if (receiver == null) return requestStandardWidget(context, style, manager)
+    if (receiver == null) return requestStandardWidget(context, style, manager, provider)
 
     val permission = receiver.permission
     if (!permission.isNullOrEmpty() && context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
@@ -121,30 +183,55 @@ internal fun requestXiaomiWidget(context: Context, style: XiaomiWidget): PinResu
             "checkOpNoThrow", Integer.TYPE, Integer.TYPE, String::class.java,
         ).invoke(context.getSystemService(AppOpsManager::class.java), SHORTCUT_OP, Process.myUid(), context.packageName) as Int
     }.getOrNull()
-    if (mode == null) return requestStandardWidget(context, style, manager)
+    if (mode == null) return requestStandardWidget(context, style, manager, provider)
     if (mode != AppOpsManager.MODE_ALLOWED) return PinResult.PermissionRequired
 
-    val pending = pendingPin(style)
+    val pending = pendingPin(provider)
     return try {
         pending.start(manager.getAppWidgetIds(provider), System.currentTimeMillis())
         context.sendBroadcast(install)
         PinResult.Requested
     } catch (_: RuntimeException) {
         pending.clear()
-        requestStandardWidget(context, style, manager)
+        requestStandardWidget(context, style, manager, provider)
     }
 }
 
-private fun requestStandardWidget(context: Context, style: XiaomiWidget, manager: AppWidgetManager): PinResult {
+private suspend fun AppWidgetManager.awaitRegistration(context: Context, provider: ComponentName, glass: Boolean): Boolean {
+    fun registered() = getInstalledProvidersForPackage(context.packageName, null).any { it.provider == provider }
+    return try {
+        if (registered()) return true
+        XiaomiWidgetGlass.syncProviders(context)
+        withTimeoutOrNull(5_000L) {
+            while (!registered()) {
+                delay(200)
+                if (glass != XiaomiWidgetGlass.useGlassProvider(context)) return@withTimeoutOrNull false
+            }
+            true
+        } ?: false
+    } catch (e: CancellationException) {
+        throw e
+    } catch (error: RuntimeException) {
+        NexioLog.e("XiaomiWidget", "Failed to check widget registration", error)
+        false
+    }
+}
+
+private fun requestStandardWidget(
+    context: Context,
+    style: XiaomiWidget,
+    manager: AppWidgetManager,
+    provider: ComponentName,
+): PinResult {
     return try {
         if (!manager.isRequestPinAppWidgetSupported) return PinResult.Unavailable
         val callback = PendingIntent.getBroadcast(
-            context, 0, Intent(context, style.provider).setAction(XiaomiWidgetProvider.ACTION_NATIVE_PINNED),
+            context, 0, Intent(XiaomiWidgetProvider.ACTION_NATIVE_PINNED).setComponent(provider),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         // 小米桌面禁用私有安装广播时仍固定同一款小米组件，保留材质渲染路径。
-        val target = if (WidgetTextSizes.isXiaomi) style.provider else style.standardProvider
-        if (manager.requestPinAppWidget(ComponentName(context, target), null, callback)) {
+        val target = if (WidgetTextSizes.isXiaomi) provider else ComponentName(context, style.standardProvider)
+        if (manager.requestPinAppWidget(target, null, callback)) {
             PinResult.Requested
         } else PinResult.Unavailable
     } catch (_: RuntimeException) {
@@ -152,11 +239,11 @@ private fun requestStandardWidget(context: Context, style: XiaomiWidget, manager
     }
 }
 
-private fun pendingPin(style: XiaomiWidget) =
-    PendingWidgetPin(AppStorage.store("xiaomi_widget_pin_" + style.name))
+private fun pendingPin(provider: ComponentName) =
+    PendingWidgetPin(AppStorage.store("xiaomi_widget_pin_" + provider.className))
 
-internal fun confirmXiaomiPin(style: XiaomiWidget, updated: IntArray, installed: IntArray) {
-    if (pendingPin(style).confirm(updated, installed, System.currentTimeMillis())) {
+private fun confirmXiaomiPin(provider: ComponentName, updated: IntArray, installed: IntArray) {
+    if (pendingPin(provider).confirm(updated, installed, System.currentTimeMillis())) {
         showToast(AndroidWidgetStr.added())
     }
 }
@@ -192,27 +279,29 @@ abstract class XiaomiWidgetProvider(
     private val renderer: AppWidgetProvider,
 ) : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
+        val component = ComponentName(context, javaClass)
         when (intent.action) {
             ACTION_NATIVE_PINNED -> showToast(AndroidWidgetStr.added())
             REFRESH -> {
                 val manager = AppWidgetManager.getInstance(context)
-                onUpdate(context, manager, manager.getAppWidgetIds(ComponentName(context, style.provider)))
+                onUpdate(context, manager, manager.getAppWidgetIds(component))
             }
-            MIUI_UPDATE -> {
+            MIUI_UPDATE, AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
                 val manager = AppWidgetManager.getInstance(context)
-                val ids = manager.getAppWidgetIds(ComponentName(context, style.provider))
+                val ids = manager.getAppWidgetIds(component)
                 val requested = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
                 val targets = ids.filter { requested == null || it in requested }.toIntArray()
                 // 桌面重建视图时即使课程没变也要重绘。
                 targets.forEach { onAppWidgetOptionsChanged(context, manager, it, manager.getAppWidgetOptions(it)) }
-                confirmXiaomiPin(style, targets, ids)
+                confirmXiaomiPin(component, targets, ids)
             }
             else -> super.onReceive(context, intent)
         }
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        confirmXiaomiPin(style, ids, manager.getAppWidgetIds(ComponentName(context, style.provider)))
+        val component = ComponentName(context, javaClass)
+        confirmXiaomiPin(component, ids, manager.getAppWidgetIds(component))
         for (id in ids) {
             render { renderer.onUpdate(context, manager, intArrayOf(id)) }
         }
@@ -223,6 +312,8 @@ abstract class XiaomiWidgetProvider(
     }
 
     override fun onDeleted(context: Context, ids: IntArray) = renderer.onDeleted(context, ids)
+
+    override fun onDisabled(context: Context) = XiaomiWidgetGlass.syncProviders(context)
 
     private inline fun render(block: () -> Unit) {
         try {
@@ -239,8 +330,8 @@ abstract class XiaomiWidgetProvider(
 
         internal fun refreshInstalled(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
-            for (style in XiaomiWidget.entries) {
-                val component = ComponentName(context, style.provider)
+            for (style in XiaomiWidget.entries) for (glass in listOf(false, true)) {
+                val component = ComponentName(context, style.provider(glass))
                 val ids = manager.getAppWidgetIds(component)
                 if (ids.isNotEmpty()) {
                     context.sendBroadcast(Intent(REFRESH).setComponent(component))

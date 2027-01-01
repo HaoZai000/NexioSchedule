@@ -181,11 +181,11 @@ object AboutStr {
     val widgetSingle = L("单日程", "Next class", "單一行程", "單一日程", "次の授業")
     val widgetTodayTomorrow = L("今明课程", "Today & Tomorrow", "今明課程", "今明課堂", "今日と明日の授業")
     val widgetGlassLocked = L(
-        "使用已购买的主题商店版 Nexio 小部件解锁，四款共用。",
-        "Unlock all four styles with a Nexio widget purchased from Xiaomi Themes.",
-        "使用已購買的主題商店版 Nexio 小工具解鎖，四款共用。",
-        "使用已購買的主題商店版 Nexio 小工具解鎖，四款共用。",
-        "Xiaomi テーマで購入した Nexio ウィジェットで全4種類のロックを解除できます。",
+        "在小米主题商店购买的 Nexio 小部件可解锁全部四款，解锁后请从本页添加小部件",
+        "Unlock all four styles with a Nexio widget purchased from Xiaomi Themes. Then add widgets from this page.",
+        "在小米主題商店購買的 Nexio 小工具可解鎖全部四款，解鎖後請從此頁加入小工具",
+        "在小米主題商店購買的 Nexio 小工具可解鎖全部四款，解鎖後請從此頁加入小工具",
+        "Xiaomi テーマで購入した Nexio ウィジェットで全4種類のロックを解除できます。解除後はこの画面からウィジェットを追加してください。",
     )
     val widgetGlassUnlockTitle = L("解锁柔光玻璃", "Unlock Soft Glass", "解鎖柔光玻璃", "解鎖柔光玻璃", "ソフトグローガラスを解除")
     val widgetGlassInstructions = L(
@@ -199,10 +199,10 @@ object AboutStr {
     val widgetGlassResend = L("重新获取", "New code", "重新取得", "重新取得", "再取得")
     val widgetGlassUnlock = L("解锁并开启", "Unlock & enable", "解鎖並開啟", "解鎖並開啟", "解除して有効にする")
     val widgetGlassNote = L(
-        "需开启 HyperOS 系统材质，自定义壁纸优先显示",
-        "Requires HyperOS system materials, with custom wallpapers taking priority",
-        "需開啟 HyperOS 系統材質，自訂桌布優先顯示",
-        "需開啟 HyperOS 系統材質，自訂牆紙優先顯示",
-        "HyperOS のシステムマテリアルが必要で、カスタム壁紙が優先されます",
+        "切换后，已有小部件需从本页重新添加才会生效，玻璃效果需开启 HyperOS 系统材质，自定义壁纸优先显示",
+        "Re-add existing Nexio widgets from this page to apply changes. Glass requires HyperOS system materials. Custom wallpapers take priority.",
+        "切換後，現有的小工具需從此頁重新加入才會生效，玻璃效果需開啟 HyperOS 系統材質，自訂桌布優先顯示",
+        "切換後，現有的小工具需從此頁重新加入才會生效，玻璃效果需開啟 HyperOS 系統材質，自訂牆紙優先顯示",
+        "切り替え後は、この画面からウィジェットを追加し直してください。ガラス効果には HyperOS のシステムマテリアルが必要です。カスタム壁紙が優先されます。",
     )
 }

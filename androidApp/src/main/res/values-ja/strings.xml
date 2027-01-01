@@ -5,6 +5,10 @@
     <string name="widget_xiaomi_compact">Xiaomi 予定表 2×2</string>
     <string name="widget_xiaomi_single">Xiaomi 次の授業 2×2</string>
     <string name="widget_xiaomi_today_tomorrow">Xiaomi 今日と明日の授業 4×2</string>
+    <string name="widget_xiaomi_glass_wide">Xiaomi 予定表 4×2 · ソフトグローガラス</string>
+    <string name="widget_xiaomi_glass_compact">Xiaomi 予定表 2×2 · ソフトグローガラス</string>
+    <string name="widget_xiaomi_glass_single">Xiaomi 次の授業 2×2 · ソフトグローガラス</string>
+    <string name="widget_xiaomi_glass_today_tomorrow">Xiaomi 今日と明日の授業 4×2 · ソフトグローガラス</string>
     <string name="widget_course_reminder">授業のリマインダー</string>
     <string name="widget_today_tomorrow">今日と明日の授業</string>
     <string name="widget_today_course">今日の授業</string>

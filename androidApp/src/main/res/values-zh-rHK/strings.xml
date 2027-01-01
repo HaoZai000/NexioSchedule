@@ -5,6 +5,10 @@
     <string name="widget_xiaomi_compact">小米日程表 2×2</string>
     <string name="widget_xiaomi_single">小米單一日程 2×2</string>
     <string name="widget_xiaomi_today_tomorrow">小米今明課堂 4×2</string>
+    <string name="widget_xiaomi_glass_wide">小米日程表 4×2 · 柔光玻璃</string>
+    <string name="widget_xiaomi_glass_compact">小米日程表 2×2 · 柔光玻璃</string>
+    <string name="widget_xiaomi_glass_single">小米單一日程 2×2 · 柔光玻璃</string>
+    <string name="widget_xiaomi_glass_today_tomorrow">小米今明課堂 4×2 · 柔光玻璃</string>
     <string name="widget_course_reminder">課堂提醒</string>
     <string name="widget_today_tomorrow">今明課堂</string>
     <string name="widget_today_course">今日課堂</string>

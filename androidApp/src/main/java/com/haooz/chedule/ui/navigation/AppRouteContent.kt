@@ -460,6 +460,7 @@ private fun AndroidAiEduImportRoute(router: AppRouter) {
 @Composable
 private fun AndroidXiaomiWidgetsRoute(router: AppRouter) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var glassUnlocked by remember { mutableStateOf(ThemeWidgetUnlock.isUnlocked(context)) }
     var glassEnabled by remember { mutableStateOf(XiaomiWidgetGlass.enabled(context)) }
     var waitingForPermission by rememberSaveable { mutableStateOf<XiaomiWidget?>(null) }
@@ -467,12 +468,14 @@ private fun AndroidXiaomiWidgetsRoute(router: AppRouter) {
         // 权限编辑器即使授权也可能返回 RESULT_CANCELED，只重新检查一次。
         val style = waitingForPermission ?: return@rememberLauncherForActivityResult
         waitingForPermission = null
-        if (requestXiaomiWidget(context, style) != PinResult.Requested) {
-            showToast(AndroidWidgetStr.addManually(), longDuration = true)
+        scope.launch {
+            if (requestXiaomiWidget(context, style) != PinResult.Requested) {
+                showToast(AndroidWidgetStr.addManually(), longDuration = true)
+            }
         }
     }
 
-    fun add(style: XiaomiWidget) {
+    suspend fun add(style: XiaomiWidget) {
         when (requestXiaomiWidget(context, style)) {
             PinResult.Requested -> Unit
             PinResult.Unavailable -> showToast(AndroidWidgetStr.addManually(), longDuration = true)
@@ -534,6 +537,6 @@ private fun AndroidXiaomiWidgetsRoute(router: AppRouter) {
                 XiaomiWidget.Single -> R.drawable.widget_today_preview
             })
         },
-        onAdd = ::add,
+        onAdd = { style -> scope.launch { add(style) } },
     )
 }

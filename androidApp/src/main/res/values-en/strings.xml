@@ -5,6 +5,10 @@
     <string name="widget_xiaomi_compact">Xiaomi schedule 2×2</string>
     <string name="widget_xiaomi_single">Xiaomi next class 2×2</string>
     <string name="widget_xiaomi_today_tomorrow">Xiaomi Today &amp; Tomorrow 4×2</string>
+    <string name="widget_xiaomi_glass_wide">Xiaomi schedule 4×2 · Soft Glass</string>
+    <string name="widget_xiaomi_glass_compact">Xiaomi schedule 2×2 · Soft Glass</string>
+    <string name="widget_xiaomi_glass_single">Xiaomi next class 2×2 · Soft Glass</string>
+    <string name="widget_xiaomi_glass_today_tomorrow">Xiaomi Today &amp; Tomorrow 4×2 · Soft Glass</string>
     <string name="widget_course_reminder">Course Reminders</string>
     <string name="widget_today_tomorrow">Today &amp; Tomorrow</string>
     <string name="widget_today_course">Today\'s Courses</string>
