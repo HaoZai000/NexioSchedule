@@ -14,6 +14,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,8 @@ internal fun ExamScheduleScreen(
     var editing by remember { mutableStateOf<AgendaItem?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    val courses by viewModel.courses.collectAsState()
+    val courseNames = remember(courses) { courses.associate { it.id to it.name.trim() } }
     val scope = rememberCoroutineScope()
     fun edit(item: AgendaItem?) {
         editing = item
@@ -100,7 +103,7 @@ internal fun ExamScheduleScreen(
     DocumentPageScaffold(
         title = CampusStr.exams(),
         onBack = onBack,
-        recordKey = exams to today,
+        recordKey = Triple(exams, today, courseNames),
         endAction = { alpha, shadow, backdrop ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -132,6 +135,7 @@ internal fun ExamScheduleScreen(
                 liquidGlassBackdrop = backdrop,
                 editingAgenda = editing,
                 newExam = editing == null,
+                examCourses = courses,
                 onDismiss = { showEditor = false },
                 onConfirm = {},
                 onDelete = {},
@@ -145,7 +149,7 @@ internal fun ExamScheduleScreen(
             if (exams.isEmpty()) {
                 campusEmptyState(CampusService.Exams)
             } else {
-                examSections(sections, today, minute, onEdit = ::edit)
+                examSections(sections, today, minute, courseNames, onEdit = ::edit)
             }
         }
     }
@@ -155,6 +159,7 @@ internal fun LazyListScope.examSections(
     sections: List<CampusSection<ExamSlot>>,
     today: LocalDate,
     minute: Int = nowLocalDateTime().let { it.hour * 60 + it.minute },
+    courseNames: Map<String, String> = emptyMap(),
     onEdit: (AgendaItem) -> Unit,
 ) {
     sections.forEachIndexed { termIndex, section ->
@@ -173,7 +178,9 @@ internal fun LazyListScope.examSections(
                     }
                     if (title != null) SmallTitle(text = title)
                 }
-                ExamRow(slot, today, minute) { onEdit(slot.item) }
+                val course = slot.item.exam?.linkedCourse
+                val courseName = course?.let { courseNames[it.id] ?: it.name }
+                ExamRow(slot, today, minute, courseName) { onEdit(slot.item) }
             }
         }
     }
@@ -193,7 +200,7 @@ internal fun examCountdownLabel(slot: ExamSlot, today: LocalDate, minute: Int): 
 }
 
 @Composable
-private fun ExamRow(slot: ExamSlot, today: LocalDate, minute: Int, onClick: () -> Unit) {
+private fun ExamRow(slot: ExamSlot, today: LocalDate, minute: Int, courseName: String?, onClick: () -> Unit) {
     val colors = NexioTheme.colorScheme
     val styles = NexioTheme.textStyles
     val item = slot.item
@@ -220,6 +227,10 @@ private fun ExamRow(slot: ExamSlot, today: LocalDate, minute: Int, onClick: () -
                     color = accent, fontWeight = FontWeight.Medium)
                 Text(item.title, style = styles.title4, color = colors.onSurface,
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!courseName.isNullOrBlank() && courseName != item.title) {
+                    Text("${CampusStr.linkedCourse()} · $courseName", style = styles.body2, color = secondary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 val seat = item.exam?.seat.orEmpty()
                 val place = listOfNotNull(item.location.takeIf { it.isNotBlank() },
                     seat.takeIf { it.isNotBlank() }?.let { CampusStr.examCardSeat(it) })

@@ -14,11 +14,14 @@ import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.campus.CampusRecord
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.CampusTerm
+import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.ExamCourseLink
 import com.haooz.chedule.data.model.ExamInfo
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.LanguagePref
 import com.haooz.chedule.ui.activities.calendarLocation
 import com.haooz.chedule.ui.screens.AgendaFormState
+import com.haooz.chedule.ui.screens.examCourseOptions
 import com.haooz.nexioui.theme.NexioTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,6 +70,45 @@ class CampusScheduleTest {
         assertTrue(form.isExam)
         assertEquals("12B", form.seat)
         assertEquals(item.title, form.title)
+    }
+
+    @Test
+    fun selectingACourseFillsAnEmptySubjectAndPreservesCustomText() {
+        val form = AgendaFormState(null, date, null, null, newExam = true)
+        val math = ExamCourseLink("math", "高等数学")
+        val physics = ExamCourseLink("physics", "物理")
+        form.selectExamCourse(math)
+        assertEquals(math.name, form.title)
+        form.selectExamCourse(physics)
+        assertEquals(physics.name, form.title)
+        form.title = "期末补考"
+        form.selectExamCourse(math)
+        assertEquals("期末补考", form.title)
+        assertEquals(math, form.examForSave(emptyList())?.linkedCourse)
+        form.selectExamCourse(null)
+        assertEquals("期末补考", form.title)
+        assertNull(form.examForSave(emptyList())?.linkedCourse)
+    }
+
+    @Test
+    fun coursePickerGroupsTimesAndKeepsTheSelectedIdWhenEditing() {
+        val course = Course(
+            id = "first", name = "数学2", classroom = "", teacher = "", dayOfWeek = 1,
+            startSection = 1, endSection = 2, startWeek = 1, endWeek = 12, weekType = 0,
+            colorRes = Course.courseColors.first(),
+        )
+        val courses = listOf(
+            course.copy(id = "other", name = "数学10"), course,
+            course.copy(id = "selected", dayOfWeek = 3), course.copy(id = "blank", name = " "),
+        )
+        val link = ExamCourseLink("selected", "数学")
+        val info = ExamInfo("12B", "闭卷", link)
+        val form = AgendaFormState(exam.copy(exam = info), date, null, null)
+        val options = examCourseOptions(courses, form.linkedCourse?.id)
+        assertEquals(listOf(link.copy(name = "数学2"), ExamCourseLink("other", "数学10")), options)
+        assertEquals(info, form.examForSave(emptyList()))
+        assertEquals(info.copy(linkedCourse = options.first()), form.examForSave(courses))
+        assertEquals(exam.title, form.title)
     }
 
     @Test

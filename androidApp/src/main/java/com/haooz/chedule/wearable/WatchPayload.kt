@@ -5,11 +5,13 @@ import com.haooz.chedule.data.holiday.HolidayEntries
 import com.haooz.chedule.data.holiday.HolidayEntry
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.toJson
+import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.PeriodTimeSource
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.platform.NexioLog
+import com.haooz.chedule.data.repo.AgendaRepository
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.util.minusDays
@@ -21,9 +23,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 手机→手表课表 JSON（协议 v4.1），一次下发整学期，手表自行推算任意日期。
- * 顶层 courses/settings/times/holidays 与 v4.0 一致；overrides 是新增的逐日裁决覆盖，老手表忽略。
- * 字段是与手表 sync.js 的契约，改动须两端同步；holidays 数组顺序即优先级，手表只取第一条命中。
+ * 手机→手表课表 JSON（协议 v4.4），一次下发整学期，手表自行推算任意日期。
+ * 顶层 courses/settings/times/specialBlocks/exams/holidays 与 overrides 都是手表契约字段；
+ * specialBlocks（v4.3，作息里的无编号特殊时段）与 exams（v4.4，考试日程）都不走 courses，
+ * 老手表忽略。字段是与手表 sync.js 的契约，改动须两端同步；
+ * holidays 数组顺序即优先级，手表只取第一条命中。
  */
 object WatchPayload {
 
@@ -34,8 +38,16 @@ object WatchPayload {
      * （pre_class_reminder / _start_section / _end_section）。
      * 顶层结构、courses/settings/times/holidays 的语义与 4.1 完全一致；
      * 新增字段老手表直接忽略，所以升版本只是为了排查时能一眼看出包是新的。
+     *
+     * 协议版本 4.3 = 4.2 + 顶层 specialBlocks（作息里的无编号特殊时段：早读/大课间等）。
+     * 正常课程走 courses，特殊课程只挂在时间配置（作息）的 specialBlocks 上、没有
+     * 节次与周次；不下发时手环按「没有特殊课程」处理，永远收不到这类课。
+     *
+     * 协议版本 4.4 = 4.3 + 顶层 exams（考试日程）。带考试信息的日程（AgendaItem.exam）
+     * 按锚点日期直推，courseId 关联课表课程 —— 手环在对应课程卡片右上角挂「考」，
+     * 未关联的考试独立成卡。老手表忽略。
      */
-    private const val VERSION = 4.2
+    private const val VERSION = 4.4
 
     /**
      * 假期下发窗口在学期首尾 / 今天之外的额外余量（天）。
@@ -62,6 +74,9 @@ object WatchPayload {
 
     /** 单个调休区间最多展开的天数（防脏数据把区间写成整年） */
     private const val MAX_OVERRIDE_RANGE_DAYS = 31
+
+    /** 单包考试条数上限：考试不在字节预算裁剪链路里，超量的直接不带 */
+    private const val MAX_EXAMS = 60
 
     /** 整表推送 JSON。课程取 Course 原始值，周次过滤与星期坐标系都交给手表端。 */
     // USELESS_ELVIS / ELVIS_ALWAYS_NULL：Course 字段声明为非空 String，但 Gson UnsafeAllocator
@@ -128,6 +143,14 @@ object WatchPayload {
             .put("afternoon", periodTimesJson(repository, "afternoon", sid))
             .put("evening", periodTimesJson(repository, "evening", sid))
 
+        // v4.3：特殊课程（早读/大课间等）挂在时间配置（作息）的 specialBlocks 上，不在 courses 里；
+        // 取当天生效作息，与 times 同源（times 内部也走 effectiveConfig）。读取异常只退化成
+        // 空数组，不能拖累整包 —— 与 overrides 同一原则。
+        val specialBlocksArr = buildSpecialBlocksJson(repository, sid)
+
+        // v4.4：考试日程（AgendaItem.exam != null）按锚点日期直推；异常只退化成空数组。
+        val examsArr = buildExamsJson(repository, sid, today)
+
         // holidays 与 overrides 共用同一份「推送专用」条目集与窗口：两边看到的假期必须一致，
         // 否则手表用 holidays 推算假、用 overrides 拿答案，两个来源打架比 v4.0 更糟。
         val (windowFirst, windowLast) = holidayWindow(repository, sid, today)
@@ -151,7 +174,8 @@ object WatchPayload {
             "WatchPayload",
             "buildFull sid=$sid total=${all.size} packed=${courseArr.length()} " +
                 "week=${settings.optInt("current_week")}/${settings.optInt("total_weeks")} " +
-                "holidays=${holidaysArr.length()} overrides=${overridesArr.length()}"
+                "holidays=${holidaysArr.length()} overrides=${overridesArr.length()} " +
+                "specials=${specialBlocksArr.length()} exams=${examsArr.length()}"
         )
 
         val payload = JSONObject()
@@ -163,6 +187,8 @@ object WatchPayload {
             .put("settings", settings)
             .put("times", times)
             .put("courses", courseArr)
+            .put("specialBlocks", specialBlocksArr)
+            .put("exams", examsArr)
             .put("holidays", holidaysArr)
         // 字节预算：手环 interconnect 有单包上限，超了 sendMessage 会失败而 UI 不知情。
         // 按 UTF-8 实际字节裁 overrides（它是最可裁的部分），主数据一条不动。
@@ -238,6 +264,91 @@ object WatchPayload {
         for (entry in flatHolidays) {
             // 包一层 JSONObject：toJson() 返回 kotlinx 类型，直接 put 会被转成带引号的字符串
             arr.put(JSONObject(entry.toJson().toString()))
+        }
+        return arr
+    }
+
+    /**
+     * v4.3：时间配置里的特殊课程（无编号特殊时段）→ 手表 specialBlocks 数组。
+     *
+     * 字段与手表 sync.js 的 normalizeSpecialBlock 契约一致：
+     *   块 { id, name, startTime:"HH:mm", endTime:"HH:mm", items[] }
+     *   安排 { id, name, startDay, endDay }（手机域 1=周一..7=周日）
+     * 手表按「块有 name/startTime/endTime、安排 startDay/endDay 在 1..7 且 endDay>=startDay」
+     * 过滤，这里先按同一口径筛一遍，别把注定被丢的脏数据塞进包里占字节。
+     * 块的 items 原样下发（手机端不改写星期安排），由手环端按自身规则判定各天是否显示。
+     */
+    private fun buildSpecialBlocksJson(repository: CourseRepository, scheduleId: String): JSONArray {
+        val arr = JSONArray()
+        val blocks = runCatching { repository.getEffectiveTimeConfig(scheduleId).safeSpecialBlocks }
+            .onFailure {
+                NexioLog.w("WatchPayload", "specialBlocks read fail, degrade to empty: ${it.message}")
+            }
+            .getOrDefault(emptyList())
+        for (block in blocks) {
+            val name = block.name.trim()
+            val startTime = block.startTime.trim()
+            val endTime = block.endTime.trim()
+            if (name.isEmpty() || startTime.isEmpty() || endTime.isEmpty()) continue
+            val items = JSONArray()
+            for (item in block.safeItems) {
+                if (item.startDay !in 1..7 || item.endDay !in 1..7 || item.endDay < item.startDay) continue
+                items.put(
+                    JSONObject()
+                        .put("id", item.id)
+                        .put("name", item.name.trim())
+                        .put("startDay", item.startDay)
+                        .put("endDay", item.endDay)
+                )
+            }
+            arr.put(
+                JSONObject()
+                    .put("id", block.id)
+                    .put("name", name)
+                    .put("startTime", startTime)
+                    .put("endTime", endTime)
+                    .put("items", items)
+            )
+        }
+        return arr
+    }
+
+    /**
+     * v4.4：考试日程 → 手表 exams 数组。
+     *
+     * 来源是日程里带考试信息的条目（[AgendaItem.exam] != null，考试只在锚点当天生效）；
+     * 只带与假期同一下发窗口（学期首尾 ±60 天）内的考试，超 [MAX_EXAMS] 条裁掉。
+     * 字段与手表 sync.js 的 normalizeExam 契约一致：date 为 ISO `yyyy-MM-dd`，
+     * courseId/courseName 是关联课表课程（手环在对应课程卡上挂「考」，未关联独立成卡）。
+     */
+    private fun buildExamsJson(repository: CourseRepository, scheduleId: String, today: LocalDate): JSONArray {
+        val arr = JSONArray()
+        val (windowFirst, windowLast) = holidayWindow(repository, scheduleId, today)
+        val items = runCatching { AgendaRepository().getAll() }
+            .onFailure {
+                NexioLog.w("WatchPayload", "exams read fail, degrade to empty: ${it.message}")
+            }
+            .getOrDefault(emptyList())
+            .asSequence()
+            .filter { it.exam != null }
+            .filter { it.date >= windowFirst.toString() && it.date <= windowLast.toString() }
+            .sortedWith(compareBy({ it.date }, { it.startTime }))
+            .take(MAX_EXAMS)
+            .toList()
+        for (item in items) {
+            val exam = item.exam ?: continue
+            arr.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("date", item.date)
+                    .put("name", item.title)
+                    .put("startTime", item.startTime)
+                    .put("endTime", item.endTime)
+                    .put("location", item.location)
+                    .put("seat", exam.seat)
+                    .put("courseId", exam.linkedCourse?.id ?: "")
+                    .put("courseName", exam.linkedCourse?.name ?: "")
+            )
         }
         return arr
     }
